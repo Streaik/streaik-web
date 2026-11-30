@@ -13,6 +13,7 @@ import { ComposerUsage } from './ComposerUsage';
 import { httpLink } from './chatAttachments';
 import { MessageActions } from './MessageActions';
 import { MessageClock, MessageTime } from './MessageTime';
+import { csvPreviewAttachments } from './markdownPreviews';
 import { outputAttachmentsByReply } from './outputAttachments';
 import type { OutputAttachment } from './outputAttachments';
 import { conversationCost, latestContextUsage, withReplyMetadata } from './messageMetadata';
@@ -180,13 +181,17 @@ function AssistantHeader({ message, showProviderLogo }: { message: ChatMessage; 
 }
 
 const Message = memo(function Message({ message, showMessageTokens, showProviderLogo, showMetrics, showDecisions, pendingReply, speechState,
-  onReadAloud, attachments, menuContainer, foldTrailingActivity }: {
+  onReadAloud, attachments, replyAttachments, menuContainer, foldTrailingActivity }: {
   message: ChatMessage; pendingReply: boolean; foldTrailingActivity: boolean; speechState?: MessageSpeechState; onReadAloud?: ToggleMessageSpeech;
-  attachments?: readonly OutputAttachment[]; menuContainer: HTMLDivElement | null;
+  attachments?: readonly OutputAttachment[]; replyAttachments?: readonly OutputAttachment[]; menuContainer: HTMLDivElement | null;
 } & MessagePreferences) {
   const { t } = useAppTranslation();
   const user = message.role === 'user';
-  const groups = groupMessageParts(message.parts, user, showDecisions, foldTrailingActivity);
+  const groups = useMemo(() => groupMessageParts(message.parts, user, showDecisions, foldTrailingActivity),
+    [message.parts, user, showDecisions, foldTrailingActivity]);
+  const csv = useMemo(() => message.role === 'assistant' ? csvPreviewAttachments(message.id,
+    groups.filter(group => group.type === 'text'), attachments) : undefined, [message.id, message.role, groups, attachments]);
+  const menuFiles = csv?.files.length ? [...(attachments ?? []), ...csv.files] : attachments;
   if (!groups.length && !attachments?.length) return null;
   return <><article className="chat-message" data-role={message.role} aria-label={t(user ? 'You' : 'Assistant')}>
     {user ? <MessageTime timestamp={message.metadata?.timestamp} /> : <AssistantHeader message={message} showProviderLogo={showProviderLogo} />}
@@ -197,15 +202,17 @@ const Message = memo(function Message({ message, showMessageTokens, showProvider
           return <AttachmentChip key={group.start} name={group.name ?? t('Attachments')} url={url}
             note={group.part.type === 'text' ? t('As text') : undefined} />;
         }
-        if (group.type === 'activity') return <ChatActivity key={group.start} parts={group.parts}
+        if (group.type === 'activity') return <ChatActivity key={group.start} parts={group.parts} replyAttachments={menuContainer ? replyAttachments : undefined}
           renderMarkdown={text => <Suspense fallback={<div className="chat-user-text">{text}</div>}><AssistantMarkdown text={text} /></Suspense>} />;
         return user ? <div key={group.start} className="chat-user-text">{group.text}</div>
-          : <Suspense key={group.start} fallback={<div className="chat-user-text">{group.text}</div>}><AssistantMarkdown text={group.text} previews /></Suspense>;
+          : <Suspense key={group.start} fallback={<div className="chat-user-text">{group.text}</div>}>
+            <AssistantMarkdown text={group.text} previews csvNames={csv?.filenames.get(group.start)} menuAvailable={!!menuContainer} />
+          </Suspense>;
       })}
       {attachments && <AssistantImages files={attachments} />}
     </div>
     <MessageActions message={message} showMessageTokens={showMessageTokens} showMetrics={showMetrics}
-      pendingReply={pendingReply} speechState={speechState} onReadAloud={onReadAloud} attachments={attachments} menuContainer={menuContainer}
+      pendingReply={pendingReply} speechState={speechState} onReadAloud={onReadAloud} attachments={menuFiles} menuContainer={menuContainer}
       userText={user ? groups.flatMap(group => group.type === 'text' ? [group.text] : []).join('\n\n') : undefined} />
   </article>
     {attachments?.filter(file => file.preview === 'video').map(file => <article key={file.id} className="chat-message" data-role="assistant"
@@ -223,7 +230,19 @@ function Transcript({ messages, showMessageTokens, showProviderLogo, showMetrics
 } & MessagePreferences) {
   const { t } = useAppTranslation();
   const speech = useMessageSpeech(gateway, speechModel, speechRoute, scope);
-  const attachments = useMemo(() => outputAttachmentsByReply(messages), [messages]);
+  const { attachments, replyAttachments } = useMemo(() => {
+    const attachments = outputAttachmentsByReply(messages);
+    const replyAttachments = new Map<string, readonly OutputAttachment[]>();
+    let files: readonly OutputAttachment[] | undefined;
+    // The native menu is on the last assistant message of a turn, but tool previews can be on earlier ones.
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const message = messages[i];
+      if (message.role !== 'assistant') { files = undefined; continue; }
+      files = attachments.get(message.id) ?? files;
+      if (files) replyAttachments.set(message.id, files);
+    }
+    return { attachments, replyAttachments };
+  }, [messages]);
   const scroll = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
   useLayoutEffect(() => {
@@ -235,7 +254,7 @@ function Transcript({ messages, showMessageTokens, showProviderLogo, showMetrics
     if (node) follow.current = node.scrollHeight - node.scrollTop - node.clientHeight < 80;
   }} className="chat-transcript" aria-label={t('Conversation')} tabIndex={0}>
     <MessageClock><div className="chat-column">{messages.map((message, index) => <Message key={message.id} message={message}
-      attachments={attachments.get(message.id)} menuContainer={menuContainer}
+      attachments={attachments.get(message.id)} replyAttachments={replyAttachments.get(message.id)} menuContainer={menuContainer}
       pendingReply={message.id === pendingReply} speechState={speech.state?.id === message.id ? speech.state : undefined}
       foldTrailingActivity={message.role === 'assistant' && (index === messages.length - 1 ? latestReplySettled : messages[index + 1].role !== 'assistant')}
       onReadAloud={message.role === 'assistant' ? speech.toggle : undefined}

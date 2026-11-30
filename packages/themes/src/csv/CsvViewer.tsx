@@ -41,7 +41,7 @@ function download(source: Props['source'], name: string, mediaType: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
-export default function CsvViewer({ source, previewText, filename, mediaType, translate: t = identity, renderer: Table, env }: Props) {
+export default function CsvViewer({ source, previewText, filename, mediaType, showDownload = true, translate: t = identity, renderer: Table, env }: Props) {
   const name = fileName(source, filename);
   const [loaded, setLoaded] = useState<Loaded>();
   const tooLarge = typeof source !== 'string' && source.size > maxCsvPreviewBytes;
@@ -90,7 +90,7 @@ export default function CsvViewer({ source, previewText, filename, mediaType, tr
       <strong className="ui-csv-filename" title={name}>{name}</strong>
       {parsed.kind === 'table' && <input className="ui-csv-search" type="search" value={search}
         aria-label={t('Search CSV')} placeholder={t('Search CSV')} onChange={event => setSearch(event.currentTarget.value)} />}
-      <Button onClick={() => download(source, name, mediaType ?? 'text/csv;charset=utf-8')}>{t('Download CSV')}</Button>
+      {showDownload && <Button onClick={() => download(source, name, mediaType ?? 'text/csv;charset=utf-8')}>{t('Download CSV')}</Button>}
     </div>
     {parsed.kind === 'table' ? <>
       {parsed.truncated && <p role="status">{t('This preview shows only the first rows or columns. Download the CSV for the full file.')}</p>}

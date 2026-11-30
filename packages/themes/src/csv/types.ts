@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react';
 
 export type CsvViewerProps = {
+  /** Hide the inline download when the host offers the same file elsewhere. */
+  showDownload?: boolean;
   /** Text to view and download, or the original bytes (including browser File objects). */
   source: string | Blob;
   /** An optional decoded representation of the same Blob. It is never used for download. */

@@ -7,6 +7,7 @@ import { convertedAttachmentName } from './chatAttachments';
 import type { AttachmentPart } from './chatAttachments';
 import { decisionActivityDisplayInput, isDecisionActivity } from './decisionActivity';
 import { useAppTranslation } from './i18n';
+import type { OutputAttachment } from './outputAttachments';
 import { ToolDetails } from './ToolDetails';
 import { describeToolOutput } from './toolOutputContent';
 
@@ -63,7 +64,9 @@ const toolStates = {
   'output-denied': 'Declined',
 } as const;
 
-export function ChatActivity({ parts, renderMarkdown }: { parts: ActivityPart[]; renderMarkdown: (text: string) => ReactNode }) {
+export function ChatActivity({ parts, renderMarkdown, replyAttachments }: {
+  parts: ActivityPart[]; renderMarkdown: (text: string) => ReactNode; replyAttachments?: readonly OutputAttachment[];
+}) {
   const { t } = useAppTranslation();
   const [manualPage, setManualPage] = useState<number>();
   const lastPage = parts.length - 1;
@@ -94,7 +97,7 @@ export function ChatActivity({ parts, renderMarkdown }: { parts: ActivityPart[];
     </header>
     {reasoning ? <div className="chat-activity-body">{renderMarkdown(part.text)}</div> : <div className="chat-activity-body" key={part.toolCallId}>
       {part.errorText && <p>{decision ? t(part.errorText) : part.errorText}</p>}
-      <ToolDetails input={displayInput} result={result} />
+      <ToolDetails input={displayInput} result={result} replyAttachments={replyAttachments} />
     </div>}
   </section>;
 }

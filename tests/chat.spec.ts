@@ -1994,20 +1994,51 @@ for (const theme of ['shadcn', 'fluent', 'html']) {
     await activity.getByRole('searchbox', { name: 'Search CSV' }).fill('zürich');
     await expect(table.getByRole('row')).toHaveCount(2);
     await expect(table.getByRole('cell', { name: 'Zürich', exact: true })).toBeVisible();
-    const download = page.waitForEvent('download');
-    await activity.getByRole('button', { name: 'Download CSV' }).click();
-    const file = await download;
-    expect(file.suggestedFilename()).toBe('report.csv');
-    expect(readFileSync(await file.path())).toEqual(theme === 'html' ? Buffer.from(body) : bytes);
+    await expect(activity.getByRole('button', { name: 'Download CSV' })).toHaveCount(0);
     await page.getByRole('button', { name: 'Attachments', exact: true }).click();
     const menu = page.getByRole('menu', { name: 'Attachments', exact: true });
     await expect(menu.getByRole('menuitem')).toHaveCount(1);
-    await expect(menu.getByRole('menuitem', { name: 'Download report.csv', exact: true })).toBeVisible();
-    await page.keyboard.press('Escape');
+    const download = page.waitForEvent('download');
+    await menu.getByRole('menuitem', { name: 'Download report.csv', exact: true }).click();
+    const file = await download;
+    expect(file.suggestedFilename()).toBe('report.csv');
+    expect(readFileSync(await file.path())).toEqual(theme === 'html' ? Buffer.from(body) : bytes);
     await composer.fill('Continue'); await composer.press('Enter');
     await expect(page.getByText('Follow-up received', { exact: true })).toBeVisible();
   });
 }
+
+test('a tool CSV keeps its inline download when the reply attaches different bytes for the same resource', async ({ page }) => {
+  await mockModels(page);
+  const preview = 'City,Count\r\nUtrecht,1\r\n';
+  const final = 'City,Count\r\nLeiden,2\r\n';
+  const resource = { uri: 'urn:fixture:report', name: 'report.csv', mimeType: 'text/csv' };
+  await page.route('**/gateway/api/chat', route => route.fulfill(attachmentStream(
+    [{ text: preview }, { blob: Buffer.from(final).toString('base64') }].flatMap((data, index) => {
+      const call = { toolCallId: `csv-${index}`, dynamic: true, providerExecuted: true };
+      return [
+        { type: 'tool-input-available', toolName: 'download_file', input: {}, ...call },
+        { type: 'tool-output-available', ...call, output: { content: [{ type: 'resource', resource: { ...resource, ...data } }] } },
+      ];
+    }),
+  )));
+  await page.goto('/');
+  await showSettings(page); await addKey(page); await closeSettings(page);
+  await chooseChatModel(page);
+  const composer = page.getByRole('textbox', { name: 'Message', exact: true });
+  await composer.fill('Generate a CSV report'); await composer.press('Enter');
+
+  const activity = page.getByRole('region', { name: 'Assistant activity' });
+  await expect(activity.getByRole('cell', { name: 'Leiden' })).toBeVisible();
+  await expect(activity.getByRole('button', { name: 'Download CSV' })).toHaveCount(0);
+  await activity.getByRole('button', { name: 'Previous activity' }).click();
+  await expect(activity.getByRole('cell', { name: 'Utrecht' })).toBeVisible();
+  const download = page.waitForEvent('download');
+  await activity.getByRole('button', { name: 'Download CSV' }).click();
+  const file = await download;
+  expect(file.suggestedFilename()).toBe('report.csv');
+  expect(readFileSync(await file.path())).toEqual(Buffer.from(preview));
+});
 
 for (const endpoint of ['/api/chat', '/v1/messages'] as const) {
   test(`Anthropic workbook downloads survive reload on ${endpoint} without replaying the artifact`, async ({ page }) => {
@@ -2631,9 +2662,10 @@ test('chat charts preview with the plugin off and follow the active theme', asyn
   await expect(page.locator('pre .language-js')).toHaveText('const value = 1;\n');
 
   const block = page.locator('.chat-chart-block').first();
-  await block.getByRole('button', { name: 'Code', exact: true }).click();
-  await expect(block.locator('pre')).toContainText(JSON.stringify(charts[0]));
-  await block.getByRole('button', { name: 'Chart', exact: true }).click();
+  await expect(block.getByRole('tab', { name: 'Chart', selected: true })).toBeVisible();
+  await block.getByRole('tab', { name: 'Code', exact: true }).click();
+  await expect(block.getByRole('tabpanel', { name: 'Code', exact: true }).locator('pre')).toContainText(JSON.stringify(charts[0]));
+  await block.getByRole('tab', { name: 'Chart', exact: true }).click();
   await block.getByText('Chart data', { exact: true }).click();
   await expect(block.getByRole('row', { name: 'Jan 14 2', exact: true })).toBeVisible();
 
@@ -2666,7 +2698,7 @@ test('chat charts preview with the plugin off and follow the active theme', asyn
   await page.route(htmlChartModule, route => route.abort());
   await page.reload();
   await expect(figure('bar').getByRole('row', { name: 'Jan 14 2', exact: true })).toBeVisible();
-  await block.getByRole('button', { name: 'Code', exact: true }).click();
+  await block.getByRole('tab', { name: 'Code', exact: true }).click();
   await expect(block.locator('pre')).toContainText(JSON.stringify(charts[0]));
 });
 
@@ -2675,7 +2707,9 @@ test('chat previews CSV independently of the local instructions tool switch', as
   const requests: { tools?: { name: string }[]; messages: { parts: { output?: unknown }[] }[] }[] = [];
   const toolName = 'local_csv_instructions';
   const csv = 'Name,ID,Note\nMila,001,"Tea, not coffee"\nYusuf,002,"Said ""hello"""';
-  const response = ['```csv\n' + csv + '\n```', '```js\nconst value = 1;\n```', '```csv\nName,ID\nUnfinished,003'].join('\n\n');
+  const otherCsv = 'City,Note\nZürich,"Line 1\nLine 2"';
+  const quoted = ['~~~csv', ...otherCsv.split('\n'), '~~~'].map(line => `> ${line}`).join('\n');
+  const response = ['```csv\n' + csv + '\n```', quoted, '```js\nconst value = 1;\n```', '```csv\nName,ID\nUnfinished,003'].join('\n\n');
   await page.route('**/gateway/api/chat', route => {
     requests.push(route.request().postDataJSON());
     const turn = requests.length;
@@ -2704,23 +2738,38 @@ test('chat previews CSV independently of the local instructions tool switch', as
 
   await openTools(); await expect(plugin).not.toBeChecked(); await closeTools();
   await send('Show sample CSV');
-  const block = page.locator('.chat-csv-block');
+  const blocks = page.locator('.chat-csv-block');
+  await expect(blocks).toHaveCount(2);
+  const block = blocks.first();
   const table = block.getByRole('table', { name: 'data.csv', exact: true });
+  await expect(block.getByRole('tab', { name: 'CSV', selected: true })).toBeVisible();
   await expect(table.getByRole('cell', { name: '001', exact: true })).toBeVisible();
   await expect(table.getByRole('cell', { name: 'Tea, not coffee', exact: true })).toBeVisible();
+  await expect(blocks.last().getByRole('table', { name: 'data-2.csv', exact: true }).getByRole('cell', { name: 'Zürich' })).toBeVisible();
   expect(requests[0].tools ?? []).toEqual([]);
   await expect(page.locator('pre .language-csv')).toHaveText('Name,ID\nUnfinished,003\n');
   await expect(page.locator('pre .language-js')).toHaveText('const value = 1;\n');
   await block.getByRole('searchbox', { name: 'Search CSV' }).fill('Yusuf');
   await expect(table.getByRole('cell', { name: 'Mila', exact: true })).toHaveCount(0);
   await expect(table.getByRole('cell', { name: 'Said "hello"', exact: true })).toBeVisible();
-  await block.getByRole('button', { name: 'Code', exact: true }).click();
-  await expect(block.locator('pre')).toHaveText(csv + '\n');
-  await block.getByRole('button', { name: 'CSV', exact: true }).click();
+  await block.getByRole('tab', { name: 'CSV', selected: true }).press('ArrowRight');
+  await expect(block.getByRole('tab', { name: 'Code', selected: true })).toBeFocused();
+  await expect(block.getByRole('tabpanel', { name: 'Code', exact: true }).locator('pre')).toHaveText(csv + '\n');
+  await block.getByRole('tab', { name: 'CSV', exact: true }).click();
   await expect(table).toBeVisible();
-  const download = page.waitForEvent('download');
-  await block.getByRole('button', { name: 'Download CSV' }).click();
-  expect((await download).suggestedFilename()).toBe('data.csv');
+  await expect(page.getByRole('button', { name: 'Download CSV' })).toHaveCount(0);
+  const reply = page.getByRole('article', { name: 'Assistant', exact: true });
+  const attachments = reply.getByRole('button', { name: 'Attachments', exact: true });
+  const menu = page.getByRole('menu', { name: 'Attachments', exact: true });
+  for (const [name, source] of [['data.csv', csv], ['data-2.csv', otherCsv]]) {
+    await attachments.click();
+    await expect(menu.getByRole('menuitem')).toHaveText(['data.csv', 'data-2.csv']);
+    const download = page.waitForEvent('download');
+    await menu.getByRole('menuitem', { name: `Download ${name}`, exact: true }).click();
+    const file = await download;
+    expect(file.suggestedFilename()).toBe(name);
+    expect(readFileSync(await file.path(), 'utf8')).toBe(`${source}\n`);
+  }
 
   await openTools(); await plugin.check(); await closeTools();
   await send('Get the CSV format');

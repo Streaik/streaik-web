@@ -1,6 +1,6 @@
 import type { ChatMessage } from '@streaik/gateway';
 import { httpLink } from './chatAttachments.ts';
-import { base64, csvResources, filename, mime, record, resourceBlock, resourceName, toolResult, urlFilename, utf8Base64 } from './toolResources.ts';
+import { base64, csvResourceDataUrl, csvResources, filename, mime, record, resourceBlock, resourceName, toolResult, urlFilename, utf8Base64 } from './toolResources.ts';
 
 type Preview = 'image' | 'video';
 type FileCandidate = {
@@ -71,7 +71,8 @@ function toolFiles(id: string, value: unknown, includeTextResources: boolean): F
     const key = `${id}:${index}`;
     const table = csv.get(index);
     if (table) return index === table.indices[0] ? withResource(
-      embeddedFile(key, table.blob ?? utf8Base64(table.text ?? ''), table.mediaType, table.name, true), table.uri, table.blob === undefined ? 1 : 2) : [];
+      { id: key, url: csvResourceDataUrl(table), mediaType: table.mediaType, name: table.name, preview: previewKind(table.mediaType) },
+      table.uri, table.blob === undefined ? 1 : 2) : [];
     const resource = resourceBlock(block, read);
     if (resource && typeof resource.uri === 'string') {
       const name = resourceName(resource, block, structured);

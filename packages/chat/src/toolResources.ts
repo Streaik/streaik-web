@@ -77,6 +77,10 @@ export type CsvResource = {
   indices: number[];
 };
 
+export function csvResourceDataUrl(file: CsvResource) {
+  return `data:${file.mediaType};base64,${file.blob ?? utf8Base64(file.text ?? '')}`;
+}
+
 /** Pair text and bytes by resource identity, never by a shared filename. */
 export function csvResources(result: ReturnType<typeof toolResult>): CsvResource[] {
   if (!result || result.isError === true || result.is_error === true) return [];
