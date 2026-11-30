@@ -111,7 +111,7 @@ export function ChatSettingsDialog({ dialog, value, onChange, gateway, hostedSki
     setTab('general'); setDraft(undefined); setVoiceDraft(undefined);
   }}>
     <header className="chat-settings-header">
-      <h2 id={`${id}-title`}>{t('Chat settings')}</h2>
+      <h2 id={`${id}-title`}>{t('Settings')}</h2>
       <Button className="chat-close" variant="subtle" aria-label={t('Close chat settings')} onClick={() => dialog.current?.close()}><ChatIcon name="close" /></Button>
     </header>
     <DialogTabs id={id} label={t('Chat settings sections')} tabs={tabs} value={tab} onChange={setTab} />

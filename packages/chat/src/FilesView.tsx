@@ -1,4 +1,4 @@
-import { Button } from '@streaik/themes';
+import { Button, TabList } from '@streaik/themes';
 import { useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ChatIcon } from './ChatIcon';
@@ -6,6 +6,9 @@ import { conversationTitle } from './conversations';
 import { useFileLibrary, useLibraryFiles } from './FileLibraryProvider';
 import type { LibraryFile } from './fileLibrary';
 import { useAppTranslation } from './i18n';
+
+const fileTabs = [['all', 'All'], ['input', 'Input'], ['output', 'Output']] as const;
+type FileTab = typeof fileTabs[number][0];
 
 function downloadBlob(blob: Blob, name: string) {
   const url = URL.createObjectURL(blob);
@@ -50,6 +53,7 @@ export function FilesView({ toolbar, historyIssue }: { toolbar: HTMLDivElement |
   const library = useFileLibrary();
   const files = useLibraryFiles(library);
   const title = useId();
+  const resultsId = useId();
   const picker = useRef<HTMLInputElement>(null);
   const dragDepth = useRef(0);
   const writing = useRef(false);
@@ -57,8 +61,11 @@ export function FilesView({ toolbar, historyIssue }: { toolbar: HTMLDivElement |
   const [saving, setSaving] = useState(false);
   const [issue, setIssue] = useState('');
   const [query, setQuery] = useState('');
+  const [tab, setTab] = useState<FileTab>('all');
   const term = query.trim().toLocaleLowerCase();
-  const visible = term ? files.filter(file => file.name.toLocaleLowerCase().includes(term)) : files;
+  const visible = files.filter(file => (tab === 'all' || (tab === 'input' ? file.source !== 'output' : file.source === 'output'))
+    && (!term || file.name.toLocaleLowerCase().includes(term)));
+  const empty = term ? 'No matching files.' : tab === 'input' ? 'No input files yet.' : tab === 'output' ? 'No output files yet.' : 'No files yet.';
   const canAdd = !!library?.scope && !library.loading && !saving;
 
   async function upload(files: FileList) {
@@ -105,8 +112,12 @@ export function FilesView({ toolbar, historyIssue }: { toolbar: HTMLDivElement |
       {library?.loading && <p role="status">{t('Loading files…')}</p>}
       {saving && <p role="status">{t('Saving files…')}</p>}
       {[library?.issue, historyIssue, issue].filter(Boolean).map(message => <p key={message} className="chat-error" role="alert">{t(message!)}</p>)}
-      {visible.length ? <div className="catalog-grid">{visible.map(file => <FileCard key={file.id} file={file} />)}</div>
-        : library?.scope && !library.loading && !saving && <p className="catalog-empty" role="status">{t(term ? 'No matching files.' : 'No files yet.')}</p>}
+      <TabList className="catalog-tabs" label={t('File sources')} moreLabel={t('More tabs')} value={tab} onValueChange={setTab}
+        items={fileTabs.map(([key, label]) => ({ value: key, id: `${resultsId}-${key}`, panelId: resultsId, label: t(label) }))} />
+      <section id={resultsId} role="tabpanel" aria-labelledby={`${resultsId}-${tab}`} tabIndex={0}>
+        {visible.length ? <div className="catalog-grid">{visible.map(file => <FileCard key={file.id} file={file} />)}</div>
+          : library?.scope && !library.loading && !saving && <p className="catalog-empty" role="status">{t(empty)}</p>}
+      </section>
     </section>
   </main>;
 }

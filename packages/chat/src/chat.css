@@ -102,8 +102,8 @@ body { margin: 0; }
 .chat-context-usage progress::-webkit-progress-value { background: var(--muted); border-radius: 1rem; }
 .chat-context-usage progress::-moz-progress-bar { background: var(--muted); border-radius: 1rem; }
 .chat-dock h1 { font-size: clamp(1.4rem, 3.3vw, 2.4rem); text-align: center; line-height: 1.15; margin: 0 0 1.1rem; text-wrap: balance; }
-.chat-welcome-skeleton { display: block; width: min(65%, 12ch); height: .75em; margin-inline: auto;
-  border-block: .2em solid transparent; box-sizing: content-box; border-radius: .45em; background: currentColor; background-clip: padding-box; opacity: .14; }
+.chat-welcome-skeleton { display: grid; align-items: center; width: min(80%, 20ch); height: 1lh; margin-inline: auto; }
+.chat-welcome-skeleton::before { content: ''; height: .9em; border-radius: .45em; background: currentColor; opacity: .14; }
 .chat-composer-actions { display: flex; align-items: center; gap: .4rem; margin-top: .4rem; }
 .chat-composer-submit { display: flex; align-items: center; gap: inherit; }
 .chat-composer-settings { margin-inline-end: auto; }
