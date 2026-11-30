@@ -1,4 +1,8 @@
-import { getCoreRowModel, getFilteredRowModel, getPaginationRowModel, getSortedRowModel, useReactTable } from '@tanstack/react-table';
+import {
+  columnFilteringFeature, columnVisibilityFeature, createFilteredRowModel, createPaginatedRowModel, createSortedRowModel,
+  filterFn_includesString, globalFilteringFeature, rowPaginationFeature, rowSortingFeature, sortFn_alphanumeric,
+  tableFeatures, useTable,
+} from '@tanstack/react-table';
 import type { ColumnDef, SortingState } from '@tanstack/react-table';
 import { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { Button } from '../index';
@@ -10,6 +14,14 @@ import './csv.css';
 type Props = CsvViewerProps & { renderer: ThemeAdapter['CsvTable']; env: ThemeEnv };
 const identity = (key: string) => key;
 const empty: string[][] = [];
+const features = tableFeatures({
+  columnFilteringFeature, columnVisibilityFeature, globalFilteringFeature, rowPaginationFeature, rowSortingFeature,
+  filteredRowModel: createFilteredRowModel(),
+  sortedRowModel: createSortedRowModel(),
+  paginatedRowModel: createPaginatedRowModel(),
+  filterFns: { includesString: filterFn_includesString },
+  sortFns: { alphanumeric: sortFn_alphanumeric },
+});
 type Loaded = { source: Blob; text: string | null };
 
 function fileName(source: Props['source'], name?: string) {
@@ -48,18 +60,18 @@ export default function CsvViewer({ source, previewText, filename, mediaType, tr
   const [search, setSearch] = useState('');
   const deferredSearch = useDeferredValue(search);
   useEffect(() => { setSorting([]); setSearch(''); }, [source]);
-  const columns = useMemo<ColumnDef<string[]>[]>(() => parsed.kind === 'table' ? parsed.header.map((label, index) => ({
+  const columns = useMemo<ColumnDef<typeof features, string[]>[]>(() => parsed.kind === 'table' ? parsed.header.map((label, index) => ({
     id: String(index), header: label || `${t('Column')} ${index + 1}`, accessorFn: row => row[index] ?? '',
-    sortingFn: 'alphanumeric', sortDescFirst: false,
+    sortFn: 'alphanumeric', sortDescFirst: false,
   })) : [], [parsed, t]);
-  const table = useReactTable({
+  const table = useTable({
+    features,
     data: parsed.kind === 'table' ? parsed.rows : empty, columns,
     state: { sorting, globalFilter: deferredSearch.trim() }, onSortingChange: setSorting, enableMultiSort: false,
-    globalFilterFn: 'includesString', getCoreRowModel: getCoreRowModel(), getFilteredRowModel: getFilteredRowModel(),
-    getSortedRowModel: getSortedRowModel(), getPaginationRowModel: getPaginationRowModel(),
+    globalFilterFn: 'includesString',
     initialState: { pagination: { pageIndex: 0, pageSize: 25 } },
   });
-  const { pageIndex, pageSize } = table.getState().pagination;
+  const { pageIndex, pageSize } = table.state.pagination;
   const count = table.getFilteredRowModel().rows.length;
   const pages = table.getPageCount();
   const headers = table.getFlatHeaders().map(({ column, id }) => {
