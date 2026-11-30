@@ -121,6 +121,21 @@ test('does not return a wrapped bearer if the signed-in account changes during e
 
 const managedServer = { id: 'images', title: 'Images', endpoint, declarations: [], source: 'registry', auth: 'app', extraNames: [] };
 
+test('Entra resolves wire credentials for agent-declared endpoints without an installed record', async t => {
+  const publicUrl = new URL('countries', base).href;
+  const publicDocument = `${base.origin}/.well-known/oauth-protected-resource/team/entra/countries`;
+  const requests = mockFetch(t, url => url === publicDocument && new Response(null, { status: 404 }));
+  const { auth, calls } = mockAuth();
+  const options = withEntraMcpAuth({ base }, auth, 'spa-client-id');
+  assert.deepEqual(await options.descriptorHeadersForEndpoint(publicUrl), {});
+  await assert.rejects(options.descriptorHeadersForEndpoint(`https://other.example.test${new URL(endpoint).pathname}`), /outside the configured Entra host/);
+  assert.deepEqual(await options.descriptorHeadersForEndpoint(endpoint), { Authorization: 'Bearer mcp1.entra-0' });
+  const signedOut = withEntraMcpAuth({ base }, { ...auth, getAccount: () => undefined }, 'spa-client-id');
+  assert.equal(signedOut.descriptorHeadersForEndpoint(endpoint), undefined);
+  assert.deepEqual(calls, ['images']);
+  assert.deepEqual(requests.map(([url]) => url), [publicDocument, resourceDocument, issuerDocument, `${issuer}/token`]);
+});
+
 test('Hosted and Provider tool descriptors await the same MCP bearer as browser auth on both Gateway routes', async t => {
   const requests = mockFetch(t, url => url === `${issuer}/token` && Response.json({ token_type: 'Bearer',
     access_token: 'mcp1.endpoint_fixture', expires_in: 120, issued_token_type: accessTokenType }));

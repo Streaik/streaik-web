@@ -3,9 +3,29 @@ import test from 'node:test';
 import { createAgentDraft, saveAgentDraft } from '../packages/chat/src/agentDraft.ts';
 import { agentMcpClientSettings, setAgentElicitation, setAgentMcpPolicy } from '../packages/chat/src/agentMcpClient.ts';
 import { agentMcpServers, patchAgentMcp } from '../packages/chat/src/agentTools.ts';
+import { agentHostedMcp, withMcpHeaders } from '../packages/chat/src/chatModelContext.ts';
+import { apiChatHostedMcp, withResponsesHostedMcp } from '../packages/gateway/src/hostedMcp.ts';
 
 const base = { name: 'Inventory', description: 'Look up inventory', instructions: 'Find items.' };
 const endpoint = 'https://inventory.example.test/mcp';
+
+test('Hosted agent MCP uses the gateway contract on both routes without forwarding agent execution or stored credentials', async () => {
+  const options = { server_label: 'Inventory', server_url: endpoint, server_description: 'Look up items.', defer_loading: true,
+    allowed_callers: ['direct'], allowed_tools: { tool_names: ['lookup'], read_only: true }, require_approval: { never: { read_only: true } } };
+  const declarations = agentMcpServers(['server', 'client', undefined, 'provider'].map(execution => ({ ...options,
+    type: 'mcp', execution, namespace: true, headers: { Authorization: 'agent-secret' }, authorization: 'agent-secret',
+  })));
+  const tools = declarations.flatMap(entry => agentHostedMcp(entry) ?? []);
+  assert.deepEqual(tools, [{ ...options, type: 'mcp' }]);
+  const [wireTool] = await withMcpHeaders(tools, url => {
+    assert.equal(url, endpoint);
+    return { Authorization: 'Bearer current-session' };
+  });
+  const expected = { ...options, headers: { authorization: 'Bearer current-session' } };
+  assert.deepEqual(apiChatHostedMcp(wireTool), { name: 'mcp', inputSchema: { type: 'object', mcp: expected } });
+  assert.deepEqual(JSON.parse(withResponsesHostedMcp('{}', [wireTool])).tools, [{ ...expected, type: 'mcp', name: 'mcp' }]);
+  assert.equal(tools[0].headers, undefined);
+});
 
 test('policy and elicitation patches keep unrelated MCP client fields and never add URL elicitation', () => {
   const mcpClient = { futureClient: 1, policy: { readOnlyHint: true }, capabilities: { futureCapability: {} } };

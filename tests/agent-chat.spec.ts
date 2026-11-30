@@ -206,6 +206,89 @@ test('agent mode falls back to browser-run Gateway when the configured agent bac
   expect(decisions).toBe(0);
 });
 
+test('browser agents send Hosted MCP without browser discovery and keep Client MCP in the same turn', async ({ page }) => {
+  const publicUrl = `${app}/agent-public-mcp`;
+  const manualUrl = `${app}/agent-manual-mcp`;
+  const clientUrl = `${app}/agent-client-mcp`;
+  const publicMcp = { server_label: 'Public MCP', server_url: publicUrl, server_description: 'Look up inventory',
+    allowed_tools: { tool_names: ['lookup'], read_only: true }, require_approval: { never: { read_only: true } },
+    allowed_callers: ['direct'], defer_loading: true };
+  const agent = { name: 'Mixed MCP Agent', description: 'Finds inventory.', instructions: 'Answer briefly.', model: { id: model }, tools: [
+    { type: 'mcp', execution: 'server', namespace: true, ...publicMcp },
+    { type: 'mcp', execution: 'server', server_label: 'Manual MCP', server_url: manualUrl, headers: { Authorization: 'agent-placeholder' } },
+    { type: 'mcp', execution: 'client', server_label: 'Client MCP', server_url: clientUrl },
+  ] };
+  await page.addInitScript(({ agent }) => {
+    const scope = JSON.stringify([new URL('/gateway/api/chat', location.href).href, 'byok']);
+    localStorage.setItem(`streaik.agents.v1:${scope}`, JSON.stringify({ version: 1, assignments: {}, overrides: [],
+      local: [{ id: 'mixed', definition: agent }] }));
+  }, { agent });
+  const browserMethods: string[] = [];
+  await page.route(clientUrl, route => {
+    const { id, method } = route.request().postDataJSON();
+    browserMethods.push(method);
+    const result = method === 'server/discover' ? { supportedVersions: ['2026-07-28'], capabilities: { tools: {} } }
+      : { resultType: 'complete', ttlMs: 0, cacheScope: 'private', tools: [{ name: 'client_lookup', inputSchema: { type: 'object' } }] };
+    return route.fulfill({ json: { jsonrpc: '2.0', id, result } });
+  });
+  const hostedBrowserRequests: string[] = [];
+  for (const endpoint of [publicUrl, manualUrl]) await page.route(endpoint, route => {
+    hostedBrowserRequests.push(endpoint);
+    return route.abort();
+  });
+  await page.route('**/test-agents/v1/models', route => route.fulfill({ json: { data: [] } }));
+  let sent = 0;
+  await page.route('**/gateway/api/chat', route => {
+    const body = route.request().postDataJSON();
+    if (!JSON.stringify(body.messages).includes('Check inventory')) return route.fulfill(stream('Welcome'));
+    sent++;
+    expect(body.agent).toBeUndefined();
+    expect(body.agentMcpCredentials).toBeUndefined();
+    expect(body.tools.filter((tool: { name: string }) => tool.name === 'mcp')).toEqual([
+      { name: 'mcp', inputSchema: { type: 'object', mcp: publicMcp } },
+      { name: 'mcp', inputSchema: { type: 'object', mcp: {
+        server_label: 'Manual MCP', server_url: manualUrl, headers: { authorization: 'Bearer manual-fixture' },
+      } } },
+    ]);
+    expect(body.tools.some((tool: { name: string }) => tool.name.endsWith('_client_lookup'))).toBe(true);
+    expect(JSON.stringify(body.messages)).not.toContain('manual-fixture');
+    return route.fulfill(stream('Mixed MCP reply'));
+  });
+
+  await start(page);
+  await agentPicker(page).click();
+  await page.getByRole('option', { name: agent.name, exact: true }).click();
+  await send(page, 'Missing credentials');
+  await expect(page.getByText(/Credentials for MCP server “Manual MCP” are unavailable/)).toBeVisible();
+  expect(sent).toBe(0);
+
+  await page.getByRole('button', { name: 'Add to message', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Model Context', exact: true }).click();
+  const context = page.getByRole('dialog', { name: 'Model Context', exact: true });
+  await context.getByRole('tab', { name: 'Installed', exact: true }).click();
+  async function install(name: string, url: string, authorization?: string) {
+    await context.getByRole('button', { name: 'Add by URL' }).click();
+    const editor = page.getByRole('dialog', { name: 'Add MCP server' });
+    await editor.getByLabel('Name', { exact: true }).fill(name);
+    await editor.getByLabel('URL', { exact: true }).fill(url);
+    if (authorization) {
+      await editor.getByRole('button', { name: 'Add header' }).click();
+      await editor.getByLabel('Header name').fill('Authorization');
+      await editor.getByLabel('Header value').fill(authorization);
+    }
+    await editor.getByRole('button', { name: 'Save', exact: true }).click();
+  }
+  await install('Client MCP', clientUrl);
+  await install('Manual MCP', manualUrl, 'Bearer manual-fixture');
+  await context.getByRole('switch', { name: 'Manual MCP', exact: true }).check();
+  await context.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect.poll(() => browserMethods).toEqual(['server/discover', 'tools/list']);
+  await send(page, 'Check inventory');
+  await expect(page.getByText('Mixed MCP reply', { exact: true })).toBeVisible();
+  expect(sent).toBe(1);
+  expect(hostedBrowserRequests).toEqual([]);
+});
+
 test('browser Gateway agents route dual-use IDs once per turn and keep the winning model settings', async ({ page }) => {
   const alternate = 'openai/gpt-5-mini';
   const agent = { name: 'Routing agent', description: 'Selects an answer model.', instructions: 'Answer concisely.', models: [
