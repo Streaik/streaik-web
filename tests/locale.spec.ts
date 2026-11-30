@@ -211,8 +211,11 @@ test('uses Dutch single-word chat settings headings and composer menu labels', a
   const addLabel = /^(Bijlagen toevoegen|Aan bericht toevoegen)$/;
   await page.getByRole('button', { name: addLabel }).click();
   const menu = page.getByRole('menu', { name: addLabel });
-  await expect(menu.getByRole('menuitem', { name: 'Bestanden', exact: true })).toBeVisible();
   await expect(menu.getByRole('menuitem', { name: 'Link', exact: true })).toBeVisible();
+  await menu.getByRole('menuitem', { name: 'Bestanden', exact: true }).click();
+  const files = page.getByRole('menu', { name: 'Bestanden', exact: true });
+  await expect(files.getByRole('menuitem', { name: 'Selecteren', exact: true })).toBeVisible();
+  await expect(files.getByRole('menuitem', { name: 'Zoeken', exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
 
   await page.getByRole('button', { name: 'Chatinstellingen', exact: true }).click();

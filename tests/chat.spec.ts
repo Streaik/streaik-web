@@ -1589,14 +1589,23 @@ test('composer attaches picked files, dropped files and links, with opt-in local
   const composer = page.getByRole('form', { name: 'Message composer' });
   const plus = composer.getByRole('button', { name: 'Add to message' });
   const menu = page.getByRole('menu', { name: 'Add to message' });
+  const filesItem = menu.getByRole('menuitem', { name: 'Files', exact: true });
+  const select = page.getByRole('menu', { name: 'Files', exact: true }).getByRole('menuitem', { name: 'Select', exact: true });
   await plus.press('ArrowDown');
-  await expect(menu.getByRole('menuitem', { name: 'Files', exact: true })).toBeFocused();
+  await expect(filesItem).toBeFocused();
+  await expect(menu.getByRole('menuitem')).toHaveCount(3);
   expect((await menu.boundingBox())!.y).toBeLessThan((await plus.boundingBox())!.y);
   await page.keyboard.press('Escape');
   await expect(plus).toBeFocused();
 
-  await plus.click();
-  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), menu.getByRole('menuitem', { name: 'Files', exact: true }).click()]);
+  await plus.press('ArrowDown');
+  await filesItem.press('ArrowRight');
+  await expect(select).toBeFocused();
+  await select.press('ArrowLeft');
+  await expect(filesItem).toBeFocused();
+  await filesItem.press('Enter');
+  await expect(select).toBeFocused();
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), select.press('Enter')]);
   await chooser.setFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('raw notes') });
   await plus.click();
   await menu.getByRole('menuitem', { name: 'Link', exact: true }).click();
@@ -3682,11 +3691,13 @@ test('Images uses explicit routes and persists compatible records only for the c
   await expect(top.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
   await expect(top.getByRole('button', { name: 'Files', exact: true })).toHaveCount(0);
   await top.getByRole('button', { name: 'Add attachments' }).click();
+  const attachments = page.getByRole('menu', { name: 'Add attachments', exact: true });
+  await attachments.getByRole('menuitem', { name: 'Files', exact: true }).click();
   const picking = page.waitForEvent('filechooser');
-  await top.getByRole('menuitem', { name: 'Files', exact: true }).click();
+  await page.getByRole('menu', { name: 'Files', exact: true }).getByRole('menuitem', { name: 'Select', exact: true }).click();
   await (await picking).setFiles({ name: 'seed.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
   await top.getByRole('button', { name: 'Add attachments' }).click();
-  await top.getByRole('menuitem', { name: 'Link', exact: true }).click();
+  await attachments.getByRole('menuitem', { name: 'Link', exact: true }).click();
   const addLink = page.getByRole('dialog', { name: 'Link', exact: true });
   await addLink.getByLabel('URL', { exact: true }).fill('https://example.org/reference.png');
   await addLink.getByRole('button', { name: 'Add', exact: true }).click();
@@ -3956,7 +3967,7 @@ test('Images merges the v1 General form and OpenRouter tab as a flat body for ge
   await general.getByLabel('Input fidelity').selectOption('high');
   await save.click();
   await composer.getByRole('button', { name: 'Add attachments' }).click();
-  await composer.getByRole('menuitem', { name: 'Link', exact: true }).click();
+  await page.getByRole('menu', { name: 'Add attachments', exact: true }).getByRole('menuitem', { name: 'Link', exact: true }).click();
   const link = page.getByRole('dialog', { name: 'Link', exact: true });
   const reference = 'https://example.org/reference.png';
   await link.getByLabel('URL', { exact: true }).fill(reference);
@@ -4100,7 +4111,7 @@ test('Images routes checked models through the shared agent and generates with t
   await openRoute(page);
   await page.getByRole('menuitemradio', { name: '/v1/images/edits', exact: true }).click();
   await composer.getByRole('button', { name: 'Add attachments' }).click();
-  await composer.getByRole('menuitem', { name: 'Link', exact: true }).click();
+  await page.getByRole('menu', { name: 'Add attachments', exact: true }).getByRole('menuitem', { name: 'Link', exact: true }).click();
   const link = page.getByRole('dialog', { name: 'Link', exact: true });
   await link.getByLabel('URL', { exact: true }).fill(reference);
   await link.getByRole('button', { name: 'Add', exact: true }).click();
@@ -4749,7 +4760,7 @@ test('long shadcn conversations scroll without moving the composer or the page',
   await expect(composer).toBeInViewport({ ratio: 1 });
   await expectNoPageScroll();
   await composer.getByRole('button', { name: /^(Add attachments|Add to message)$/ }).click();
-  await expect(composer.getByRole('menuitem', { name: 'Files', exact: true })).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole('menu', { name: /^(Add attachments|Add to message)$/ }).getByRole('menuitem', { name: 'Files', exact: true })).toBeInViewport({ ratio: 1 });
   await page.keyboard.press('Escape');
   await expectNoPageScroll();
 });
@@ -5746,7 +5757,7 @@ test('sidebar catalog pins are opt-in, independent of navigation, and saved acro
   const pinModels = menu.getByRole('menuitem', { name: 'Pin Models', exact: true });
   const pinProviders = menu.getByRole('menuitem', { name: 'Pin Providers', exact: true });
   await more.click();
-  await expect(menu.getByRole('menuitem')).toHaveCount(4);
+  await expect(menu.getByRole('menuitem')).toHaveCount(6);
   await expect(pinModels).toHaveCSS('opacity', '0');
   await modelsItem.hover();
   await expect(pinModels).toHaveCSS('opacity', '1');
@@ -5760,6 +5771,9 @@ test('sidebar catalog pins are opt-in, independent of navigation, and saved acro
   await expect(modelsItem).toBeFocused();
   await expect(modelsItem).toHaveAttribute('aria-current', 'page');
   await page.keyboard.press('End');
+  await expect(menu.getByRole('menuitem', { name: 'Pin Files', exact: true })).toBeFocused();
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('ArrowUp');
   await expect(pinProviders).toBeFocused();
   await expect(pinProviders).toHaveCSS('opacity', '1');
   await page.keyboard.press('Enter');

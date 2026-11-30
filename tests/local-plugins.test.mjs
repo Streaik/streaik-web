@@ -45,8 +45,8 @@ test('local plugins are opt-in and history-scoped on Gateway and all three Direc
 });
 
 test('preferences only restore supported sidebar pins', () => {
-  assert.deepEqual(normalizeChatPreferences({ pinnedViews: ['providers', 'chat', 'providers', 'models', 'skills', false] }).pinnedViews,
-    ['models', 'providers']);
+  assert.deepEqual(normalizeChatPreferences({ pinnedViews: ['files', 'providers', 'chat', 'providers', 'models', 'files', 'skills', false] }).pinnedViews,
+    ['models', 'providers', 'files']);
   assert.deepEqual(normalizeChatPreferences({ pinnedViews: 'models' }).pinnedViews, []);
 });
 

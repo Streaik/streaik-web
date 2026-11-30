@@ -5,12 +5,21 @@ import { readFile } from 'node:fs/promises';
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jvWkAAAAASUVORK5CYII=';
 const nav = (page: Page) => page.getByRole('navigation', { name: 'Chat navigation' });
 const card = (page: Page, name: string) => page.getByRole('article', { name, exact: true });
+const morePages = (page: Page) => nav(page).getByRole('button', { name: 'More pages', exact: true });
+const pagesMenu = (page: Page) => page.getByRole('menu', { name: 'More pages', exact: true });
+
+async function openFiles(page: Page) {
+  await morePages(page).click();
+  await pagesMenu(page).getByRole('menuitem', { name: 'Files', exact: true }).click();
+}
 
 async function browse(page: Page, composer: string, button = 'Add attachments') {
   const form = page.getByRole('form', { name: composer, exact: true });
   const trigger = form.getByRole('button', { name: button, exact: true });
   await trigger.click();
-  await page.getByRole('menuitem', { name: 'Browse Files', exact: true }).click();
+  const menu = page.getByRole('menu', { name: button, exact: true });
+  await menu.getByRole('menuitem', { name: 'Files', exact: true }).click();
+  await page.getByRole('menu', { name: 'Files', exact: true }).getByRole('menuitem', { name: 'Search', exact: true }).click();
   const picker = page.getByRole('dialog', { name: 'Browse Files' });
   await expect(picker.getByRole('searchbox')).toBeFocused();
   return { form, picker, trigger };
@@ -19,7 +28,7 @@ async function browse(page: Page, composer: string, button = 'Add attachments') 
 test('Files accepts uploads and drops, downloads original bytes, and reuses files across composers', async ({ page }) => {
   await page.goto('/');
   const rail = nav(page);
-  await rail.getByRole('button', { name: 'Files', exact: true }).click();
+  await openFiles(page);
   await expect(page).toHaveURL(/\/files$/);
   await expect(page.getByRole('heading', { name: 'Files', exact: true })).toBeVisible();
   const adding = page.waitForEvent('filechooser');
@@ -28,7 +37,9 @@ test('Files accepts uploads and drops, downloads original bytes, and reuses file
     { name: 'uploaded.txt', mimeType: 'text/plain', buffer: Buffer.from('Text for speech') },
     { name: 'seed.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') },
   ]);
-  await expect(card(page, 'uploaded.txt')).toBeVisible();
+  await expect(card(page, 'uploaded.txt').getByText('Uploaded file', { exact: true })).toBeVisible();
+  await expect(page.getByRole('searchbox', { name: 'Search files', exact: true })).toBeVisible();
+  await expect(page.getByText('Add files or drop them here. Files stay in this browser.', { exact: true })).toHaveCount(0);
   const dataTransfer = await page.evaluateHandle(() => {
     const transfer = new DataTransfer();
     transfer.items.add(new File(['test audio'], 'dropped.wav', { type: 'audio/wav' }));
@@ -108,8 +119,12 @@ test('Files shows scoped chat attachments and MCP resources and follows chat del
       { id: 'foreign', name: 'foreign.txt', mediaType: 'text/plain', blob: new Blob(['foreign']), source: 'upload', addedAt: 1 }]]);
   });
   await page.reload();
-  await expect(card(page, 'input.txt')).toContainText('Chat input · Files chat');
-  await expect(card(page, 'output.txt')).toContainText('Chat output · Files chat');
+  for (const [name, source] of [['input.txt', 'Input'], ['output.txt', 'Output']] as const) {
+    const badges = card(page, name).locator('header .catalog-badges > span');
+    await expect(badges).toHaveText([source, 'Files chat']);
+    await expect(badges.first().locator('svg[aria-hidden="true"]')).toBeVisible();
+    await expect(card(page, name).getByText('text/plain', { exact: true })).toBeVisible();
+  }
   await expect(card(page, 'result.md')).toBeVisible();
   await expect(card(page, 'private.txt')).toHaveCount(0);
   await expect(card(page, 'foreign.txt')).toHaveCount(0);
@@ -123,7 +138,7 @@ test('Files shows scoped chat attachments and MCP resources and follows chat del
   await picker.getByRole('button', { name: 'Add', exact: true }).click();
   await expect(form.getByRole('button', { name: 'Remove result.md' })).toBeVisible();
 
-  await nav(page).getByRole('button', { name: 'Files', exact: true }).click();
+  await openFiles(page);
   await nav(page).getByRole('button', { name: 'Toggle navigation' }).click();
   const history = page.getByRole('complementary', { name: 'Chat history' });
   await history.getByRole('button', { name: 'Files chat', exact: true }).hover();
@@ -133,6 +148,54 @@ test('Files shows scoped chat attachments and MCP resources and follows chat del
   await expect(page.getByText('No files yet.', { exact: true })).toBeVisible();
   await page.reload();
   await expect(page.getByText('No files yet.', { exact: true })).toBeVisible();
+});
+
+test('Files is unpinned by default and can be pinned and unpinned from More pages', async ({ page }) => {
+  await page.goto('/');
+  const shortcut = nav(page).getByRole('button', { name: 'Files', exact: true });
+  const more = morePages(page);
+  const menu = pagesMenu(page);
+  const files = menu.getByRole('menuitem', { name: 'Files', exact: true });
+  await expect(shortcut).toHaveCount(0);
+  await openFiles(page);
+  await expect(page).toHaveURL(/\/files$/);
+  await expect(more).toHaveAttribute('data-current', 'true');
+  await more.click();
+  await expect(files).toHaveAttribute('aria-current', 'page');
+  await files.hover();
+  await menu.getByRole('menuitem', { name: 'Pin Files', exact: true }).click();
+  await expect(shortcut).toHaveAttribute('aria-current', 'page');
+  await expect(more).not.toHaveAttribute('data-current');
+  await page.reload();
+  await expect(shortcut).toHaveAttribute('aria-current', 'page');
+  await nav(page).getByRole('button', { name: 'New chat', exact: true }).click();
+  await shortcut.click();
+  await expect(page).toHaveURL(/\/files$/);
+  await more.click();
+  await files.hover();
+  await menu.getByRole('menuitem', { name: 'Unpin Files', exact: true }).click();
+  await expect(shortcut).toHaveCount(0);
+  await page.reload();
+  await expect(shortcut).toHaveCount(0);
+  await expect(more).toHaveAttribute('data-current', 'true');
+});
+
+test.describe('touch composer', () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 640 } });
+
+  test('Files submenu fits the screen and opens Search by touch', async ({ page }) => {
+    await page.goto('/');
+    const add = page.getByRole('button', { name: /^(Add attachments|Add to message)$/ });
+    await add.tap();
+    await page.getByRole('menuitem', { name: 'Files', exact: true }).tap();
+    const files = page.getByRole('menu', { name: 'Files', exact: true });
+    await expect(files).toBeInViewport({ ratio: 1 });
+    await files.getByRole('menuitem', { name: 'Search', exact: true }).tap();
+    const picker = page.getByRole('dialog', { name: 'Browse Files' });
+    await expect(picker.getByRole('searchbox')).toBeFocused();
+    await picker.getByRole('button', { name: 'Cancel', exact: true }).tap();
+    await expect(add).toBeFocused();
+  });
 });
 
 test('Files is localized without changing the URL', async ({ page }) => {
