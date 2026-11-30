@@ -18,7 +18,7 @@ const mediaTypes: Readonly<Record<string, string>> = {
   png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp',
 };
 
-function inferMediaType(name: string) {
+export function inferMediaType(name: string) {
   const extension = name.match(/\.([a-z0-9]+)$/i)?.[1].toLowerCase();
   return extension && Object.hasOwn(mediaTypes, extension) ? mediaTypes[extension] : undefined;
 }

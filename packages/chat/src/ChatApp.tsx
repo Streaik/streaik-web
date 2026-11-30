@@ -72,6 +72,8 @@ import type { TurnSkillArchives } from './skillTools';
 import type { LocalSkill } from './skillBundles';
 import { defaultSkillVersion } from './skillBundles';
 import { SkillsView } from './SkillsView';
+import { FileLibraryProvider } from './FileLibraryProvider';
+import { FilesView } from './FilesView';
 import { useLocalSkills } from './useLocalSkills';
 import type { LocalSkills } from './useLocalSkills';
 import { useRemoteSkills } from './useRemoteSkills';
@@ -467,7 +469,7 @@ function HistoryChat({ appName, gateway, connection, scope, models, route, onRou
   if (loading) return <p className="chat-start" role="status">{t('Loading chat history…')}</p>;
   const locationIssue = target.kind === 'conversation' && !requested ? 'This conversation is not available in this browser or profile.'
     : target.kind === 'unavailable' || target.kind === 'page' && view === 'chat' ? 'This page is not available.' : undefined;
-  return <ChatSession key={active.id} appName={appName} gateway={gateway} connection={connection} conversation={active} history={history}
+  return <FileLibraryProvider key={scope} scope={scope} history={history}><ChatSession key={active.id} appName={appName} gateway={gateway} connection={connection} conversation={active} history={history}
     searchHistory={searchHistory} searchConversationText={scope ? searchConversationText : undefined} storageIssue={storageIssue} locationIssue={locationIssue}
     launch={launch} resolvingLaunch={resolvingLaunch}
     nav={nav} view={view} onView={(next) => {
@@ -481,7 +483,7 @@ function HistoryChat({ appName, gateway, connection, scope, models, route, onRou
     }} onPin={togglePin} onDelete={remove}
     models={models} route={route} onRoute={onRoute} decisions={decisions} images={images} videos={videos} transcriptions={transcriptions} speech={speech} scope={scope} onSettings={onSettings}
     preferences={preferences} onPreferences={onPreferences}
-    localSkills={localSkills} remoteSkills={remoteSkills} mcpServers={mcpServers} readHistory={scope ? () => latestHistory.current : undefined} />;
+    localSkills={localSkills} remoteSkills={remoteSkills} mcpServers={mcpServers} readHistory={scope ? () => latestHistory.current : undefined} /></FileLibraryProvider>;
 }
 
 type HostedTurn = { endpoint: GatewayChatEndpoint; selection: HostedAgentSelection };
@@ -1531,7 +1533,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
           pinnedViews: preferences.pinnedViews.includes(key) ? preferences.pinnedViews.filter(view => view !== key) : [...preferences.pinnedViews, key] })}
         toggle={toggleNav} onNew={onNew} onOpen={onSwitch}
         onPin={onPin} onDelete={onDelete} onSettings={onSettings} routes={routeMenu} />
-      <header className="chat-toolbar" hidden={view !== 'chat' && view !== 'agents' && view !== 'skills' && view !== 'mcp' && !mediaView && !connection.signIn}>
+      <header className="chat-toolbar" hidden={view !== 'chat' && view !== 'agents' && view !== 'skills' && view !== 'mcp' && view !== 'files' && !mediaView && !connection.signIn}>
         {view === 'chat' && !locationIssue && <div className="chat-picker-bar">
           {agentModeEnabled && <ChatModeButtons agentMode={agentMode} disabled={routesLocked} onChange={setAgentMode} />}
           {agentMode ? <AgentChatPicker options={agentChat.options} selected={agentChat.option?.key} loading={agentChat.checking}
@@ -1547,7 +1549,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
         </div>}
         {mediaView && <div className="chat-image-toolbar" ref={setMediaToolbar} />}
         {connection.signIn && <div className="chat-account">{connection.signIn}</div>}
-        {(view === 'agents' || view === 'skills' || view === 'mcp') && <div ref={setCatalogToolbar} />}
+        {(view === 'agents' || view === 'skills' || view === 'mcp' || view === 'files') && <div ref={setCatalogToolbar} />}
       </header>
       {locationIssue && <main className="catalog-main"><div className="catalog-content">
         <p role="status">{t(locationIssue)}</p>
@@ -1585,6 +1587,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
              {progress || (restoringSkills ? t('Loading provider skills…') : t('Connecting to MCP servers…'))}</>}</div>
           <ComposerUsage context={contextUsage} cost={totalCost} />
           <ChatComposer busy={busy || (status === 'ready' && toolParts.length > 0)} canSend={canSend} onStop={stopTurn} linkedDraft={linkedDraft}
+            browseFilesEnabled={view === 'chat' && !locationIssue}
             voice={voiceProtocol ? { phase: voicePhase, start: () => { void startVoice(); }, stop: stopTurn,
               manualTurn: () => voiceRun.current?.session?.manualTurn() } : modelId && (voiceTranscriber || chatVoiceRun.current)
               ? { emptyOnly: true, phase: voicePhase, preview: voicePreview, start: startChatVoice, stop: stopTurn } : undefined}
@@ -1631,7 +1634,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
       </Suspense> : view === 'transcriptions' ? <Suspense fallback={<main className="catalog-main"><p role="status">{t('Loading transcriptions…')}</p></main>}>
         <TranscriptionsView gateway={gateway} scope={scope} route={transcriptions.selected} toolbar={mediaToolbar} catalog={mediaModels?.catalog}
           menuContainer={menuContainer} loading={hasGateway && connection.ready && !mediaModels} status={mediaStatus} splitting={preferences.transcriptionSplit} launch={launch} />
-      </Suspense> : view !== 'chat' && <main className="catalog-main">
+      </Suspense> : view === 'files' ? <FilesView toolbar={catalogToolbar} historyIssue={storageIssue} /> : view !== 'chat' && <main className="catalog-main">
         {view === 'mcp' ? <McpServersView store={mcpServers} options={connection.mcp} locked={routesLocked} onEdit={setMcpEditor} toolbar={catalogToolbar} />
           : view === 'models' ? <ModelsView models={result?.error ? undefined : result?.catalog}
           status={!connection.ready ? connection.emptyMessage : !result ? t('Loading models…') : result.error}

@@ -22,7 +22,7 @@ The chat client supports:
 - **Server-side tools** with native web search, code execution and MCP
 - **Skills** with reusable instructions and supporting files
 - **Search** with client-side full-text, vector and hybrid search
-- **Files** with attachments, document extraction and rich previews
+- **Files** with a browser-local library of uploads and conversation files, reusable from composers
 - **Conversation history** with local persistence and full-text search
 - **Speech** with streaming synthesis, downloadable audio and Read aloud
 - **Transcriptions** with realtime transcription, dictation and file processing

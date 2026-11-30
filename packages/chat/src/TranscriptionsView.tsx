@@ -7,6 +7,9 @@ import { createPortal } from 'react-dom';
 import { assignedAgent } from './agentCatalog';
 import { useAgents } from './AgentsProvider';
 import { ChatIcon } from './ChatIcon';
+import { useFileLibrary } from './FileLibraryProvider';
+import { FilePicker } from './FilePicker';
+import { isRemoteFile } from './fileLibrary';
 import { ModelPicker } from './ModelPicker';
 import { defaultAgentModelIds, resolveModelSelection } from './modelSelection';
 import { browserNumberFormat, useAppTranslation } from './i18n';
@@ -33,6 +36,7 @@ const errorMessage = (error: unknown, fallback: string) => error instanceof Gate
 const wholeSeconds = browserNumberFormat({ maximumFractionDigits: 0 });
 const segmentSeconds = browserNumberFormat({ minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const transcriptSearchDocument = ({ name, transcript }: SavedTranscript) => ({ title: name, text: transcript.text });
+const audioExtensions = transcriptionFileAccept.split(',').filter(type => type.startsWith('.'));
 
 function TranscriptCard({ item, menuContainer, remove, onError }: {
   item: SavedTranscript; menuContainer: HTMLDivElement | null; remove: () => void; onError: () => void;
@@ -111,6 +115,10 @@ export default function TranscriptionsView({ gateway, scope, route, toolbar, men
   const [error, setError] = useState('');
   const [libraryError, setLibraryError] = useState('');
   const picker = useRef<HTMLInputElement>(null);
+  const browseFiles = !!useFileLibrary()?.scope && !!menuContainer;
+  const addButton = useRef<HTMLButtonElement>(null);
+  const openFiles = useRef(false);
+  const [filePicker, setFilePicker] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const dictateWarning = useRef<HTMLDialogElement>(null);
   const skipWarning = useRef<HTMLInputElement>(null);
@@ -159,7 +167,7 @@ export default function TranscriptionsView({ gateway, scope, route, toolbar, men
     if (!hasSettings) setShowSettings(false);
   }, [hasSettings]);
 
-  function add(files: FileList) {
+  function add(files: FileList | readonly File[]) {
     if (operation.current) return;
     setError('');
     let rejected = false;
@@ -346,8 +354,22 @@ export default function TranscriptionsView({ gateway, scope, route, toolbar, men
               onClick={() => setQueue(items => items.filter(item => item.id !== id))}><ChatIcon name="close" /></button></li>)}
         </ul>}
         <div className="chat-composer-actions">
-          <Button className="chat-composer-icon" type="button" variant="subtle" aria-label={t('Add attachments')} title={t('Add attachments')}
-            onClick={() => picker.current?.click()} disabled={busy}><ChatIcon name="add" /></Button>
+          {browseFiles ? <Menu.Root modal={false}>
+            <Menu.Trigger asChild><Button ref={addButton} className="chat-composer-icon" type="button" variant="subtle"
+              aria-label={t('Add attachments')} title={t('Add attachments')} disabled={busy}><ChatIcon name="add" /></Button></Menu.Trigger>
+            <Menu.Portal container={menuContainer}><Menu.Content className="chat-menu" side="top" align="start" sideOffset={6}
+              onCloseAutoFocus={event => {
+                if (!openFiles.current) return;
+                event.preventDefault();
+                openFiles.current = false;
+                addButton.current?.focus();
+                setFilePicker(true);
+              }}>
+              <Menu.Item className="chat-menu-item" onSelect={() => picker.current?.click()}><ChatIcon name="attachment" />{t('Files')}</Menu.Item>
+              <Menu.Item className="chat-menu-item" aria-haspopup="dialog" onSelect={() => { openFiles.current = true; }}><ChatIcon name="docs" />{t('Browse Files')}</Menu.Item>
+            </Menu.Content></Menu.Portal>
+          </Menu.Root> : <Button className="chat-composer-icon" type="button" variant="subtle" aria-label={t('Add attachments')} title={t('Add attachments')}
+            onClick={() => picker.current?.click()} disabled={busy}><ChatIcon name="add" /></Button>}
           <Button className="chat-composer-icon" type="button" variant="subtle" aria-label={t('Transcription settings')} title={t('Transcription settings')}
             aria-haspopup="dialog" onClick={() => setShowSettings(true)} disabled={busy || !hasSettings}><ChatIcon name="settings" /></Button>
           <div className="transcription-submit">
@@ -395,6 +417,9 @@ export default function TranscriptionsView({ gateway, scope, route, toolbar, men
         </section>
       </section>
     </div>
+    {browseFiles && filePicker && <FilePicker accepts={file => !isRemoteFile(file) && (file.mediaType.startsWith('audio/')
+      || audioExtensions.some(ext => file.name.toLowerCase().endsWith(ext)))}
+      onPick={files => add(files.filter(file => file instanceof File))} close={() => setFilePicker(false)} />}
     {showSettings && hasSettings && <TranscriptionSettingsDialog key={scope} initial={settings} route={route} fileModel={fileModel?.id} liveModel={liveModel?.id}
       onSave={change} onClose={() => setShowSettings(false)} />}
     <dialog className="chat-settings chat-link-dialog" ref={dictateWarning} aria-labelledby={`${id}-dictate-warning`}>

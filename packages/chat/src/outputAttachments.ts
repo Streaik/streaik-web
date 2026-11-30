@@ -34,11 +34,11 @@ function urlFile(id: string, value: unknown, type: unknown, name?: unknown, refe
   let mediaType = mime(type) ?? 'application/octet-stream';
   if (!reference && /^data:/i.test(value)) {
     const comma = value.indexOf(',');
-    if (comma < 5 || comma > 256 || comma === value.length - 1) return;
+    if (comma < 5 || comma > 256) return;
     const header = value.slice(5, comma);
     const dataType = mime(header) ?? 'text/plain';
     const encoded = /;base64$/i.test(header);
-    if (encoded && !base64(value.slice(comma + 1))) return;
+    if (encoded && comma < value.length - 1 && !base64(value.slice(comma + 1))) return;
     if (mediaType === 'application/octet-stream') mediaType = dataType;
     return { id, url: value, name: filename(name), mediaType, preview: mediaType === dataType ? previewKind(mediaType) : undefined };
   }
@@ -57,7 +57,7 @@ function withResource(file: FileCandidate | undefined, uri: string, rank: number
   return file ? [{ ...file, resource: { uri, rank } }] : [];
 }
 
-function toolFiles(id: string, value: unknown): FileCandidate[] {
+function toolFiles(id: string, value: unknown, includeTextResources: boolean): FileCandidate[] {
   const result = toolResult(value);
   if (!result || result.isError === true || result.is_error === true) return [];
   const read = !Array.isArray(result.content);
@@ -75,9 +75,11 @@ function toolFiles(id: string, value: unknown): FileCandidate[] {
     const resource = resourceBlock(block, read);
     if (resource && typeof resource.uri === 'string') {
       const name = resourceName(resource, block, structured);
-      if (typeof resource.blob === 'string') return withResource(embeddedFile(key, resource.blob, resource.mimeType, name, true), resource.uri, 2);
+      const blob = embeddedFile(key, resource.blob, resource.mimeType, name, true);
+      if (blob) return withResource(blob, resource.uri, 2);
       if (typeof resource.text !== 'string') return withResource(urlFile(key, resource.uri, resource.mimeType, name, true), resource.uri, 0);
-      return [];
+      return includeTextResources ? withResource(
+        embeddedFile(key, utf8Base64(resource.text), mime(resource.mimeType) ?? 'text/plain', name, true), resource.uri, 1) : [];
     }
     if (block.type === 'resource_link' && typeof block.uri === 'string') {
       return withResource(urlFile(key, block.uri, block.mimeType, block.name, true), block.uri, 0);
@@ -89,8 +91,10 @@ function toolFiles(id: string, value: unknown): FileCandidate[] {
 
 // Messages are immutable SDK snapshots. Don't revalidate large files in older replies on every streamed text delta.
 const filesByMessage = new WeakMap<ChatMessage, FileCandidate[]>();
-function messageFiles(message: ChatMessage) {
-  const cached = filesByMessage.get(message);
+const libraryFilesByMessage = new WeakMap<ChatMessage, FileCandidate[]>();
+function messageFiles(message: ChatMessage, includeTextResources: boolean) {
+  const cache = includeTextResources ? libraryFilesByMessage : filesByMessage;
+  const cached = cache.get(message);
   if (cached) return cached;
   const files = message.parts.flatMap((part, index) => {
     const id = `${message.id}:${index}`;
@@ -99,22 +103,32 @@ function messageFiles(message: ChatMessage) {
       return file ? [file] : [];
     }
     if ('toolCallId' in part && part.state === 'output-available' && !part.preliminary) {
-      return toolFiles(id, part.output);
+      return toolFiles(id, part.output, includeTextResources);
     }
     return [];
   });
-  filesByMessage.set(message, files);
+  cache.set(message, files);
   return files;
 }
 
+function namedFile({ resource: _resource, ...file }: FileCandidate, index: number): OutputAttachment {
+  const subtype = file.mediaType.split('/')[1];
+  const ext = extensions[file.mediaType] ?? (/^[a-z0-9]{1,8}$/.test(subtype) ? subtype : 'bin');
+  return { ...file, name: file.name ?? `${file.preview ?? 'attachment'}-${index + 1}.${ext}` };
+}
+
+export function inputFileAttachments(message: ChatMessage) {
+  return messageFiles(message, false).map(namedFile);
+}
+
 /** A turn can span several assistant messages if a tool continuation starts a new response ID. */
-export function outputAttachmentsByReply(messages: readonly ChatMessage[]) {
+export function outputAttachmentsByReply(messages: readonly ChatMessage[], includeTextResources = false) {
   const replies = new Map<string, OutputAttachment[]>();
   let files: FileCandidate[] = [];
   const positions = new Map<string, number>();
   messages.forEach((message, index) => {
     if (message.role !== 'assistant') return;
-    for (const file of messageFiles(message)) {
+    for (const file of messageFiles(message, includeTextResources)) {
       const uri = file.resource?.uri;
       const position = uri ? positions.get(uri) : undefined;
       if (position === undefined) {
@@ -127,11 +141,7 @@ export function outputAttachmentsByReply(messages: readonly ChatMessage[]) {
       }
     }
     if (messages[index + 1]?.role === 'assistant' || !files.length) return;
-    replies.set(message.id, files.map(({ resource: _resource, ...file }, index) => {
-      const subtype = file.mediaType.split('/')[1];
-      const ext = extensions[file.mediaType] ?? (/^[a-z0-9]{1,8}$/.test(subtype) ? subtype : 'bin');
-      return { ...file, name: file.name ?? `${file.preview ?? 'attachment'}-${index + 1}.${ext}` };
-    }));
+    replies.set(message.id, files.map(namedFile));
     files = [];
     positions.clear();
   });

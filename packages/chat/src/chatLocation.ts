@@ -14,6 +14,7 @@ export const pagePaths = {
   agents: '/agents',
   skills: '/skills',
   mcp: '/model-context',
+  files: '/files',
 } as const satisfies Record<PageView, string>;
 
 const home = { kind: 'home' } as const;

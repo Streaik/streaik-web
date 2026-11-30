@@ -1,0 +1,98 @@
+import { convertedAttachmentName, fileMediaType, inferMediaType, isTextAttachment } from './chatAttachments.ts';
+import type { Conversation } from './conversations.ts';
+import { newestFirst } from './conversations.ts';
+import { inputFileAttachments, outputAttachmentsByReply } from './outputAttachments.ts';
+import type { OutputAttachment } from './outputAttachments.ts';
+import { filename } from './toolResources.ts';
+
+type FileDetails = { id: string; name: string; mediaType: string };
+export type UploadedFile = FileDetails & { source: 'upload'; blob: Blob; addedAt: number };
+type ChatFile = FileDetails & { source: 'input' | 'output' } & (
+  { url: string; origin?: string; reference?: boolean } | { blob: Blob }
+);
+export type LibraryFile = UploadedFile | (ChatFile & { conversation: Conversation });
+export type PickedFile = File | { name: string; mediaType: string; url: string };
+
+const byMessages = new WeakMap<Conversation['messages'], ChatFile[]>();
+
+function fromAttachment(file: OutputAttachment, source: ChatFile['source']): ChatFile {
+  const { id, name, mediaType, url, origin, reference } = file;
+  return { id, name, mediaType, url, origin, reference, source };
+}
+
+function chatFiles(messages: Conversation['messages']) {
+  const cached = byMessages.get(messages);
+  if (cached) return cached;
+  const outputs = outputAttachmentsByReply(messages, true);
+  const entries = messages.flatMap((message): ChatFile[] => {
+    if (message.role === 'assistant') return (outputs.get(message.id) ?? []).map(file => fromAttachment(file, 'output'));
+    if (message.role !== 'user') return [];
+    const converted = message.parts.flatMap((part, index): ChatFile[] => {
+      if (part.type !== 'text') return [];
+      const original = convertedAttachmentName(part);
+      const name = filename(original);
+      if (!name) return [];
+      const type = inferMediaType(name);
+      const mediaType = type && isTextAttachment(type) ? type : 'text/plain';
+      const suffix = `${JSON.stringify(original)}\n`;
+      const prefix = ['File: ', 'MCP resource: '].map(label => `\n\n${label}${suffix}`).find(value => part.text.startsWith(value));
+      return [{ id: `${message.id}:${index}`, name, mediaType, source: 'input',
+        blob: new Blob([prefix ? part.text.slice(prefix.length) : part.text], { type: mediaType }) }];
+    });
+    return [...inputFileAttachments(message).map(file => fromAttachment(file, 'input')), ...converted];
+  }).reverse();
+  byMessages.set(messages, entries);
+  return entries;
+}
+
+export function conversationFiles(history: readonly Conversation[]): LibraryFile[] {
+  return [...history].sort(newestFirst).flatMap(conversation => chatFiles(conversation.messages).map(file => ({
+    ...file, id: JSON.stringify([conversation.id, file.id]), conversation,
+  })));
+}
+
+export function isRemoteFile(file: LibraryFile) {
+  return 'origin' in file && !!file.origin;
+}
+
+export async function pickLibraryFile(file: LibraryFile, signal: AbortSignal): Promise<PickedFile> {
+  if ('url' in file && file.origin && !file.reference) return { name: file.name, mediaType: file.mediaType, url: file.url };
+  // Never fetch a remote URL from the picker, even if it was supplied by an MCP result.
+  const blob = 'blob' in file ? file.blob : /^data:/i.test(file.url) ? await (await fetch(file.url, { signal })).blob() : undefined;
+  if (!blob) throw new Error('No local file content');
+  return new File([blob], file.name, { type: file.mediaType });
+}
+
+async function filesTransaction<T>(mode: IDBTransactionMode, action: (store: IDBObjectStore) => () => T): Promise<T> {
+  const db = await new Promise<IDBDatabase>((resolve, reject) => {
+    const request = indexedDB.open('streaik-files', 1);
+    request.onupgradeneeded = () => { request.result.createObjectStore('uploads'); };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  try {
+    return await new Promise<T>((resolve, reject) => {
+      const tx = db.transaction('uploads', mode);
+      const read = action(tx.objectStore('uploads'));
+      tx.oncomplete = () => resolve(read());
+      tx.onabort = () => reject(tx.error ?? new Error('Files transaction aborted.'));
+    });
+  } finally { db.close(); }
+}
+
+export function listUploadedFiles(scope: string) {
+  return filesTransaction('readonly', store => {
+    const request = store.getAll(IDBKeyRange.bound([scope], [scope, []], false, true));
+    return () => (request.result as UploadedFile[]).sort((a, b) => b.addedAt - a.addedAt);
+  });
+}
+
+export function saveUploadedFiles(scope: string, files: readonly File[]) {
+  const addedAt = Date.now();
+  const rows = files.map((file): UploadedFile => ({ id: crypto.randomUUID(), name: filename(file.name) ?? 'file',
+    mediaType: fileMediaType(file), blob: file, source: 'upload', addedAt }));
+  return filesTransaction('readwrite', store => {
+    for (const row of rows) store.add(row, [scope, row.id]);
+    return () => rows;
+  });
+}
