@@ -38,6 +38,18 @@ test('portable agent JSON keeps unedited wire fields through draft editing and s
   assert.equal(Object.hasOwn(local.definition, 'source'), false);
 });
 
+test('agent routes round-trip as relative transport paths and Default removes the property', () => {
+  const draft = createAgentDraft(fixture);
+  assert.equal(draft.route, undefined);
+  for (const route of ['/v1/responses', '/v1/messages', '/v1/chat/completions']) {
+    const saved = saveAgentDraft({ ...draft, route }, fixture);
+    assert.equal(saved.transport, route.slice(1));
+    assert.equal(createAgentDraft(saved).route, route);
+    assert.deepEqual(saveAgentDraft({ ...createAgentDraft(saved), route: undefined }, saved), fixture);
+  }
+  assert.equal(createAgentDraft({ ...fixture, transport: 'responses' }).route, '/v1/responses');
+});
+
 test('invalid drafts and incompatible storage versions are rejected', () => {
   const draft = createAgentDraft(fixture);
   assert.throws(() => saveAgentDraft({ ...draft, models: [{}] }, fixture), /model ID/);

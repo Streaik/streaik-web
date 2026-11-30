@@ -1,3 +1,4 @@
+import { nativeChatEndpoints } from '@streaik/gateway';
 import type { CatalogModel } from '@streaik/gateway';
 
 export type JsonValue = null | boolean | number | string | readonly JsonValue[] | JsonObject;
@@ -32,6 +33,12 @@ export function isAgentDefinition(value: unknown): value is AgentDefinition {
     && (value.model == null || isModel(value.model))
     && (value.models == null || (Array.isArray(value.models) && value.models.every(isModel)))
     && (value.tags == null || (Array.isArray(value.tags) && value.tags.every((tag) => typeof tag === 'string')));
+}
+
+export function agentTransportEndpoint(transport: unknown) {
+  // The Agents backend uses relative paths and also accepts the legacy Responses alias.
+  if (transport === 'responses') return '/v1/responses';
+  return nativeChatEndpoints.find(endpoint => transport === endpoint || transport === endpoint.slice(1));
 }
 
 export function agentModels(agent?: AgentDefinition): readonly AgentModel[] {

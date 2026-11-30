@@ -1,12 +1,12 @@
 import { Button, Select, Textarea } from '@streaik/themes';
 import type { SelectOption } from '@streaik/themes';
-import { isSpeechCatalogModel } from '@streaik/gateway';
+import { isSpeechCatalogModel, nativeChatEndpoints } from '@streaik/gateway';
 import type { CatalogModel } from '@streaik/gateway';
 import { useId, useRef, useState } from 'react';
 import type { ComponentPropsWithoutRef, ReactNode } from 'react';
 import { agentIconUrl } from './agentDraft';
 import type { AgentDraft, IconDraft } from './agentDraft';
-import { agentCatalogModel, agentModelKey } from './agentDefinition';
+import { agentCatalogModel, agentModelKey, agentTransportEndpoint } from './agentDefinition';
 import type { AgentModel } from './agentDefinition';
 import { useAppTranslation, useSelectSearch } from './i18n';
 
@@ -95,6 +95,7 @@ const iconThemes = [{ value: 'any', label: 'Any theme' }, { value: 'light', labe
 export function AgentDetailsFields({ draft, patch, tags }: { draft: AgentDraft; patch: Patch; tags: readonly string[] }) {
   const { t } = useAppTranslation();
   const search = useSelectSearch();
+  const routeId = useId();
   const [tag, setTag] = useState('');
   const [url, setUrl] = useState('');
   const [theme, setTheme] = useState('');
@@ -128,6 +129,12 @@ export function AgentDetailsFields({ draft, patch, tags }: { draft: AgentDraft; 
 
   return <>
     <Field label={t('Owner')} value={draft.owner} placeholder={t('None')} onChange={(event) => patch({ owner: event.currentTarget.value })} />
+    <div className="agent-field">
+      <label htmlFor={routeId}>{t('Route')}</label>
+      <Select id={routeId} label={t('Route')} value={draft.route ?? 'default'}
+        options={[{ value: 'default', label: t('Default') }, ...nativeChatEndpoints.map(value => ({ value, label: value }))]}
+        onValueChange={value => patch({ route: agentTransportEndpoint(value) })} />
+    </div>
     <Group title={t('Tags')}>
       <div className="agent-field-row">
         <Field label={t('Tag')} value={tag} onChange={(event) => setTag(event.currentTarget.value)} onKeyDown={(event) => {

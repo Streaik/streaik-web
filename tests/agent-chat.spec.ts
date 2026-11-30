@@ -105,7 +105,7 @@ test('agent picker groups by owner, then each tag, then Central or Local', async
   await expect(agentPicker(page)).toHaveText('Shared Agent');
 });
 
-test('agent mode prefers hosted API Chat and offers four hosted routes', async ({ page }) => {
+test('agent mode defaults to Gateway API Chat and still offers four hosted routes', async ({ page }) => {
   await page.route('**/test-agents/v1/models', async route => {
     expect(await route.request().headerValue('x-openai-key')).toBeNull();
     await route.fulfill({ json: { data: [] } });
@@ -122,8 +122,12 @@ test('agent mode prefers hosted API Chat and offers four hosted routes', async (
   await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Run the hosted agent');
   await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
   await pickChatAgent(page);
-  await routeGroup(page, 'Agents');
+  await routeGroup(page, 'Gateway');
   await expect(page.getByRole('menuitemradio', { name: '/api/chat', exact: true })).toHaveAttribute('aria-checked', 'true');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('menuitem', { name: 'Route', exact: true })).toBeHidden();
+  await routeGroup(page, 'Agents');
+  await expect(page.getByRole('menuitemradio', { name: '/api/chat', exact: true })).toHaveAttribute('aria-checked', 'false');
   await expectConversationalRoutes(page);
   await page.getByRole('menuitemradio', { name: '/api/chat', exact: true }).click();
   await send(page, 'Run the hosted agent');
@@ -171,8 +175,6 @@ test('the default OpenAIAgent discovers Luna Decisions on Gateway API Chat', asy
   await start(page, [...configured.map(id => ({ id, type: 'language' })), { id: model, type: 'decision' }]);
   await agentPicker(page).click();
   await page.getByRole('option', { name, exact: true }).click();
-  await routeGroup(page, 'Gateway');
-  await page.getByRole('menuitemradio', { name: '/api/chat', exact: true }).click();
   await routeGroup(page, 'Decisions');
   await page.getByRole('menuitemradio', { name: '/api/decisions', exact: true }).click();
   await send(page, 'bro');
@@ -325,19 +327,19 @@ test('browser Gateway agents route dual-use IDs once per turn and keep the winni
   expect(saved && JSON.parse(saved.value).local[0].definition).toEqual({ ...agent, models: [...agent.models, { id: model, type: 'decision' }] });
 });
 
-test('browser Gateway Responses uses the selected Decisions endpoint and sends the winner', async ({ page }) => {
+test('an agent with a saved Responses route defaults to Gateway Responses and sends the Decisions winner', async ({ page }) => {
   const alternate = 'openai/gpt-5-mini';
   const name = 'Responses routing agent';
   await page.addInitScript(({ name, model, alternate }) => {
     const scope = JSON.stringify([new URL('/gateway/api/chat', location.href).href, 'byok']);
     localStorage.setItem(`streaik.agents.v1:${scope}`, JSON.stringify({ version: 1, assignments: {}, overrides: [], local: [{
-      id: 'responses-router', definition: { name, description: 'Routes Responses turns.', instructions: 'Answer concisely.', models: [
+      id: 'responses-router', definition: { name, description: 'Routes Responses turns.', instructions: 'Answer concisely.', transport: 'v1/responses', models: [
         { id: model, type: 'language', providerMetadata: { service_tier: 'flex' } },
         { id: alternate, type: 'language', providerMetadata: { service_tier: 'priority' } },
       ] },
     }] }));
   }, { name, model, alternate });
-  await page.route('**/test-agents/v1/models', route => route.abort());
+  await page.route('**/test-agents/v1/models', route => route.fulfill({ json: { data: [] } }));
   await page.route('**/gateway/api/chat', route => route.fulfill(stream('Welcome')));
   const sequence: string[] = [];
   for (const endpoint of ['/v1/decisions', '/api/decisions']) {
@@ -378,8 +380,6 @@ test('browser Gateway Responses uses the selected Decisions endpoint and sends t
   await start(page, [{ id: model, type: 'decision' }, { id: alternate, type: 'language' }, { id: model, type: 'language' }]);
   await agentPicker(page).click();
   await page.getByRole('option', { name, exact: true }).click();
-  await routeGroup(page, 'Gateway');
-  await page.getByRole('menuitemradio', { name: '/v1/responses', exact: true }).click();
   for (const [index, [endpoint, prompt]] of [
     ['/v1/decisions', 'First Responses turn'], ['/api/decisions', 'Second Responses turn'], ['Off', 'Third Responses turn'],
   ].entries()) {

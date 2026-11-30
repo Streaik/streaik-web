@@ -1,4 +1,5 @@
-import { agentModels, isAgentDefinition, isModel, isObject } from './agentDefinition.ts';
+import type { NativeChatEndpoint } from '@streaik/gateway';
+import { agentModels, agentTransportEndpoint, isAgentDefinition, isModel, isObject } from './agentDefinition.ts';
 import type { AgentDefinition, AgentModel, JsonObject, JsonValue } from './agentDefinition.ts';
 import { agentMcpServers, withoutLegacyAgentMcpFlags } from './agentTools.ts';
 
@@ -9,7 +10,7 @@ const speechTextFields = ['voice', 'instructions', 'language'] as const;
 type SpeechDraft = Record<typeof speechTextFields[number] | 'speed' | 'mime' | 'rate', string> & { model?: AgentModel };
 export type AgentDraft = {
   name: string; description: string; instructions: string; argumentHint: string; models: readonly AgentModel[];
-  owner: string; tags: readonly string[]; icons: readonly IconDraft[];
+  owner: string; route?: NativeChatEndpoint; tags: readonly string[]; icons: readonly IconDraft[];
   transcription?: AgentModel; speech: SpeechDraft;
   mcpClient?: JsonValue;
   tools?: JsonValue;
@@ -57,6 +58,7 @@ export function createAgentDraft(agent?: AgentDefinition): AgentDraft {
   return {
     name: agent?.name ?? '', description: agent?.description ?? '', instructions: agent?.instructions ?? '',
     argumentHint: text(agent?.argumentHint), models: agentModels(agent), owner: text(agent?.owned_by),
+    route: agentTransportEndpoint(agent?.transport),
     tags: agent?.tags ?? [], icons: readIconDrafts(agent?.icons), transcription: readModel(agent?.transcription),
     mcpClient: agent?.mcpClient, tools: agent?.tools,
     speech: { model: readModel(speech?.model), voice: text(speech?.voice), instructions: text(speech?.instructions),
@@ -138,6 +140,7 @@ export function saveAgentDraft(draft: AgentDraft, agent?: AgentDefinition) {
     }
   }
   if (draft.owner !== initial.owner) assign(definition, 'owned_by', draft.owner.trim() || undefined);
+  assign(definition, 'transport', draft.route?.slice(1));
   if (!sameList(draft.tags, initial.tags)) definition.tags = draft.tags;
   const unchangedIcon = (icon: IconDraft) => icon.original !== undefined && icon.src === text(object(icon.original)?.src) &&
     icon.theme === text(object(icon.original)?.theme);

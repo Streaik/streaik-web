@@ -27,7 +27,6 @@ export function useAgentChat({ active, backend, ready, scope, revision, entries,
   const current = ready && probe?.backend === backend && probe?.stamp === stamp ? probe : undefined;
   const remote = current?.agents;
   const hosted = !!remote;
-  const route = resolveAgentChatRoute(requested, hosted, gateway, direct);
   const remoteOptions = (remote ?? []).map(agent => ({ ...agent, key: `remote:${agent.id}`, hosted: true }));
   const localOptions = entries.map(({ key, definition, id }) => ({ key, name: definition.name, definition, id,
     owned_by: typeof definition.owned_by === 'string' ? definition.owned_by : undefined, tags: definition.tags ?? undefined }));
@@ -45,7 +44,8 @@ export function useAgentChat({ active, backend, ready, scope, revision, entries,
   }, [active, backend, ready, remoteId, stamp]);
   const loaded = detail?.backend === backend && detail?.stamp === stamp && detail?.id === remoteId ? detail : undefined;
   const definition = option && 'definition' in option ? option.definition : loaded?.definition;
+  const route = resolveAgentChatRoute(requested, hosted, gateway, direct, definition?.transport);
   return { route, setRoute, options, option, select, definition, remoteId, hosted,
-    checking: !!backend && ready && !current && (!requested || requested.mode === 'agents'),
+    checking: !!backend && ready && !current && (requested ? requested.mode === 'agents' : !gateway),
     loadingDefinition: !!remoteId && !loaded, hostedUnavailable: !!current && !hosted };
 }

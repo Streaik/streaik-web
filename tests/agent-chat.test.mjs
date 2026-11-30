@@ -14,13 +14,26 @@ const sse = (...events) => new Response(events.map(event => `data: ${JSON.string
 const read = async stream => sseText(await Array.fromAsync(stream));
 const sseText = chunks => chunks.filter(chunk => chunk.type === 'text-delta').map(chunk => chunk.delta).join('');
 
-test('agent routes default to hosted API Chat, then Gateway, then available Direct', () => {
-  assert.deepEqual(resolveAgentChatRoute(undefined, true, true, ['/v1/messages']), { mode: 'agents', endpoint: '/api/chat' });
+test('agent routes default to Gateway, then hosted API Chat, then available Direct', () => {
+  assert.deepEqual(resolveAgentChatRoute(undefined, true, true, ['/v1/messages']), { mode: 'gateway', endpoint: '/api/chat' });
   assert.deepEqual(resolveAgentChatRoute(undefined, false, true, ['/v1/messages']), { mode: 'gateway', endpoint: '/api/chat' });
+  assert.deepEqual(resolveAgentChatRoute(undefined, true, false, ['/v1/messages']), { mode: 'agents', endpoint: '/api/chat' });
   assert.deepEqual(resolveAgentChatRoute(undefined, false, false, ['/v1/messages']), { mode: 'direct', endpoint: '/v1/messages' });
-  const explicit = { mode: 'gateway', endpoint: '/v1/responses' };
-  assert.equal(resolveAgentChatRoute(explicit, true, true, []), explicit);
   assert.equal(resolveAgentChatRoute(undefined, false, false, []), undefined);
+});
+
+test('selected agent transports select a Gateway path unless an available route was chosen manually', () => {
+  for (const endpoint of gatewayChatEndpoints.slice(1)) {
+    for (const transport of [endpoint, endpoint.slice(1)]) {
+      assert.deepEqual(resolveAgentChatRoute(undefined, true, true, [], transport), { mode: 'gateway', endpoint });
+    }
+  }
+  assert.deepEqual(resolveAgentChatRoute(undefined, true, true, [], 'responses'), { mode: 'gateway', endpoint: '/v1/responses' });
+  assert.deepEqual(resolveAgentChatRoute(undefined, true, true, [], '/v2/unknown'), { mode: 'gateway', endpoint: '/api/chat' });
+  for (const requested of [{ mode: 'agents', endpoint: '/api/chat' }, { mode: 'gateway', endpoint: '/api/chat' },
+    { mode: 'direct', endpoint: '/v1/messages' }]) {
+    assert.equal(resolveAgentChatRoute(requested, true, true, ['/v1/messages'], 'v1/chat/completions'), requested);
+  }
 });
 
 test('browser fallback chooses a compatible agent model without replacing explicit configuration', () => {

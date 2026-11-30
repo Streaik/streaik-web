@@ -35,6 +35,38 @@ async function create(page: Page, name: string) {
   return editor;
 }
 
+test('agent Details shows raw routes and saves or clears transport', async ({ page }) => {
+  const name = 'Routed agent';
+  await page.goto('/');
+  await agents(page).click();
+  const editor = await create(page, name);
+  const openRoute = async (dialog: Locator) => {
+    await dialog.getByRole('tab', { name: 'Details', exact: true }).click();
+    return dialog.getByRole('combobox', { name: 'Route', exact: true });
+  };
+  const route = await openRoute(editor);
+  await expect(route).toHaveText('Default');
+  await route.click();
+  await expect(page.getByRole('option')).toHaveText(['Default', '/v1/responses', '/v1/messages', '/v1/chat/completions']);
+  await page.getByRole('option', { name: '/v1/messages', exact: true }).click();
+  await editor.getByRole('button', { name: 'Save', exact: true }).click();
+
+  await page.reload();
+  await card(page, name).getByRole('button', { name: 'Edit', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Agent', exact: true });
+  const reopened = await openRoute(dialog);
+  await expect(reopened).toHaveText('/v1/messages');
+  await reopened.click();
+  await page.getByRole('option', { name: 'Default', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  const definition = await page.evaluate(name => {
+    const key = Object.keys(localStorage).find(key => key.startsWith('streaik.agents.v1:'))!;
+    return JSON.parse(localStorage.getItem(key)!).local.find(({ definition }: { definition: { name: string } }) => definition.name === name).definition;
+  }, name);
+  expect(definition).not.toHaveProperty('transport');
+});
+
 test('agent Skills keeps Local copies and Central links separate and saves only on submit', async ({ page }) => {
   const remote = { id: 'openai/skill_notes', name: 'provider-notes', description: 'A Central skill.', default_version: '1', latest_version: '2' };
   const zip = await exportSkillZip({ metadata: { name: remote.name, description: remote.description }, instructions: 'Use the provider template.', files: [] });
