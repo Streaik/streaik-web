@@ -1935,6 +1935,71 @@ test('chat output attachments share one menu across MCP and API files, preserve 
   await expect(menu.getByRole('menuitem', { name: 'Download attachment-1.pptx' })).toBeVisible();
 });
 
+for (const theme of ['shadcn', 'fluent', 'html']) {
+  test(`the ${theme} CSV tab supports sorting, search, pagination and byte-exact downloads`, async ({ page }) => {
+    await page.addInitScript(value => localStorage.setItem('streaik.theme', value), theme);
+    await mockModels(page);
+    const body = 'ID,City\r\n' + Array.from({ length: 30 }, (_, index) =>
+      `${String(index + 1).padStart(3, '0')},${index === 29 ? 'Zürich' : 'Utrecht'}\r\n`).join('');
+    const bytes = Buffer.from(`\uFEFF${body}`);
+    const blob = bytes.toString('base64');
+    const uri = 'urn:openai:container-file:cntr_demo:cfile_demo';
+    const meta = { uri, mimeType: 'text/csv' };
+    const call = { toolCallId: 'mcp_download', dynamic: true, providerExecuted: true };
+    let requestCount = 0;
+    await page.route('**/gateway/api/chat', route => {
+      if (++requestCount > 1) {
+        expect(route.request().postData()).not.toContain(blob);
+        return route.fulfill(attachmentStream([{ type: 'text-start', id: 'next' },
+          { type: 'text-delta', id: 'next', delta: 'Follow-up received' }, { type: 'text-end', id: 'next' }]));
+      }
+      return route.fulfill(attachmentStream([
+        { type: 'tool-input-available', toolName: 'download_file', input: {}, ...call },
+        { type: 'tool-output-available', ...call, output: {
+          _meta: { 'streaik/gateway': { provider: 'openai' } },
+          structuredContent: { uri, filename: 'report.csv' },
+          content: [
+            ...(theme === 'fluent' ? [] : [{ type: 'resource', resource: { ...meta, text: body } }]),
+            ...(theme === 'html' ? [] : [{ type: 'resource', resource: { ...meta, blob } }]),
+          ],
+        } },
+      ]));
+    });
+    await page.goto('/');
+    await showSettings(page); await addKey(page); await closeSettings(page);
+    await chooseChatModel(page);
+    const composer = page.getByRole('textbox', { name: 'Message', exact: true });
+    await composer.fill('Generate a CSV report'); await composer.press('Enter');
+    const activity = page.getByRole('region', { name: 'Assistant activity' });
+    await expect(activity.getByRole('tab', { name: 'CSV', selected: true })).toBeVisible();
+    await expect(activity.getByRole('tab', { name: 'Text', exact: true })).toHaveCount(0);
+    const table = activity.getByRole('table', { name: 'report.csv' });
+    await expect(table).toHaveClass(new RegExp(`ui-csv-${theme}`));
+    await expect(table.getByRole('cell', { name: '001', exact: true })).toBeVisible();
+    await expect(table.getByRole('cell', { name: '030', exact: true })).toHaveCount(0);
+    await activity.getByRole('button', { name: 'Next CSV page' }).click();
+    await expect(table.getByRole('cell', { name: '030', exact: true })).toBeVisible();
+    await table.getByRole('button', { name: 'ID' }).click();
+    await expect(table.getByRole('columnheader', { name: 'ID' })).toHaveAttribute('aria-sort', 'ascending');
+    await expect(table.getByRole('cell', { name: '001', exact: true })).toBeVisible();
+    await activity.getByRole('searchbox', { name: 'Search CSV' }).fill('zürich');
+    await expect(table.getByRole('row')).toHaveCount(2);
+    await expect(table.getByRole('cell', { name: 'Zürich', exact: true })).toBeVisible();
+    const download = page.waitForEvent('download');
+    await activity.getByRole('button', { name: 'Download CSV' }).click();
+    const file = await download;
+    expect(file.suggestedFilename()).toBe('report.csv');
+    expect(readFileSync(await file.path())).toEqual(theme === 'html' ? Buffer.from(body) : bytes);
+    await page.getByRole('button', { name: 'Attachments', exact: true }).click();
+    const menu = page.getByRole('menu', { name: 'Attachments', exact: true });
+    await expect(menu.getByRole('menuitem')).toHaveCount(1);
+    await expect(menu.getByRole('menuitem', { name: 'Download report.csv', exact: true })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await composer.fill('Continue'); await composer.press('Enter');
+    await expect(page.getByText('Follow-up received', { exact: true })).toBeVisible();
+  });
+}
+
 test('Provider Model Context sends authenticated MCP upstream without browser discovery', async ({ page }) => {
   await mockModels(page);
   let browserCalls = 0;

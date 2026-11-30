@@ -54,3 +54,25 @@ test('only uses usable URLs and final tool results; preserves unsupported files 
     ['My clip.mp4', 'video', false],
   ]);
 });
+
+test('pairs CSV by URI and prefers original bytes across tool results in the same reply', () => {
+  const csv = '\uFEFFname,city\r\nZoë,Utrecht\r\n';
+  const bytes = Buffer.from(csv);
+  const blob = bytes.toString('base64');
+  const uri = 'urn:openai:container-file:cntr_demo:cfile_demo';
+  const metadata = { uri, mimeType: 'text/csv' };
+  const messages = [
+    assistant('first', tool({ structuredContent: { uri, filename: 'folder/quarterly report.csv' },
+      content: [{ type: 'resource', resource: { ...metadata, text: csv.slice(1) } }] })),
+    assistant('reply', tool({ type: 'call', serverLabel: 'streaik', output: JSON.stringify({ content: [
+      { type: 'resource', resource: { ...metadata, blob } },
+      { type: 'resource', resource: { ...metadata, uri: 'test://files/quarterly%20report.csv', text: 'a,b\n1,2' } },
+      { type: 'resource', resource: { ...metadata, uri: 'urn:bare' } },
+    ] }) })),
+  ];
+  const files = outputAttachmentsByReply(messages).get('reply');
+  assert.equal(files.length, 2);
+  assert.deepEqual(files.map(file => file.name), ['quarterly report.csv', 'quarterly report.csv']);
+  assert.deepEqual(Buffer.from(files[0].url.split(',')[1], 'base64'), bytes);
+  assert.equal(Buffer.from(files[1].url.split(',')[1], 'base64').toString('utf8'), 'a,b\n1,2');
+});

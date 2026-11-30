@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { describeToolOutput } from '../packages/chat/src/toolOutputContent.ts';
+import { describeToolOutput, filterToolOutputContent } from '../packages/chat/src/toolOutputContent.ts';
 
 const image = { type: 'image', mimeType: 'image/png', data: 'AQID' };
 const src = 'data:image/png;base64,AQID';
@@ -63,4 +63,35 @@ test('embedded resources and resource reads preserve URI metadata without repeat
   assert.deepEqual(standalone.images, [src]);
   assert.deepEqual(standalone.text, ['A cover']);
   assert.deepEqual(standalone.output, { contents: [metadata, { uri: 'fixture://description' }] });
+});
+
+test('projects CSV text, original bytes and filenames to one viewer entry instead of the Text tab', () => {
+  const meta = { uri: 'urn:file:report', mimeType: 'text/csv' };
+  const text = { type: 'resource', resource: { ...meta, text: '\uFEFFa;b\r\n1;2' } };
+  const blob = { type: 'resource', resource: { ...meta, blob: '77u/YTtiDQoxOzI=' } };
+  const result = describeToolOutput({ type: 'mcp_call', output: JSON.stringify({
+    structuredContent: { uri: meta.uri, filename: 'report.csv' }, content: [text, blob, { type: 'text', text: 'summary' }],
+  }) });
+  assert.equal(result.csv.length, 1);
+  assert.equal(result.csv[0].name, 'report.csv');
+  assert.equal(result.csv[0].text, text.resource.text);
+  assert.equal(result.csv[0].blob, blob.resource.blob);
+  assert.deepEqual(result.text, ['summary']);
+  assert.deepEqual(result.output.content, [meta, meta].map(resource => ({ type: 'resource', resource })));
+  assert.equal(describeToolOutput({ contents: [blob.resource] }).csv.length, 1);
+  assert.equal(describeToolOutput([text]).csv.length, 1);
+});
+
+test('the model-facing projection omits paired bytes without modifying the downloadable transcript', () => {
+  const meta = { uri: 'urn:file:report', mimeType: 'text/csv' };
+  const text = { type: 'resource', resource: { ...meta, text: 'a,b\r\n1,2' } };
+  const paired = { type: 'resource', resource: { ...meta, blob: 'YSxiDQoxLDI=' } };
+  const other = { type: 'resource', resource: { ...paired.resource, uri: 'urn:file:other' } };
+  const output = { content: [text, paired, other], _meta: { keep: true } };
+  const messages = [{ role: 'assistant', id: 'answer', parts: [
+    { type: 'dynamic-tool', toolCallId: 'tool', state: 'output-available', output },
+  ] }];
+  const projected = filterToolOutputContent(messages, { text: true })[0].parts[0].output;
+  assert.deepEqual(projected, { ...output, content: [text, other] });
+  assert.deepEqual(messages[0].parts[0].output.content, [text, paired, other]);
 });
