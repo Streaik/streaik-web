@@ -129,6 +129,49 @@ test('Messages follow-ups retain only signed reasoning for the same model', asyn
   assert.match(requests[1], /Earlier reply/);
 });
 
+test('native gateway Messages exposes the download as a provider tool without replaying it', async () => {
+  const model = 'anthropic/claude-sonnet-4-6';
+  const toolCallId = 'streaik_download_fixture';
+  const uri = 'urn:anthropic:container-file:file_sheet';
+  const output = {
+    content: [{ type: 'resource', resource: { uri, blob: 'UEsDBP8=', mimeType: 'application/octet-stream' } }],
+    structuredContent: { uri, filename: 'report.xlsx' }, _meta: { 'streaik/gateway': { provider: 'anthropic' } },
+  };
+  const requests = [];
+  const gateway = createGateway(root, () => ({}), async (_url, init) => {
+    requests.push(init.body);
+    if (requests.length > 1) return response(messagesApi, model);
+    const blocks = [
+      { type: 'text', text: '' },
+      { type: 'mcp_tool_use', id: toolCallId, name: 'download_file', server_name: 'streaik-artifacts', input: { file_id: 'file_sheet' } },
+      { type: 'mcp_tool_result', tool_use_id: toolCallId, is_error: false, content: JSON.stringify(output) },
+      { type: 'mcp_tool_use', id: 'mcptoolu_other', name: 'download_file', server_name: 'other', input: {} },
+      { type: 'mcp_tool_result', tool_use_id: 'mcptoolu_other', is_error: false, content: 'ordinary tool output' },
+    ];
+    return sse([
+      { type: 'message_start', message: { type: 'message', id: 'artifact', model, role: 'assistant', content: [], usage: { input_tokens: 5, output_tokens: 0 } } },
+      ...blocks.flatMap((content_block, index) => [
+        { type: 'content_block_start', index, content_block },
+        ...(index === 0 ? [{ type: 'content_block_delta', index, delta: { type: 'text_delta', text: 'The report is attached.' } }] : []),
+        { type: 'content_block_stop', index },
+      ]),
+      { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 2 } }, { type: 'message_stop' },
+    ]);
+  });
+  const transport = gateway.chatTransport(messagesApi);
+  const stream = await transport.sendMessages({ chatId: 'conversation', messages: [messages[0]], body: { model }, trigger: 'submit-message' });
+  const reply = (await Array.fromAsync(readUIMessageStream({ stream, terminateOnError: true }))).at(-1);
+  const download = reply.parts.find(part => part.toolCallId === toolCallId);
+  assert.equal(download.providerExecuted, true);
+  assert.equal(download.type, 'dynamic-tool');
+  assert.deepEqual(download.output, output);
+  assert.equal(reply.parts.find(part => part.toolCallId === 'mcptoolu_other').output, 'ordinary tool output');
+  await send(transport, model, { messages: [messages[0], JSON.parse(JSON.stringify(reply)), messages[2]] });
+  assert.doesNotMatch(requests[1], /streaik_download_fixture|file_sheet|UEsDBP8=/);
+  assert.match(requests[1], /mcptoolu_other/);
+  assert.match(requests[1], /The report is attached/);
+});
+
 for (const useDirect of [true, false]) test(`${useDirect ? 'Direct' : 'Gateway'} OpenAI keeps agent activity separate and replays it across routes`, async () => {
   const model = 'openai/gpt-6-luna';
   const rootAgent = { agent_name: '/root' }, child = { agent_name: '/root/research' };

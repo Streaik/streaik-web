@@ -2000,6 +2000,86 @@ for (const theme of ['shadcn', 'fluent', 'html']) {
   });
 }
 
+for (const endpoint of ['/api/chat', '/v1/messages'] as const) {
+  test(`Anthropic workbook downloads survive reload on ${endpoint} without replaying the artifact`, async ({ page }) => {
+    const model = 'anthropic/claude-sonnet-4-6';
+    const native = endpoint === '/v1/messages';
+    const name = 'Quarterly report.xlsx';
+    const mediaType = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    const workbook = new ZipWriter(new BlobWriter(mediaType));
+    const relationships = 'http://schemas.openxmlformats.org/package/2006/relationships';
+    const document = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+    const sheet = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+    await workbook.add('[Content_Types].xml', new TextReader(`<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>`));
+    await workbook.add('_rels/.rels', new TextReader(`<Relationships xmlns="${relationships}"><Relationship Id="rId1" Type="${document}/officeDocument" Target="xl/workbook.xml"/></Relationships>`));
+    await workbook.add('xl/workbook.xml', new TextReader(`<workbook xmlns="${sheet}" xmlns:r="${document}"><sheets><sheet name="Report" sheetId="1" r:id="rId1"/></sheets></workbook>`));
+    await workbook.add('xl/_rels/workbook.xml.rels', new TextReader(`<Relationships xmlns="${relationships}"><Relationship Id="rId1" Type="${document}/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`));
+    await workbook.add('xl/worksheets/sheet1.xml', new TextReader(`<worksheet xmlns="${sheet}"><sheetData><row r="1"><c r="A1"><v>42</v></c></row></sheetData></worksheet>`));
+    const bytes = Buffer.from(await (await workbook.close()).arrayBuffer());
+    const blob = bytes.toString('base64');
+    const toolCallId = 'streaik_download_excel';
+    const input = { file_id: 'file_workbook', filename: name };
+    const uri = 'urn:anthropic:container-file:file_workbook';
+    const output = { _meta: { 'streaik/gateway': { provider: 'anthropic' } }, structuredContent: { uri, filename: name, media_type: mediaType },
+      content: [{ type: 'resource', resource: { uri, mimeType: mediaType, blob } }] };
+    const textFrames = (text: string) => [{ type: 'text-start', id: 'text' }, { type: 'text-delta', id: 'text', delta: text }, { type: 'text-end', id: 'text' }];
+    const posts: string[] = [];
+    await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [{ id: model }] } }));
+    await page.route(`**/gateway${endpoint}`, route => {
+      posts.push(route.request().postData() ?? '');
+      const first = posts.length === 1;
+      const text = first ? 'The workbook is attached.' : 'Follow-up received';
+      if (native) {
+        const blocks = first ? [
+          { type: 'mcp_tool_use', id: toolCallId, name: 'download_file', server_name: 'streaik-artifacts', input },
+          { type: 'mcp_tool_result', tool_use_id: toolCallId, is_error: false, content: JSON.stringify(output) },
+        ] : [];
+        const frames = blocks.flatMap((content_block, i) => [
+          { type: 'content_block_start', index: i + 1, content_block }, { type: 'content_block_stop', index: i + 1 },
+        ]);
+        const artifactSse = frames.map(frame => `event: ${frame.type}\ndata: ${JSON.stringify(frame)}\n\n`).join('');
+        return route.fulfill({ contentType: 'text/event-stream', body: nativeToolSse(endpoint, model, [], text)
+          .replace('event: message_delta', `${artifactSse}event: message_delta`) });
+      }
+      const activity = { toolCallId, dynamic: true, providerExecuted: true };
+      return route.fulfill(attachmentStream([...textFrames(text), ...(!first ? [] : [
+        { type: 'tool-input-available', toolName: 'download_file', input, ...activity },
+        { type: 'tool-output-available', output, ...activity },
+      ])]));
+    });
+    const connect = async () => { await showSettings(page); await addKey(page, 'Anthropic', 'test-anthropic-key'); await closeSettings(page); };
+    const selectRoute = async () => {
+      if (native) { await openRoute(page, 'Gateway'); await page.getByRole('menuitemradio', { name: endpoint, exact: true }).click(); }
+      await chooseModel(page, 'claude-sonnet-4-6');
+    };
+    const download = async () => {
+      await page.getByRole('button', { name: 'Attachments', exact: true }).click();
+      const item = page.getByRole('menuitem', { name: `Download ${name}`, exact: true });
+      await expect(item).toBeVisible();
+      const [file] = await Promise.all([page.waitForEvent('download'), item.press('Enter')]);
+      expect(file.suggestedFilename()).toBe(name);
+      expect(readFileSync(await file.path())).toEqual(bytes);
+    };
+    await page.goto('/');
+    await connect(); await selectRoute();
+    const composer = page.getByRole('textbox', { name: 'Message', exact: true });
+    await composer.fill('Generate an Excel workbook'); await composer.press('Enter');
+    await expect(page.getByText('The workbook is attached.', { exact: true })).toBeVisible();
+    await download();
+    await expect(page).toHaveURL(/\/c\/[0-9a-f-]{36}$/);
+    await page.reload();
+    await expect(page.getByText('The workbook is attached.', { exact: true })).toBeVisible();
+    await download();
+    await connect(); await selectRoute();
+    await composer.fill('Continue'); await composer.press('Enter');
+    await expect(page.getByText('Follow-up received', { exact: true })).toBeVisible();
+    expect(posts).toHaveLength(2);
+    expect(posts[1]).toContain('The workbook is attached.');
+    expect(posts[1]).not.toContain('download_file');
+    expect(posts[1]).not.toContain(blob);
+  });
+}
+
 test('Provider Model Context sends authenticated MCP upstream without browser discovery', async ({ page }) => {
   await mockModels(page);
   let browserCalls = 0;

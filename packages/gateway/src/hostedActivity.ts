@@ -10,7 +10,9 @@ const key = 'streaikHosted';
 type Chunk = InferUIMessageChunk<ChatMessage>;
 
 export function isContainerDownload(part: ChatMessage['parts'][number]) {
-  if (part.type !== 'dynamic-tool' || part.providerExecuted !== true || part.approval || part.state !== 'output-available') return false;
+  if (part.type !== 'dynamic-tool' || part.providerExecuted !== true || part.approval) return false;
+  if (part.toolName === 'download_file' && part.toolCallId.startsWith('streaik_download_')) return true;
+  if (part.state !== 'output-available') return false;
   const output = asRecord(part.output);
   return part.toolName === 'download_file' && asRecord(output?._meta)?.['streaik/gateway'] != null
     || part.toolName === 'mcp.download_file' && output?.type === 'call' && output.serverLabel === 'streaik';

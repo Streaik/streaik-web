@@ -1,5 +1,5 @@
 import { APICallError, convertToModelMessages, jsonSchema, streamText, StreamProviderError, tool, wrapLanguageModel } from 'ai';
-import type { ChatTransport, JSONSchema7, ToolSet } from 'ai';
+import type { ChatTransport, InferUIMessageChunk, JSONSchema7, ToolSet } from 'ai';
 import { asRecord, createDirectMetrics } from './directMetrics.ts';
 import type { DirectMetricsOptions } from './directMetrics.ts';
 import { chatToolChoice, GatewayError } from './index.ts';
@@ -108,6 +108,25 @@ function nativeAttachmentMessages(messages: ChatMessage[], endpoint: NativeChatE
     if (image || pdf || endpoint === '/v1/responses' || (endpoint === '/v1/messages' && part.mediaType === 'text/plain')) return part;
     throw new GatewayError('This route does not support one of the attached file types. Use a compatible route or convert text files to text.');
   }) });
+}
+
+function messagesArtifacts(stream: ReadableStream<InferUIMessageChunk<ChatMessage>>) {
+  return stream.pipeThrough(new TransformStream<InferUIMessageChunk<ChatMessage>, InferUIMessageChunk<ChatMessage>>({
+    transform(chunk, controller) {
+      if (chunk.type === 'tool-output-available' && chunk.toolCallId.startsWith('streaik_download_') &&
+          chunk.providerMetadata?.anthropic?.serverName === 'streaik-artifacts' && typeof chunk.output === 'string') {
+        // The native Messages wire format only accepts text in an MCP result.
+        try {
+          const output = asRecord(JSON.parse(chunk.output));
+          if (Array.isArray(output?.content) && asRecord(asRecord(output._meta)?.['streaik/gateway'])?.provider === 'anthropic') {
+            controller.enqueue({ ...chunk, output, providerExecuted: true });
+            return;
+          }
+        } catch { /* A malformed result is still displayable as ordinary tool output. */ }
+      }
+      controller.enqueue(chunk);
+    },
+  }));
 }
 
 export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (model: string, skills: readonly HostedSkill[], hostedMcp: readonly HostedMcpTool[]) => NativeTarget): ChatTransport<ChatMessage> {
@@ -247,6 +266,7 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
         },
       });
       const merged = hostedActivity ? hostedActivity.merge(stream, messages) : stream;
+      if (target.gateway && anthropic && endpoint === '/v1/messages') return messagesArtifacts(merged);
       return agentOutput ? agentOutput.merge(merged) : merged;
     },
     async reconnectToStream() { return null; },
