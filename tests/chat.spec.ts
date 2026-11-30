@@ -84,6 +84,183 @@ async function mockModels(page: Page) {
   });
 }
 
+const launchModels = [
+  { id: model, type: 'language', name: 'Linked Chat', path: '/' },
+  { id: 'openai/gpt-image-1', type: 'image', name: 'Linked Image', path: '/images' },
+  { id: 'google/veo-3.1-generate', type: 'video', name: 'Linked Video', path: '/videos' },
+  { id: 'openai/gpt-4o-mini-tts', type: 'speech', name: 'Linked Speech', path: '/speech' },
+  { id: 'openai/gpt-transcribe', type: 'transcription', tags: ['realtime'], name: 'Linked Transcription', path: '/transcriptions' },
+  { id: 'openai/gpt-realtime', type: 'audio', tags: ['realtime'], name: 'Linked Voice', path: '/' },
+] as const;
+const defaultLaunchChat = 'openai/gpt-6.1-terra';
+const launchCatalog = { data: [...launchModels, { id: defaultLaunchChat, type: 'language' },
+  { id: 'openai/text-embedding-3-small', type: 'embedding', name: 'Embeddings only' }] };
+const modelLink = (path: string, id: string, q?: string) => `${path}?${new URLSearchParams({ model: id, ...(q && { q }) })}`;
+async function connectLaunchFixture(page: Page, google = false) {
+  await showSettings(page);
+  if (google) await addKey(page, 'Google Gemini', 'test-google-key');
+  else await addKey(page);
+  await closeSettings(page);
+}
+
+test('model deep links: catalog cards offer an icon-only action for runnable models', async ({ page }) => {
+  await page.route('**/gateway/v1/models', route => route.fulfill({ json: launchCatalog }));
+  await page.goto('/models');
+  await connectLaunchFixture(page);
+  await expect(page.getByRole('heading', { name: 'Embeddings only' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Use Embeddings only' })).toHaveCount(0);
+  for (const entry of launchModels) {
+    const action = page.getByRole('link', { name: `Use ${entry.name}`, exact: true });
+    await expect(action).toHaveAttribute('href', modelLink(entry.path, entry.id));
+    await expect(action).toHaveText('');
+    await expect(action.locator('svg')).toBeVisible();
+    await action.focus();
+    await action.press('Enter');
+    await expect(page).toHaveURL(url => url.pathname === entry.path && url.searchParams.get('model') === entry.id);
+    await expect(modelPicker(page)).toHaveText(entry.name);
+    await page.goBack();
+    await expect(page).toHaveURL(/\/models$/);
+  }
+});
+
+test('model deep links: prompts wait for the catalog, use the exact model, and start a fresh chat', async ({ page }) => {
+  const requested = Promise.withResolvers<void>();
+  const loaded = Promise.withResolvers<void>();
+  await page.route('**/gateway/v1/models', async route => {
+    requested.resolve();
+    await loaded.promise;
+    await route.fulfill({ json: launchCatalog });
+  });
+  const posts: { model: string; messages: { role: string; parts: { type: string; text?: string }[] }[] }[] = [];
+  await page.route('**/gateway/api/chat', route => {
+    const body = route.request().postDataJSON();
+    posts.push(body);
+    return route.fulfill({ contentType: 'text/event-stream', headers: { 'x-vercel-ai-ui-message-stream': 'v1' },
+      body: sse(`Linked reply ${posts.length}`, posts.length, body.model) });
+  });
+  const prompt = 'Café + tea & cake?\nYes!';
+  await page.goto(`${modelLink('/', model, prompt)}&source=docs#start`);
+  try {
+    expect(posts).toHaveLength(0);
+    await connectLaunchFixture(page);
+    await requested.promise;
+    expect(posts).toHaveLength(0);
+    expect(new URL(page.url()).searchParams.get('q')).toBe(prompt);
+  } finally { loaded.resolve(); }
+  await expect(page.getByText('Linked reply 1', { exact: true })).toBeVisible();
+  await expect(page).toHaveURL(url => url.pathname.startsWith('/c/') && !url.searchParams.has('q'));
+  const first = new URL(page.url());
+  expect(first.searchParams.get('model')).toBe(model);
+  expect(first.searchParams.get('source')).toBe('docs');
+  expect(first.hash).toBe('#start');
+  expect(posts[0].model).toBe(model);
+  expect(posts[0].messages.filter(message => message.role === 'user').map(message => message.parts)).toEqual([[{ type: 'text', text: prompt }]]);
+
+  await page.reload();
+  await connectLaunchFixture(page);
+  await expect(page.getByText('Linked reply 1', { exact: true })).toBeVisible();
+  expect(posts).toHaveLength(1);
+
+  await page.goto('/?q=Use+the+default');
+  await connectLaunchFixture(page);
+  await expect(page.getByText('Linked reply 2', { exact: true })).toBeVisible();
+  await expect(page).toHaveURL(url => url.pathname.startsWith('/c/') && url.pathname !== first.pathname && !url.searchParams.has('q'));
+  expect(posts).toHaveLength(2);
+  expect(posts[1].model).toBe(defaultLaunchChat);
+  expect(posts[1].messages.filter(message => message.role === 'user').map(message => message.parts)).toEqual([[{ type: 'text', text: 'Use the default' }]]);
+  await expect(page.getByText('Linked reply 1', { exact: true })).toHaveCount(0);
+});
+
+test('model deep links: media prompts submit once and preserve the selected model on history navigation', async ({ page }) => {
+  await page.route('**/gateway/v1/models', route => route.fulfill({ json: launchCatalog }));
+  const sent: unknown[] = [];
+  await page.route('**/gateway/api/images', route => {
+    const body = route.request().postDataJSON();
+    sent.push({ model: body.model, prompt: body.prompt });
+    return route.fulfill({ json: { images: [imagePng], warnings: [], response: { modelId: body.model, timestamp: new Date().toISOString() } } });
+  });
+  await page.route('**/gateway/api/videos', route => {
+    sent.push(route.request().postDataJSON());
+    return route.fulfill({ json: { operation: 'google/linked_fixture' } });
+  });
+  await page.route('**/gateway/api/videos/google/linked_fixture', route => route.fulfill({ json: { status: 'pending' } }));
+  await page.route('**/gateway/api/speech', route => {
+    const body = route.request().postDataJSON();
+    sent.push({ model: body.model, prompt: body.text });
+    return route.fulfill({ json: { audio: { base64: speechWav().toString('base64'), format: 'wav', mediaType: 'audio/wav' } } });
+  });
+  const prompt = 'A paper boat + blue sky';
+  const media = launchModels.slice(1, 4);
+  for (const entry of media) {
+    const path = entry.path === '/images' ? '/' : entry.path;
+    await page.goto(modelLink(path, entry.id, prompt));
+    await connectLaunchFixture(page, entry.path === '/videos');
+    await expect(page).toHaveURL(url => url.pathname === entry.path && url.searchParams.get('model') === entry.id && !url.searchParams.has('q'));
+    await expect(modelPicker(page)).toHaveText(entry.name);
+    await expect.poll(() => sent, { message: `Exactly one request for ${entry.name}` }).toEqual(
+      media.slice(0, media.indexOf(entry) + 1).map(({ id }) => ({ model: id, prompt })));
+  }
+  await expect(page.getByText(prompt, { exact: true })).toBeVisible();
+  await openCatalog(page, 'Models');
+  await page.goBack();
+  await expect(modelPicker(page)).toHaveText('Linked Speech');
+  await page.goForward();
+  await page.goBack();
+  await expect(modelPicker(page)).toHaveText('Linked Speech');
+  expect(sent).toEqual(media.map(({ id }) => ({ model: id, prompt })));
+});
+
+test('model deep links: unknown models and audio-input workspaces never execute a prompt', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator.mediaDevices, 'getUserMedia', { value: () => {
+      sessionStorage.setItem('linked-microphone', 'started');
+      throw new Error('Unexpected microphone capture');
+    } });
+  });
+  await page.route('**/gateway/v1/models', route => route.fulfill({ json: launchCatalog }));
+  let posts = 0;
+  await page.route(/\/gateway\/(?:api|v1)\//, route => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    posts++;
+    return route.abort();
+  });
+  const text = 'Do not auto-run';
+  await page.goto(modelLink('/', 'openai/unknown-model', text));
+  await connectLaunchFixture(page);
+  await expect(page.getByText('The linked model is not available on this page or with this route.', { exact: true })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue(text);
+  await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
+  for (const entry of launchModels.slice(4)) {
+    await page.goto(modelLink(entry.path, entry.id, text));
+    await connectLaunchFixture(page);
+    await expect(modelPicker(page)).toHaveText(entry.name);
+    await expect(page.getByText('The linked prompt was not run because this model needs audio input.')).toBeVisible();
+    await expect(page).toHaveURL(url => !url.searchParams.has('q'));
+  }
+  expect(posts).toBe(0);
+  expect(await page.evaluate(() => sessionStorage.getItem('linked-microphone'))).toBeNull();
+});
+
+test('model deep links: image edit prompts stay in the composer for manual submission', async ({ page }) => {
+  await page.route('**/gateway/v1/models', route => route.fulfill({ json: launchCatalog }));
+  let sent = 0;
+  await page.route(/\/gateway\/(?:api\/images|v1\/images\/)/, route => { sent++; return route.abort(); });
+  await page.goto('/images');
+  await connectLaunchFixture(page);
+  await openRoute(page);
+  await page.getByRole('menuitemradio', { name: '/v1/images/edits', exact: true }).click();
+
+  const image = launchModels[1];
+  const text = 'Add a yellow sail';
+  await page.goto(modelLink(image.path, image.id, text));
+  await connectLaunchFixture(page);
+  await expect(modelPicker(page)).toHaveText(image.name);
+  await expect(page.getByRole('textbox', { name: 'Image prompt' })).toHaveValue(text);
+  await expect(page.getByText('Add a reference image to edit.')).toBeVisible();
+  await expect(page).toHaveURL(url => !url.searchParams.has('q'));
+  expect(sent).toBe(0);
+});
+
 test('OpenAI voice uses the existing model picker, composer slot, and conversation', async ({ page }) => {
   const realtime = 'openai/gpt-realtime', live = 'openai/gpt-live-1';
   await page.addInitScript(() => {
@@ -634,7 +811,7 @@ test('app agent defaults select only available models, and transcription clearin
     { id: 'openai/other-video', type: 'video' }, { id: 'openai/gpt-4o-transcribe', type: 'transcription' }];
   const defaults = [{ id: 'openai/gpt-6.2-sol' }, { id: 'openai/gpt-6.1-terra' },
     { id: 'openai/gpt-image-2.6-flare', type: 'image' }, { id: 'openai/gpt-image-2.6-sunburst', type: 'image' },
-    { id: 'openai/gemini-omni-1.2-flash', type: 'video' }, { id: 'openai/gpt-transcribe', type: 'transcription' }];
+    { id: 'google/gemini-omni-1.2-flash', type: 'video' }, { id: 'openai/gpt-transcribe', type: 'transcription' }];
   let available = false;
   await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: available ? [...alternatives, ...defaults] : alternatives } }));
   await page.route('**/gateway/v1/skills?*', route => route.fulfill({ json: { data: [], has_more: false } }));

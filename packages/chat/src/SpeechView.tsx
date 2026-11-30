@@ -15,6 +15,8 @@ import { readSpeechPreferences, resolveSpeechRoute, writeSpeechPreferences } fro
 import type { SpeechRoute } from './speechPreferences';
 import { SpeechSettingsDialog } from './SpeechSettingsDialog';
 import { synthesizeSpeech } from './speechSynthesis';
+import { linkedModelMissing, linkedPromptModelIssue, unavailableLinkedModel, useLaunchPrompt } from './useModelLaunch';
+import type { ModelLaunch } from './useModelLaunch';
 import './images.css';
 import './speech.css';
 
@@ -39,10 +41,10 @@ function SpeechClip({ item, onDelete, onPlay }: { item: SavedSpeech; onDelete: (
   </li>;
 }
 
-export default function SpeechView({ gateway, scope, routeOverride, toolbar, models, selected, onSelect, loading: loadingModels, router, status, dictation }: {
+export default function SpeechView({ gateway, scope, routeOverride, toolbar, models, selected, onSelect, loading: loadingModels, router, status, dictation, launch }: {
   gateway: Gateway; scope?: string; routeOverride?: SpeechRoute; toolbar: HTMLDivElement | null;
   models: CatalogModel[]; selected: CatalogModel[]; onSelect: (ids: string[]) => void;
-  loading: boolean; router?: ModelRouter; status?: string; dictation: ComposerDictation;
+  loading: boolean; router?: ModelRouter; status?: string; dictation: ComposerDictation; launch?: ModelLaunch;
 }) {
   const { t } = useAppTranslation();
   const id = useId();
@@ -83,8 +85,8 @@ export default function SpeechView({ gateway, scope, routeOverride, toolbar, mod
     pcmPlayback.current?.close();
   }
 
-  async function generate() {
-    const text = draft.trim();
+  async function generate(value = draft) {
+    const text = value.trim();
     if (!text || !canSend || running.current) return;
     playback.current?.close();
     pcmPlayback.current?.close();
@@ -153,6 +155,11 @@ export default function SpeechView({ gateway, scope, routeOverride, toolbar, mod
     }
   }
 
+  const launchNotice = useLaunchPrompt(launch, !status && !loadingModels && !phase,
+    text => { keepPrompt(text); void generate(text); }, linkedPromptModelIssue(launch, selected), keepPrompt);
+  const modelNotice = launchNotice || (linkedModelMissing(launch, models) ? unavailableLinkedModel : '');
+  function keepPrompt(text: string) { setDraft(current => current.trim() ? current : text); }
+
   async function remove(item: SavedSpeech) {
     try {
       if (scope) await deleteSpeech(scope, item.id);
@@ -168,6 +175,7 @@ export default function SpeechView({ gateway, scope, routeOverride, toolbar, mod
       <ChatComposer busy={!!phase} canSend={canSend} onStop={stop} dictation={dictation}
         speech={{ text: draft, onChange: setDraft, onSettings: () => setShowSettings(true), onSend: () => { void generate(); } }} />
       {status && <p className="chat-attachment-notice" role="status">{status}</p>}
+      {!status && modelNotice && <p className="chat-attachment-notice" role="status">{t(modelNotice)}</p>}
       {phase && <p className="chat-attachment-notice" role="status">{t(phase === 'choosing' ? 'Choosing a model…' : 'Generating speech…')}</p>}
       {error && <p className="chat-attachment-notice" role="alert">{t(error)}</p>}
       {warnings.map(message => <p key={message} className="chat-attachment-notice" role="status">{t(message)}</p>)}

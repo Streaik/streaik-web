@@ -19,6 +19,8 @@ import { useTranscriptionPreferences } from './transcriptionPreferences';
 import { hasTranscriptionSettings, TranscriptionSettingsDialog } from './TranscriptionSettingsDialog';
 import type { TranscriptionSplitPreferences } from './transcriptionSplitPreferences';
 import { useCatalogSearch } from './useCatalogSearch';
+import { linkedModelMissing, linkedPromptNeedsInput, unavailableLinkedModel, useLaunchPrompt, useLaunchSelection } from './useModelLaunch';
+import type { ModelLaunch } from './useModelLaunch';
 import './images.css';
 import './transcriptions.css';
 
@@ -89,9 +91,9 @@ function TranscriptCard({ item, menuContainer, remove, onError }: {
   </article>;
 }
 
-export default function TranscriptionsView({ gateway, scope, route, toolbar, menuContainer, catalog, loading, status, splitting }: {
+export default function TranscriptionsView({ gateway, scope, route, toolbar, menuContainer, catalog, loading, status, splitting, launch }: {
   gateway: Gateway; scope?: string; route: GatewayTranscriptionEndpoint; toolbar: HTMLDivElement | null;
-  menuContainer: HTMLDivElement | null; catalog?: readonly CatalogModel[]; loading: boolean; status?: string; splitting: TranscriptionSplitPreferences;
+  menuContainer: HTMLDivElement | null; catalog?: readonly CatalogModel[]; loading: boolean; status?: string; splitting: TranscriptionSplitPreferences; launch?: ModelLaunch;
 }) {
   const { t } = useAppTranslation();
   const agent = assignedAgent(useAgents(), 'transcription');
@@ -119,7 +121,7 @@ export default function TranscriptionsView({ gateway, scope, route, toolbar, men
   const transcriptionModels = (catalog ?? []).filter(model => model.type === 'transcription');
   const fileModels = transcriptionModels.filter(({ id }) => supportsFileTranscription(route, id));
   const models = transcriptionModels.filter(model => fileModels.includes(model) || model.tags.includes('realtime'));
-  const selectedIds = settings.model === undefined ? undefined : settings.model ? [settings.model] : [];
+  const [selectedIds, setSelectedIds] = useLaunchSelection(launch, settings.model === undefined ? undefined : settings.model ? [settings.model] : []);
   const { selected } = resolveModelSelection(models, selectedIds, false, defaultAgentModelIds(agent));
   const selectedModel = selected[0];
   const fileModel = selectedModel && supportsFileTranscription(route, selectedModel.id) ? selectedModel : undefined;
@@ -138,6 +140,8 @@ export default function TranscriptionsView({ gateway, scope, route, toolbar, men
   const canLive = !!liveModel && canCapture && (liveSocket
     ? typeof WebSocket !== 'undefined' && typeof AudioWorkletNode !== 'undefined' : typeof RTCPeerConnection !== 'undefined');
   const canSubmit = enabled && !busy && queue.some(item => item.dictation || fileModel);
+  const modelIssue = linkedModelMissing(launch, models) ? unavailableLinkedModel : '';
+  const launchNotice = useLaunchPrompt(launch, enabled, () => {}, modelIssue || linkedPromptNeedsInput);
 
   useEffect(() => {
     let current = true;
@@ -320,8 +324,9 @@ export default function TranscriptionsView({ gateway, scope, route, toolbar, men
   const options = ['finished', 'streaming'] as const;
   return <main className="catalog-main images-main" aria-labelledby={`${id}-heading`}>
     {toolbar && createPortal(<ModelPicker models={models} selected={selected} multiple={false} loading={loading}
-      disabled={busy} onChange={ids => change({ model: ids[0] ?? null })} />, toolbar)}
+      disabled={busy} onChange={ids => { setSelectedIds(ids); change({ model: ids[0] ?? null }); }} />, toolbar)}
     <div className="images-content">
+      {enabled && (launchNotice || modelIssue) && <p className="chat-attachment-notice" role="status">{t(launchNotice || modelIssue)}</p>}
       <h1 id={`${id}-heading`}>{t('Transcriptions')}</h1>
       <form className="chat-composer transcription-composer" aria-label={t('Transcription composer')} data-file-drag={dragging || undefined}
         onSubmit={event => { event.preventDefault(); void upload(); }} onDragEnter={event => {

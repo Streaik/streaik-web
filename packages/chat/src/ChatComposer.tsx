@@ -30,7 +30,7 @@ type DraftMcpResource = { record: McpServerRecord; uri: string; label: string; p
 type ComposerMcp = { count: number; disabled: boolean; open: () => void; servers: readonly ConnectedMcpServer[];
   connect: (record: McpServerRecord) => McpServer | undefined };
 type ComposerProps = { busy: boolean; canSend: boolean; dictation?: ComposerDictation } & (
-  { image?: undefined; video?: undefined; speech?: undefined; convert: boolean; onSend: (parts: AttachmentPart[]) => void; onChatSettings: () => void; onViewContext: () => void;
+  { image?: undefined; video?: undefined; speech?: undefined; convert: boolean; onSend: (parts: AttachmentPart[]) => void; onChatSettings: () => void; onViewContext: () => void; linkedDraft?: string;
     mcp?: ComposerMcp; badges?: readonly ComposerBadge[]; onStop: () => void;
     voice?: { phase?: 'connecting' | 'active' | 'closing'; start: () => void; stop: () => void; manualTurn?: () => void;
       emptyOnly?: boolean; preview?: string };
@@ -52,7 +52,13 @@ export function ChatComposer(props: ComposerProps) {
   const voiceLabel = t(voice?.phase === 'connecting' ? 'Cancel voice session' : voice?.phase ? 'Stop voice session' : 'Start voice session');
   const plusLabel = t(mcp ? 'Add to message' : 'Add attachments');
   const id = useId();
-  const [localDraft, setLocalDraft] = useState('');
+  const linkedDraft = !image && !video && !speech ? props.linkedDraft : undefined;
+  const [receivedDraft, setReceivedDraft] = useState(linkedDraft);
+  const [localDraft, setLocalDraft] = useState(linkedDraft ?? '');
+  if (receivedDraft !== linkedDraft) {
+    setReceivedDraft(linkedDraft);
+    if (linkedDraft && !localDraft.trim()) setLocalDraft(linkedDraft);
+  }
   const [localAttachments, setLocalAttachments] = useState<DraftAttachment[]>([]);
   const [mcpResources, setMcpResources] = useState<DraftMcpResource[]>([]);
   const [mcpPicker, setMcpPicker] = useState<'prompts' | 'resources'>();

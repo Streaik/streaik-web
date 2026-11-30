@@ -3,9 +3,11 @@ import type { IconName } from '@streaik/themes';
 import type { CatalogModel } from '@streaik/gateway';
 import { useId, useState } from 'react';
 import type { ReactNode } from 'react';
+import { Link } from 'react-router';
 import { directoryProviders, modelSearchDocument, providerCategories, providerName, providerSearchDocument } from './aiCatalog';
 import { CatalogMark } from './CatalogMark';
 import { ChatIcon } from './ChatIcon';
+import { modelLaunchHref } from './chatLocation';
 import { browserNumberFormat, useAppTranslation } from './i18n';
 import { useCatalogSearch } from './useCatalogSearch';
 
@@ -68,14 +70,21 @@ function TokenBadge({ icon, count, label }: { icon: IconName; count: number; lab
   </span></Tooltip>;
 }
 
-function ModelCard({ model }: { model: CatalogModel }) {
+function ModelCard({ model, directChat }: { model: CatalogModel; directChat?: boolean }) {
   const { t } = useAppTranslation();
   const provider = providerName(model.provider);
   const [label, icon] = types.get(modelType(model)) ?? otherType;
+  const href = directChat === false ? undefined : modelLaunchHref(model, directChat);
+  const useLabel = t('Use {{model}}', { model: model.name });
   return <article className="catalog-card">
-    <div className="catalog-card-title"><CatalogMark provider={model.provider} name={provider} /><div>
-      <h2>{model.name}</h2><p>{provider}</p>
-    </div></div>
+    <header className="catalog-model-header">
+      <div className="catalog-card-title"><CatalogMark provider={model.provider} name={provider} /><div>
+        <h2>{model.name}</h2><p>{provider}</p>
+      </div></div>
+      {href && <Tooltip content={useLabel} visualOnly>
+        <Link className="chat-row-button" to={href} aria-label={useLabel}><ChatIcon name="language" /></Link>
+      </Tooltip>}
+    </header>
     <div className="catalog-id">{model.id}</div>
     {model.description && <p className="catalog-description">{model.description}</p>}
     <div className="catalog-badges">
@@ -89,7 +98,9 @@ function ModelCard({ model }: { model: CatalogModel }) {
   </article>;
 }
 
-export function ModelsView({ models, status, refresh }: { models?: CatalogModel[]; status?: string; refresh?: () => void }) {
+export function ModelsView({ models, status, refresh, supportsDirect }: {
+  models?: CatalogModel[]; status?: string; refresh?: () => void; supportsDirect?: (model: CatalogModel) => boolean;
+}) {
   const { t } = useAppTranslation();
   const [search, setSearch] = useState('');
   const [provider, setProvider] = useState('');
@@ -136,7 +147,7 @@ export function ModelsView({ models, status, refresh }: { models?: CatalogModel[
       <section id={`${id}-results`} role="tabpanel" aria-labelledby={`${id}-${selected}`} tabIndex={0}>
         {searchMessage ? <p className="catalog-empty" role="status">{t(searchMessage)}</p> :
           <CardGrid key={JSON.stringify([selected, search.trim(), selectedProvider])} items={groups.get(selected) ?? []}
-            render={model => <ModelCard key={JSON.stringify([model.id, model.type])} model={model} />}
+            render={model => <ModelCard key={JSON.stringify([model.id, model.type])} model={model} directChat={supportsDirect?.(model)} />}
             empty={t(models.length ? 'No models match these filters.' : 'The gateway did not return any models.')} />}
       </section>
     </>}

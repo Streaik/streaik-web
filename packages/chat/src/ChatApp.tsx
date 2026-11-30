@@ -20,7 +20,9 @@ import { AssistantSpeaker } from './AssistantSpeaker';
 import { ChatIcon } from './ChatIcon';
 import { ChatNavigation } from './ChatNavigation';
 import type { ChatAccount, ChatView } from './ChatNavigation';
-import { chatLocation, conversationPath, pagePaths } from './chatLocation';
+import { chatLocation, conversationPath, launchQuery, pagePaths, rootModelPath, withoutLaunchPrompt } from './chatLocation';
+import { linkedPromptNeedsInput, noLinkedPromptModel, unavailableLinkedModel, useLaunchPrompt, useLaunchSelection } from './useModelLaunch';
+import type { ModelLaunch } from './useModelLaunch';
 import { ModelsView, ProvidersView } from './CatalogViews';
 import { ModelPicker } from './ModelPicker';
 import { AgentChatPicker, ChatModeButtons } from './AgentChatPicker';
@@ -288,6 +290,29 @@ function HistoryChat({ appName, gateway, connection, scope, models, route, onRou
   const navigate = useNavigate();
   const [initialLocation] = useState(location);
   const target = chatLocation(location.pathname);
+  const query = launchQuery(target, location.search);
+  const launchKey = (location.state?.launchKey as string | undefined) ?? location.key;
+  const claimedPrompts = useRef(new Set<string>());
+  const launch: ModelLaunch | undefined = query && { ...query, key: launchKey, claimPrompt() {
+    if (claimedPrompts.current.has(launchKey)) return false;
+    claimedPrompts.current.add(launchKey);
+    void navigate({ pathname: location.pathname, search: withoutLaunchPrompt(location.search), hash: location.hash },
+      { replace: true, state: { ...location.state, launchKey, newChat: true } });
+    return true;
+  } };
+  const rootModel = target.kind === 'home' ? query?.modelId : undefined;
+  const directChat = route.mode === 'direct';
+  const result = models.result;
+  const rootPath = rootModel && result ? rootModelPath(result.catalog, rootModel, directChat) : undefined;
+  const lookupInGateway = !!rootModel && !!result && !rootPath && directChat && gateway.historyScope !== 'direct';
+  const launchGateway = useModels(gateway, connection.ready && lookupInGateway, connection.modelRevision ?? 0, scope).result;
+  const destination = rootPath ?? (rootModel && launchGateway ? rootModelPath(launchGateway.catalog, rootModel) : undefined);
+  const redirectLaunch = destination && destination !== '/' ? destination : undefined;
+  const resolvingLaunch = !!rootModel && (!result || lookupInGateway && !launchGateway || !!redirectLaunch);
+  useEffect(() => {
+    if (redirectLaunch) void navigate({ pathname: redirectLaunch, search: location.search, hash: location.hash }, { replace: true });
+  }, [redirectLaunch, location.search, location.hash, navigate]);
+
   const [nav, setNav] = useState(false);
   const agentsEnabled = !!useAgents();
   const localSkills = useLocalSkills(scope);
@@ -296,6 +321,12 @@ function HistoryChat({ appName, gateway, connection, scope, models, route, onRou
   const view = target.kind === 'page' && (target.view !== 'agents' || agentsEnabled) ? target.view : 'chat';
   const videos = useVideoJobs(gateway, scope, view === 'videos');
   const [draft, setDraft] = useState(newConversation);
+  const [draftLaunchKey, setDraftLaunchKey] = useState<string>();
+  const startingLaunch = target.kind === 'home' && !!launch;
+  if (startingLaunch && draftLaunchKey !== launchKey) {
+    setDraftLaunchKey(launchKey);
+    setDraft(newConversation());
+  }
   const [retained, setRetained] = useState(draft);
   const [history, setHistory] = useState<Conversation[]>([]);
   const [loading, setLoading] = useState(!!scope);
@@ -321,7 +352,7 @@ function HistoryChat({ appName, gateway, connection, scope, models, route, onRou
     return (await getSearchIndex()).searchText(latestHistory.current, query, limit);
   }, [getSearchIndex]);
 
-  const resumeId = target.kind === 'home' && location === initialLocation && location.state?.newChat !== true ? recentId : undefined;
+  const resumeId = target.kind === 'home' && !startingLaunch && location === initialLocation && location.state?.newChat !== true ? recentId : undefined;
   const requestedId = target.kind === 'conversation' ? target.id : resumeId;
   const requested = requestedId ? history.find(item => item.id === requestedId) : undefined;
   const selected = view === 'chat' ? requested ?? draft : retained;
@@ -331,8 +362,11 @@ function HistoryChat({ appName, gateway, connection, scope, models, route, onRou
   if (requested && target.kind === 'conversation' && requested.id === draft.id) setDraft(newConversation());
   const homeId = target.kind === 'home' && !loading ? requested?.id ?? (savedIds.has(draft.id) ? draft.id : undefined) : undefined;
   useEffect(() => {
-    if (homeId) void navigate({ pathname: conversationPath(homeId), search: location.search, hash: location.hash }, { replace: true });
-  }, [homeId, location.search, location.hash, navigate]);
+    if (homeId && !redirectLaunch) {
+      const search = claimedPrompts.current.has(launchKey) ? withoutLaunchPrompt(location.search) : location.search;
+      void navigate({ pathname: conversationPath(homeId), search, hash: location.hash }, { replace: true });
+    }
+  }, [homeId, redirectLaunch, launchKey, location.search, location.hash, navigate]);
 
   useEffect(() => {
     const pending = pendingNames.current;
@@ -435,6 +469,7 @@ function HistoryChat({ appName, gateway, connection, scope, models, route, onRou
     : target.kind === 'unavailable' || target.kind === 'page' && view === 'chat' ? 'This page is not available.' : undefined;
   return <ChatSession key={active.id} appName={appName} gateway={gateway} connection={connection} conversation={active} history={history}
     searchHistory={searchHistory} searchConversationText={scope ? searchConversationText : undefined} storageIssue={storageIssue} locationIssue={locationIssue}
+    launch={launch} resolvingLaunch={resolvingLaunch}
     nav={nav} view={view} onView={(next) => {
       if (next !== 'chat' && next !== view) void navigate(pagePaths[next]);
       if (window.matchMedia('(max-width: 42rem)').matches) setNav(false);
@@ -501,11 +536,13 @@ async function recordNativeMcpSubmission(conversationId: string, ids: string[]) 
   else record();
 }
 
-function ChatSession({ appName, gateway, connection, conversation, history, searchHistory, searchConversationText, storageIssue, locationIssue, nav, view, onView, toggleNav, onPersist, onNew, onSwitch, onPin, onDelete, models, route, onRoute, decisions, images, videos, transcriptions, speech, scope, onSettings, preferences, onPreferences, localSkills, remoteSkills, mcpServers, readHistory }: {
+function ChatSession({ appName, gateway, connection, conversation, history, searchHistory, searchConversationText, storageIssue, locationIssue, launch, resolvingLaunch, nav, view, onView, toggleNav, onPersist, onNew, onSwitch, onPin, onDelete, models, route, onRoute, decisions, images, videos, transcriptions, speech, scope, onSettings, preferences, onPreferences, localSkills, remoteSkills, mcpServers, readHistory }: {
   appName: string; gateway: Gateway; connection: Connection; conversation: Conversation; history: Conversation[]; storageIssue: string;
   searchHistory: SearchHistory;
   searchConversationText?: SearchConversationText;
   locationIssue?: string;
+  launch?: ModelLaunch;
+  resolvingLaunch: boolean;
   nav: boolean; toggleNav: () => void; onPersist: (conversation: Conversation, nameRequest?: TextAppRequest) => void; onNew: () => void;
   view: ChatView; onView: (view: ChatView) => void;
   onSwitch: (conversation: Conversation) => void; onPin: (id: string) => void; onDelete: (id: string) => void;
@@ -530,8 +567,9 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const [useAgentMode, setAgentMode] = useState(false);
   const agentModeEnabled = !!(agents || connection.agentBackend);
   const agentMode = useAgentMode && agentModeEnabled;
-  const [selectedIds, setSelectedIds] = useState<string[] | undefined>(() =>
-    conversation.metadata?.model ? [conversation.metadata.model] : undefined);
+  const chatLaunch = view === 'chat' ? launch : undefined;
+  const [selectedIds, setSelectedIds] = useLaunchSelection(chatLaunch, conversation.metadata?.model ? [conversation.metadata.model] : undefined);
+  const [linkedDraft, setLinkedDraft] = useState<string>();
   const [pendingModel, setPendingModel] = useState<string>();
   const [deciding, setDeciding] = useState(false);
   const [turn, setTurn] = useState<Turn>();
@@ -578,7 +616,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const speechAgent = assignedAgent(agents, 'speech');
   const transcriptionModelIds = dictateView ? defaultAgentModelIds(transcriptionAgent) : [];
   const speechModelIds = defaultAgentModelIds(speechAgent);
-  const [speechSelection, setSpeechSelection] = useState<string[]>();
+  const [speechSelection, setSpeechSelection] = useLaunchSelection(view === 'speech' ? launch : undefined);
   useEffect(() => { if (view !== 'speech') setSpeechSelection(undefined); }, [view]);
   const fetchGatewayModels = route.mode === 'direct' && (view === 'agents' ||
     hasGateway && (mediaView || transcriptionModelIds.length > 0 || view === 'chat' && !locationIssue &&
@@ -1239,13 +1277,22 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const chatReady = connection.ready && !!modelId && !restoringSkills && !connectingMcp &&
     (!agentMode || (!!agentRoute && !agentChat.checking && !agentChat.loadingDefinition)) &&
     !missingMcp.some(({ server }) => server.required === true) && (!voiceProtocol || canUseVoice);
-  const canSend = chatReady && !routesLocked;
+  const canSend = chatReady && !routesLocked && !resolvingLaunch;
 
   function submitChat(parts: ChatMessage['parts'], id?: string) {
     if (!modelId || voiceProtocol) return;
     if (!latestMessages.current.length && !agentMode) prepareName();
     return sendMessage({ id, role: 'user', parts, metadata: { timestamp: new Date().toISOString() } }, { body: beginTurn(modelId) });
   }
+
+  const linkedModelUnavailable = !!chatLaunch?.modelId && !compatible.some(model => model.id === chatLaunch.modelId);
+  const launchBlocked = chatLaunch?.modelId && (agentMode || selected.length !== 1 || modelId !== chatLaunch.modelId) ? unavailableLinkedModel
+    : voiceProtocol ? linkedPromptNeedsInput
+    : !modelId ? noLinkedPromptModel
+    : agentMode || messages.length || !chatReady ? 'The linked prompt was not sent automatically. Send it manually when ready.' : undefined;
+  const launchNotice = useLaunchPrompt(chatLaunch,
+    connection.ready && !!result && !result.error && !resolvingLaunch && !routesLocked && !restoringSkills && !connectingMcp,
+    prompt => { void submitChat([{ type: 'text', text: prompt }]); }, launchBlocked, voiceProtocol ? undefined : setLinkedDraft);
 
   function closeChatVoice() {
     const run = chatVoiceRun.current;
@@ -1463,7 +1510,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     transcriptions: hasGateway ? transcriptions : undefined,
     speech: hasGateway ? { ...speech, selected: menuSpeechRoute } : undefined,
   });
-  const modelStatus = !connection.ready ? connection.emptyMessage : agentMode
+  const modelStatus = !connection.ready ? connection.emptyMessage : resolvingLaunch ? t('Loading models…') : agentMode
     ? agentChat.checking ? t('Connecting to the agent backend…')
       : !agentRoute ? t('No chat route is available for agents.')
       : !agentChat.options.length ? t('Create an agent in Agents to start chatting.')
@@ -1474,7 +1521,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
       : !hostedRoute && runResult?.error ? runResult.error
       : !modelId ? t('No compatible model is available for this agent on the selected route.') : null
     : !result ? t('Loading models…') :
-    result.error ?? (!compatible.length ? route.mode === 'direct' ? t('No models for this Direct route. Check your provider keys or choose another route.')
+    result.error ?? (linkedModelUnavailable && !launchNotice ? t(unavailableLinkedModel) : !compatible.length ? route.mode === 'direct' ? t('No models for this Direct route. Check your provider keys or choose another route.')
       : t('No compatible models are available. Check the gateway and its provider credentials.') : null);
 
   return <div ref={setMenuContainer} className="chat-shell" data-nav={nav ? 'expanded' : 'collapsed'} data-view={view}>
@@ -1517,6 +1564,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
         <div className="chat-column chat-dock">
            {!messages.length && !locationIssue && <WelcomeHeading request={welcomeRequest} discovering={!agentMode && connection.ready && !result && welcomeModels.length > 0} />}
            {storageIssue && !locationIssue && <div className="chat-notice" role="status">{t(storageIssue)}</div>}
+           {launchNotice && <p className="chat-notice" role="status">{t(launchNotice)}</p>}
            {modelStatus && !locationIssue && <div className="chat-notice" role="status">
             {modelStatus}{connection.ready && (agentMode ? !hostedRoute && runResult : result) &&
               <Button onClick={agentMode && fallbackSource ? fallbackModels.reload : reload}>{t('Refresh models')}</Button>}
@@ -1536,7 +1584,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
            <div className="chat-progress" role="status">{(progress || restoringSkills || connectingMcp) && <><span className="chat-spinner" aria-hidden="true" />
              {progress || (restoringSkills ? t('Loading provider skills…') : t('Connecting to MCP servers…'))}</>}</div>
           <ComposerUsage context={contextUsage} cost={totalCost} />
-          <ChatComposer busy={busy || (status === 'ready' && toolParts.length > 0)} canSend={canSend} onStop={stopTurn}
+          <ChatComposer busy={busy || (status === 'ready' && toolParts.length > 0)} canSend={canSend} onStop={stopTurn} linkedDraft={linkedDraft}
             voice={voiceProtocol ? { phase: voicePhase, start: () => { void startVoice(); }, stop: stopTurn,
               manualTurn: () => voiceRun.current?.session?.manualTurn() } : modelId && (voiceTranscriber || chatVoiceRun.current)
               ? { emptyOnly: true, phase: voicePhase, preview: voicePreview, start: startChatVoice, stop: stopTurn } : undefined}
@@ -1572,21 +1620,22 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
        <footer className="chat-disclaimer" hidden={view !== 'chat' || !!locationIssue}>{t('{{appName}} can make mistakes. Check important information.', { appName })}</footer>
       {view === 'images' ? <Suspense fallback={<main className="catalog-main"><p role="status">{t('Loading images…')}</p></main>}>
         <ImagesView gateway={gateway} scope={scope} route={images.selected} toolbar={mediaToolbar} catalog={mediaModels?.catalog}
-          loading={hasGateway && connection.ready && !mediaModels} router={mediaRouter} status={mediaStatus} dictation={dictation} />
+          loading={hasGateway && connection.ready && !mediaModels} router={mediaRouter} status={mediaStatus} dictation={dictation} launch={launch} />
       </Suspense> : view === 'videos' ? <Suspense fallback={<main className="catalog-main"><p role="status">{t('Loading videos…')}</p></main>}>
         <VideosView gateway={gateway} library={videos} toolbar={mediaToolbar} catalog={mediaModels?.catalog}
-          loading={hasGateway && connection.ready && !mediaModels} ready={hasGateway && connection.ready} status={mediaStatus} dictation={dictation} />
+          loading={hasGateway && connection.ready && !mediaModels} ready={hasGateway && connection.ready} status={mediaStatus} dictation={dictation} launch={launch} />
       </Suspense> : view === 'speech' ? <Suspense fallback={<main className="catalog-main"><p role="status">{t('Loading speech…')}</p></main>}>
         <SpeechView key={scope} gateway={gateway} scope={scope} routeOverride={speech.selected} toolbar={mediaToolbar}
           models={speechModels} selected={selectedSpeech} onSelect={setSpeechSelection}
-          loading={hasGateway && connection.ready && !mediaModels} router={mediaRouter} status={mediaStatus} dictation={dictation} />
+          loading={hasGateway && connection.ready && !mediaModels} router={mediaRouter} status={mediaStatus} dictation={dictation} launch={launch} />
       </Suspense> : view === 'transcriptions' ? <Suspense fallback={<main className="catalog-main"><p role="status">{t('Loading transcriptions…')}</p></main>}>
         <TranscriptionsView gateway={gateway} scope={scope} route={transcriptions.selected} toolbar={mediaToolbar} catalog={mediaModels?.catalog}
-          menuContainer={menuContainer} loading={hasGateway && connection.ready && !mediaModels} status={mediaStatus} splitting={preferences.transcriptionSplit} />
+          menuContainer={menuContainer} loading={hasGateway && connection.ready && !mediaModels} status={mediaStatus} splitting={preferences.transcriptionSplit} launch={launch} />
       </Suspense> : view !== 'chat' && <main className="catalog-main">
         {view === 'mcp' ? <McpServersView store={mcpServers} options={connection.mcp} locked={routesLocked} onEdit={setMcpEditor} toolbar={catalogToolbar} />
           : view === 'models' ? <ModelsView models={result?.error ? undefined : result?.catalog}
           status={!connection.ready ? connection.emptyMessage : !result ? t('Loading models…') : result.error}
+           supportsDirect={route.mode === 'direct' ? model => !!direct?.supports(model.provider, route.endpoint) : undefined}
            refresh={connection.ready && result ? reload : undefined} /> : view === 'agents'
           ? <AgentsView catalog={agentModels?.catalog ?? []} catalogStatus={agentModelStatus} mcpOptions={connection.mcp} {...{ mcpServers, localSkills, remoteSkills, gateway }}
             toolbar={catalogToolbar} menuContainer={menuContainer} /> : view === 'skills'

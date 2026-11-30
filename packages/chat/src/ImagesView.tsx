@@ -17,6 +17,8 @@ import { ModelPicker } from './ModelPicker';
 import { defaultAgentModelIds, resolveModelSelection } from './modelSelection';
 import type { ModelRouter } from './modelDecisions';
 import { useAppTranslation } from './i18n';
+import { linkedModelMissing, linkedPromptModelIssue, unavailableLinkedModel, useLaunchPrompt, useLaunchSelection } from './useModelLaunch';
+import type { ModelLaunch } from './useModelLaunch';
 import './images.css';
 
 function imageWarningMessage(warning: unknown) {
@@ -28,14 +30,14 @@ function imageWarningMessage(warning: unknown) {
   return typeof type === 'string' && typeof feature === 'string' ? `${type}: ${feature}. ${detail}`.trim() : detail;
 }
 
-export default function ImagesView({ gateway, scope, route, toolbar, catalog, loading: loadingModels, router, status, dictation }: {
+export default function ImagesView({ gateway, scope, route, toolbar, catalog, loading: loadingModels, router, status, dictation, launch }: {
   gateway: Gateway; scope?: string; route: GatewayImageEndpoint; toolbar: HTMLDivElement | null;
-  catalog?: readonly CatalogModel[]; loading: boolean; router?: ModelRouter; status?: string; dictation: ComposerDictation;
+  catalog?: readonly CatalogModel[]; loading: boolean; router?: ModelRouter; status?: string; dictation: ComposerDictation; launch?: ModelLaunch;
 }) {
   const { t } = useAppTranslation();
   const agent = assignedAgent(useAgents(), 'image');
   const heading = useId();
-  const [selectedIds, setSelectedIds] = useState<string[]>();
+  const [selectedIds, setSelectedIds] = useLaunchSelection(launch);
   const [draft, setDraft] = useState<{ prompt: string; attachments: DraftAttachment[] }>({ prompt: '', attachments: [] });
   const [items, setItems] = useState<ImageItem[]>([]);
   const [preview, setPreview] = useState<{ image: string; response: ImageItem['imageResponse'] }>();
@@ -78,8 +80,8 @@ export default function ImagesView({ gateway, scope, route, toolbar, catalog, lo
     return () => { live = false; running.current?.abort(); };
   }, [scope]);
 
-  async function generate() {
-    const prompt = draft.prompt.trim();
+  async function generate(text = draft.prompt) {
+    const prompt = text.trim();
     if (!canSend || !prompt || running.current) return;
     const decision = router && candidates.length > 1 ? router : undefined;
     const controller = new AbortController();
@@ -134,6 +136,12 @@ export default function ImagesView({ gateway, scope, route, toolbar, catalog, lo
     }
   }
 
+  const launchBlocked = linkedPromptModelIssue(launch, selected) ||
+    (edit ? 'The linked prompt was not run automatically because image editing needs manual submission.' : undefined);
+  const launchNotice = useLaunchPrompt(launch, !status && !!catalog && !busy, prompt => { keepPrompt(prompt); void generate(prompt); }, launchBlocked, keepPrompt);
+  const modelNotice = launchNotice || (linkedModelMissing(launch, models) ? unavailableLinkedModel : '');
+  function keepPrompt(prompt: string) { setDraft(current => current.prompt.trim() ? current : { ...current, prompt }); }
+
   const entries = [...items].sort((a, b) => Date.parse(b.imageResponse.response.timestamp) - Date.parse(a.imageResponse.response.timestamp));
   return <main className="catalog-main images-main" aria-labelledby={heading}>
     {toolbar && createPortal(<ModelPicker models={models} selected={selected} multiple={!!router} loading={loadingModels}
@@ -143,6 +151,7 @@ export default function ImagesView({ gateway, scope, route, toolbar, catalog, lo
       <ChatComposer busy={busy} canSend={canSend} onStop={() => running.current?.abort()} dictation={dictation}
         image={{ draft, onChange: setDraft, onSettings: () => setShowSettings(true), onSend: () => { void generate(); } }} />
       {status && <p className="chat-attachment-notice" role="status">{status}</p>}
+      {!status && modelNotice && <p className="chat-attachment-notice" role="status">{t(modelNotice)}</p>}
       {!status && routeIssue && !busy && <p className="chat-attachment-notice" role="status">{t(routeIssue)}</p>}
       {phase && <span className="images-progress" role="status">{t(phase === 'choosing' ? 'Choosing a model…' : 'Generating images…')}</span>}
       {error && <p className="chat-attachment-notice" role="alert">{t(error)}</p>}
