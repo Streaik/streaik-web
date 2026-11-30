@@ -45,7 +45,7 @@ async function openCatalog(page: Page, name: 'Models' | 'Providers') {
 }
 async function showChatSkills(page: Page) {
   await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Chat settings', exact: true });
+  const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
   await dialog.getByRole('tab', { name: 'Skills', exact: true }).click();
   return dialog;
 }
@@ -329,7 +329,7 @@ test('OpenAI voice uses the existing model picker, composer slot, and conversati
   await page.goto('/');
   await showSettings(page); await addKey(page); await closeSettings(page);
   await chooseChatModel(page);
-  const chatDialog = page.getByRole('dialog', { name: 'Chat settings', exact: true });
+  const chatDialog = page.getByRole('dialog', { name: 'Settings', exact: true });
   const openChatSettings = () => page.getByRole('button', { name: 'Chat settings', exact: true }).click();
   const openAiTab = chatDialog.getByRole('tab', { name: 'OpenAI', exact: true });
   const openAiPanel = chatDialog.getByRole('tabpanel', { name: 'OpenAI', exact: true });
@@ -489,7 +489,7 @@ test('Gemini Live and Grok Voice switch in the same composer and save portable t
   await modelPicker(page).click();
   await expect(page.getByRole('option', { name: 'gemini-3.5-transcribe-live', exact: true })).toHaveCount(0);
   await page.getByRole('option', { name: 'gemini-2.5-flash-native-audio-preview', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Chat settings', exact: true });
+  const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
   const settings = () => page.getByRole('button', { name: 'Chat settings', exact: true }).click();
   const start = page.getByRole('button', { name: 'Start voice session', exact: true });
   const stop = page.getByRole('button', { name: 'Stop voice session', exact: true });
@@ -592,7 +592,7 @@ test('chat tool configuration sends namespaced options and defaults leave the to
   await page.goto('/');
   await showSettings(page); await addKey(page); await closeSettings(page);
   await chooseChatModel(page);
-  const settings = page.getByRole('dialog', { name: 'Chat settings', exact: true });
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
   const open = () => page.getByRole('button', { name: 'Chat settings', exact: true }).click();
   const tab = () => settings.getByRole('tab', { name: 'Tool configuration', exact: true }).click();
   await open();
@@ -650,7 +650,7 @@ for (const policy of ['unlimited', 'maximum', 'stop tool'] as const) {
     await page.goto('/');
     await showSettings(page); await addKey(page); await closeSettings(page);
     await chooseChatModel(page);
-    const settings = page.getByRole('dialog', { name: 'Chat settings', exact: true });
+    const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
     const open = () => page.getByRole('button', { name: 'Chat settings', exact: true }).click();
     await open();
     await settings.getByRole('tab', { name: 'Tools', exact: true }).click();
@@ -731,7 +731,7 @@ test('Gemini API Chat round-trips browser history tool results and native replay
   await showSettings(page); await addKey(page, 'Google Gemini', 'google-fixture-key'); await closeSettings(page);
   await chooseModel(page, 'gemini-3.8-flash');
   await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
-  const settings = page.getByRole('dialog', { name: 'Chat settings', exact: true });
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
   await settings.getByRole('tab', { name: 'Tools', exact: true }).click();
   await settings.getByRole('switch', { name: 'Chat History', exact: true }).check();
   await settings.getByRole('button', { name: 'Close', exact: true }).click();
@@ -1549,7 +1549,7 @@ test('shadcn restores modal trigger focus without reopening its tooltip', async 
   await page.goto('/');
   const trigger = page.getByRole('button', { name: 'Chat settings', exact: true });
   const hint = page.getByRole('tooltip', { name: 'Chat settings', exact: true });
-  const dialog = page.getByRole('dialog', { name: 'Chat settings', exact: true });
+  const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
 
   await trigger.hover();
   await expect(hint).toBeVisible();
@@ -1629,7 +1629,7 @@ test('composer attaches picked files, dropped files and links, with opt-in local
   await convert.check();
   await closeSettings(page);
   await composer.getByRole('button', { name: 'Chat settings' }).click();
-  const chatSettings = page.getByRole('dialog', { name: 'Chat settings' });
+  const chatSettings = page.getByRole('dialog', { name: 'Settings', exact: true });
   await expect(chatSettings.getByRole('switch', { name: 'Convert files to text' })).toHaveCount(0);
   await chatSettings.getByRole('button', { name: 'Defaults' }).click();
   await chatSettings.getByRole('button', { name: 'Close chat settings' }).click();
@@ -2132,7 +2132,7 @@ test('Provider Model Context sends authenticated MCP upstream without browser di
   await editor.getByRole('button', { name: 'Save', exact: true }).click();
   await context.getByRole('button', { name: 'Close', exact: true }).click();
   await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
-  const settings = page.getByRole('dialog', { name: 'Chat settings', exact: true });
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
   await settings.getByRole('tab', { name: 'Model Context', exact: true }).click();
   await selectOptionByName(page, settings.getByRole('combobox', { name: 'Execution', exact: true }), 'Provider');
   await settings.getByRole('button', { name: 'Close', exact: true }).click();
@@ -2214,7 +2214,7 @@ test('BYOK app-managed and public MCP reach both Gateway transports', async ({ p
   };
   const setExecution = async (execution: string) => {
     await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
-    const settings = page.getByRole('dialog', { name: 'Chat settings', exact: true });
+    const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
     await settings.getByRole('tab', { name: 'Model Context', exact: true }).click();
     await selectOptionByName(page, settings.getByRole('combobox', { name: 'Execution', exact: true }), execution);
     await settings.getByRole('button', { name: 'Close', exact: true }).click();
@@ -2327,7 +2327,7 @@ test('Entra app-managed MCP sends only the MCP token on API Chat and Responses',
   await mcp.getByRole('button', { name: 'Close', exact: true }).click();
   const setExecution = async (mode: string) => {
     await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
-    const settings = page.getByRole('dialog', { name: 'Chat settings', exact: true });
+    const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
     await settings.getByRole('tab', { name: 'Model Context', exact: true }).click();
     await selectOptionByName(page, settings.getByRole('combobox', { name: 'Execution', exact: true }), mode);
     await settings.getByRole('button', { name: 'Close', exact: true }).click();
@@ -2406,7 +2406,7 @@ test('chat Model Context opts into Gateway-hosted MCP and preserves per-route ap
   await showSettings(page); await addKey(page); await closeSettings(page);
   await chooseChatModel(page);
   const endpoint = new URL('/mcp-chat-context-fixture', page.url()).href;
-  const settings = page.getByRole('dialog', { name: 'Chat settings', exact: true });
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
   const openSettings = () => page.getByRole('button', { name: 'Chat settings', exact: true }).click();
   const closeSettingsDialog = () => settings.getByRole('button', { name: 'Close', exact: true }).click();
   const tab = settings.getByRole('tab', { name: 'Model Context', exact: true });
@@ -2612,7 +2612,7 @@ test('chat charts preview with the plugin off and follow the active theme', asyn
   await page.goto('/');
   await showSettings(page); await addKey(page); await closeSettings(page);
   await chooseChatModel(page);
-  const settings = page.getByRole('dialog', { name: 'Chat settings', exact: true });
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
   const openTools = async () => {
     await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
     await settings.getByRole('tab', { name: 'Tools', exact: true }).click();
@@ -2728,7 +2728,7 @@ test('global Chat preferences persist and control badges and context independent
   await expect(lastReply.getByRole('img', { name: /^Gateway cost:/ })).toHaveText('0.125');
 
   await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
-  await page.getByRole('dialog', { name: 'Chat settings', exact: true }).getByRole('button', { name: 'Defaults', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Settings', exact: true }).getByRole('button', { name: 'Defaults', exact: true }).click();
   await closeSettings(page);
   await page.reload();
   await expect(page.getByText('Usage reply 2', { exact: true })).toBeVisible();
@@ -3242,7 +3242,7 @@ test('OpenAI chat settings pair fields when wide and persist the encrypted reaso
   await showSettings(page); await addKey(page); await closeSettings(page);
   await chooseChatModel(page);
 
-  const settings = page.getByRole('dialog', { name: 'Chat settings', exact: true });
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
   const openAI = settings.getByRole('tabpanel', { name: 'OpenAI', exact: true });
   const encrypted = openAI.getByRole('switch', { name: 'Include encrypted reasoning', exact: true });
   async function showOpenAI() {
@@ -3435,7 +3435,7 @@ test('Gateway chat shares context, keeps composer reasoning through approval, an
   await chooseChatModel(page);
 
   const settingsButton = page.getByRole('button', { name: 'Chat settings', exact: true });
-  const settings = page.getByRole('dialog', { name: 'Chat settings', exact: true });
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
   const contextButton = page.getByRole('button', { name: 'View context', exact: true });
   const reasoning = page.getByRole('combobox', { name: 'Reasoning level', exact: true });
   const chooseReasoning = async (label: string) => {
@@ -4927,7 +4927,7 @@ test('Anthropic chat settings send native fields and headers, persist edits, and
   expect(requests[0].headers['anthropic-version']).toBe('2026-10-21');
   expect(requests[0].metadata).toEqual({ anthropic: { max_tokens: 128000 } });
 
-  const settings = page.getByRole('dialog', { name: 'Chat settings', exact: true });
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
   const open = async () => {
     await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
     await settings.getByRole('tab', { name: 'Anthropic', exact: true }).click();
@@ -5006,7 +5006,7 @@ test('native provider settings match active chat models and send only the Decisi
   await addKey(page, 'Cerebras', 'test-cerebras-key');
   await addKey(page, 'Together', 'test-together-key');
   await closeSettings(page);
-  const settings = page.getByRole('dialog', { name: 'Chat settings', exact: true });
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
   const openProvider = async (provider: string) => {
     await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
     await settings.getByRole('tab', { name: provider, exact: true }).click();
@@ -5274,7 +5274,7 @@ for (const endpoint of ['/v1/responses', '/v1/messages'] as const) test(`browser
   await showSettings(page); await addKey(page, 'OpenAI'); await closeSettings(page);
   await chooseModel(page, 'gpt-4.1-mini');
   await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
-  const settings = page.getByRole('dialog', { name: 'Chat settings', exact: true });
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
   await settings.getByRole('tab', { name: 'Tools', exact: true }).click();
   await settings.getByRole('switch', { name: 'Resource search', exact: true }).check();
   await settings.getByRole('button', { name: 'Close', exact: true }).click();
@@ -5362,7 +5362,7 @@ for (const { mode, endpoint } of browserToolRoutes) test(`${mode} ${endpoint} ru
   await chooseModel(page, modelName);
 
   await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
-  const settings = page.getByRole('dialog', { name: 'Chat settings', exact: true });
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
   await settings.getByRole('tab', { name: 'Tools', exact: true }).click();
   await expect(settings.getByText('Local plugins are available only on Gateway routes.')).toHaveCount(0);
   await settings.getByRole('switch', { name: 'Artificial Intelligence', exact: true }).check();

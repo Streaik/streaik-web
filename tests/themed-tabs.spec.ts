@@ -6,7 +6,7 @@ async function openChatSettings(page: Page, theme: 'shadcn' | 'fluent' | 'html')
   await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [] } }));
   await page.goto('/');
   await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Chat settings', exact: true });
+  const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
   await expect(dialog).toBeVisible();
   await page.setViewportSize({ width: 320, height: 720 });
   const list = dialog.getByRole('tablist', { name: 'Chat settings sections', exact: true });

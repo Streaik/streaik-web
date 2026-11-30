@@ -219,7 +219,8 @@ test('uses Dutch single-word chat settings headings and composer menu labels', a
   await page.keyboard.press('Escape');
 
   await page.getByRole('button', { name: 'Chatinstellingen', exact: true }).click();
-  const settings = page.getByRole('dialog', { name: 'Chatinstellingen', exact: true });
+  const settings = page.getByRole('dialog', { name: 'Instellingen', exact: true });
+  await expect(settings.getByRole('heading', { name: 'Instellingen', exact: true })).toBeVisible();
   await settings.getByRole('tab', { name: 'Tools', exact: true }).click();
   await expect(settings.getByRole('tabpanel', { name: 'Tools', exact: true }).getByRole('heading', { level: 3 })).toHaveText('Lokaal');
   await settings.getByRole('tab', { name: 'Skills', exact: true }).click();

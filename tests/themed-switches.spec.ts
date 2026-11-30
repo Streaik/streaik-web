@@ -52,7 +52,7 @@ for (const theme of themes) {
       await page.getByRole('option', { name: 'gpt-4.1-mini', exact: true }).click();
     }
 
-    const chatSettings = page.getByRole('dialog', { name: 'Chat settings', exact: true });
+    const chatSettings = page.getByRole('dialog', { name: 'Settings', exact: true });
     const openChatSettings = () => page.getByRole('button', { name: 'Chat settings', exact: true }).click();
     const openTab = (name: string) => chatSettings.getByRole('tab', { name, exact: true }).click();
     await openChatSettings();

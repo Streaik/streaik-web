@@ -454,6 +454,7 @@ function finishText(route: Route, text: string, messageId = 'agent-reply') {
 
 test('welcome app agent shows a skeleton and falls back to Welcome on failure or when disabled', async ({ page }) => {
   await mockTextAgentModels(page);
+  const welcomeText = 'Welcome to Streak! Ready to chat?';
   const greeting = Promise.withResolvers<void>();
   let requests = 0;
   await page.route('**/gateway/api/chat', async route => {
@@ -465,7 +466,7 @@ test('welcome app agent shows a skeleton and falls back to Welcome on failure or
     expect(body.messages[0].parts[0].text).toContain(appAgents.defaults.find(({ id }) => id === 'welcome-message')!.definition.instructions);
     if (++requests === 1) {
       await greeting.promise;
-      await finishText(route, 'Good to see you');
+      await finishText(route, welcomeText);
     } else await route.fulfill({ status: 503 });
   });
 
@@ -474,13 +475,33 @@ test('welcome app agent shows a skeleton and falls back to Welcome on failure or
   await page.goto('/');
   await expect(fallback).toBeVisible();
   await enableOpenAI(page);
+  let placeholder: { width: number; height: number };
   try {
     await expect.poll(() => requests).toBe(1);
     const loading = page.getByRole('heading', { name: 'Loading welcome message…' });
     await expect(loading).toHaveAttribute('aria-busy', 'true');
-    await expect(loading.locator('.chat-welcome-skeleton')).toBeVisible();
+    const skeleton = loading.locator('.chat-welcome-skeleton');
+    await expect(skeleton).toBeVisible();
+    placeholder = (await skeleton.boundingBox())!;
+    const barHeightInEm = await skeleton.evaluate(el => parseFloat(getComputedStyle(el, '::before').height) / parseFloat(getComputedStyle(el).fontSize));
+    expect(barHeightInEm).toBeCloseTo(0.9, 2);
+
+    const viewport = page.viewportSize()!;
+    await page.setViewportSize({ width: 360, height: viewport.height });
+    const narrowWidth = (await skeleton.boundingBox())!.width;
+    expect(narrowWidth).toBeLessThan(placeholder.width);
+    expect(narrowWidth).toBeLessThanOrEqual((await loading.boundingBox())!.width * 0.8 + 1);
+    await page.setViewportSize(viewport);
   } finally { greeting.resolve(); }
-  await expect(page.getByRole('heading', { name: 'Good to see you' })).toBeVisible();
+  const heading = page.getByRole('heading', { name: welcomeText, exact: true });
+  await expect(heading).toBeVisible();
+  expect(placeholder.height).toBeCloseTo((await heading.boundingBox())!.height, 0);
+  const textWidth = await heading.evaluate(el => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    return range.getBoundingClientRect().width;
+  });
+  expect(placeholder.width).toBeGreaterThan(textWidth * 0.6);
 
   await newChat.click();
   await expect.poll(() => requests).toBe(2);

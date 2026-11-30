@@ -272,7 +272,7 @@ test('browser Gateway agents route dual-use IDs once per turn and keep the winni
   await agentPicker(page).click();
   await page.getByRole('option', { name: agent.name, exact: true }).click();
   await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
-  const settings = page.getByRole('dialog', { name: 'Chat settings', exact: true });
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
   await settings.getByRole('tab', { name: 'Tools', exact: true }).click();
   await settings.getByRole('switch', { name: 'Chat History', exact: true }).check();
   await settings.getByRole('button', { name: 'Close', exact: true }).click();

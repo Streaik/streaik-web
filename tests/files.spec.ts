@@ -40,14 +40,24 @@ test('Files accepts uploads and drops, downloads original bytes, and reuses file
   await expect(card(page, 'uploaded.txt').getByText('Uploaded file', { exact: true })).toBeVisible();
   await expect(page.getByRole('searchbox', { name: 'Search files', exact: true })).toBeVisible();
   await expect(page.getByText('Add files or drop them here. Files stay in this browser.', { exact: true })).toHaveCount(0);
+  const tabs = page.getByRole('tablist', { name: 'File sources', exact: true });
+  await tabs.getByRole('tab', { name: 'Input', exact: true }).click();
+  const input = page.getByRole('tabpanel', { name: 'Input', exact: true });
+  await expect(input.getByRole('article', { name: 'uploaded.txt', exact: true })).toBeVisible();
+  await expect(input.getByRole('article', { name: 'seed.png', exact: true })).toBeVisible();
   const dataTransfer = await page.evaluateHandle(() => {
     const transfer = new DataTransfer();
     transfer.items.add(new File(['test audio'], 'dropped.wav', { type: 'audio/wav' }));
     return transfer;
   });
   await page.getByRole('main', { name: 'Files' }).dispatchEvent('drop', { dataTransfer });
-  await expect(card(page, 'dropped.wav')).toBeVisible();
+  await expect(input.getByRole('article', { name: 'dropped.wav', exact: true })).toBeVisible();
+  await tabs.getByRole('tab', { name: 'Output', exact: true }).click();
+  const output = page.getByRole('tabpanel', { name: 'Output', exact: true });
+  await expect(output.getByRole('article')).toHaveCount(0);
+  await expect(output.getByRole('status')).toHaveText('No output files yet.');
   await page.reload();
+  await expect(tabs.getByRole('tab', { name: 'All', exact: true })).toHaveAttribute('aria-selected', 'true');
   await expect(card(page, 'seed.png')).toBeVisible();
   const downloading = page.waitForEvent('download');
   await card(page, 'uploaded.txt').getByRole('button', { name: 'Download uploaded.txt' }).click();
@@ -119,6 +129,11 @@ test('Files shows scoped chat attachments and MCP resources and follows chat del
       { id: 'foreign', name: 'foreign.txt', mediaType: 'text/plain', blob: new Blob(['foreign']), source: 'upload', addedAt: 1 }]]);
   });
   await page.reload();
+  const tabs = page.getByRole('tablist', { name: 'File sources', exact: true });
+  await expect(tabs.getByRole('tab')).toHaveText(['All', 'Input', 'Output']);
+  const allTab = tabs.getByRole('tab', { name: 'All', exact: true });
+  await expect(allTab).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('tabpanel', { name: 'All', exact: true }).getByRole('article')).toHaveCount(3);
   for (const [name, source] of [['input.txt', 'Input'], ['output.txt', 'Output']] as const) {
     const badges = card(page, name).locator('header .catalog-badges > span');
     await expect(badges).toHaveText([source, 'Files chat']);
@@ -131,6 +146,26 @@ test('Files shows scoped chat attachments and MCP resources and follows chat del
   const downloading = page.waitForEvent('download');
   await card(page, 'result.md').getByRole('link', { name: 'Download result.md' }).click();
   expect(await readFile((await (await downloading).path())!, 'utf8')).toBe('MCP result');
+
+  const inputTab = tabs.getByRole('tab', { name: 'Input', exact: true });
+  await allTab.press('ArrowRight');
+  await expect(inputTab).toBeFocused();
+  await inputTab.press('Enter');
+  const input = page.getByRole('tabpanel', { name: 'Input', exact: true });
+  await expect(input.getByRole('article')).toHaveCount(1);
+  await expect(card(page, 'input.txt')).toBeVisible();
+
+  const search = page.getByRole('searchbox', { name: 'Search files', exact: true });
+  await search.fill('OUTPUT');
+  await expect(input.getByRole('status')).toHaveText('No matching files.');
+  await tabs.getByRole('tab', { name: 'Output', exact: true }).click();
+  const output = page.getByRole('tabpanel', { name: 'Output', exact: true });
+  await expect(search).toHaveValue('OUTPUT');
+  await expect(output.getByRole('article')).toHaveCount(1);
+  await expect(card(page, 'output.txt')).toBeVisible();
+  await search.clear();
+  await expect(output.getByRole('article')).toHaveCount(2);
+  await expect(card(page, 'result.md')).toBeVisible();
 
   await nav(page).getByRole('button', { name: 'New chat' }).click();
   const { form, picker } = await browse(page, 'Message composer', 'Add to message');
