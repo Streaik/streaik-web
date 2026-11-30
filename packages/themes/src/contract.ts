@@ -5,6 +5,7 @@ export type Preferences = Readonly<Record<string, string>>;
 export type ThemeEnv = { scheme: Exclude<ColorMode, 'system'>; preferences: Preferences };
 export type JsonViewerProps = { value: object; label?: string };
 export type ChartRendererProps = { spec: ChartSpec } & ThemeEnv;
+export type CsvTableRendererProps = CsvTableData & ThemeEnv;
 export type ButtonProps = ComponentPropsWithRef<'button'> & { variant?: 'primary' | 'subtle' };
 export type SwitchProps = {
   label: string;
@@ -58,6 +59,7 @@ export type IconSet = Readonly<Record<IconName, ComponentType<IconGlyphProps>>>;
 export type ThemeAdapter = {
   JsonViewer?: ComponentType<JsonViewerProps & ThemeEnv>;
   Chart: ComponentType<ChartRendererProps>;
+  CsvTable: ComponentType<CsvTableRendererProps>;
   Button: ComponentType<ButtonProps & ThemeEnv>;
   Switch: ComponentType<SwitchControlProps & ThemeEnv>;
   Tooltip: ComponentType<TooltipProps & ThemeEnv>;
@@ -81,3 +83,4 @@ export function choices(schema: Readonly<Record<string, readonly [string, ...str
   };
 }
 import type { ChartSpec } from './charts/spec';
+import type { CsvTableData } from './csv/types';

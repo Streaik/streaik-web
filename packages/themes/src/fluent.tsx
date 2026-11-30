@@ -58,9 +58,12 @@ const FluentTooltip: ThemeAdapter['Tooltip'] = ({ scheme, preferences, children,
 
 const FluentPlot = lazy(() => import('./charts/FluentChart'));
 const FluentChart: ThemeAdapter['Chart'] = (props) => <Frame env={props} block><FluentPlot {...props} /></Frame>;
+const FluentTable = lazy(() => import('./csv/FluentCsvTable'));
+const FluentCsvTable: ThemeAdapter['CsvTable'] = (props) => <Frame env={props} block><FluentTable {...props} /></Frame>;
 
 export const fluent: ThemeAdapter = {
   Chart: FluentChart,
+  CsvTable: FluentCsvTable,
   parse,
   Tooltip: FluentTooltip,
   TabList: ({ className, scheme, preferences, ...props }) => <FluentProvider className={className} data-themed-tabs="fluent"

@@ -1,9 +1,10 @@
-import { JsonViewer } from '@streaik/themes';
-import { useId, useState } from 'react';
+import { CsvViewer, JsonViewer, Select } from '@streaik/themes';
+import { useId, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { DialogTabs } from './DialogTabs';
 import { useAppTranslation } from './i18n';
 import type { describeToolOutput } from './toolOutputContent';
+import type { CsvResource } from './toolResources';
 
 export function ToolValue({ value }: { value: unknown }) {
   const { t } = useAppTranslation();
@@ -11,7 +12,31 @@ export function ToolValue({ value }: { value: unknown }) {
     : <pre className="chat-tool-value">{value === undefined ? t('No data.') : String(value)}</pre>;
 }
 
-type Tab = 'input' | 'structured' | 'text' | 'images' | 'output';
+type Tab = 'input' | 'structured' | 'csv' | 'text' | 'images' | 'output';
+
+function csvSource(resource?: CsvResource) {
+  if (!resource || resource.blob === undefined) return resource?.text;
+  const decoded = atob(resource.blob);
+  const bytes = new Uint8Array(decoded.length);
+  for (let index = 0; index < decoded.length; index++) bytes[index] = decoded.charCodeAt(index);
+  return new Blob([bytes], { type: resource.mediaType });
+}
+
+function ToolCsv({ files }: { files: readonly CsvResource[] }) {
+  const { t } = useAppTranslation();
+  const id = useId();
+  const [selected, select] = useState<string>();
+  const file = files.find(file => file.uri === selected) ?? files[0];
+  const source = useMemo(() => csvSource(file), [file]);
+  if (!file || source === undefined) return null;
+  const label = (file: CsvResource, index: number) => file.name ?? `attachment-${index + 1}.csv`;
+  return <>
+    {files.length > 1 && <Select id={id} label={t('CSV attachment')} value={file.uri} onValueChange={select}
+      options={files.map((file, index) => ({ value: file.uri, label: label(file, index) }))} />}
+    <CsvViewer key={file.uri} source={source} previewText={file.text} filename={label(file, files.indexOf(file))}
+      mediaType={file.mediaType} translate={key => t(key)} />
+  </>;
+}
 
 export function ToolDetails({ input, result, mode = 'activity' }: {
   input: unknown; result?: ReturnType<typeof describeToolOutput>; mode?: 'activity' | 'result' | 'execution';
@@ -22,6 +47,7 @@ export function ToolDetails({ input, result, mode = 'activity' }: {
   const panels: [Tab, string, ReactNode][] = [];
   if (input !== undefined || mode !== 'activity') panels.push(['input', t('Input'), <ToolValue value={input} />]);
   if (result?.structured) panels.push(['structured', t('Structured'), <ToolValue value={result.structured} />]);
+  if (result?.csv?.length) panels.push(['csv', t('CSV'), <ToolCsv files={result.csv} />]);
   if (result?.text?.length) panels.push(['text', t('Text'), <ToolValue value={result.text.join('\n\n')} />]);
   if (result?.images?.length) panels.push(['images', t('Images'), <div className="chat-tool-images">
     {result.images.map((src, index) => <img className="chat-mcp-image" key={index} src={src} decoding="async"
@@ -30,7 +56,7 @@ export function ToolDetails({ input, result, mode = 'activity' }: {
   const hasOutput = result?.output !== undefined;
   if (hasOutput) panels.push(['output', t('Output'), <ToolValue value={result.output} />]);
 
-  const initial = mode === 'result' ? (hasOutput ? 'output' : panels.find(([key]) => key !== 'input')?.[0]) : undefined;
+  const initial = result?.csv?.length ? 'csv' : mode === 'result' ? (hasOutput ? 'output' : panels.find(([key]) => key !== 'input')?.[0]) : undefined;
   const active = panels.some(([key]) => key === selected) ? selected : initial ?? panels[0]?.[0];
   if (!active) return null;
   return <div className="chat-tool-details">

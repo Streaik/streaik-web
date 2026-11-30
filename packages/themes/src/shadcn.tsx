@@ -71,6 +71,7 @@ function Tooltip({ children, content, side }: TooltipProps) {
 
 export const shadcn: ThemeAdapter = {
   Chart: lazy(() => import('./charts/ShadcnChart')),
+  CsvTable: lazy(() => import('./csv/ShadcnCsvTable')),
   parse,
   icons: lucideIcons,
   JsonViewer,

@@ -1,5 +1,6 @@
 import type { ChatMessage } from '@streaik/gateway';
 import { httpLink } from './chatAttachments.ts';
+import { base64, csvResources, filename, mime, record, resourceBlock, resourceName, toolResult, urlFilename, utf8Base64 } from './toolResources.ts';
 
 type Preview = 'image' | 'video';
 type FileCandidate = {
@@ -10,8 +11,9 @@ type FileCandidate = {
   mediaType: string;
   preview?: Preview;
   reference?: boolean;
+  resource?: { uri: string; rank: number };
 };
-export type OutputAttachment = FileCandidate & { name: string };
+export type OutputAttachment = Omit<FileCandidate, 'resource'> & { name: string };
 
 const rasterImages = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/avif', 'image/bmp', 'image/x-icon']);
 const extensions: Readonly<Record<string, string>> = {
@@ -22,31 +24,6 @@ const extensions: Readonly<Record<string, string>> = {
   'application/vnd.openxmlformats-officedocument.presentationml.presentation': 'pptx',
   'text/plain': 'txt', 'text/markdown': 'md', 'application/octet-stream': 'bin',
 };
-
-function record(value: unknown) {
-  return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
-}
-
-function mime(value: unknown) {
-  if (typeof value !== 'string') return;
-  const type = value.split(';', 1)[0].trim().toLowerCase();
-  if (/^[\w.+-]+\/[\w.+-]+$/.test(type)) return type;
-}
-
-function filename(value: unknown) {
-  if (typeof value !== 'string') return;
-  const name = value.split(/[/\\]/).at(-1)?.replace(/[\p{Cc}\p{Cf}<>:"|?*]/gu, '').trim().replace(/\.+$/, '').slice(0, 180);
-  return name || undefined;
-}
-
-function urlFilename(value: string) {
-  try { return filename(decodeURIComponent(new URL(value).pathname.split('/').at(-1) ?? '')); }
-  catch { return undefined; }
-}
-
-function base64(value: string) {
-  return value.length % 4 !== 1 && /^[A-Za-z0-9+/]+={0,2}$/.test(value) && (!value.endsWith('=') || value.length % 4 === 0);
-}
 
 function previewKind(type: string): Preview | undefined {
   return rasterImages.has(type) ? 'image' : type.startsWith('video/') ? 'video' : undefined;
@@ -70,38 +47,44 @@ function urlFile(id: string, value: unknown, type: unknown, name?: unknown, refe
     reference, preview: reference ? undefined : previewKind(mediaType) };
 }
 
-function embeddedFile(id: string, data: unknown, type: unknown, name?: unknown): FileCandidate | undefined {
-  if (typeof data !== 'string' || !base64(data)) return;
+function embeddedFile(id: string, data: unknown, type: unknown, name?: unknown, allowEmpty = false): FileCandidate | undefined {
+  if (typeof data !== 'string' || !(base64(data) || allowEmpty && data === '')) return;
   const mediaType = mime(type) ?? 'application/octet-stream';
   return { id, url: `data:${mediaType};base64,${data}`, name: filename(name), mediaType, preview: previewKind(mediaType) };
 }
 
-function resourceFile(id: string, value: unknown) {
-  const resource = record(value);
-  if (!resource || typeof resource.uri !== 'string' || typeof resource.text === 'string') return;
-  const name = resource.name ?? resource.filename ?? urlFilename(resource.uri);
-  return typeof resource.blob === 'string' ? embeddedFile(id, resource.blob, resource.mimeType, name)
-    : urlFile(id, resource.uri, resource.mimeType, name, true);
+function withResource(file: FileCandidate | undefined, uri: string, rank: number): FileCandidate[] {
+  return file ? [{ ...file, resource: { uri, rank } }] : [];
 }
 
 function toolFiles(id: string, value: unknown): FileCandidate[] {
-  const result = record(value);
-  if (!result || result.isError === true) return [];
-  if (Array.isArray(result.content)) return result.content.flatMap((value, index) => {
+  const result = toolResult(value);
+  if (!result || result.isError === true || result.is_error === true) return [];
+  const read = !Array.isArray(result.content);
+  const blocks = read ? result.contents : result.content;
+  if (!Array.isArray(blocks)) return [];
+  const structured = record(result.structuredContent);
+  const csv = new Map(csvResources(result).flatMap(resource => resource.indices.map(index => [index, resource] as const)));
+  return blocks.flatMap((value, index) => {
     const block = record(value);
     if (!block) return [];
     const key = `${id}:${index}`;
-    const file = block.type === 'image' || block.type === 'audio' ? embeddedFile(key, block.data, block.mimeType, block.name ?? block.filename)
-      : block.type === 'resource' ? resourceFile(key, block.resource)
-      : block.type === 'resource_link' ? urlFile(key, block.uri, block.mimeType, block.name, true) : undefined;
+    const table = csv.get(index);
+    if (table) return index === table.indices[0] ? withResource(
+      embeddedFile(key, table.blob ?? utf8Base64(table.text ?? ''), table.mediaType, table.name, true), table.uri, table.blob === undefined ? 1 : 2) : [];
+    const resource = resourceBlock(block, read);
+    if (resource && typeof resource.uri === 'string') {
+      const name = resourceName(resource, block, structured);
+      if (typeof resource.blob === 'string') return withResource(embeddedFile(key, resource.blob, resource.mimeType, name, true), resource.uri, 2);
+      if (typeof resource.text !== 'string') return withResource(urlFile(key, resource.uri, resource.mimeType, name, true), resource.uri, 0);
+      return [];
+    }
+    if (block.type === 'resource_link' && typeof block.uri === 'string') {
+      return withResource(urlFile(key, block.uri, block.mimeType, block.name, true), block.uri, 0);
+    }
+    const file = block.type === 'image' || block.type === 'audio' ? embeddedFile(key, block.data, block.mimeType, block.name ?? block.filename) : undefined;
     return file ? [file] : [];
   });
-  // MCP resources/read uses `contents` instead of `content`.
-  if (Array.isArray(result.contents)) return result.contents.flatMap((value, index) => {
-    const file = resourceFile(`${id}:${index}`, value);
-    return file ? [file] : [];
-  });
-  return [];
 }
 
 // Messages are immutable SDK snapshots. Don't revalidate large files in older replies on every streamed text delta.
@@ -128,16 +111,29 @@ function messageFiles(message: ChatMessage) {
 export function outputAttachmentsByReply(messages: readonly ChatMessage[]) {
   const replies = new Map<string, OutputAttachment[]>();
   let files: FileCandidate[] = [];
+  const positions = new Map<string, number>();
   messages.forEach((message, index) => {
     if (message.role !== 'assistant') return;
-    for (const file of messageFiles(message)) files.push(file);
+    for (const file of messageFiles(message)) {
+      const uri = file.resource?.uri;
+      const position = uri ? positions.get(uri) : undefined;
+      if (position === undefined) {
+        if (uri) positions.set(uri, files.length);
+        files.push(file);
+      } else {
+        const existing = files[position];
+        const preferred = file.resource!.rank > existing.resource!.rank ? file : existing;
+        files[position] = { ...preferred, id: existing.id, name: preferred.name ?? existing.name ?? file.name };
+      }
+    }
     if (messages[index + 1]?.role === 'assistant' || !files.length) return;
-    replies.set(message.id, files.map((file, index) => {
+    replies.set(message.id, files.map(({ resource: _resource, ...file }, index) => {
       const subtype = file.mediaType.split('/')[1];
       const ext = extensions[file.mediaType] ?? (/^[a-z0-9]{1,8}$/.test(subtype) ? subtype : 'bin');
       return { ...file, name: file.name ?? `${file.preview ?? 'attachment'}-${index + 1}.${ext}` };
     }));
     files = [];
+    positions.clear();
   });
   return replies;
 }

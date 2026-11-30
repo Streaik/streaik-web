@@ -9,9 +9,16 @@ const event = 'streaik.hosted_tool_activity';
 const key = 'streaikHosted';
 type Chunk = InferUIMessageChunk<ChatMessage>;
 
+export function isContainerDownload(part: ChatMessage['parts'][number]) {
+  if (part.type !== 'dynamic-tool' || part.providerExecuted !== true || part.approval || part.state !== 'output-available') return false;
+  const output = asRecord(part.output);
+  return part.toolName === 'download_file' && asRecord(output?._meta)?.['streaik/gateway'] != null
+    || part.toolName === 'mcp.download_file' && output?.type === 'call' && output.serverLabel === 'streaik';
+}
+
 export function withoutHostedActivity(messages: ChatMessage[]): ChatMessage[] {
   return messages.map(message => message.role === 'assistant' ? { ...message, parts: message.parts.filter(part =>
-    !('toolCallId' in part && part.providerExecuted && !part.approval && part.toolMetadata?.[key] === true)) } : message);
+    !isContainerDownload(part) && !('toolCallId' in part && part.providerExecuted && !part.approval && part.toolMetadata?.[key] === true)) } : message);
 }
 
 export function hostedActivityRelay() {

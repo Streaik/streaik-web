@@ -1,8 +1,9 @@
-import { Suspense, createContext, useContext, useEffect, useId, useState, useSyncExternalStore } from 'react';
+import { Suspense, createContext, lazy, useContext, useEffect, useId, useState, useSyncExternalStore } from 'react';
 import type { ReactNode } from 'react';
 import type { ButtonProps, ColorMode, IconName, JsonViewerProps, MultiSelectProps, Preferences, SelectProps, SwitchProps, TabListProps, TextareaProps, ThemeAdapter, ThemeEnv, TooltipProps } from './contract';
 import { ChartFigure } from './charts/ChartFigure';
 import type { ChartProps } from './charts/ChartFigure';
+import type { CsvViewerProps } from './csv/types';
 import { FallbackJsonViewer } from './FallbackJsonViewer';
 import { html } from './html';
 import { SearchableSelect } from './SearchableSelect';
@@ -17,6 +18,7 @@ export type ThemeId = keyof typeof registry;
 export type { ColorMode, IconName };
 export type { ChartSpec } from './charts/spec';
 export type { ChartProps } from './charts/ChartFigure';
+export type { CsvViewerProps } from './csv/types';
 export type { MultiSelectProps, SelectGroup, SelectOption, SelectProps, SelectSearch, SwitchProps } from './contract';
 const themes = Object.keys(registry) as ThemeId[];
 const fallback: ThemeEnv = { scheme: 'light', preferences: html.parse(undefined) };
@@ -85,6 +87,17 @@ export function Chart(props: ChartProps) {
   const active = useContext(Appearance);
   const Plot = active?.phase === 'loading' ? undefined : (active?.adapter ?? html).Chart;
   return <ChartFigure key={active?.phase === 'ready' ? active.theme : active?.phase ?? 'html'} {...props} renderer={Plot} env={active?.env ?? fallback} />;
+}
+
+const CsvPreview = lazy(() => import('./csv/CsvViewer'));
+
+/** Preview a CSV string or file independently of chat or any tool protocol. */
+export function CsvViewer(props: CsvViewerProps) {
+  const active = useContext(Appearance);
+  const adapter = active?.adapter ?? html;
+  return <Suspense fallback={<p role="status">{props.translate?.('Loading CSV…') ?? 'Loading CSV…'}</p>}>
+    <CsvPreview {...props} renderer={adapter.CsvTable} env={active?.env ?? fallback} />
+  </Suspense>;
 }
 
 export function ThemeRoot({ children }: { children: ReactNode }) {

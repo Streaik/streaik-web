@@ -1,0 +1,18 @@
+.ui-csv-viewer { min-width: 0; display: grid; gap: .65rem; }
+.ui-csv-toolbar, .ui-csv-pagination, .ui-csv-pages { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; }
+.ui-csv-toolbar, .ui-csv-pagination { justify-content: space-between; }
+.ui-csv-filename { overflow-wrap: anywhere; }
+.ui-csv-search, .ui-csv-pagination select {
+  min-width: 0; max-width: 100%; font: inherit; color: inherit; background: var(--surface);
+  border: 1px solid var(--border); border-radius: var(--radius); padding: .35rem .5rem;
+}
+.ui-csv-scroll { min-width: 0; overflow: auto; max-height: 24rem; border: 1px solid var(--border); border-radius: var(--radius); }
+.ui-csv-scroll:focus-visible, .ui-csv-search:focus-visible, .ui-csv-pagination select:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.ui-csv-table { width: max-content; min-width: 100%; border-collapse: separate; border-spacing: 0; font: inherit; text-align: start; }
+.ui-csv-table th { position: sticky; top: 0; z-index: 1; background: var(--soft); text-align: start; }
+.ui-csv-table th, .ui-csv-table td { border-bottom: 1px solid var(--border); padding: .4rem .65rem; vertical-align: top; }
+.ui-csv-table td { min-width: 4rem; max-width: 24rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ui-csv-table tbody tr:last-child td { border-bottom: 0; }
+.ui-csv-shadcn tbody tr:hover td { background: var(--soft); }
+.ui-csv-html tbody tr:nth-child(even) { background: var(--soft); }
+.ui-csv-sort.ui-button { width: auto; height: auto; padding: .2rem .35rem; text-align: start; white-space: normal; }

@@ -1,6 +1,7 @@
 import type { InferUIMessageChunk } from 'ai';
 import { createParser } from 'eventsource-parser';
 import { asRecord } from './directMetrics.ts';
+import { isContainerDownload } from './hostedActivity.ts';
 import { GatewayError } from './index.ts';
 import type { ChatMessage } from './index.ts';
 
@@ -30,7 +31,7 @@ export function apiChatResponsesHistory(messages: ChatMessage[], model: unknown,
   const compatible = typeof model === 'string' && model.startsWith('openai/') && isOpenAIMultiAgent(metadata);
   return messages.flatMap(message => {
     const parts = message.parts.flatMap((part): Part[] => {
-      if (part.type.startsWith('data-')) return [];
+      if (part.type.startsWith('data-') || message.role === 'assistant' && isContainerDownload(part)) return [];
       const replay = readReplay(part);
       if (isOpenAIHostedTool(part)) return compatible && (!replay || replay.model === model) ? [part] : [];
       if (replay && (!compatible || replay.model !== model) && (part.type === 'text' || part.type === 'reasoning')) {
@@ -200,7 +201,7 @@ export function openAIResponsesCapture(model: string) {
                 emit({ type: 'response.output_item.done', output_index, item: entry });
               }
               if (type === 'response.completed' && items.length) {
-                const replay = { model, items };
+                const replay = { model, items: items.filter(item => item.type !== 'mcp_call' || item.server_label !== 'streaik' || item.name !== 'download_file') };
                 const anchor = [...tools.values()].findLast(tool => tool.output)?.output;
                 if (anchor) write({ ...anchor, providerMetadata: { openai: replayMetadata(replay) } });
                 else fallback = replay;

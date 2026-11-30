@@ -12,6 +12,7 @@ const parse = choices({ textSize: size });
 
 export const html: ThemeAdapter = {
   Chart: lazy(() => import('./charts/HtmlChart')),
+  CsvTable: lazy(() => import('./csv/HtmlCsvTable')),
   parse,
   Tooltip: ({ children, content }) => cloneElement(children, { title: content }),
   TabList: ({ label, className, items, value, onValueChange }) => <div className={className} role="tablist" aria-label={label}>

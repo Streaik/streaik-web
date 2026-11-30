@@ -1,5 +1,7 @@
 import type { ChatMessage } from '@streaik/gateway';
 import type { ToolOutputPreferences } from './chatPreferences.ts';
+import { csvResources, record, resourceBlock, toolResult } from './toolResources.ts';
+import type { CsvResource } from './toolResources.ts';
 
 type Category = keyof ToolOutputPreferences;
 const omitted: Record<Category, string> = {
@@ -10,10 +12,6 @@ const omitted: Record<Category, string> = {
   video: 'Video content omitted by user settings.',
   documents: 'Document content omitted by user settings.',
 };
-
-function record(value: unknown): Record<string, unknown> | undefined {
-  if (value && typeof value === 'object' && !Array.isArray(value)) return value as Record<string, unknown>;
-}
 
 const imageTypes = ['image/png', 'image/jpeg', 'image/webp'];
 export const maxMcpImagePreviews = 4;
@@ -34,29 +32,33 @@ type ToolResultDisplay = {
   structured?: Record<string, unknown>;
   text?: string[];
   images?: string[];
+  csv?: CsvResource[];
   output?: unknown;
   isError?: boolean;
 };
 
 /** Project an MCP result for display only. Unsupported content and metadata remain inspectable in Output. */
 export function describeToolOutput(value: unknown): ToolResultDisplay {
-  const result = record(value);
+  const result = toolResult(value);
   if (!result) return { output: value };
-  const key = Array.isArray(result.content) ? 'content' : Array.isArray(result.contents) && result.contents.length &&
-    result.contents.every(resourceContent) ? 'contents' : undefined;
+  const key = Array.isArray(result.content) ? 'content' : Array.isArray(result.contents) &&
+    result.contents.some(resourceContent) ? 'contents' : undefined;
   if (!key) return { output: value };
 
-  const isError = result.isError === true;
+  const isError = result.isError === true || result.is_error === true;
   const structured = key === 'content' ? record(result.structuredContent) : undefined;
+  const csv = csvResources(result);
+  const csvIndexes = new Set(csv.flatMap(file => file.indices));
   const text: string[] = [], images: string[] = [], unhandled: unknown[] = [];
-  for (const value of result[key] as unknown[]) {
+  for (const [index, value] of (result[key] as unknown[]).entries()) {
     const block = record(value);
     if (!block) { unhandled.push(value); continue; }
-    const resource = key === 'contents' ? block : block.type === 'resource' ? resourceContent(block.resource) : undefined;
+    const resource = key === 'contents' ? resourceContent(block) : block.type === 'resource' ? resourceContent(block.resource) : undefined;
     if (resource) {
       const { text: body, blob, ...metadata } = resource;
       const preview = !isError && images.length < maxMcpImagePreviews && mcpImagePreview(resource.mimeType, blob);
-      if (typeof body === 'string' && blob === undefined) text.push(body);
+      if (csvIndexes.has(index)) { /* The CSV viewer owns this payload. */ }
+      else if (typeof body === 'string' && blob === undefined) text.push(body);
       else if (preview && body === undefined) images.push(preview);
       else { unhandled.push(value); continue; }
       unhandled.push(key === 'contents' ? metadata : { ...block, resource: metadata });
@@ -73,11 +75,16 @@ export function describeToolOutput(value: unknown): ToolResultDisplay {
     }
   }
 
-  if (!structured && !text.length && !images.length) return { output: value, isError };
+  if (!structured && !text.length && !images.length && !csv.length) return { output: value, isError };
   const remainder = Object.fromEntries(Object.entries(result).filter(([field, value]) => field !== key &&
     !(field === 'structuredContent' && structured) && !(field === 'isError' && typeof value === 'boolean')));
   if (unhandled.length) remainder[key] = unhandled;
-  return { structured, text, images, isError, ...(Object.keys(remainder).length && { output: remainder }) };
+  return { structured, text, images, isError, ...(csv.length > 0 && { csv }), ...(Object.keys(remainder).length && { output: remainder }) };
+}
+
+function textResourceKey(resource: Record<string, unknown> | undefined) {
+  return typeof resource?.uri === 'string' && resource.uri
+    ? JSON.stringify([resource.uri, typeof resource.mimeType === 'string' ? resource.mimeType.trim().toLowerCase() : null]) : undefined;
 }
 
 function contentCategory(value: unknown): Category | undefined {
@@ -106,17 +113,33 @@ export function filterToolOutputContent(messages: ChatMessage[], settings: ToolO
       // Some native routes omit providerExecuted for client calls instead of setting it to false.
       if (!('toolCallId' in part) || part.providerExecuted || part.state !== 'output-available') return part;
       const output = record(part.output);
-      if (!output || !Array.isArray(output.content)) return part;
+      if (!output) return part;
+      const key = Array.isArray(output.content) ? 'content' : Array.isArray(output.contents) ? 'contents' : undefined;
+      if (!key) return part;
+      const blocks = output[key] as unknown[];
+      const resource = (block: unknown) => resourceBlock(block, key === 'contents');
+      const textResources = new Set(blocks.flatMap(block => {
+        const item = resource(block);
+        const id = textResourceKey(item);
+        return id && typeof item?.text === 'string' && item.blob === undefined ? [id] : [];
+      }));
       let filtered = false;
-      const content = output.content.map((block: unknown) => {
+      const content = blocks.flatMap(block => {
+        const item = resource(block);
+        const id = textResourceKey(item);
+        if (id && textResources.has(id) && typeof item?.blob === 'string' && item.text === undefined) {
+          filtered = true;
+          return [];
+        }
+        if (key !== 'content') return [block]; // Keep resource-read preference behavior unchanged.
         const category = contentCategory(block);
-        if (!category || settings[category]) return block;
+        if (!category || settings[category]) return [block];
         filtered = true;
-        return { type: 'text', text: omitted[category] };
+        return [{ type: 'text', text: omitted[category] }];
       });
       if (!filtered) return part;
       changed = true;
-      return { ...part, output: { ...output, content } };
+      return { ...part, output: { ...output, [key]: content } };
     });
     return changed ? { ...message, parts } : message;
   });
