@@ -221,6 +221,7 @@ export const chatMessages = {
   'Approve and share': ['Goedkeuren en delen', 'Aprobar y compartir'],
   'Tool details': ['Tooldetails', 'Detalles de la herramienta'],
   'CSV': ['CSV', 'CSV'],
+  'CSV view': ['CSV-weergave', 'Vista CSV'],
   'CSV attachment': ['CSV-bijlage', 'Archivo CSV adjunto'],
   'CSV data': ['CSV-gegevens', 'Datos CSV'],
   'Column': ['Kolom', 'Columna'],

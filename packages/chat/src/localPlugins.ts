@@ -8,6 +8,7 @@ import type { SearchConversationText } from './conversationSearch.ts';
 import { convertedAttachmentName } from './chatAttachments.ts';
 import { modelSearchDocument, providersForCatalog, providerSearchDocument } from './aiCatalog.ts';
 import { searchCatalog } from './catalogLookup.ts';
+import { csvInstructions } from './csvReply.ts';
 
 type Property = { type: 'string' | 'integer' | 'number'; description: string; enum?: string[] };
 export type ToolDefinition = Pick<McpTool, 'name' | 'description' | 'inputSchema'>;
@@ -137,6 +138,10 @@ export const localPlugins = [
   { id: 'local-charts', label: 'Charts', requiresHistory: false, tools: [
     define('local_chart_instructions', 'Get the format and an example for displaying a bar, line, or doughnut chart in your reply. Call when a chart would help.',
       {}, [], () => chartInstructions),
+  ] },
+  { id: 'local-csv', label: 'CSV', requiresHistory: false, tools: [
+    define('local_csv_instructions', 'Get the format and an example for displaying CSV as a table in your reply. Call when the user asks for CSV or wants to preview CSV data.',
+      {}, [], () => csvInstructions),
   ] },
   { id: localToolSearchPluginId, label: 'Tool search', requiresHistory: false, tools: [
     define(clientToolSearchName, 'Find enabled tools that match a goal. Search before calling a deferred tool.',
