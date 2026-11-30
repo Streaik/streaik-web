@@ -1,0 +1,144 @@
+import { expect, test } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
+
+const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jvWkAAAAASUVORK5CYII=';
+const nav = (page: Page) => page.getByRole('navigation', { name: 'Chat navigation' });
+const card = (page: Page, name: string) => page.getByRole('article', { name, exact: true });
+
+async function browse(page: Page, composer: string, button = 'Add attachments') {
+  const form = page.getByRole('form', { name: composer, exact: true });
+  const trigger = form.getByRole('button', { name: button, exact: true });
+  await trigger.click();
+  await page.getByRole('menuitem', { name: 'Browse Files', exact: true }).click();
+  const picker = page.getByRole('dialog', { name: 'Browse Files' });
+  await expect(picker.getByRole('searchbox')).toBeFocused();
+  return { form, picker, trigger };
+}
+
+test('Files accepts uploads and drops, downloads original bytes, and reuses files across composers', async ({ page }) => {
+  await page.goto('/');
+  const rail = nav(page);
+  await rail.getByRole('button', { name: 'Files', exact: true }).click();
+  await expect(page).toHaveURL(/\/files$/);
+  await expect(page.getByRole('heading', { name: 'Files', exact: true })).toBeVisible();
+  const adding = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: 'Add files', exact: true }).click();
+  await (await adding).setFiles([
+    { name: 'uploaded.txt', mimeType: 'text/plain', buffer: Buffer.from('Text for speech') },
+    { name: 'seed.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') },
+  ]);
+  await expect(card(page, 'uploaded.txt')).toBeVisible();
+  const dataTransfer = await page.evaluateHandle(() => {
+    const transfer = new DataTransfer();
+    transfer.items.add(new File(['test audio'], 'dropped.wav', { type: 'audio/wav' }));
+    return transfer;
+  });
+  await page.getByRole('main', { name: 'Files' }).dispatchEvent('drop', { dataTransfer });
+  await expect(card(page, 'dropped.wav')).toBeVisible();
+  await page.reload();
+  await expect(card(page, 'seed.png')).toBeVisible();
+  const downloading = page.waitForEvent('download');
+  await card(page, 'uploaded.txt').getByRole('button', { name: 'Download uploaded.txt' }).click();
+  const download = await downloading;
+  expect(download.suggestedFilename()).toBe('uploaded.txt');
+  expect(await readFile((await download.path())!, 'utf8')).toBe('Text for speech');
+
+  await rail.getByRole('button', { name: 'New chat', exact: true }).click();
+  const chat = await browse(page, 'Message composer', 'Add to message');
+  await chat.picker.getByRole('searchbox').fill('uploaded');
+  await expect(chat.picker.getByRole('checkbox')).toHaveCount(1);
+  await chat.picker.getByRole('checkbox', { name: /uploaded\.txt/ }).check();
+  await chat.picker.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(chat.form.getByRole('button', { name: 'Remove uploaded.txt' })).toBeVisible();
+  await expect(chat.trigger).toBeFocused();
+  await browse(page, 'Message composer', 'Add to message');
+  await page.goBack();
+  await expect(page).toHaveURL(/\/files$/);
+  await expect(chat.picker).not.toBeVisible();
+
+  await rail.getByRole('button', { name: 'Images', exact: true }).click();
+  const images = await browse(page, 'Image composer');
+  await expect(images.picker.getByRole('checkbox')).toHaveCount(1);
+  await images.picker.getByRole('checkbox', { name: /seed\.png/ }).check();
+  await images.picker.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(images.form.getByRole('button', { name: 'Remove seed.png' })).toBeVisible();
+
+  await rail.getByRole('button', { name: 'Speech', exact: true }).click();
+  const speech = await browse(page, 'Speech composer', 'Import text files');
+  await expect(speech.picker.getByRole('checkbox')).toHaveCount(1);
+  await speech.picker.getByRole('checkbox', { name: /uploaded\.txt/ }).check();
+  await speech.picker.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(speech.form.getByRole('textbox', { name: 'Speech text' })).toHaveValue('Text for speech');
+
+  await rail.getByRole('button', { name: 'Transcriptions', exact: true }).click();
+  const transcription = await browse(page, 'Transcription composer');
+  await expect(transcription.picker.getByRole('checkbox')).toHaveCount(1);
+  await transcription.picker.getByRole('checkbox', { name: /dropped\.wav/ }).check();
+  await transcription.picker.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(transcription.form.getByRole('button', { name: 'Remove dropped.wav' })).toBeVisible();
+});
+
+test('Files shows scoped chat attachments and MCP resources and follows chat deletion', async ({ page }) => {
+  await page.goto('/files');
+  await expect(page.getByRole('button', { name: 'Add files', exact: true })).toBeEnabled();
+  await page.evaluate(async () => {
+    const gateway = new URL('/gateway/api/chat', location.origin).href;
+    const write = (database: string, store: string, rows: [IDBValidKey, unknown][]) => new Promise<void>((resolve, reject) => {
+      const request = indexedDB.open(database, 1);
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const db = request.result;
+        const tx = db.transaction(store, 'readwrite');
+        for (const [key, value] of rows) tx.objectStore(store).put(value, key);
+        tx.oncomplete = () => { db.close(); resolve(); };
+        tx.onabort = () => { db.close(); reject(tx.error); };
+      };
+    });
+    const file = (filename: string) => ({ type: 'file', mediaType: 'text/plain', filename, url: 'data:text/plain,hello' });
+    await write('streaik-conversations', 'conversations', [
+      [[JSON.stringify([gateway, 'byok']), 'files-chat'], { id: 'files-chat', metadata: { name: 'Files chat' }, messages: [
+        { id: 'user', role: 'user', parts: [file('input.txt')] },
+        { id: 'assistant', role: 'assistant', parts: [file('output.txt'), { type: 'dynamic-tool', toolCallId: 'read-1', toolName: 'read',
+          state: 'output-available', output: { content: [{ type: 'resource', resource: { uri: 'file:///result.md', mimeType: 'text/markdown', text: 'MCP result' } }] } }] },
+      ] }],
+      [[JSON.stringify([gateway, 'another-profile']), 'other-chat'], { id: 'other-chat', messages: [{ id: 'user', role: 'user', parts: [file('private.txt')] }] }],
+    ]);
+    await write('streaik-files', 'uploads', [[[JSON.stringify([gateway, 'another-profile']), 'foreign'],
+      { id: 'foreign', name: 'foreign.txt', mediaType: 'text/plain', blob: new Blob(['foreign']), source: 'upload', addedAt: 1 }]]);
+  });
+  await page.reload();
+  await expect(card(page, 'input.txt')).toContainText('Chat input · Files chat');
+  await expect(card(page, 'output.txt')).toContainText('Chat output · Files chat');
+  await expect(card(page, 'result.md')).toBeVisible();
+  await expect(card(page, 'private.txt')).toHaveCount(0);
+  await expect(card(page, 'foreign.txt')).toHaveCount(0);
+  const downloading = page.waitForEvent('download');
+  await card(page, 'result.md').getByRole('link', { name: 'Download result.md' }).click();
+  expect(await readFile((await (await downloading).path())!, 'utf8')).toBe('MCP result');
+
+  await nav(page).getByRole('button', { name: 'New chat' }).click();
+  const { form, picker } = await browse(page, 'Message composer', 'Add to message');
+  await picker.getByRole('checkbox', { name: /result\.md/ }).check();
+  await picker.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(form.getByRole('button', { name: 'Remove result.md' })).toBeVisible();
+
+  await nav(page).getByRole('button', { name: 'Files', exact: true }).click();
+  await nav(page).getByRole('button', { name: 'Toggle navigation' }).click();
+  const history = page.getByRole('complementary', { name: 'Chat history' });
+  await history.getByRole('button', { name: 'Files chat', exact: true }).hover();
+  await history.getByRole('button', { name: 'More actions for Files chat' }).click();
+  await page.getByRole('menuitem', { name: 'Delete', exact: true }).click();
+  await expect(card(page, 'result.md')).toHaveCount(0);
+  await expect(page.getByText('No files yet.', { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(page.getByText('No files yet.', { exact: true })).toBeVisible();
+});
+
+test('Files is localized without changing the URL', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('streaik.language', 'nl'));
+  await page.goto('/files');
+  await expect(page.getByRole('heading', { name: 'Bestanden', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Bestanden toevoegen', exact: true })).toBeEnabled();
+  await expect(page).toHaveURL(/\/files$/);
+});
