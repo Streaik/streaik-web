@@ -11,9 +11,12 @@ type Auth = Pick<EntraAuth, 'getAccount' | 'sessionVersion' | 'mcpScopeFor' | 'm
 export function withEntraMcpAuth(config: McpOptions | undefined, auth: Auth, clientId: string): McpOptions | undefined {
   if (!config?.base) return config;
   const headersFor = createEntraMcpHeaders(config.base, auth, clientId);
+  const descriptorHeadersForEndpoint = (endpoint: string, signal?: AbortSignal) =>
+    auth.getAccount() ? headersFor(endpoint, signal, true) : undefined;
   return { ...config, headersForRemote: (headers, endpoint) => headers.length === 0
     ? { ready: !!auth.getAccount(), headers: signal => headersFor(endpoint, signal), challengeOnly: true,
-        descriptorHeaders: signal => headersFor(endpoint, signal, true) } : undefined };
+        descriptorHeaders: signal => headersFor(endpoint, signal, true) } : undefined,
+    descriptorHeadersForEndpoint };
 }
 
 function json(url: string, init: RequestInit): Promise<Record<string, unknown>>;

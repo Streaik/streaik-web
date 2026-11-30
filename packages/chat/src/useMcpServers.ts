@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { discoverMcpServer, mcpAppAuth, mcpAppDescriptorHeaders } from './mcp';
+import { discoverMcpServer, isMcpRuntime, mcpAppAuth, mcpAppDescriptorHeaders } from './mcp';
 import type { McpDiscovery, McpOptions, McpServer } from './mcp';
 import { maxMcpServers, parseMcpServer, resolveMcpHeaders } from './mcpConfiguration';
 import type { McpHeaderRow, McpServerRecord } from './mcpConfiguration';
@@ -75,6 +75,19 @@ export function useMcpServers(scope: string | undefined, options: McpOptions | u
     return record.auth === 'app' ? mcpAppDescriptorHeaders(options, record, signal) : manualHeaders(record);
   }
 
+  async function agentDescriptorHeaders(endpoint: string, requiresCredentials: boolean, signal?: AbortSignal) {
+    const record = current.records.find(item => item.endpoint === endpoint);
+    let resolved: HeadersInit | undefined;
+    if (record && (record.auth === 'app' || record.declarations.length || record.extraNames.length || record.needsSession)) {
+      resolved = await descriptorHeaders(record, signal);
+    } else if (options?.descriptorHeadersForEndpoint && isMcpRuntime(endpoint, options.base)) {
+      if (available) resolved = await options.descriptorHeadersForEndpoint(endpoint, signal);
+    } else if (!requiresCredentials) {
+      resolved = record ? await descriptorHeaders(record, signal) : {};
+    }
+    if (resolved !== undefined && (!requiresCredentials || !new Headers(resolved).keys().next().done)) return resolved;
+  }
+
   function manualHeaders(record: McpServerRecord) {
     const credentials = current.session.get(record.id);
     if ((record.needsSession || record.extraNames.length) && !credentials) return;
@@ -84,14 +97,15 @@ export function useMcpServers(scope: string | undefined, options: McpOptions | u
     } catch { return; }
   }
 
-  return { available, records: current.records, credentials: (id: string) => current.session.get(id), save, remove, connection, descriptorHeaders };
+  return { available, records: current.records, credentials: (id: string) => current.session.get(id), save, remove, connection,
+    descriptorHeaders, agentDescriptorHeaders };
 }
 
 export type McpServers = ReturnType<typeof useMcpServers>;
 type Selection = { record: McpServerRecord } & ({ state: 'loading' | 'error' | 'selected' } | { state: 'ready'; discovery: McpDiscovery });
 
 /** Selection belongs to the conversation, not the installed-server library. */
-export function useMcpSelection(store: McpServers, automatic?: readonly McpServerRecord[], provider = false) {
+export function useMcpSelection(store: McpServers, automatic?: readonly McpServerRecord[], provider = false, hosted?: ReadonlySet<string>) {
   const [selected, setSelected] = useState<ReadonlyMap<string, Selection>>(() => new Map());
   const requests = useRef(new Map<string, AbortController>());
   useEffect(() => {
@@ -108,11 +122,12 @@ export function useMcpSelection(store: McpServers, automatic?: readonly McpServe
   useEffect(() => {
     for (const { record } of invalid) clear(record.id);
     for (const entry of current) {
-      if (provider && entry.state === 'loading') {
+      const descriptorOnly = provider || hosted?.has(entry.record.endpoint);
+      if (descriptorOnly && entry.state === 'loading') {
         requests.current.get(entry.record.id)?.abort();
         requests.current.delete(entry.record.id);
         set(entry.record, true);
-      } else if (!provider && entry.state === 'selected') set(entry.record, true);
+      } else if (!descriptorOnly && entry.state === 'selected') set(entry.record, true);
     }
     if (automatic) for (const record of readyRecords) {
       if (!selected.has(record.id)) set(record, true);
@@ -135,7 +150,7 @@ export function useMcpSelection(store: McpServers, automatic?: readonly McpServe
     const server = store.connection(record);
     if (!server || requests.current.has(record.id)) return;
     function update(entry: Selection) { setSelected(previous => new Map(previous).set(record.id, entry)); }
-    if (provider) { update({ record, state: 'selected' }); return; }
+    if (provider || hosted?.has(record.endpoint)) { update({ record, state: 'selected' }); return; }
     const controller = new AbortController();
     requests.current.set(record.id, controller);
     update({ record, state: 'loading' });

@@ -42,7 +42,8 @@ function AgentMcpServerFields({ entry, change, installed, discovery, registryEnt
   return <McpServerCard title={key} registryEntry={registryEntry} inDialog
     description={typeof server.server_description === 'string' ? server.server_description : undefined}
     actions={<>
-      {!canConnect && <small role="status">{t('Install and authorize this server first.')}</small>}
+      {!canConnect && <small role="status">{t(server.execution === 'server'
+        ? 'Install only to browse tools or enter credentials this server requires.' : 'Install and authorize this server first.')}</small>}
       {endpoint && <CopyServerUrl key={endpoint} endpoint={endpoint} />}
       {canConnect && <Button type="button" variant="subtle" className="chat-composer-icon" title={connectLabel} aria-label={connectLabel}
         aria-busy={connecting || undefined} disabled={connecting || connected} onClick={() => discovery.set(record, true)}>

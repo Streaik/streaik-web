@@ -1,5 +1,6 @@
 import type { ChatRoute, HostedMcpTool } from '@streaik/gateway';
 import { agentMcpPolicy } from './agentMcpClient.ts';
+import type { agentMcpServers } from './agentTools.ts';
 import type { McpTool } from './mcp.ts';
 import { isObject, maxMcpServers, mcpEndpoint } from './mcpConfiguration.ts';
 import type { McpServerRecord } from './mcpConfiguration.ts';
@@ -68,6 +69,21 @@ export function browserMcpAllows(tool: McpTool, settings?: ChatModelContext) {
 
 export function hostedMcpRoute(route: ChatRoute) {
   return route.mode === 'gateway' && (route.endpoint === '/api/chat' || route.endpoint === '/v1/responses') ? route.endpoint : undefined;
+}
+
+type HostedServer = Extract<HostedMcpTool, { type: 'mcp' }>;
+type AgentMcpServer = ReturnType<typeof agentMcpServers>[number];
+
+export function agentHostedMcp({ key, endpoint, server }: AgentMcpServer): HostedServer | undefined {
+  if (server.execution !== 'server' || !endpoint) return;
+  // Project only gateway MCP options. The gateway validates the option values. In
+  // particular, agent execution "server" must NOT become provider execution "server".
+  return { type: 'mcp', server_label: key, server_url: endpoint,
+    server_description: server.server_description as HostedServer['server_description'],
+    allowed_tools: server.allowed_tools as HostedServer['allowed_tools'],
+    require_approval: server.require_approval as HostedServer['require_approval'],
+    allowed_callers: server.allowed_callers as HostedServer['allowed_callers'],
+    defer_loading: server.defer_loading as HostedServer['defer_loading'] };
 }
 
 export function hostedMcpDefers(options: ChatMcpServerOptions | undefined, hostedToolSearch: boolean, localToolSearch: boolean) {

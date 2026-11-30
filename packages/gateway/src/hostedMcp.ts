@@ -1,8 +1,12 @@
 import { asRecord } from './directMetrics.ts';
 
+type McpToolFilter = { tool_names?: readonly string[]; read_only?: boolean };
+
 export type HostedMcpTool = {
-  type: 'mcp'; server_label: string; server_url: string; allowed_tools?: readonly string[];
-  require_approval?: 'always' | 'never'; allowed_callers?: readonly ('direct' | 'programmatic')[]; defer_loading?: boolean;
+  type: 'mcp'; server_label: string; server_url: string; server_description?: string;
+  allowed_tools?: readonly string[] | McpToolFilter;
+  require_approval?: 'always' | 'never' | { always?: McpToolFilter; never?: McpToolFilter };
+  allowed_callers?: readonly ('direct' | 'programmatic')[]; defer_loading?: boolean;
   headers?: Readonly<Record<string, string>>; execution?: 'client' | 'server';
 } | { type: 'tool_search' | 'resource_search'; model?: string };
 

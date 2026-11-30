@@ -50,7 +50,7 @@ import { ChatActivity, groupMessageParts, invocationName } from './ChatActivity'
 import type { Invocation } from './ChatActivity';
 import { loadChatPreferences, saveChatPreferences } from './chatPreferences';
 import type { ChatPreferences } from './chatPreferences';
-import { browserMcpAllows, chatHostedMcp, hostedMcpRoute, withMcpHeaders } from './chatModelContext';
+import { agentHostedMcp, browserMcpAllows, chatHostedMcp, hostedMcpRoute, withMcpHeaders } from './chatModelContext';
 import { chatProviderForModel, chatProviderRequest } from './providerChat/settings';
 import type { ProviderChatSettings } from './providerChat/settings';
 import { filterToolOutputContent } from './toolOutputContent';
@@ -498,6 +498,7 @@ type Turn = { model: string; route: ChatRoute; tools: ChatTool[]; context?: Requ
   catalog: readonly CatalogModel[]; skills: readonly LocalSkill[]; skillArchives?: TurnSkillArchives;
   loadHostedSkills?: ReturnType<typeof hostedChatSkills>;
   hostedMcp: HostedMcpTool[];
+  agentMcpCredentials: Readonly<Record<string, boolean>>;
   nativeApprovalSubmitting?: boolean;
   providerSettings?: ProviderChatSettings; reasoning?: ChatReasoning; toolSearchAgent?: SearchAgent; resourceSearchAgent?: SearchAgent;
   resourceServers: ReadonlyMap<string, string>;
@@ -640,6 +641,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
           model?: string; route?: ChatRoute; decision?: TurnDecision; context?: RequestContext; tools?: ChatRequestTool[];
           providerSettings?: ProviderChatSettings; hosted?: HostedTurn; reasoning?: ChatReasoning; toolChoice?: ChatToolChoice;
           clientToolSearch?: boolean; loadHostedSkills?: Turn['loadHostedSkills']; hostedMcp?: HostedMcpTool[];
+          agentMcpCredentials?: Turn['agentMcpCredentials'];
           resourceServerIds?: string[];
         };
         const endpoint = hosted?.endpoint ?? route?.endpoint;
@@ -773,16 +775,20 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
         const store = latestMcpServers.current;
         const mcpOptions = route?.mode === 'gateway' && body.hostedMcp?.length ? { hostedMcp: await withMcpHeaders(body.hostedMcp, async (endpoint, label) => {
           const record = store.records.find(server => server.endpoint === endpoint);
-          if (!record) throw new GatewayError(`MCP server “${label}” is no longer installed. Select it again and start a new turn.`);
+          const requiresCredentials = body.agentMcpCredentials?.[endpoint];
+          if (!record && requiresCredentials === undefined)
+            throw new GatewayError(`MCP server “${label}” is no longer installed. Select it again and start a new turn.`);
           try {
-            const resolved = await store.descriptorHeaders(record, request.abortSignal);
+            const resolved = await (requiresCredentials !== undefined
+              ? store.agentDescriptorHeaders(endpoint, requiresCredentials, request.abortSignal)
+              : store.descriptorHeaders(record!, request.abortSignal));
             if (resolved !== undefined) return new Headers(resolved);
           } catch (error) {
             request.abortSignal?.throwIfAborted();
             if (error instanceof McpDescriptorAuthUnsupported)
-              throw new GatewayError(`MCP server “${record.title}” requires a browser authentication challenge. Use Client execution or configure server credentials.`);
+              throw new GatewayError(`MCP server “${label}” requires a browser authentication challenge. Use Client execution or configure server credentials.`);
           }
-          throw new GatewayError(`Credentials for MCP server “${record.title}” are unavailable. Reconnect the server and start a new turn.`);
+          throw new GatewayError(`Credentials for MCP server “${label}” are unavailable. Sign in or configure its credentials in Model Context and try again.`);
         }) } : {};
         request.abortSignal?.throwIfAborted();
         if (isApiChat(route)) {
@@ -849,18 +855,25 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const useHostedSkills = view === 'chat' && hostedSkillsSupported && preferences.skillExecution === 'hosted';
   const mcpRoute = hostedSkillsSupported ? hostedMcpRoute(runRoute) : undefined;
   const providerMcp = view === 'chat' && !!mcpRoute && preferences.modelContext?.execution === 'provider';
-  const mcpSelection = useMcpSelection(mcpServers, undefined, providerMcp);
-  const declaredMcp = view === 'chat' && !hostedRoute ? agentMcpServers(chatAgent?.tools).filter(({ server }) => server.execution !== 'server') : [];
+  const agentMcpDeclarations = view === 'chat' && !hostedRoute ? agentMcpServers(chatAgent?.tools) : [];
+  const hostedDeclarations = agentMcpDeclarations.filter(({ server }) => server.execution === 'server');
+  const agentHostedMcpRoute = gatewayRoute && !voiceProtocol ? hostedMcpRoute(runRoute) : undefined;
+  const invalidHostedMcp = agentHostedMcpRoute && hostedDeclarations.some(({ endpoint }) => !endpoint);
+  const hostedEndpoints = new Set(hostedDeclarations.flatMap(({ endpoint }) => endpoint ? [endpoint] : []));
+  const mcpSelection = useMcpSelection(mcpServers, undefined, providerMcp, hostedEndpoints);
+  const declaredMcp = agentMcpDeclarations.filter(({ server, endpoint }) => server.execution !== 'server' && (!endpoint || !hostedEndpoints.has(endpoint)));
   const agentMcp = useMcpSelection(mcpServers, mcpServers.records.filter(record => declaredMcp.some(entry => entry.endpoint === record.endpoint)), providerMcp);
-  const connectedMcp = hostedRoute || providerMcp ? [] : [...agentMcp.connected, ...mcpSelection.connected.filter(({ record }) =>
-    !agentMcp.connected.some(entry => entry.record === record))];
+  const browserConnectedMcp = mcpSelection.connected.filter(({ record }) => !hostedEndpoints.has(record.endpoint) &&
+    !agentMcp.connected.some(entry => entry.record === record));
+  const connectedMcp = hostedRoute || providerMcp ? [] : [...agentMcp.connected, ...browserConnectedMcp];
   const contextMcp = providerMcp ? [...agentMcp.entries, ...mcpSelection.entries.filter(({ record }) =>
-    !agentMcp.entries.some(entry => entry.record === record))] : connectedMcp;
+    !hostedEndpoints.has(record.endpoint) && !agentMcp.entries.some(entry => entry.record === record))] : connectedMcp;
   const missingMcp = declaredMcp.filter(({ endpoint }) => !contextMcp.some(({ record }) => record.endpoint === endpoint));
   const connectingMcp = !hostedRoute && !providerMcp && (mcpSelection.loading || agentMcp.loading);
   const localToolSearch = preferences.plugins.includes(localToolSearchPluginId);
-  const hostedMcp = view === 'chat' && mcpRoute ? chatHostedMcp(preferences.modelContext, contextMcp, localToolSearch) : [];
-  const useHostedMcp = hostedMcp.length > 0;
+  const preferenceMcp = view === 'chat' && mcpRoute ? chatHostedMcp(preferences.modelContext, contextMcp, localToolSearch) : [];
+  const hostedMcp = [...(agentHostedMcpRoute ? hostedDeclarations.flatMap(entry => agentHostedMcp(entry) ?? []) : []), ...preferenceMcp];
+  const useHostedMcp = preferenceMcp.length > 0;
   const hostedToolSearch = hostedMcp.some(({ type }) => type === 'tool_search');
   const appAgentContext = useMemo(() => buildRequestContext(appName, language, darkMode), [appName, language, darkMode]);
   const appAgentTransport = useMemo(() => route.mode === 'direct' ? direct?.chatTransport(route.endpoint)
@@ -901,7 +914,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     ...(resourceSearchInstructions && { resourceSearchInstructions }),
     ...(chatInstructions && { chatInstructions }) } : baseContext;
   const badges: ComposerBadge[] = [
-    ...(hostedRoute ? [] : mcpSelection.connected).filter(({ record }) => !agentMcp.connected.some(entry => entry.record === record))
+    ...(hostedRoute ? [] : browserConnectedMcp)
       .map(({ record }) => ({ key: `mcp:${record.id}`, label: record.title, icon: 'providers' as const,
       remove: () => mcpSelection.set(record, false) })),
     ...localPlugins.filter(plugin => enabledTools.some(tool => tool.source === 'local' && tool.plugin === plugin)).map(plugin => ({
@@ -938,7 +951,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   function requestBody(turn: Turn) {
     return { model: turn.model, route: turn.route, context: turn.context, providerSettings: turn.providerSettings, hosted: turn.hosted,
       resourceServerIds: [...turn.resourceServers.keys()],
-      loadHostedSkills: turn.loadHostedSkills, ...(turn.hostedMcp.length > 0 && { hostedMcp: turn.hostedMcp }),
+      loadHostedSkills: turn.loadHostedSkills, ...(turn.hostedMcp.length > 0 && { hostedMcp: turn.hostedMcp, agentMcpCredentials: turn.agentMcpCredentials }),
       tools: turn.requestTools, toolChoice: turn.toolChoice, clientToolSearch: !!turn.toolSearchAgent, ...(turn.reasoning && { reasoning: turn.reasoning }) };
   }
 
@@ -1136,6 +1149,8 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     };
     return { model, route: runRoute, tools: enabledTools, context, catalog: runCatalog, skills: chatSkills.local,
       loadHostedSkills: useHostedSkills ? hostedChatSkills(localSkills.skills, chatSkills.preferenceSkills) : undefined,
+      agentMcpCredentials: Object.fromEntries(hostedDeclarations.flatMap(({ endpoint, server }) => endpoint
+        ? [[endpoint, server.authorization != null || (typeof server.headers === 'object' && server.headers !== null && Object.keys(server.headers).length > 0)]] : [])),
       hostedMcp: hostedMcp.map(tool => tool.type === 'mcp' || tool.model ? tool :
         { ...tool, model: hostedSearchModel(tool.type === 'tool_search' ? toolSearchRoleId : resourceSearchRoleId) }),
       toolPolicy, toolChoice: hostedRoute ? undefined : toolPolicy.toolChoice, toolProgress: { seen, completed: 0 }, resolved: new Set(),
@@ -1276,7 +1291,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     : modelChoice && { choice: modelChoice };
   const routesLocked = busy || !!voicePhase || toolBusy || (status === 'ready' && toolParts.length > 0);
   const toolCapabilities = chatToolCapabilities(runRoute, modelId);
-  const chatReady = connection.ready && !!modelId && !restoringSkills && !connectingMcp &&
+  const chatReady = connection.ready && !!modelId && !restoringSkills && !connectingMcp && !invalidHostedMcp &&
     (!agentMode || (!!agentRoute && !agentChat.checking && !agentChat.loadingDefinition)) &&
     !missingMcp.some(({ server }) => server.required === true) && (!voiceProtocol || canUseVoice);
   const canSend = chatReady && !routesLocked && !resolvingLaunch;
@@ -1583,6 +1598,10 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
           {!connectingMcp && missingMcp.length > 0 && <p className="chat-notice" role="status">
             {t('Install, authorize, or reconnect the agent’s MCP servers in Model Context: {{servers}}', { servers: missingMcp.map(({ key }) => key).join(', ') })}
           </p>}
+          {hostedDeclarations.length > 0 && !agentHostedMcpRoute && <p className="chat-notice" role="status">
+            {t('This agent’s Hosted MCP servers are only available on Gateway API Chat or Responses.')}
+          </p>}
+          {invalidHostedMcp && <p className="chat-notice" role="status">{t('Enter a valid MCP URL for each new or changed server.')}</p>}
            <div className="chat-progress" role="status">{(progress || restoringSkills || connectingMcp) && <><span className="chat-spinner" aria-hidden="true" />
              {progress || (restoringSkills ? t('Loading provider skills…') : t('Connecting to MCP servers…'))}</>}</div>
           <ComposerUsage context={contextUsage} cost={totalCost} />

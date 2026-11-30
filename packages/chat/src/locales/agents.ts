@@ -87,6 +87,8 @@ export const agentMessages = {
   'Connect Model Context': ['Model Context verbinden', 'Conectar el contexto del modelo'],
   'Retry connection': ['Opnieuw verbinden', 'Reintentar la conexión'],
   'Install and authorize this server first.': ['Installeer en autoriseer deze server eerst.', 'Primero instala y autoriza este servidor.'],
+  'Install only to browse tools or enter credentials this server requires.': ['Installeer alleen om tools te bekijken of vereiste inloggegevens in te voeren.', 'Instala el servidor solo para explorar sus herramientas o introducir las credenciales necesarias.'],
+  'This agent’s Hosted MCP servers are only available on Gateway API Chat or Responses.': ['De gehoste MCP-servers van deze agent zijn alleen beschikbaar via Gateway API Chat of Responses.', 'Los servidores MCP alojados de este agente solo están disponibles en Gateway API Chat o Responses.'],
   'Enter a valid MCP URL for each new or changed server.': ['Voer een geldige MCP-URL in voor elke nieuwe of gewijzigde server.', 'Introduce una URL de MCP válida para cada servidor nuevo o modificado.'],
   'Select a model': ['Een model kiezen', 'Seleccionar un modelo'],
   'Select a favorite agent': ['Een favoriete agent kiezen', 'Seleccionar un agente favorito'],

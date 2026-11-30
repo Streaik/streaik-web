@@ -24,6 +24,8 @@ export type McpOptions = {
   registryUrl?: URL;
   filterRegistryRemote?: (name: string, remote: McpCatalogServer['remotes'][number]) => boolean;
   headersForRemote?: (headers: readonly McpRemoteHeader[], endpoint: string) => McpAppAuth | undefined;
+  /** Opt in to wire-only credentials for an uninstalled endpoint on the trusted runtime. */
+  descriptorHeadersForEndpoint?: (endpoint: string, signal?: AbortSignal) => ReturnType<RequestHeaders> | undefined;
 };
 export type McpServer = Pick<McpServerRecord, 'id' | 'title' | 'endpoint'> & {
   requestHeaders: RequestHeaders;
