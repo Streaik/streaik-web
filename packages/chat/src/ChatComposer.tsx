@@ -1,6 +1,7 @@
+import * as Menu from '@radix-ui/react-dropdown-menu';
 import { Button, Select, Textarea, Tooltip } from '@streaik/themes';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import type { FormEvent, KeyboardEvent, ReactNode } from 'react';
+import type { FormEvent, ReactNode } from 'react';
 import { ChatIcon } from './ChatIcon';
 import { attachmentByteLimit, attachmentCountLimit, composeAttachmentParts, fileMediaType, httpLink, isTextAttachment, linkMediaType } from './chatAttachments';
 import type { AttachmentPart, DraftAttachment } from './chatAttachments';
@@ -8,6 +9,7 @@ import { reasoningLevels } from './chatPreferences';
 import type { ReasoningLevel } from './chatPreferences';
 import { appendDictation } from './composerDictation';
 import type { ComposerDictation } from './composerDictation';
+import { ComposerAttachmentMenu } from './ComposerAttachmentMenu';
 import { useAppTranslation } from './i18n';
 import { hasMcpPickerResources, McpComposerPicker } from './McpComposerPicker';
 import type { ConnectedMcpServer } from './mcpChatContext';
@@ -33,15 +35,15 @@ export type ComposerBadge = { key: string; label: string; icon: 'providers' | 't
 type DraftMcpResource = { record: McpServerRecord; uri: string; label: string; parts: AttachmentPart[]; size: number };
 type ComposerMcp = { count: number; disabled: boolean; open: () => void; servers: readonly ConnectedMcpServer[];
   connect: (record: McpServerRecord) => McpServer | undefined };
-type ComposerProps = { busy: boolean; canSend: boolean; dictation?: ComposerDictation; browseFilesEnabled?: boolean } & (
+type ComposerProps = { busy: boolean; canSend: boolean; dictation?: ComposerDictation } & (
   { image?: undefined; video?: undefined; speech?: undefined; convert: boolean; onSend: (parts: AttachmentPart[]) => void; onChatSettings: () => void; onViewContext: () => void; linkedDraft?: string;
-    mcp?: ComposerMcp; badges?: readonly ComposerBadge[]; onStop: () => void;
+    mcp?: ComposerMcp; badges?: readonly ComposerBadge[]; onStop: () => void; menuContainer: HTMLDivElement | null; active?: boolean;
     voice?: { phase?: 'connecting' | 'active' | 'closing'; start: () => void; stop: () => void; manualTurn?: () => void;
       emptyOnly?: boolean; preview?: string };
     reasoning?: { value: ReasoningLevel; onChange: (value: ReasoningLevel) => void } } |
-  { image: { draft: ImageDraft; onChange: (value: ImageDraft) => void; onSend: () => void; onSettings: () => void }; video?: undefined; speech?: undefined; onStop: () => void } |
+  { image: { draft: ImageDraft; onChange: (value: ImageDraft) => void; onSend: () => void; onSettings: () => void }; video?: undefined; speech?: undefined; onStop: () => void; menuContainer: HTMLDivElement | null } |
   { image?: undefined; video: { prompt: string; onChange: (prompt: string) => void; onSend: () => void }; speech?: undefined; onStop?: undefined } |
-  { image?: undefined; video?: undefined; speech: { text: string; onChange: (text: string) => void; onSend: () => void; onSettings: () => void }; onStop: () => void }
+  { image?: undefined; video?: undefined; speech: { text: string; onChange: (text: string) => void; onSend: () => void; onSettings: () => void }; onStop: () => void; menuContainer: HTMLDivElement | null }
 );
 
 export function ChatComposer(props: ComposerProps) {
@@ -51,7 +53,8 @@ export function ChatComposer(props: ComposerProps) {
   const { t } = useAppTranslation();
   const reasoning = !image && !video && !speech ? props.reasoning : undefined;
   const library = useFileLibrary();
-  const browseFiles = !!library?.scope && props.browseFilesEnabled !== false;
+  const active = media || props.active !== false;
+  const browseFiles = !!library?.scope && active;
   const [filePicker, setFilePicker] = useState(false);
   if (filePicker && !browseFiles) setFilePicker(false);
   const mcp = !image && !video && !speech ? props.mcp : undefined;
@@ -88,13 +91,10 @@ export function ChatComposer(props: ComposerProps) {
   const dictating = dictation.phase !== undefined;
   const dictateLabel = t(dictation.phase === 'finishing' ? 'Finishing dictation…' : dictating ? 'Stop Dictate' : 'Dictate');
   const [dragging, setDragging] = useState(false);
-  const [menuOpen, setMenuOpen] = useState(false);
   const [linkInput, setLinkInput] = useState('');
   const [linkType, setLinkType] = useState('');
   const [linkError, setLinkError] = useState(false);
   const link = httpLink(linkInput);
-  const menu = useRef<HTMLDivElement>(null);
-  const trigger = useRef<HTMLSpanElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const dragDepth = useRef(0);
@@ -103,32 +103,6 @@ export function ChatComposer(props: ComposerProps) {
   const latest = useRef(props);
   useLayoutEffect(() => { latest.current = props; }, [props]);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
-
-  function closeMenu(restoreFocus = false) {
-    setMenuOpen(false);
-    if (restoreFocus) trigger.current?.querySelector('button')?.focus();
-  }
-
-  useLayoutEffect(() => {
-    if (!menuOpen) return;
-    menu.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
-    const outside = (event: PointerEvent) => {
-      if (event.target instanceof Node && !trigger.current?.contains(event.target) && !menu.current?.contains(event.target)) setMenuOpen(false);
-    };
-    document.addEventListener('pointerdown', outside);
-    return () => document.removeEventListener('pointerdown', outside);
-  }, [menuOpen]);
-
-  function menuKeys(event: KeyboardEvent<HTMLDivElement>) {
-    const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)'));
-    const current = items.indexOf(document.activeElement as HTMLElement);
-    const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1
-      : event.key === 'ArrowDown' ? (current + 1) % items.length
-        : event.key === 'ArrowUp' ? (current + items.length - 1) % items.length : -1;
-    if (next >= 0) { event.preventDefault(); items[next]?.focus(); }
-    if (event.key === 'Escape') { event.preventDefault(); closeMenu(true); }
-    if (event.key === 'Tab') closeMenu(true);
-  }
 
   async function addFiles(files: FileList | readonly PickedFile[]) {
     if (capture || pending.current || (media && busy) || !files.length) return;
@@ -275,36 +249,30 @@ export function ChatComposer(props: ComposerProps) {
       {dictation.error && <p className="chat-attachment-notice" role="alert">{t(dictation.error)}</p>}
       {preparing && <p className="chat-attachment-notice" role="status">{t('Preparing attachments…')}</p>}
       <div className="chat-composer-actions">
-        {!video && <div className="chat-attachment-actions">
-          {speech && !browseFiles ? <Button className="chat-composer-icon" type="button" variant="subtle" aria-label={plusLabel} title={plusLabel}
-            disabled={busy || dictating || preparing} onClick={() => picker.current?.click()}><ChatIcon name="attachment" /></Button> : <span ref={trigger}><Button className="chat-composer-icon" type="button" variant="subtle" aria-label={plusLabel}
-            title={plusLabel} aria-haspopup="menu" aria-expanded={menuOpen} aria-controls={menuOpen ? `${id}-menu` : undefined}
-            disabled={capture || preparing || media && busy || !!speech && dictating} onClick={() => setMenuOpen(!menuOpen)} onKeyDown={event => {
-              if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); setMenuOpen(true); }
-            }}><ChatIcon name={speech ? 'attachment' : 'add'} /></Button></span>}
-          {menuOpen && <div ref={menu} id={`${id}-menu`} className="chat-attachment-menu" role="menu" aria-label={plusLabel} onKeyDown={menuKeys}>
-            <button type="button" role="menuitem" tabIndex={-1} onClick={() => { closeMenu(true); picker.current?.click(); }}><ChatIcon name="attachment" />{t('Files')}</button>
-            {browseFiles && <button type="button" role="menuitem" tabIndex={-1} aria-haspopup="dialog"
-              onClick={() => { closeMenu(true); setFilePicker(true); }}><ChatIcon name="docs" />{t('Browse Files')}</button>}
-            {!speech && <button type="button" role="menuitem" tabIndex={-1} onClick={() => {
-              closeMenu(true);
-              setLinkInput(''); setLinkType(''); setLinkError(false);
-              dialog.current?.showModal();
-            }}><ChatIcon name="link" />{t('Link')}</button>}
-            {mcp?.servers.some(({ discovery }) => discovery.hasPrompts) && <button type="button" role="menuitem" tabIndex={-1} aria-haspopup="dialog"
-              disabled={mcp.disabled || preparing || dictating} onClick={() => { closeMenu(true); setMcpPicker('prompts'); }}><ChatIcon name="compose" />{t('Prompts')}</button>}
-            {mcp && hasMcpPickerResources(mcp.servers) && <button type="button" role="menuitem" tabIndex={-1} aria-haspopup="dialog"
-              disabled={mcp.disabled || preparing} onClick={() => { closeMenu(true); setMcpPicker('resources'); }}><ChatIcon name="docs" />{t('Resources')}</button>}
-            {mcp && <button type="button" role="menuitem" tabIndex={-1} aria-haspopup="dialog" disabled={mcp.disabled || preparing}
-              onClick={() => { closeMenu(true); mcp.open(); }}><ChatIcon name="tool" />{t('Model Context')}
-              {mcp.count > 0 && <span className="mcp-selected-count" aria-hidden="true">{mcp.count}</span>}
-            </button>}
-          </div>}
+        {!video && <>
+          {active && <ComposerAttachmentMenu label={plusLabel} container={props.menuContainer} side={image ? 'bottom' : 'top'}
+            disabled={capture || preparing || media && busy || !!speech && dictating} icon={speech ? 'attachment' : 'add'} direct={!!speech && !browseFiles}
+            onSelectFile={() => picker.current?.click()} onSearchFiles={browseFiles ? () => setFilePicker(true) : undefined}>
+            {deferDialog => <>
+              {!speech && <Menu.Item className="chat-menu-item" aria-haspopup="dialog" onSelect={() => deferDialog(() => {
+                setLinkInput(''); setLinkType(''); setLinkError(false);
+                dialog.current?.showModal();
+              })}><ChatIcon name="link" />{t('Link')}</Menu.Item>}
+              {mcp?.servers.some(({ discovery }) => discovery.hasPrompts) && <Menu.Item className="chat-menu-item" aria-haspopup="dialog"
+                disabled={mcp.disabled || preparing || dictating} onSelect={() => deferDialog(() => setMcpPicker('prompts'))}><ChatIcon name="compose" />{t('Prompts')}</Menu.Item>}
+              {mcp && hasMcpPickerResources(mcp.servers) && <Menu.Item className="chat-menu-item" aria-haspopup="dialog"
+                disabled={mcp.disabled || preparing} onSelect={() => deferDialog(() => setMcpPicker('resources'))}><ChatIcon name="docs" />{t('Resources')}</Menu.Item>}
+              {mcp && <Menu.Item className="chat-menu-item" aria-haspopup="dialog" disabled={mcp.disabled || preparing}
+                onSelect={() => deferDialog(mcp.open)}><ChatIcon name="tool" />{t('Model Context')}
+                {mcp.count > 0 && <span className="mcp-selected-count" aria-hidden="true">{mcp.count}</span>}
+              </Menu.Item>}
+            </>}
+          </ComposerAttachmentMenu>}
           <input ref={picker} type="file" multiple hidden accept={image ? 'image/*' : speech ? speechFileAccept : undefined} onChange={event => {
             if (event.currentTarget.files) void addFiles(event.currentTarget.files);
             event.currentTarget.value = '';
           }} />
-        </div>}
+        </>}
         {image || speech ? <Button className="chat-composer-icon" type="button" variant="subtle" aria-label={t(image ? 'Image settings' : 'Speech settings')}
           title={t(image ? 'Image settings' : 'Speech settings')} aria-haspopup="dialog" disabled={busy} onClick={(image ?? speech)?.onSettings}><ChatIcon name="settings" /></Button> : !video && <>
           <span className="chat-composer-settings"><Button className="chat-composer-icon" type="button" variant="subtle" aria-label={t('Chat settings')}

@@ -25,7 +25,6 @@
 @media (prefers-reduced-motion: reduce) { .image-shimmer::after { animation: none; } }
 .images-progress { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .images-content .chat-composer-actions > :last-child { margin-inline-start: auto; }
-.images-content .chat-composer .chat-attachment-menu { inset-block: calc(100% + .4rem) auto; }
 .image-settings-dialog form { display: grid; gap: .8rem; }
 .image-settings-dialog [role='tabpanel']:not([hidden]) { display: grid; gap: .8rem; }
 .image-settings-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: .75rem; }

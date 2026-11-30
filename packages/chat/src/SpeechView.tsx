@@ -41,10 +41,10 @@ function SpeechClip({ item, onDelete, onPlay }: { item: SavedSpeech; onDelete: (
   </li>;
 }
 
-export default function SpeechView({ gateway, scope, routeOverride, toolbar, models, selected, onSelect, loading: loadingModels, router, status, dictation, launch }: {
+export default function SpeechView({ gateway, scope, routeOverride, toolbar, menuContainer, models, selected, onSelect, loading: loadingModels, router, status, dictation, launch }: {
   gateway: Gateway; scope?: string; routeOverride?: SpeechRoute; toolbar: HTMLDivElement | null;
   models: CatalogModel[]; selected: CatalogModel[]; onSelect: (ids: string[]) => void;
-  loading: boolean; router?: ModelRouter; status?: string; dictation: ComposerDictation; launch?: ModelLaunch;
+  menuContainer: HTMLDivElement | null; loading: boolean; router?: ModelRouter; status?: string; dictation: ComposerDictation; launch?: ModelLaunch;
 }) {
   const { t } = useAppTranslation();
   const id = useId();
@@ -172,7 +172,7 @@ export default function SpeechView({ gateway, scope, routeOverride, toolbar, mod
       disabled={!!phase} onChange={onSelect} />, toolbar)}
     <div className="images-content speech-content">
       <h1 id={id}>{t('Speech')}</h1>
-      <ChatComposer busy={!!phase} canSend={canSend} onStop={stop} dictation={dictation}
+      <ChatComposer busy={!!phase} canSend={canSend} onStop={stop} dictation={dictation} menuContainer={menuContainer}
         speech={{ text: draft, onChange: setDraft, onSettings: () => setShowSettings(true), onSend: () => { void generate(); } }} />
       {status && <p className="chat-attachment-notice" role="status">{status}</p>}
       {!status && modelNotice && <p className="chat-attachment-notice" role="status">{t(modelNotice)}</p>}

@@ -9,6 +9,7 @@ import { useAgents } from './AgentsProvider';
 import { ChatIcon } from './ChatIcon';
 import { useFileLibrary } from './FileLibraryProvider';
 import { FilePicker } from './FilePicker';
+import { ComposerAttachmentMenu } from './ComposerAttachmentMenu';
 import { isRemoteFile } from './fileLibrary';
 import { ModelPicker } from './ModelPicker';
 import { defaultAgentModelIds, resolveModelSelection } from './modelSelection';
@@ -115,9 +116,7 @@ export default function TranscriptionsView({ gateway, scope, route, toolbar, men
   const [error, setError] = useState('');
   const [libraryError, setLibraryError] = useState('');
   const picker = useRef<HTMLInputElement>(null);
-  const browseFiles = !!useFileLibrary()?.scope && !!menuContainer;
-  const addButton = useRef<HTMLButtonElement>(null);
-  const openFiles = useRef(false);
+  const browseFiles = !!useFileLibrary()?.scope;
   const [filePicker, setFilePicker] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const dictateWarning = useRef<HTMLDialogElement>(null);
@@ -354,22 +353,8 @@ export default function TranscriptionsView({ gateway, scope, route, toolbar, men
               onClick={() => setQueue(items => items.filter(item => item.id !== id))}><ChatIcon name="close" /></button></li>)}
         </ul>}
         <div className="chat-composer-actions">
-          {browseFiles ? <Menu.Root modal={false}>
-            <Menu.Trigger asChild><Button ref={addButton} className="chat-composer-icon" type="button" variant="subtle"
-              aria-label={t('Add attachments')} title={t('Add attachments')} disabled={busy}><ChatIcon name="add" /></Button></Menu.Trigger>
-            <Menu.Portal container={menuContainer}><Menu.Content className="chat-menu" side="top" align="start" sideOffset={6}
-              onCloseAutoFocus={event => {
-                if (!openFiles.current) return;
-                event.preventDefault();
-                openFiles.current = false;
-                addButton.current?.focus();
-                setFilePicker(true);
-              }}>
-              <Menu.Item className="chat-menu-item" onSelect={() => picker.current?.click()}><ChatIcon name="attachment" />{t('Files')}</Menu.Item>
-              <Menu.Item className="chat-menu-item" aria-haspopup="dialog" onSelect={() => { openFiles.current = true; }}><ChatIcon name="docs" />{t('Browse Files')}</Menu.Item>
-            </Menu.Content></Menu.Portal>
-          </Menu.Root> : <Button className="chat-composer-icon" type="button" variant="subtle" aria-label={t('Add attachments')} title={t('Add attachments')}
-            onClick={() => picker.current?.click()} disabled={busy}><ChatIcon name="add" /></Button>}
+          <ComposerAttachmentMenu label={t('Add attachments')} container={menuContainer} disabled={busy} direct={!browseFiles}
+            onSelectFile={() => picker.current?.click()} onSearchFiles={browseFiles ? () => setFilePicker(true) : undefined} />
           <Button className="chat-composer-icon" type="button" variant="subtle" aria-label={t('Transcription settings')} title={t('Transcription settings')}
             aria-haspopup="dialog" onClick={() => setShowSettings(true)} disabled={busy || !hasSettings}><ChatIcon name="settings" /></Button>
           <div className="transcription-submit">

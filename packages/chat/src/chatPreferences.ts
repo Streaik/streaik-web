@@ -16,7 +16,7 @@ import type { TranscriptionSplitPreferences } from './transcriptionSplitPreferen
 import { normalizeChatModelContext } from './chatModelContext.ts';
 import type { ChatExecution, ChatModelContext } from './chatModelContext.ts';
 
-export const pinnableViews = ['models', 'providers'] as const;
+export const pinnableViews = ['models', 'providers', 'files'] as const;
 export type PinnableView = (typeof pinnableViews)[number];
 export const reasoningLevels = ['none', 'low', 'medium', 'high'] as const satisfies readonly ('none' | ChatReasoning)[];
 export type ReasoningLevel = (typeof reasoningLevels)[number];

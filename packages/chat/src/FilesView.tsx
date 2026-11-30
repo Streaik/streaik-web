@@ -18,13 +18,20 @@ function downloadBlob(blob: Blob, name: string) {
 
 function FileCard({ file }: { file: LibraryFile }) {
   const { t } = useAppTranslation();
-  const source = file.source === 'upload' ? t('Uploaded file') : t(file.source === 'input' ? 'Chat input' : 'Chat output');
   const external = 'url' in file && !!file.origin && (file.reference || file.origin !== window.location.origin);
   const label = t(external ? 'Open file: {{filename}}' : 'Download {{filename}}', { filename: file.name });
   return <article className="catalog-card" aria-label={file.name}>
     <header className="catalog-card-title">
       <span className="catalog-mark"><ChatIcon name="attachment" /></span>
-      <div><h2>{file.name}</h2><p>{source}{file.source !== 'upload' && ` · ${conversationTitle(file.conversation, t('Conversation'))}`}</p></div>
+      <div className="file-card-heading">
+        <h2>{file.name}</h2>
+        <div className="catalog-badges">
+          {file.source === 'upload' ? <span>{t('Uploaded file')}</span> : <>
+            <span className="catalog-type-badge"><ChatIcon name={file.source} />{t(file.source === 'input' ? 'Input' : 'Output')}</span>
+            <span>{conversationTitle(file.conversation, t('Conversation'))}</span>
+          </>}
+        </div>
+      </div>
     </header>
     <div className="catalog-badges"><span>{file.mediaType}</span></div>
     <div className="catalog-links">
@@ -92,9 +99,9 @@ export function FilesView({ toolbar, historyIssue }: { toolbar: HTMLDivElement |
         event.currentTarget.value = '';
       }} />
       <header className="catalog-overview-header"><h1 id={title}>{t('Files')}</h1></header>
-      <p className="catalog-count">{t(library?.scope ? 'Add files or drop them here. Files stay in this browser.' : 'Files are available when local chat history is enabled.')}</p>
       {!!files.length && <div className="catalog-filters"><input type="search" aria-label={t('Search files')} placeholder={t('Search files')}
         value={query} onChange={event => setQuery(event.currentTarget.value)} /></div>}
+      {!library?.scope && <p className="catalog-count" role="status">{t('Files are available when local chat history is enabled.')}</p>}
       {library?.loading && <p role="status">{t('Loading files…')}</p>}
       {saving && <p role="status">{t('Saving files…')}</p>}
       {[library?.issue, historyIssue, issue].filter(Boolean).map(message => <p key={message} className="chat-error" role="alert">{t(message!)}</p>)}

@@ -1,5 +1,6 @@
 import * as Menu from '@radix-ui/react-dropdown-menu';
 import { Button, Tooltip } from '@streaik/themes';
+import type { IconName } from '@streaik/themes';
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { useAgents } from './AgentsProvider';
 import { ChatHistorySearch } from './ChatHistorySearch';
@@ -18,9 +19,13 @@ export type ChatAccount = {
   onLogout?: () => void;
 };
 
-export type ChatView = 'chat' | 'images' | 'videos' | 'transcriptions' | 'speech' | 'agents' | 'skills' | 'mcp' | 'files' | PinnableView;
+export type ChatView = 'chat' | 'images' | 'videos' | 'transcriptions' | 'speech' | 'agents' | 'skills' | 'mcp' | PinnableView;
 
-const pinnableLabels = { models: 'Models', providers: 'Providers' } as const satisfies Record<PinnableView, string>;
+const pinnablePages = {
+  models: { label: 'Models', icon: 'models' },
+  providers: { label: 'Providers', icon: 'providers' },
+  files: { label: 'Files', icon: 'attachment' },
+} as const satisfies Record<PinnableView, { label: string; icon: IconName }>;
 
 function MorePagesMenu({ view, pinnedViews, onView, onToggleViewPin, container }: {
   view: ChatView; pinnedViews: readonly PinnableView[]; onView: (view: ChatView) => void;
@@ -35,12 +40,13 @@ function MorePagesMenu({ view, pinnedViews, onView, onToggleViewPin, container }
     {container && <Menu.Portal container={container}>
       <Menu.Content className="chat-menu" side="right" align="start" sideOffset={8} collisionPadding={8} hideWhenDetached>
         {pinnableViews.map(key => {
-          const title = t(pinnableLabels[key]);
+          const { label, icon } = pinnablePages[key];
+          const title = t(label);
           const pinned = pinnedViews.includes(key);
           const pinLabel = t(pinned ? 'Unpin {{title}}' : 'Pin {{title}}', { title });
           return <div key={key} className="chat-overflow-row" role="none">
             <Menu.Item className="chat-menu-item chat-overflow-page" aria-current={view === key ? 'page' : undefined} onSelect={() => onView(key)}>
-              <ChatIcon name={key} /> {title}
+              <ChatIcon name={icon} /> {title}
             </Menu.Item>
             <Menu.Item className="chat-row-button chat-overflow-pin" aria-label={pinLabel} title={pinLabel} textValue={pinLabel}
               onSelect={() => onToggleViewPin(key)}><ChatIcon name={pinned ? 'unpin' : 'pin'} /></Menu.Item>
@@ -199,14 +205,16 @@ export function ChatNavigation({ appName, expanded, history, searchHistory, acti
         <ChatIcon name="compose" />
       </button></Tooltip>
       {([['images', 'Images', 'images'], ['videos', 'Videos', 'videos'], ['transcriptions', 'Transcriptions', 'mic'], ['speech', 'Speech', 'audio'],
-        ['agents', 'Agents', 'agents'], ['skills', 'Skills', 'docs'], ['mcp', 'Model Context', 'tool'], ['files', 'Files', 'attachment']] as const)
+        ['agents', 'Agents', 'agents'], ['skills', 'Skills', 'docs'], ['mcp', 'Model Context', 'tool']] as const)
         .filter(([key]) => key !== 'agents' || agentsEnabled).map(([key, label, icon]) =>
         <Tooltip key={key} content={t(label)}><button type="button" className="chat-rail-button" aria-label={t(label)} aria-current={view === key ? 'page' : undefined}
           onClick={() => onView(key)}><ChatIcon name={icon} /></button></Tooltip>)}
       <MorePagesMenu view={view} pinnedViews={pinnedViews} onView={onView} onToggleViewPin={onToggleViewPin} container={container} />
-      {pinnableViews.filter(key => pinnedViews.includes(key)).map(key =>
-        <Tooltip key={key} content={t(pinnableLabels[key])}><button type="button" className="chat-rail-button" aria-label={t(pinnableLabels[key])}
-          aria-current={view === key ? 'page' : undefined} onClick={() => onView(key)}><ChatIcon name={key} /></button></Tooltip>)}
+      {pinnableViews.filter(key => pinnedViews.includes(key)).map(key => {
+        const { label, icon } = pinnablePages[key];
+        return <Tooltip key={key} content={t(label)}><button type="button" className="chat-rail-button" aria-label={t(label)}
+          aria-current={view === key ? 'page' : undefined} onClick={() => onView(key)}><ChatIcon name={icon} /></button></Tooltip>;
+      })}
       <AccountMenu account={account} onSettings={onSettings} container={container} routes={routes} />
     </nav>
     <aside id={panelId} className="chat-history-panel" aria-label={t('Chat history')} hidden={!expanded}>
