@@ -2670,6 +2670,76 @@ test('chat charts preview with the plugin off and follow the active theme', asyn
   await expect(block.locator('pre')).toContainText(JSON.stringify(charts[0]));
 });
 
+test('chat previews CSV independently of the local instructions tool switch', async ({ page }) => {
+  await mockModels(page);
+  const requests: { tools?: { name: string }[]; messages: { parts: { output?: unknown }[] }[] }[] = [];
+  const toolName = 'local_csv_instructions';
+  const csv = 'Name,ID,Note\nMila,001,"Tea, not coffee"\nYusuf,002,"Said ""hello"""';
+  const response = ['```csv\n' + csv + '\n```', '```js\nconst value = 1;\n```', '```csv\nName,ID\nUnfinished,003'].join('\n\n');
+  await page.route('**/gateway/api/chat', route => {
+    requests.push(route.request().postDataJSON());
+    const turn = requests.length;
+    const body = turn === 1 ? sse(response, turn) : turn === 2 ? [
+      { type: 'start', messageId: 'csv-tool-reply' }, { type: 'start-step' },
+      { type: 'tool-input-available', toolCallId: 'csv-tool', toolName, input: {}, dynamic: true },
+      { type: 'tool-approval-request', toolCallId: 'csv-tool', approvalId: 'csv-review', signature: 'fixture-signature' },
+      { type: 'finish-step' }, { type: 'finish', finishReason: 'tool-calls' },
+    ].map(event => `data: ${JSON.stringify(event)}\n\n`).join('') + 'data: [DONE]\n\n'
+      : sse('CSV instructions received.', turn).replace(/^data: [^\n]+\n\n/, '');
+    return route.fulfill({ contentType: 'text/event-stream', headers: { 'x-vercel-ai-ui-message-stream': 'v1' }, body });
+  });
+
+  await page.goto('/');
+  await showSettings(page); await addKey(page); await closeSettings(page);
+  await chooseChatModel(page);
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+  const openTools = async () => {
+    await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
+    await settings.getByRole('tab', { name: 'Tools', exact: true }).click();
+  };
+  const plugin = settings.getByRole('switch', { name: 'CSV', exact: true });
+  const closeTools = () => settings.getByRole('button', { name: 'Close', exact: true }).click();
+  const composer = page.getByRole('textbox', { name: 'Message', exact: true });
+  const send = async (text: string) => { await composer.fill(text); await composer.press('Enter'); };
+
+  await openTools(); await expect(plugin).not.toBeChecked(); await closeTools();
+  await send('Show sample CSV');
+  const block = page.locator('.chat-csv-block');
+  const table = block.getByRole('table', { name: 'data.csv', exact: true });
+  await expect(table.getByRole('cell', { name: '001', exact: true })).toBeVisible();
+  await expect(table.getByRole('cell', { name: 'Tea, not coffee', exact: true })).toBeVisible();
+  expect(requests[0].tools ?? []).toEqual([]);
+  await expect(page.locator('pre .language-csv')).toHaveText('Name,ID\nUnfinished,003\n');
+  await expect(page.locator('pre .language-js')).toHaveText('const value = 1;\n');
+  await block.getByRole('searchbox', { name: 'Search CSV' }).fill('Yusuf');
+  await expect(table.getByRole('cell', { name: 'Mila', exact: true })).toHaveCount(0);
+  await expect(table.getByRole('cell', { name: 'Said "hello"', exact: true })).toBeVisible();
+  await block.getByRole('button', { name: 'Code', exact: true }).click();
+  await expect(block.locator('pre')).toHaveText(csv + '\n');
+  await block.getByRole('button', { name: 'CSV', exact: true }).click();
+  await expect(table).toBeVisible();
+  const download = page.waitForEvent('download');
+  await block.getByRole('button', { name: 'Download CSV' }).click();
+  expect((await download).suggestedFilename()).toBe('data.csv');
+
+  await openTools(); await plugin.check(); await closeTools();
+  await send('Get the CSV format');
+  await page.getByRole('dialog', { name: 'Approve tool execution', exact: true })
+    .getByRole('button', { name: 'Approve and run', exact: true }).click();
+  await expect(page.getByText('CSV instructions received.', { exact: true })).toBeVisible();
+  expect(requests[1].tools?.map(tool => tool.name)).toEqual([toolName]);
+  expect(requests[2].messages.flatMap(message => message.parts).find(part => part.output)).toMatchObject({
+    output: { structuredContent: { example: expect.stringContaining('```csv') } },
+  });
+
+  await openTools(); await plugin.uncheck(); await closeTools();
+  const theme = await showSettings(page, 'Theme');
+  await theme.getByRole('combobox', { name: 'Theme', exact: true }).selectOption('html');
+  await closeSettings(page);
+  await page.reload();
+  await expect(block.locator('table.ui-csv-html')).toBeVisible();
+});
+
 test('global Chat preferences persist and control badges and context independently from conversation cost', async ({ page }) => {
   let count = 0;
   await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [{ id: model, context_window: 2000, max_tokens: 256 }] } }));
