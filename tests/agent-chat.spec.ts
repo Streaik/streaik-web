@@ -157,14 +157,24 @@ test('hosted workflows are opt-in; explicit Decisions skips browser routing', as
   await close();
   await routeGroup(page, 'Agents');
   await page.getByRole('menuitemradio', { name: '/api/chat', exact: true }).click();
+  await pickAgents(page, 'ChatAgent', 'WelcomeMessageAgent');
   await openSettings();
+  const orchestration = settings.locator('section').filter({ has: settings.getByRole('heading', { name: 'Orchestration', exact: true }) });
+  await expect(orchestration).toBeVisible();
+  await expect(orchestration.locator('p:not([role="status"])')).toHaveCount(0);
   await expect(workflow()).toHaveText('None');
   await workflow().click();
   for (const name of ['None', 'Sequential', 'Concurrent', 'Handoff', 'Group Chat', 'Magentic', 'Decisions'])
     await expect(page.getByRole('option', { name, exact: true })).toBeVisible();
+  await page.getByRole('option', { name: 'Handoff', exact: true }).click();
+  await expect(orchestration.getByRole('combobox', { name: 'Starting agent', exact: true })).toBeVisible();
+  await expect(orchestration.locator('p:not([role="status"])')).toHaveCount(0);
+  await workflow().click();
+  await page.getByRole('option', { name: 'Magentic', exact: true }).click();
+  await expect(orchestration.getByRole('combobox', { name: 'Manager agent', exact: true })).toBeVisible();
+  await workflow().click();
   await page.getByRole('option', { name: 'Decisions', exact: true }).click();
   await close();
-  await pickAgents(page, 'ChatAgent', 'WelcomeMessageAgent');
   await send(page, 'Run explicit Decisions');
   await expect(page.getByText('Hosted workflow reply', { exact: true })).toBeVisible();
   await routeGroup(page, 'Gateway');

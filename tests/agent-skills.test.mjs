@@ -18,9 +18,9 @@ const bundle = { metadata: { name: 'meeting-notes', description: 'Help with meet
 const remote = { id: 'openai/skill_notes', name: 'provider-notes', description: 'Notes from the catalog.', latest_version: '3', default_version: '2' };
 
 test('OpenAI Shell references only OpenAI catalog skills and embeds other catalog and local skills as ZIPs', async () => {
-  const local = saveSkillVersion(undefined, bundle);
+  const local = saveSkillVersion([], bundle);
   const other = { ...remote, id: 'other/skill_notes', name: 'other-notes' };
-  const [localOption, remoteOption, openAIOption] = shellSkillOptions([local], [remote, other]);
+  const [localOption, remoteOption, openAIOption] = shellSkillOptions(local, [remote, other]);
   const original = { ...bundle, metadata: { ...bundle.metadata, name: other.name, description: other.description } };
   const downloads = [];
   const signal = new AbortController().signal;
@@ -42,7 +42,7 @@ test('OpenAI Shell references only OpenAI catalog skills and embeds other catalo
 });
 
 test('OpenAI chat preferences strip Shell archives only from storage and keep versioned references', async () => {
-  const [local] = shellSkillOptions([saveSkillVersion(undefined, bundle)], []);
+  const [local] = shellSkillOptions(saveSkillVersion([], bundle), []);
   const inline = await prepareShellSkill(local, () => assert.fail('Local skills do not download archives'));
   const reference = { type: 'skill_reference', skill_id: 'skill_notes', version: '3' };
   const options = (type, skills) => ({ tools: [{ type: 'shell', environment: { type, skills } }] });
