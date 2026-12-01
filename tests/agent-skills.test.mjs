@@ -5,7 +5,7 @@ import { emptyAgentData, readAgentData, saveAgentDefinition, serializeAgentData 
 import { createAgentDraft, saveAgentDraft } from '../packages/chat/src/agentDraft.ts';
 import { agentSkillsTool, patchAgentSkills } from '../packages/chat/src/agentTools.ts';
 import { downloadAgentSkill, embedAgentSkill, embeddedSkillOrigin, inlineAgentSkillZip, linkAgentSkill } from '../packages/chat/src/agentSkills.ts';
-import { buildRequestContext, requestContextText } from '../packages/chat/src/chatContext.ts';
+import { buildRequestContext, requestContextText, snapshotRequestContext } from '../packages/chat/src/chatContext.ts';
 import { activeChatTools, filterLocalToolReplay } from '../packages/chat/src/localPlugins.ts';
 import { exportSkillZip, importSkillZip, saveSkillVersion } from '../packages/chat/src/skillBundles.ts';
 import { resolveSkillTool, skillTools } from '../packages/chat/src/skillTools.ts';
@@ -69,7 +69,7 @@ test('browser agent chat uses the same catalog and lazy tools in Gateway and Dir
     const { local, archives } = browserChatSkills({ ...input, mode });
     const context = buildRequestContext('Streak', 'en', false, local, archives);
     assert.deepEqual(context.skills.skills.map(({ name }) => name), [...(mode === 'gateway' ? ['global-notes'] : []), 'meeting-notes', 'provider-notes']);
-    assert.doesNotMatch(requestContextText(context).join('\n'), /private meeting template|Template contents/);
+    assert.doesNotMatch(requestContextText(snapshotRequestContext(context)).join('\n'), /private meeting template|Template contents/);
     assert.deepEqual(activeChatTools({ mode, endpoint: '/v1/responses' }, [], false, [], true).map(({ definition }) => definition), skillTools);
     assert.deepEqual(downloads, []);
     const turn = { skills: archives, bundles: new Map() };

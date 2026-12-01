@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { activeChatTools, filterLocalToolReplay, runLocalTool } from '../packages/chat/src/localPlugins.ts';
 import { defaultChatPreferences, normalizeChatPreferences } from '../packages/chat/src/chatPreferences.ts';
-import { buildRequestContext, withRequestContext } from '../packages/chat/src/chatContext.ts';
+import { buildRequestContext, snapshotRequestContext, withRequestContext } from '../packages/chat/src/chatContext.ts';
 import { createConversationSearch } from '../packages/chat/src/conversationSearch.ts';
 
 const gateway = { mode: 'gateway', endpoint: '/api/chat' };
@@ -109,7 +109,7 @@ test('Chat History tool matches indexed transcript parts and get excludes all no
 });
 
 test('context is request-only and disabled local results do not leak through replay', () => {
-  const context = buildRequestContext('Streak', 'nl', true);
+  const context = snapshotRequestContext(buildRequestContext('Streak', 'nl', true));
   const mcpPart = { type: 'dynamic-tool', toolCallId: 'mcp', toolName: 'mcp_fixture_lookup', state: 'output-available', output: 'legacy text' };
   const localPart = { type: 'tool-local_conversations_get_conversation', toolCallId: 'local', state: 'output-available', output: 'local-private-text' };
   const pending = { type: 'dynamic-tool', toolCallId: 'pending', toolName: 'local_conversations_search_text', state: 'input-available' };

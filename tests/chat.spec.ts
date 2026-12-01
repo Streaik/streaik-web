@@ -1039,11 +1039,62 @@ test('conversation URLs survive reload, switch through browser history, and stay
   await expect(page.getByText('This conversation is not available in this browser or profile.')).toBeVisible();
 });
 
+test.describe('System context timestamps', () => {
+  test.use({ timezoneId: 'Europe/Amsterdam' });
+
+  test('the idle Context preview refreshes on open and each turn captures one timestamp', async ({ page }) => {
+    const first = { utcNow: '2026-12-01T18:31:17.829Z', localNow: '01/12/2026, 19:31:17' };
+    const second = { utcNow: '2026-12-01T23:04:05.006Z', localNow: '02/12/2026, 00:04:05' };
+    const requests: unknown[] = [];
+    const firstResponse = Promise.withResolvers<void>();
+    await mockModels(page);
+    await page.route('**/gateway/api/chat', async route => {
+      const { messages } = route.request().postDataJSON();
+      requests.push(JSON.parse(messages[0].parts[0].text).systemInformation);
+      const number = requests.length;
+      if (number === 1) await firstResponse.promise;
+      await route.fulfill({ contentType: 'text/event-stream', body: sse(`Timestamp reply ${number}`, number) });
+    });
+
+    await page.clock.setFixedTime(new Date('2026-12-01T12:00:00Z'));
+    await page.goto('/');
+    await showSettings(page); await addKey(page); await closeSettings(page);
+    await chooseChatModel(page);
+
+    const dialog = page.getByRole('dialog', { name: 'Context', exact: true });
+    const system = dialog.getByRole('tabpanel', { name: 'System', exact: true });
+    async function expectContext({ utcNow, localNow }: typeof first) {
+      await page.getByRole('button', { name: 'View context', exact: true }).click();
+      await system.getByRole('button', { name: 'Expand all' }).click();
+      const tree = system.getByRole('tree', { name: 'JSON' });
+      for (const text of ['utcNow', utcNow, 'localNow', localNow, 'Europe/Amsterdam']) await expect(tree).toContainText(text);
+      await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+    }
+    const composer = page.getByRole('textbox', { name: 'Message', exact: true });
+    async function send(text: string) { await composer.fill(text); await composer.press('Enter'); }
+    await page.clock.setFixedTime(new Date(first.utcNow));
+    await expectContext(first);
+    try {
+      await send('First timestamp');
+      await expect.poll(() => requests.length).toBe(1);
+      await page.clock.setFixedTime(new Date(second.utcNow));
+      await expectContext(first);
+    } finally { firstResponse.resolve(); }
+    await expect(page.getByText('Timestamp reply 1', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Stop', exact: true })).toBeHidden();
+    await expectContext(second);
+    await send('Second timestamp');
+    await expect(page.getByText('Timestamp reply 2', { exact: true })).toBeVisible();
+    expect(requests).toEqual([first, second].map(times => ({ appName: expect.any(String), timezone: 'Europe/Amsterdam', ...times })));
+  });
+});
+
 test('local Skills tabs persist versions and chat progressively discloses approved instructions and resources', async ({ page }) => {
   const marker = 'Prefer a concise five-line digest.';
   const resource = 'List the team’s three accomplishments.';
   const description = 'Write a short digest from the user’s notes.';
   const centralSkill = { id: 'openai/skill_meeting', name: 'transcript-summary', description: 'Write a short transcript summary.' };
+  const utcNow = '2026-12-01T18:31:17.829Z';
   const requests: any[] = [];
   await mockModels(page);
   await page.route('**/gateway/v1/skills?*', route => route.fulfill({ json: { data: [centralSkill], has_more: false } }));
@@ -1056,7 +1107,7 @@ test('local Skills tabs persist versions and chat progressively discloses approv
     const skillId = skills.skills[0].skill_id;
     expect(skillId).toMatch(/^local:/);
     expect(skills).toEqual({ skills: [{ name: 'weekly-digest', skill_id: skillId, description }] });
-    expect(system).toEqual({ systemInformation: { appName: expect.any(String), timezone: expect.any(String) } });
+    expect(system).toEqual({ systemInformation: { appName: expect.any(String), timezone: expect.any(String), utcNow, localNow: expect.any(String) } });
     expect(user).toEqual({ preferredLanguage: 'en', darkMode: expect.any(Boolean) });
     expect(body.tools.map((tool: { name: string }) => tool.name)).toEqual(['activate_skill', 'read_skill_resource']);
     expect(body).not.toHaveProperty('clientToolResultApproval');
@@ -1176,10 +1227,12 @@ test('local Skills tabs persist versions and chat progressively discloses approv
   await context.getByRole('button', { name: 'Close', exact: true }).click();
 
   const composer = page.getByRole('textbox', { name: 'Message', exact: true });
+  await page.clock.setFixedTime(new Date(utcNow));
   await composer.fill('Please write a digest.'); await composer.press('Enter');
   const approve = page.getByRole('button', { name: 'Approve and run' });
   await expect(approve).toBeVisible(); expect(requests).toHaveLength(1);
   expect(JSON.parse(requests[0].messages[0].parts[0].text).skills[0].skill_id).toBe(displayedSkillId);
+  await page.clock.setFixedTime(new Date('2026-12-01T18:32:00Z'));
   await approve.click();
   await expect.poll(() => requests.length).toBe(2);
   await expect(approve).toBeVisible(); await approve.click();
@@ -5764,6 +5817,7 @@ test('switching from API Chat to a native gateway route keeps inline history and
   await mockModels(page);
   const skill = { id: 'openai/skill_native-context', name: 'native-context', description: 'A hosted skill for this chat.' };
   await page.route('**/gateway/v1/skills?*', route => route.fulfill({ json: { data: [skill], has_more: false } }));
+  const times = ['2026-12-01T18:31:17.829Z', '2026-12-01T18:32:00.000Z'];
   let calls = 0;
   await page.route('**/gateway/api/chat', async route => {
     await route.fulfill({ contentType: 'text/event-stream', body: sse('API Chat reply', 1) });
@@ -5778,7 +5832,7 @@ test('switching from API Chat to a native gateway route keeps inline history and
     const context = systemText.slice(0, -1).map((text: string) => JSON.parse(text));
     expect(context).toEqual([
       { skills: [{ name: skill.name, skill_id: skill.id, description: skill.description }] },
-      { systemInformation: { appName: expect.any(String), timezone: expect.any(String) } },
+      { systemInformation: { appName: expect.any(String), timezone: expect.any(String), utcNow: times[calls], localNow: expect.any(String) } },
       { preferredLanguage: 'en', darkMode: expect.any(Boolean) },
     ]);
     expect(JSON.stringify(body.messages)).toContain('API Chat reply');
@@ -5798,8 +5852,10 @@ test('switching from API Chat to a native gateway route keeps inline history and
   await expect(page.getByRole('button', { name: 'Stop', exact: true })).toBeHidden();
   await openRoute(page, 'Gateway');
   await page.getByRole('menuitemradio', { name: '/v1/chat/completions', exact: true }).click();
+  await page.clock.setFixedTime(new Date(times[0]));
   await composer.fill('Native continuation'); await composer.press('Enter');
   await expect(page.getByRole('alert')).not.toContainText('private provider error');
+  await page.clock.setFixedTime(new Date(times[1]));
   await page.getByRole('button', { name: 'Retry', exact: true }).click();
   await expect(page.getByText('Retried native reply', { exact: true })).toBeVisible();
   expect(calls).toBe(2);
