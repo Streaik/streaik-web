@@ -81,6 +81,7 @@ type NativeTarget = {
   url: string;
   model: string;
   gateway?: boolean;
+  gatewayErrors?: boolean;
   direct?: DirectMetricsOptions;
   requestBody?: (body: RequestInit['body']) => RequestInit['body'];
   fetch: typeof fetch;
@@ -227,7 +228,7 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
         instructions, tools, toolChoice: Object.keys(tools).length || nativeTools.length || target.gateway && skills.length || mcp.length
           ? chatToolChoice(toolChoice) : undefined,
         ...(typeof anthropicLimit === 'number' && { maxOutputTokens: anthropicLimit }),
-        abortSignal, maxRetries: 0, includeRawChunks: target.gateway || !!direct || !!mcpOutput,
+        abortSignal, maxRetries: 0, includeRawChunks: target.gateway || target.gatewayErrors || !!direct || !!mcpOutput,
         ...(endpoint === '/v1/responses' ? { providerOptions: { openai: { store: false, passThroughUnsupportedFiles: true } } }
           : endpoint === '/v1/chat/completions' && (target.gateway || model.startsWith('openai/'))
           ? { providerOptions: { openai: { store: false } } } : {}),
@@ -240,7 +241,7 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
         sendStart: !hostedActivity,
         onError: (error) => {
           if (error instanceof GatewayError) return error.message;
-          if (target.gateway) {
+          if (target.gateway || target.gatewayErrors) {
             // SDKs can promote early error events to an API error before yielding raw chunks.
             const message = StreamProviderError.isInstance(error) ? safeMessage(error.message)
               : APICallError.isInstance(error) && error.responseHeaders?.['content-type']?.startsWith('text/event-stream')
@@ -255,7 +256,7 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
           if (direct) direct.observe(part);
           else if (part.type === 'raw') {
             gateway = readGatewayMetrics(part.rawValue) ?? gateway;
-            if (target.gateway) diagnostic = nativeStreamError(part.rawValue) ?? diagnostic;
+            if (target.gateway || target.gatewayErrors) diagnostic = nativeStreamError(part.rawValue) ?? diagnostic;
           }
           if (part.type !== 'finish') return;
           const { inputTokens, outputTokens, totalTokens } = part.totalUsage;

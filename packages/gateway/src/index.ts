@@ -91,13 +91,13 @@ export type CatalogModel = ChatModel & {
 
 export class GatewayError extends Error {
   readonly httpStatus?: number;
-  constructor(message?: string, httpStatus?: number) {
+  constructor(message?: string, httpStatus?: number, readonly hasDiagnostic = false) {
     super(message);
     this.httpStatus = httpStatus;
   }
 }
 
-class GatewayChatTransport extends DefaultChatTransport<ChatMessage> {
+export class GatewayChatTransport extends DefaultChatTransport<ChatMessage> {
   protected override processResponseStream(stream: ReadableStream<Uint8Array>) {
     return sanitizeChatErrors(super.processResponseStream(stream));
   }
@@ -277,10 +277,10 @@ export async function requestHttp(destination: string, credentials: HeadersInit,
   }
   if (!response.ok) {
     let diagnostic: string | undefined;
-    if (target === 'gateway') diagnostic = await readGatewayError(response, new Headers(credentials), init.signal);
+    if (target !== 'provider') diagnostic = await readGatewayError(response, new Headers(credentials), init.signal);
     else await response.body?.cancel().catch(() => {});
     init.signal?.throwIfAborted();
-    throw new GatewayError(diagnostic ?? statusMessage(response.status, target), response.status);
+    throw new GatewayError(diagnostic ?? statusMessage(response.status, target), response.status, diagnostic !== undefined);
   }
   return response;
 }

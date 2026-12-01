@@ -1,7 +1,6 @@
-import { DefaultChatTransport } from 'ai';
 import type { ChatTransport } from 'ai';
 import { asRecord } from './directMetrics.ts';
-import { expectEventStream, GatewayError, gatewayChatEndpoints, normalizeGatewayBase, requestHttp } from './index.ts';
+import { expectEventStream, GatewayChatTransport, GatewayError, gatewayChatEndpoints, normalizeGatewayBase, requestHttp } from './index.ts';
 import type { ChatMessage, GatewayChatEndpoint } from './index.ts';
 import { nativeChatTransport } from './nativeChat.ts';
 
@@ -51,19 +50,19 @@ export function createAgentBackend(base: URL, credentials: AgentBackendCredentia
           return await expectEventStream(await requestHttp(url, await credentials({ kind: 'chat', modelIds: selection.modelIds }),
             init, fetcher, 'agent backend'));
         } catch (error) {
-          if (error instanceof GatewayError && (error.httpStatus === 404 || error.httpStatus === 405 || error.httpStatus === 501)) {
+          if (error instanceof GatewayError && !error.hasDiagnostic && (error.httpStatus === 404 || error.httpStatus === 405 || error.httpStatus === 501)) {
             throw new GatewayError('This agent or route is not available on the configured agent backend. Choose another route.', error.httpStatus);
           }
           throw error;
         }
       };
-      if (endpoint === '/api/chat') return new DefaultChatTransport<ChatMessage>({
+      if (endpoint === '/api/chat') return new GatewayChatTransport({
         api: url, fetch: send, prepareSendMessagesRequest: ({ id, messages, body }) => ({
           body: { ...selector, id, messages, ...(Array.isArray(body?.tools) && body.tools.length ? { tools: body.tools } : {}) },
         }),
       });
 
-      const transport = nativeChatTransport(endpoint, () => ({ url, model: selection.id, fetch: send,
+      const transport = nativeChatTransport(endpoint, () => ({ url, model: selection.id, fetch: send, gatewayErrors: true,
         requestBody(value) {
           if (typeof value !== 'string') throw new GatewayError('Unexpected agent request.');
           const { model: _model, ...body } = JSON.parse(value);
