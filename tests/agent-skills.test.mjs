@@ -10,10 +10,47 @@ import { activeChatTools, filterLocalToolReplay } from '../packages/chat/src/loc
 import { exportSkillZip, importSkillZip, saveSkillVersion } from '../packages/chat/src/skillBundles.ts';
 import { resolveSkillTool, skillTools } from '../packages/chat/src/skillTools.ts';
 import { normalizeChatPreferences } from '../packages/chat/src/chatPreferences.ts';
+import { openAIChatOptions, persistOpenAIOptions } from '../packages/chat/src/providerChat/openai/options.ts';
+import { prepareShellSkill, shellSkillKey, shellSkillOptionKey, shellSkillOptions } from '../packages/chat/src/providerChat/openai/shellSkills.ts';
 
 const bundle = { metadata: { name: 'meeting-notes', description: 'Help with meeting notes.', metadata: { owner: 'docs' } },
   instructions: 'Use the private meeting template.', files: [{ path: 'references/template.md', data: new Blob(['Template contents']) }] };
 const remote = { id: 'openai/skill_notes', name: 'provider-notes', description: 'Notes from the catalog.', latest_version: '3', default_version: '2' };
+
+test('OpenAI Shell references only OpenAI catalog skills and embeds other catalog and local skills as ZIPs', async () => {
+  const local = saveSkillVersion(undefined, bundle);
+  const other = { ...remote, id: 'other/skill_notes', name: 'other-notes' };
+  const [localOption, remoteOption, openAIOption] = shellSkillOptions([local], [remote, other]);
+  const original = { ...bundle, metadata: { ...bundle.metadata, name: other.name, description: other.description } };
+  const downloads = [];
+  const signal = new AbortController().signal;
+  const download = (id, signal) => { downloads.push([id, signal]); return exportSkillZip(original); };
+
+  const reference = await prepareShellSkill(openAIOption, download, signal);
+  assert.deepEqual(reference, { type: 'skill_reference', skill_id: 'skill_notes' });
+  assert.equal(shellSkillKey({ ...reference, version: '2' }), shellSkillOptionKey(openAIOption));
+  assert.deepEqual(downloads, []);
+  for (const [option, source] of [[localOption, bundle], [remoteOption, original]]) {
+    const skill = await prepareShellSkill(option, download, signal);
+    assert.deepEqual(Object.keys(skill), ['type', 'name', 'description', 'source']);
+    assert.equal(shellSkillKey(skill), shellSkillOptionKey(option));
+    const embedded = await importSkillZip(inlineAgentSkillZip(skill));
+    assert.deepEqual(embedded.metadata, source.metadata);
+    assert.equal(await embedded.files[0].data.text(), 'Template contents');
+  }
+  assert.deepEqual(downloads, [[other.id, signal]]);
+});
+
+test('OpenAI chat preferences strip Shell archives only from storage and keep versioned references', async () => {
+  const [local] = shellSkillOptions([saveSkillVersion(undefined, bundle)], []);
+  const inline = await prepareShellSkill(local, () => assert.fail('Local skills do not download archives'));
+  const reference = { type: 'skill_reference', skill_id: 'skill_notes', version: '3' };
+  const options = (type, skills) => ({ tools: [{ type: 'shell', environment: { type, skills } }] });
+  const config = options('container_auto', [inline, reference]);
+  assert.deepEqual(openAIChatOptions(config), config);
+  assert.deepEqual(persistOpenAIOptions(config), options('container_auto', [reference]));
+  for (const type of ['container_reference', 'local']) assert.deepEqual(openAIChatOptions(options(type, [reference])), {});
+});
 
 test('agent draft and storage round-trip both portable variants without altering unrelated entries', async () => {
   const reference = linkAgentSkill(remote.id);

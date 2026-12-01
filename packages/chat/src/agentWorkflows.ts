@@ -2,11 +2,10 @@ import type { AgentWorkflowType, CatalogModel, HostedAgentSelection, HostedAgent
 import { agentModels } from './agentDefinition.ts';
 import type { AgentDefinition } from './agentDefinition.ts';
 
-export const favoriteAgentRoleId = 'select-favorite';
 export type AgentWorkflowPreference = AgentWorkflowType | 'none';
 export type AgentParticipant = { key: string; id: string; name: string; description?: string; hosted?: boolean; definition?: AgentDefinition };
 
-export function favoriteDecisionModel(agent: AgentDefinition | undefined, catalog: readonly CatalogModel[]) {
+export function selectAgentDecisionModel(agent: AgentDefinition | undefined, catalog: readonly CatalogModel[]) {
   return agentModels(agent).find(({ id }) => catalog.some(model => model.id === id && model.type === 'decision'))?.id;
 }
 
@@ -20,7 +19,7 @@ export function hostedAgentSelection(agent: AgentParticipant, preferred?: Catalo
 
 export function hostedWorkflowSelection(type: AgentWorkflowType, selection: readonly AgentParticipant[], lead: string | undefined,
   decisionModel: string | undefined, preferred?: CatalogModel): { selection?: HostedAgentSelection; issue?: string } {
-  if (type === 'decisions' && !decisionModel) return { issue: 'Assign a catalog decision model to Select a favorite agent to use Decisions.' };
+  if (type === 'decisions' && !decisionModel) return { issue: 'Assign a catalog decision model to Select an agent to use Decisions.' };
   if (selection.length < 2) return { issue: 'Select at least two agents to run a workflow.' };
   const first = (type === 'magentic' || type === 'handoff') && selection.find(agent => agent.key === lead);
   const ordered = first ? [first, ...selection.filter(agent => agent !== first)] : selection;

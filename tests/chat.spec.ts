@@ -144,6 +144,7 @@ test('chat location: Gateway shares only fresh opted-in coordinates and drops an
   const reply = (turn: number) => expect(page.getByText(`Location reply ${turn}`, { exact: true })).toBeVisible();
   await showSettings(page);
   await expect(locationSwitch(page)).not.toBeChecked();
+  await expect(page.getByText('Send your current coordinates', { exact: false })).toHaveCount(0);
   await closeSettings(page);
   await send(1); await reply(1);
   expect(await locationLookups(page)).toEqual([]);
@@ -3742,6 +3743,21 @@ for (const precedingGroup of [false, true]) test(`Trailing activity moves above 
 
 test('Gateway chat shares context, keeps composer reasoning through approval, and replays approved results once', async ({ page }) => {
   await mockModels(page);
+  const referenceId = 'openai/skill_reference_fixture';
+  const inlineId = 'other/skill_inline_fixture';
+  const skillCatalogItem = (id: string, name: string) => ({ id, name, description: 'Summarize meeting notes.', object: 'skill' });
+  await page.route('**/gateway/v1/skills?*', route => route.fulfill({ json:
+    new URL(route.request().url()).searchParams.get('after') ? { data: [skillCatalogItem(inlineId, 'meeting-notes')], has_more: false }
+      : { data: [skillCatalogItem(referenceId, 'Reference skill')], has_more: true, last_id: referenceId } }));
+  const writer = new ZipWriter(new BlobWriter('application/zip'));
+  await writer.add('meeting-notes/SKILL.md', new TextReader('---\nname: meeting-notes\ndescription: Summarize meeting notes.\n---\n\n# Notes\n'));
+  const zipBytes = Buffer.from(await (await writer.close()).arrayBuffer());
+  const archiveRequests: string[] = [];
+  await page.route('**/gateway/v1/skills/*/*/content', route => {
+    const path = new URL(route.request().url()).pathname;
+    archiveRequests.push(path);
+    return route.fulfill({ contentType: 'application/zip', body: zipBytes });
+  });
   const requests: { messages: { role: string; parts: { text?: string; toolCallId?: string; output?: unknown }[] }[];
     tools?: { name: string }[]; reasoning?: string; providerMetadata?: unknown }[] = [];
   const privateText = 'An archived juniper garden';
@@ -3830,8 +3846,20 @@ test('Gateway chat shares context, keeps composer reasoning through approval, an
   await settings.getByLabel('Allowed web domains', { exact: true }).fill('example.org\nexample.net');
   await settings.getByRole('switch', { name: 'Include web sources', exact: true }).check();
   await settings.getByRole('switch', { name: 'Shell', exact: true }).check();
-  await settings.getByRole('button', { name: 'Add skill reference', exact: true }).click();
-  await settings.getByLabel('OpenAI skill ID', { exact: true }).fill('skill_reference_fixture');
+  const picker = settings.getByRole('combobox', { name: 'Shell skills', exact: true });
+  await expect(picker.locator('option', { hasText: 'Reference skill' })).toHaveCount(1);
+  await picker.selectOption(referenceId);
+  const removeReference = settings.getByRole('button', { name: 'Remove skill Reference skill', exact: true });
+  await expect(removeReference).toBeVisible();
+  await expect(picker.locator('option', { hasText: 'Reference skill' })).toHaveCount(0);
+  await removeReference.click();
+  await picker.selectOption(referenceId);
+  await expect(picker.locator('option', { hasText: 'meeting-notes' })).toHaveCount(1);
+  await picker.selectOption(inlineId);
+  await expect(settings.getByRole('button', { name: 'Remove skill meeting-notes', exact: true })).toBeVisible();
+  expect(archiveRequests).toEqual([`/gateway/v1/skills/${inlineId}/content`]);
+  await expect(settings.getByLabel('OpenAI skill ID', { exact: true })).toHaveCount(0);
+  await expect(settings.getByLabel('Inline Shell skill ZIP', { exact: true })).toHaveCount(0);
   await settings.getByRole('switch', { name: 'Apply Patch', exact: true }).check();
   await settings.getByRole('switch', { name: 'Configure managed agent', exact: true }).check();
   await settings.getByLabel('Session agent model', { exact: true }).fill('session-only');
@@ -3884,7 +3912,11 @@ test('Gateway chat shares context, keeps composer reasoning through approval, an
     context_management: [{ type: 'compaction', compact_threshold: 4096 }], multi_agent: { enabled: true, max_concurrent_subagents: 4 },
     include: ['web_search_call.action.sources', 'reasoning.encrypted_content'], tools: [
       { type: 'web_search', search_context_size: 'medium', filters: { allowed_domains: ['example.org', 'example.net'] } },
-      { type: 'shell', environment: { type: 'container_auto', skills: [{ type: 'skill_reference', skill_id: 'skill_reference_fixture' }] } },
+      { type: 'shell', environment: { type: 'container_auto', skills: [
+        { type: 'skill_reference', skill_id: 'skill_reference_fixture' },
+        { type: 'inline', name: 'meeting-notes', description: 'Summarize meeting notes.',
+          source: { type: 'base64', media_type: 'application/zip', data: expect.stringMatching(/^UEsDB/) } },
+      ] } },
       { type: 'apply_patch' },
     ],
   } });

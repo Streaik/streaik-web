@@ -476,7 +476,7 @@ export const chatMessages = {
   'Magentic': ['Magentic', 'Magentic'],
   'Manager agent': ['Coördinerende agent', 'Agente coordinador'],
   'Starting agent': ['Eerste agent', 'Agente inicial'],
-  'Assign a catalog decision model to Select a favorite agent to use Decisions.': ['Wijs een beslismodel uit de catalogus toe aan Selecteer een favoriete agent om Decisions te gebruiken.', 'Asigna un modelo de decisión del catálogo a Seleccionar un agente favorito para usar Decisions.'],
+  'Assign a catalog decision model to Select an agent to use Decisions.': ['Wijs een beslismodel uit de catalogus toe aan Selecteer een agent om Decisions te gebruiken.', 'Asigna un modelo de decisión del catálogo a Seleccionar un agente para usar Decisions.'],
   'Select at least two agents to run a workflow.': ['Selecteer minimaal twee agents om een workflow uit te voeren.', 'Selecciona al menos dos agentes para ejecutar un flujo de trabajo.'],
   'Select agents with distinct names for this workflow.': ['Selecteer agents met verschillende namen voor deze workflow.', 'Selecciona agentes con nombres distintos para este flujo de trabajo.'],
   'Could not load a selected agent for this workflow.': ['Een geselecteerde agent kon niet worden geladen voor deze workflow.', 'No se pudo cargar un agente seleccionado para este flujo de trabajo.'],

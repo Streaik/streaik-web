@@ -2,6 +2,8 @@ import { isAgentDefinition, isObject } from './agentDefinition.ts';
 import type { AgentDefinition } from './agentDefinition.ts';
 import { persistentAgentDefinition } from './agentProviderSettings.ts';
 
+export const selectAgentRoleId = 'select-agent';
+
 export type AgentKey = `${'sample' | 'local' | 'remote'}:${string}`;
 type AgentRecord = { id: string; definition: AgentDefinition };
 export type AgentRole = { id: string; label: string; defaultAgentId?: string };
@@ -33,6 +35,22 @@ function isAgentRecord(value: unknown): value is AgentRecord {
   return isObject(value) && typeof value.id === 'string' && !!value.id && isAgentDefinition(value.definition);
 }
 
+function migrateSelectAgent(data: AgentData): AgentData {
+  // The old ID was used for both the role and its sample agent.
+  const legacyId = 'select-favorite';
+  const { [legacyId]: legacyAssignment, ...assignments } = data.assignments;
+  if (legacyAssignment !== undefined && !Object.hasOwn(assignments, selectAgentRoleId)) {
+    assignments[selectAgentRoleId] = legacyAssignment;
+  }
+  for (const [id, key] of Object.entries(assignments)) {
+    if (key === `sample:${legacyId}`) assignments[id] = `sample:${selectAgentRoleId}`;
+  }
+  const hasCurrentOverride = data.overrides.some(({ id }) => id === selectAgentRoleId);
+  const overrides = data.overrides.flatMap(record => record.id !== legacyId ? [record]
+    : hasCurrentOverride ? [] : [{ ...record, id: selectAgentRoleId }]);
+  return { ...data, overrides, assignments };
+}
+
 export function readAgentData(raw: string | null): AgentData {
   if (raw === null) return emptyAgentData();
   const data: unknown = JSON.parse(raw);
@@ -41,7 +59,7 @@ export function readAgentData(raw: string | null): AgentData {
       || !Object.values(data.assignments).every((value) => value === null || isAgentKey(value))) {
     throw new Error('Unsupported local agent data.');
   }
-  return { version: 1, local: data.local, overrides: data.overrides, assignments: data.assignments as AgentData['assignments'] };
+  return migrateSelectAgent({ version: 1, local: data.local, overrides: data.overrides, assignments: data.assignments as AgentData['assignments'] });
 }
 
 export function serializeAgentData(data: AgentData) {
