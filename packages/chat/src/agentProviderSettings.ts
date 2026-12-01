@@ -2,6 +2,7 @@ import type { AgentDefinition, AgentModel, JsonObject } from './agentDefinition.
 import { chatProviderForModel, chatProviderRequest, chatProviders, nativeObject } from './providerChat/settings.ts';
 import type { ChatProviderId, NativeOptions, NativeValue } from './providerChat/settings.ts';
 import { savedAnthropicHeaders } from './providerChat/anthropic/options.ts';
+import { shellSkillKey } from './providerChat/openai/shellSkills.ts';
 
 export function agentProviderOptions(model: AgentModel) {
   const body = nativeObject(model.providerMetadata);
@@ -42,9 +43,10 @@ function equalOption(left?: NativeValue, right?: NativeValue): boolean {
   return !!a && !!b && [...optionKeys(a, b)].every(key => equalOption(ownOption(a, key), ownOption(b, key)));
 }
 
-// Tools and response includes are configured by individual switches, not as ordered lists.
+// Tools, response includes, and Shell skills are edited individually, not as ordered lists.
 function optionListKey(field: string, value: NativeValue) {
   if (field === 'include') return typeof value === 'string' ? value : undefined;
+  if (field === 'skills') return shellSkillKey(value);
   if (field !== 'tools') return;
   const tool = nativeObject(value);
   if (typeof tool?.type !== 'string') return;
@@ -56,14 +58,17 @@ function optionList(value?: NativeValue): readonly NativeValue[] {
   return Array.isArray(value) ? value : [];
 }
 
-type OptionScope = 'provider' | 'agent' | 'nested';
+type OptionScope = 'provider' | 'agent' | 'shell' | 'shell-environment' | 'nested';
 
 function childScope(scope: OptionScope, key: string): OptionScope {
-  return scope === 'provider' && key === 'agent' ? 'agent' : 'nested';
+  if (scope === 'provider' && key === 'agent') return 'agent';
+  if (scope === 'shell' && key === 'environment') return 'shell-environment';
+  return 'nested';
 }
 
 function isKeyedList(scope: OptionScope, key: string) {
-  return (key === 'tools' && scope !== 'nested') || (key === 'include' && scope === 'provider');
+  return (key === 'tools' && (scope === 'provider' || scope === 'agent')) || (key === 'include' && scope === 'provider')
+    || (key === 'skills' && scope === 'shell-environment');
 }
 
 function sharedOptions(left: NativeOptions, right: NativeOptions, scope: OptionScope): NativeOptions {
@@ -124,7 +129,10 @@ function patchOptionList(field: string, saved?: NativeValue, before?: NativeValu
     const change = changes.get(key);
     if (!change) return [value];
     changes.delete(key);
-    const updated = patchOption(value, change.before, change.after);
+    // Adding a skill in All must neither replace an existing snapshot nor unpin a version.
+    if (field === 'skills' && change.before === undefined) return [value];
+    const scope = field === 'tools' && nativeObject(change.after)?.type === 'shell' ? 'shell' : 'nested';
+    const updated = patchOption(value, change.before, change.after, scope);
     return updated === undefined ? [] : [updated];
   });
   for (const { after: value } of changes.values()) if (value !== undefined) result.push(value);

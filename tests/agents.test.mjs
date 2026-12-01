@@ -149,9 +149,10 @@ test('All saves Anthropic header options without replacing unrelated per-model h
   ]);
 });
 
-test('agent requests adapt only the selected model and agent storage redacts session-only options', () => {
+test('agent requests adapt the selected model and agent storage retains Shell skills but not secrets', () => {
   const tool = { type: 'shell', environment: { type: 'container_auto', skills: [
-    { type: 'inline', name: 'session-only' }, { type: 'skill_reference', skill_id: 'skill-1' },
+    { type: 'inline', name: 'meeting-notes', description: 'Summarize notes.', source: { type: 'base64', media_type: 'application/zip', data: 'UEsDBA==' } },
+    { type: 'skill_reference', skill_id: 'skill-1', version: '2' },
   ], network_policy: { type: 'allowlist', domain_secrets: [{ domain: 'example.test', name: 'TOKEN', value: 'session-token' }] } } };
   const model = { id: 'openai/gpt-6-luna', providerMetadata: { multi_agent: { enabled: true }, tools: [tool] } };
   const native = agentProviderRequest(model);
@@ -164,13 +165,24 @@ test('agent requests adapt only the selected model and agent storage redacts ses
   const source = { ...fixture, model, models: [model] };
   const data = saveAgentDefinition(emptyAgentData(), [], source, undefined, 'session-opts');
   const serialized = serializeAgentData(data);
-  assert.doesNotMatch(serialized, /session-token|session-only/);
+  assert.doesNotMatch(serialized, /session-token/);
   const [saved] = readAgentData(serialized).local;
   assert.deepEqual(saved.definition.model, saved.definition.models[0]);
   const environment = saved.definition.model.providerMetadata.tools[0].environment;
-  assert.deepEqual(environment.skills, [tool.environment.skills[1]]);
+  assert.deepEqual(environment.skills, tool.environment.skills);
   assert.deepEqual(environment.network_policy.domain_secrets, [{ domain: 'example.test', name: 'TOKEN' }]);
+  assert.deepEqual(agentProviderRequest(saved.definition.models[0]).providerMetadata.openai.tools[0].environment.skills, tool.environment.skills);
   assert.equal(data.local[0].definition.model.providerMetadata.tools[0].environment.network_policy.domain_secrets[0].value, 'session-token');
+});
+
+test('adding a Shell skill for all OpenAI models preserves their own selections and version pins', () => {
+  const shell = skills => ({ tools: [{ type: 'shell', environment: { type: 'container_auto', ...(skills && { skills }) } }] });
+  const pinned = { type: 'skill_reference', skill_id: 'skill_shared', version: '2' };
+  const other = { type: 'skill_reference', skill_id: 'skill_other' };
+  const added = { type: 'skill_reference', skill_id: 'skill_shared' };
+  const models = [{ id: 'openai/one', providerMetadata: shell([pinned]) }, { id: 'openai/two', providerMetadata: shell([other]) }];
+  const edited = patchAgentProviderModels(models, 'openai', shell(), shell([added]));
+  assert.deepEqual(edited.map(model => model.providerMetadata), [shell([pinned]), shell([other, added])]);
 });
 
 test('nested edits keep unrelated audio and icon metadata and preserve other extensions', () => {
