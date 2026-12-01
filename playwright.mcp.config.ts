@@ -11,6 +11,6 @@ export default defineConfig({
     { command: `${testHost} --urls http://localhost:15281`, url: 'http://localhost:15281/healthz', timeout: 120_000 },
     { command: `${testHost} --no-build --urls http://localhost:15282 --McpTest:Delegated=true`, url: 'http://localhost:15282/healthz', timeout: 60_000 },
     { command: 'npm run dev -w @streaik/sample-byok -- --port 15273 --strictPort', url: 'http://localhost:15273',
-      env: { VITE_MCP_BASE: mcpBase, VITE_MCP_REGISTRY_URL: registryUrl } },
+      env: { VITE_GATEWAY_BASE: '/gateway', VITE_MCP_BASE: mcpBase, VITE_MCP_REGISTRY_URL: registryUrl } },
   ],
 });

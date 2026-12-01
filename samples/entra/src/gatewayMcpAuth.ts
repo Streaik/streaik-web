@@ -7,7 +7,11 @@ type GatewayAuth = Pick<EntraAuth, 'getAccount' | 'headers' | 'sessionVersion'>;
 export function withEntraGatewayMcpAuth(config: McpOptions | undefined, base: URL, auth: GatewayAuth): McpOptions | undefined {
   if (!config?.registryUrl) return config;
   const prefix = base.pathname.replace(/\/+$/, '');
-  const endpoints = new Set(gatewayMcpPaths.map(id => new URL(`${prefix}/mcp/${id}`, base.origin).href));
+  const endpoints = new Set(gatewayMcpPaths.map(id => {
+    const url = new URL(base.origin);
+    url.pathname = `${prefix}/mcp/${id}`;
+    return url.href;
+  }));
 
   return { ...config, headersForExactEndpoint: (declarations, endpoint) => {
     if (!endpoints.has(endpoint) || declarations.length !== 0) return;

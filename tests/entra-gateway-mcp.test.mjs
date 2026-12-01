@@ -26,6 +26,8 @@ test('only exact configured Gateway MCP endpoints can request the Gateway JWT', 
     assert.equal(mcpAppAuth(options, record(target)), undefined);
   assert.equal(mcpAppAuth(options, { ...record(endpoint), source: 'manual' }), undefined);
   assert.equal(mcpAppAuth(options, { ...record(endpoint), declarations: [{ name: 'Authorization' }] }), undefined);
+  const doubleSlash = withEntraGatewayMcpAuth({ registryUrl }, new URL('https://gateway.example.test//other.example.test/'), auth);
+  assert.equal(mcpAppAuth(doubleSlash, record('https://other.example.test/mcp/ai-responses')), undefined);
   race = true;
   await assert.rejects(allowed.headers(), /sign-in changed/);
 });
