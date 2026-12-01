@@ -268,7 +268,7 @@ export function ViewContextDialog({ context, tools, onClose }: { context?: Reque
       {tab === key && context?.[key] && <section className="chat-tool-card"><h3>{t(key === 'system' ? 'System context' : 'User context')}</h3>
         <ToolValue value={context[key]} /></section>}
       {key === 'system' && tab === key && context?.mcp && <section className="chat-tool-card"><h3>{t('MCP resource catalog')}</h3><ToolValue value={context.mcp} /></section>}
-      {!context?.[key] && !(key === 'system' && context?.mcp) && <p>{t(context ? 'No additional context.' : 'No extra context is sent on Direct routes.')}</p>}
+      {!context?.[key] && !(key === 'system' && context?.mcp) && <p>{t('No additional context.')}</p>}
     </div>)}
     {instructions && <div id={`${id}-instructions-panel`} role="tabpanel" tabIndex={0}
       aria-labelledby={`${id}-instructions-tab`} hidden={tab !== 'instructions'}>

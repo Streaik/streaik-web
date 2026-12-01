@@ -4,7 +4,7 @@ import type { AgentBackend, ChatRoute, DirectChat, GatewayChatEndpoint, HostedAg
 import type { CatalogModel, ChatMessage, ChatReasoning, ChatToolChoice, DecisionChoiceResult, Gateway } from '@streaik/gateway';
 import { Button, ThemeRoot, useColorScheme } from '@streaik/themes';
 import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
+import type { ReactNode, RefObject } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { AssistantImages, AssistantVideo } from './AssistantAttachments';
 import { ChatComposer, AttachmentChip } from './ChatComposer';
@@ -55,8 +55,10 @@ import { agentHostedMcp, browserMcpAllows, chatHostedMcp, hostedMcpRoute, withMc
 import { chatProviderForModel, chatProviderRequest } from './providerChat/settings';
 import type { ProviderChatSettings } from './providerChat/settings';
 import { filterToolOutputContent } from './toolOutputContent';
-import { buildRequestContext, requestContextText, snapshotRequestContext, withRequestContext } from './chatContext';
+import { buildRequestContext, requestContextText, snapshotRequestContext, withRequestContext, withUserLocation } from './chatContext';
 import type { RequestContext } from './chatContext';
+import { readChatGeolocation } from './chatGeolocation';
+import type { ChatCoordinates, GeolocationIssue } from './chatGeolocation';
 import { activeChatTools, clientResourceSearchName, filterLocalToolReplay, localPlugins, localResourceSearchPluginId, localToolSearchPluginId, runLocalTool, toolPartName } from './localPlugins';
 import type { ChatTool } from './localPlugins';
 import { agentMcpAllows, agentMcpServers, agentSkillsTool } from './agentTools';
@@ -262,6 +264,8 @@ function Transcript({ messages, showMessageTokens, showProviderLogo, showMetrics
   </section>;
 }
 
+type LocationSharing = { consent: RefObject<AbortSignal | undefined>; report: (issue: GeolocationIssue | undefined) => void };
+
 export function ChatApp({ appName = 'Streaik', gateway, connection, agents }: { appName?: string; gateway: Gateway; connection: Connection; agents?: AgentsConfig }) {
   const scope = connection.historyProfile ? JSON.stringify([gateway.historyScope, connection.historyProfile]) : undefined;
   const mcpSession = connection.mcpSession ?? (!connection.signIn || connection.ready);
@@ -284,6 +288,16 @@ export function ChatApp({ appName = 'Streaik', gateway, connection, agents }: { 
     preferences = loadChatPreferences(scope);
     setProfile({ scope, preferences });
   }
+  const locationConsent = useRef<AbortSignal>(undefined);
+  const [geolocationIssue, setGeolocationIssue] = useState<GeolocationIssue>();
+  const locationSharing = useMemo<LocationSharing>(() => ({ consent: locationConsent, report: setGeolocationIssue }), []);
+  useLayoutEffect(() => {
+    setGeolocationIssue(undefined);
+    if (!preferences.shareLocation) return;
+    const controller = new AbortController();
+    locationConsent.current = controller.signal;
+    return () => { locationConsent.current = undefined; controller.abort(); };
+  }, [scope, preferences.shareLocation]);
   function updatePreferences(next: ChatPreferences) {
     setProfile({ scope, preferences: next });
     saveChatPreferences(scope, next);
@@ -293,15 +307,15 @@ export function ChatApp({ appName = 'Streaik', gateway, connection, agents }: { 
       <McpElicitationProvider key={JSON.stringify([scope, mcpSession])} enabled={preferences.mcp.formElicitation}>
         <HistoryChat appName={appName} gateway={gateway} connection={connection} scope={scope} models={models} mcpSession={mcpSession}
           route={route} onRoute={setRoute} decisions={decisions} images={images} transcriptions={transcriptions} speech={speech} onSettings={openSettings}
-          preferences={preferences} onPreferences={updatePreferences} />
+          preferences={preferences} onPreferences={updatePreferences} locationSharing={locationSharing} />
       </McpElicitationProvider>
       <SettingsDialog dialog={settings} selected={settingsTab} onSelect={setSettingsTab} apiKeySettings={connection.apiKeySettings} accountSettings={connection.settings}
-        preferences={preferences} onPreferences={updatePreferences} />
+        preferences={preferences} onPreferences={updatePreferences} geolocationIssue={geolocationIssue} />
     </AgentsProvider>
   </ThemeRoot>;
 }
 
-function HistoryChat({ appName, gateway, connection, scope, models, route, onRoute, decisions, images, transcriptions, speech, onSettings, preferences, onPreferences, mcpSession }: {
+function HistoryChat({ appName, gateway, connection, scope, models, route, onRoute, decisions, images, transcriptions, speech, onSettings, preferences, onPreferences, mcpSession, locationSharing }: {
   appName: string; gateway: Gateway; connection: Connection; scope?: string; models: ReturnType<typeof useModels>; onSettings: (tab?: 'api-keys') => void;
   mcpSession: boolean;
   route: ChatRoute; onRoute: (route: ChatRoute) => void;
@@ -310,6 +324,7 @@ function HistoryChat({ appName, gateway, connection, scope, models, route, onRou
   transcriptions: TranscriptionRouteSetting;
   speech: SpeechRouteSetting;
   preferences: ChatPreferences; onPreferences: (preferences: ChatPreferences) => void;
+  locationSharing: LocationSharing;
 }) {
   const { t } = useAppTranslation();
   const location = useLocation();
@@ -506,7 +521,7 @@ function HistoryChat({ appName, gateway, connection, scope, models, route, onRou
       if (window.matchMedia('(max-width: 42rem)').matches) setNav(false);
     }} onPin={togglePin} onDelete={remove}
     models={models} route={route} onRoute={onRoute} decisions={decisions} images={images} videos={videos} transcriptions={transcriptions} speech={speech} scope={scope} onSettings={onSettings}
-    preferences={preferences} onPreferences={onPreferences}
+    preferences={preferences} onPreferences={onPreferences} locationSharing={locationSharing}
     localSkills={localSkills} remoteSkills={remoteSkills} mcpServers={mcpServers} readHistory={scope ? () => latestHistory.current : undefined} /></FileLibraryProvider>;
 }
 
@@ -563,7 +578,7 @@ async function recordNativeMcpSubmission(conversationId: string, ids: string[]) 
   else record();
 }
 
-function ChatSession({ appName, gateway, connection, conversation, history, searchHistory, searchConversationText, storageIssue, locationIssue, launch, resolvingLaunch, nav, view, onView, toggleNav, onPersist, onNew, onSwitch, onPin, onDelete, models, route, onRoute, decisions, images, videos, transcriptions, speech, scope, onSettings, preferences, onPreferences, localSkills, remoteSkills, mcpServers, readHistory }: {
+function ChatSession({ appName, gateway, connection, conversation, history, searchHistory, searchConversationText, storageIssue, locationIssue, launch, resolvingLaunch, nav, view, onView, toggleNav, onPersist, onNew, onSwitch, onPin, onDelete, models, route, onRoute, decisions, images, videos, transcriptions, speech, scope, onSettings, preferences, onPreferences, locationSharing, localSkills, remoteSkills, mcpServers, readHistory }: {
   appName: string; gateway: Gateway; connection: Connection; conversation: Conversation; history: Conversation[]; storageIssue: string;
   searchHistory: SearchHistory;
   searchConversationText?: SearchConversationText;
@@ -582,6 +597,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   speech: SpeechRouteSetting;
   scope?: string;
   preferences: ChatPreferences; onPreferences: (preferences: ChatPreferences) => void;
+  locationSharing: LocationSharing;
   localSkills: LocalSkills;
   remoteSkills: RemoteSkills;
   mcpServers: McpServers;
@@ -600,6 +616,10 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const [pendingModel, setPendingModel] = useState<string>();
   const [deciding, setDeciding] = useState(false);
   const [turn, setTurn] = useState<Turn>();
+  const locationTurn = useRef<AbortController>(undefined);
+  const [sharedTurnLocation, setSharedTurnLocation] = useState<{ signal: AbortSignal; coordinates: ChatCoordinates }>();
+  useLayoutEffect(() => () => locationTurn.current?.abort(), []);
+  useLayoutEffect(() => { if (!preferences.shareLocation) setSharedTurnLocation(undefined); }, [preferences.shareLocation]);
   const voiceRun = useRef<VoiceRun | undefined>(undefined);
   const chatVoiceRun = useRef<ChatVoiceRun | undefined>(undefined);
   const [voicePhase, setVoicePhase] = useState<'connecting' | 'active' | 'closing'>();
@@ -661,8 +681,9 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
         const previous = request.trigger === 'submit-message' && last?.role === 'assistant' ? last : undefined;
         const usedIds = new Set(request.messages.map(message => message.id));
         request = { ...request, messages: withoutDecisionActivity(request.messages) };
-        const { route, decision, context, resourceServerIds, providerSettings: initialSettings, clientToolSearch, hosted, loadHostedSkills, ...body } = (request.body ?? {}) as {
+        const { route, decision, context: baseContext, locationSignal, resourceServerIds, providerSettings: initialSettings, clientToolSearch, hosted, loadHostedSkills, ...body } = (request.body ?? {}) as {
           model?: string; route?: ChatRoute; decision?: TurnDecision; context?: RequestContext; tools?: ChatRequestTool[];
+          locationSignal?: AbortSignal;
           providerSettings?: ProviderChatSettings; hosted?: HostedTurn; reasoning?: ChatReasoning; toolChoice?: ChatToolChoice;
           clientToolSearch?: boolean; loadHostedSkills?: Turn['loadHostedSkills']; hostedMcp?: HostedMcpTool[];
           agentMcpCredentials?: Turn['agentMcpCredentials'];
@@ -742,7 +763,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
             return withDecisionActivity({ error }, activity, model);
           }
         };
-        const enabledSkillIds = new Set(context?.skills?.skills.map(({ skill_id }) => skill_id));
+        const enabledSkillIds = new Set(baseContext?.skills?.skills.map(({ skill_id }) => skill_id));
         const resourceServers = new Set(resourceServerIds);
         const hostedReviewScope = JSON.stringify([body.model, body.hostedMcp ?? []]);
         const legacyReviewScope = body.hostedMcp?.length ? hostedReviewScope : undefined;
@@ -815,6 +836,20 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
           throw new GatewayError(`Credentials for MCP server “${label}” are unavailable. Sign in or configure its credentials in Model Context and try again.`);
         }) } : {};
         request.abortSignal?.throwIfAborted();
+        let context = baseContext;
+        if (locationSignal && !locationSignal.aborted) {
+          const signal = request.abortSignal ? AbortSignal.any([locationSignal, request.abortSignal]) : locationSignal;
+          const result = await readChatGeolocation(signal);
+          request.abortSignal?.throwIfAborted();
+          // Consent or the turn may have been invalidated while the browser was locating.
+          if (result && !signal.aborted) {
+            if ('location' in result) {
+              context = withUserLocation(baseContext, result.location);
+              setSharedTurnLocation({ signal: locationSignal, coordinates: result.location });
+              locationSharing.report(undefined);
+            } else locationSharing.report(result.issue);
+          }
+        }
         if (isApiChat(route)) {
           const { tools, namespaces } = apiChatTools(body.tools ?? [], route, model);
           const providerMetadata = provider?.providerMetadata;
@@ -849,7 +884,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
       },
       async reconnectToStream() { return null; },
     };
-  }, [gateway, direct, connection.agentBackend, preferences.toolOutput]);
+  }, [gateway, direct, connection.agentBackend, preferences.toolOutput, locationSharing]);
   const { messages, sendMessage, regenerate, setMessages, addToolApprovalResponse, addToolOutput, stop, status, error } = useChat({
     id: conversation.id, messages: conversation.messages, transport, throttle: preferences.delay || undefined,
   });
@@ -1187,12 +1222,19 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
       skillArchives: chatSkills.archives.length ? { skills: chatSkills.archives, bundles: new Map() } : undefined };
   }
 
-  function beginTurn(model: string) {
+  function beginTurn(model: string, interactive: boolean) {
     setToolNotice('');
     setPendingModel(decision ? undefined : model);
     const next = createTurn(model);
     setTurn(next);
-    return { ...requestBody(next), ...(decision && { decision }) };
+    locationTurn.current?.abort();
+    setSharedTurnLocation(undefined);
+    const consent = interactive && !next.hosted ? locationSharing.consent.current : undefined;
+    const controller = consent ? new AbortController() : undefined;
+    locationTurn.current = controller;
+    // Only the initial request carries this signal; automatic continuations use requestBody alone.
+    const locationSignal = consent && controller ? AbortSignal.any([consent, controller.signal]) : undefined;
+    return { ...requestBody(next), ...(decision && { decision }), ...(locationSignal && { locationSignal }) };
   }
 
   function stopTurn() {
@@ -1321,10 +1363,10 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     !missingMcp.some(({ server }) => server.required === true) && (!voiceProtocol || canUseVoice);
   const canSend = chatReady && !routesLocked && !resolvingLaunch;
 
-  function submitChat(parts: ChatMessage['parts'], id?: string) {
+  function submitChat(parts: ChatMessage['parts'], interactive: boolean, id?: string) {
     if (!modelId || voiceProtocol) return;
     if (!latestMessages.current.length && !agentMode) prepareName();
-    return sendMessage({ id, role: 'user', parts, metadata: { timestamp: new Date().toISOString() } }, { body: beginTurn(modelId) });
+    return sendMessage({ id, role: 'user', parts, metadata: { timestamp: new Date().toISOString() } }, { body: beginTurn(modelId, interactive) });
   }
 
   const linkedModelUnavailable = !!chatLaunch?.modelId && !compatible.some(model => model.id === chatLaunch.modelId);
@@ -1334,7 +1376,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     : agentMode || messages.length || !chatReady ? 'The linked prompt was not sent automatically. Send it manually when ready.' : undefined;
   const launchNotice = useLaunchPrompt(chatLaunch,
     connection.ready && !!result && !result.error && !resolvingLaunch && !routesLocked && !restoringSkills && !connectingMcp,
-    prompt => { void submitChat([{ type: 'text', text: prompt }]); }, launchBlocked, voiceProtocol ? undefined : setLinkedDraft);
+    prompt => { void submitChat([{ type: 'text', text: prompt }], false); }, launchBlocked, voiceProtocol ? undefined : setLinkedDraft);
 
   function closeChatVoice() {
     const run = chatVoiceRun.current;
@@ -1414,7 +1456,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     if (!text) return;
     const next = { userId: crypto.randomUUID(), settled: false, silent: false };
     run.reply = next;
-    void submitChat([{ type: 'text', text }], next.userId)?.catch(() => { /* Chat displays transport errors. */ }).finally(() => {
+    void submitChat([{ type: 'text', text }], true, next.userId)?.catch(() => { /* Chat displays transport errors. */ }).finally(() => {
       next.settled = true;
       if (chatVoiceRun.current === run) updateVoiceQueue(count => count + 1);
     });
@@ -1614,7 +1656,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
           {agentMode && agentChat.hostedUnavailable && agentRoute && <p className="chat-notice" role="status">{t('Agent backend unavailable. Using a browser route.')}</p>}
           {error && !voiceProtocol && <div className="chat-notice chat-error" role="alert">
             {t(errorMessage(error, 'The reply was interrupted. You can retry or send another message.'))}
-            <Button disabled={!canSend} onClick={() => { if (modelId && canSend) void regenerate({ body: beginTurn(modelId) }); }}>{t('Retry')}</Button>
+            <Button disabled={!canSend} onClick={() => { if (modelId && canSend) void regenerate({ body: beginTurn(modelId, true) }); }}>{t('Retry')}</Button>
           </div>}
           {toolNotice && <p className="chat-notice" role="status">{t(toolNotice)}</p>}
            {voiceNotice && <p className="chat-notice chat-error" role="alert">{t(voiceNotice)}</p>}
@@ -1642,7 +1684,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
             reasoning={!voiceProtocol && !hostedRoute ? { value: preferences.reasoning,
               onChange: reasoning => onPreferences({ ...preferences, reasoning }) } : undefined}
             onSend={(parts) => {
-              if (canSend && !chatVoiceRun.current) { setVoiceNotice(''); void submitChat(parts); }
+              if (canSend && !chatVoiceRun.current) { setVoiceNotice(''); void submitChat(parts, true); }
             }} />
         </div>
       </main>
@@ -1659,7 +1701,8 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
         toolRows={configuredTools.map(({ tool, source, options, namespace }) => ({ key: tool.definition.name, label: tool.definition.name, source,
           options, namespace: toolCapabilities.namespaces ? namespace?.name : undefined }))} />
       {contextOpenedAt && <ViewContextDialog onClose={() => setContextOpenedAt(undefined)}
-        context={contextTurn ? contextTurn.context : context && snapshotRequestContext(context, contextOpenedAt)}
+        context={withUserLocation(contextTurn ? contextTurn.context : context && snapshotRequestContext(context, contextOpenedAt),
+          preferences.shareLocation && !sharedTurnLocation?.signal.aborted ? sharedTurnLocation?.coordinates : undefined)}
         tools={contextTurn?.tools ?? enabledTools} />}
       {review && <ToolApprovalDialog key={`${review.id}:${review.kind}`} review={review} onAnswer={answerTool} onStop={stopTurn} />}
       {view === 'chat' && mcpServers.available && modelContextOpen && <ModelContextDialog store={mcpServers} options={connection.mcp}

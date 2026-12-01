@@ -3,13 +3,14 @@ import { skillSystemBlock } from './skillTools.ts';
 import type { SkillSummary } from './skillTools.ts';
 import type { LocalSkill } from './skillBundles';
 import type { mcpResourceCatalog } from './mcpChatContext';
+import type { ChatCoordinates } from './chatGeolocation';
 
 type SystemInformation = { appName: string; timezone: string };
 
 export type RequestContextConfig = {
   system?: { systemInformation: SystemInformation };
   chatInstructions?: string;
-  user?: { preferredLanguage: string; darkMode: boolean };
+  user?: { preferredLanguage?: string; darkMode?: boolean; location?: ChatCoordinates };
   skills?: ReturnType<typeof skillSystemBlock>;
   mcp?: ReturnType<typeof mcpResourceCatalog>;
   resourceSearchInstructions?: string;
@@ -35,6 +36,10 @@ export function snapshotRequestContext(context: RequestContextConfig, now = new 
   const { day, month, year, hour, minute, second } = Object.fromEntries(formatter.formatToParts(now).map(({ type, value }) => [type, value]));
   const localNow = `${day}/${month}/${year}, ${hour}:${minute}:${second}`;
   return { ...rest, system: { systemInformation: { ...systemInformation, utcNow: now.toISOString(), localNow } } };
+}
+
+export function withUserLocation(context: RequestContext | undefined, location: ChatCoordinates | undefined): RequestContext | undefined {
+  return location ? { ...context, user: { ...context?.user, location } } : context;
 }
 
 export function requestContextText(context: RequestContext) {

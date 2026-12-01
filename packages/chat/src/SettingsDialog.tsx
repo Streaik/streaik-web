@@ -6,6 +6,7 @@ import { useAgents } from './AgentsProvider';
 import { AgentSettings } from './AgentSettings';
 import { ChatIcon } from './ChatIcon';
 import { DialogTabs } from './DialogTabs';
+import type { GeolocationIssue } from './chatGeolocation';
 import { mcpTimeoutRange } from './mcpPreferences';
 import type { McpPreferences } from './mcpPreferences';
 import type { ChatPreferences, ToolOutputPreferences } from './chatPreferences';
@@ -15,6 +16,11 @@ import type { TranscriptionSplitPreferences } from './transcriptionSplitPreferen
 
 type SettingsTab = { id: string; label: string; icon: IconName; content: ReactNode };
 const toolOutputLabels = { text: 'Text', links: 'Links', images: 'Images', audio: 'Audio', video: 'Video', documents: 'Documents' } as const;
+const locationIssueLabels = {
+  denied: 'Location permission was denied. You can change it in your browser settings.',
+  unavailable: 'Your location could not be determined.',
+  timeout: 'Getting your location timed out.',
+} as const satisfies Record<GeolocationIssue, string>;
 
 function SettingSwitch({ label, checked, onChange, hint }: { label: string; checked: boolean; onChange?: (value: boolean) => void; hint?: string }) {
   const id = useId();
@@ -78,7 +84,7 @@ function TranscriptionSplitSettings({ value, onChange }: { value: TranscriptionS
   </section>;
 }
 
-export function SettingsDialog({ dialog, selected, onSelect, apiKeySettings, accountSettings, preferences, onPreferences }: {
+export function SettingsDialog({ dialog, selected, onSelect, apiKeySettings, accountSettings, preferences, onPreferences, geolocationIssue }: {
   dialog: RefObject<HTMLDialogElement | null>;
   selected: string;
   onSelect: (tab: string) => void;
@@ -86,6 +92,7 @@ export function SettingsDialog({ dialog, selected, onSelect, apiKeySettings, acc
   accountSettings?: ReactNode;
   preferences: ChatPreferences;
   onPreferences: (value: ChatPreferences) => void;
+  geolocationIssue?: GeolocationIssue;
 }) {
   const { t, i18n } = useAppTranslation();
   const id = useId();
@@ -99,6 +106,10 @@ export function SettingsDialog({ dialog, selected, onSelect, apiKeySettings, acc
         </select>
       </div>
       <ColorModeSettings translate={t} />
+      <div className="chat-tool-switches"><Switch label={t('Share location')} checked={preferences.shareLocation}
+        aria-describedby={`${id}-location-description`} onCheckedChange={shareLocation => onPreferences({ ...preferences, shareLocation })} /></div>
+      <p id={`${id}-location-description`}>{t('Send your current coordinates to the selected model when you send or retry a chat message.')}</p>
+      {preferences.shareLocation && geolocationIssue && <p role="status">{t(locationIssueLabels[geolocationIssue])}</p>}
     </div>,
   }, { id: 'theme', label: t('Theme'), icon: 'palette', content:
     <div className="chat-settings-section">

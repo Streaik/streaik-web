@@ -33,6 +33,7 @@ export type ChatPreferences = {
   modelContext?: ChatModelContext;
   convertAttachmentsToText: boolean;
   pinnedViews: PinnableView[];
+  shareLocation: boolean;
   dictate: boolean;
   showContextSize: boolean;
   showMessageTokens: boolean;
@@ -56,7 +57,7 @@ export const composerToolDefaults: Pick<ChatPreferences, 'delay' | 'plugins' | '
   delay: 40, plugins: [], remoteSkillIds: [], toolPolicy: { stopTools: [] },
 };
 export const defaultChatPreferences: ChatPreferences = { ...composerToolDefaults, ...toolConfigurationDefaults, convertAttachmentsToText: false, pinnedViews: [],
-  dictate: true, showContextSize: true, showMessageTokens: true, showProviderLogo: true, showMetrics: false, showDecisions: false,
+  shareLocation: false, dictate: true, showContextSize: true, showMessageTokens: true, showProviderLogo: true, showMetrics: false, showDecisions: false,
   toolOutput: toolOutputDefaults, mcp: defaultMcpPreferences, transcriptionSplit: defaultTranscriptionSplit, providerSettings: {}, reasoning: 'none' };
 
 type StoredPreferences = Partial<Omit<ChatPreferences, 'toolOutput' | 'mcp' | 'providerSettings'> & {
@@ -83,6 +84,7 @@ export function normalizeChatPreferences(value: StoredPreferences | null | undef
     ...(modelContext && { modelContext }),
     convertAttachmentsToText: value?.convertAttachmentsToText === true,
     pinnedViews: pinnableViews.filter(view => Array.isArray(pinned) && pinned.includes(view)),
+    shareLocation: value?.shareLocation === true,
     dictate: booleanPreference(value?.dictate, defaultChatPreferences.dictate),
     showContextSize: booleanPreference(value?.showContextSize, defaultChatPreferences.showContextSize),
     showMessageTokens: booleanPreference(value?.showMessageTokens, defaultChatPreferences.showMessageTokens),
