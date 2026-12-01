@@ -34,7 +34,7 @@
     "motion": "^14.14.0",
     "papaparse": "^5.5.3",
     "react-bootstrap": "2.10",
-    "react-chartjs-2": "^5.3.1",
+    "react-chartjs-2": "^6.0.0",
     "recharts": "^3.11.1"
   },
   "devDependencies": {

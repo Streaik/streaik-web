@@ -7,7 +7,7 @@ import { acceptsEntraMcpToken, readMcpConfig } from '../samples/shared/mcpConfig
 const model = 'openai/gpt-4.1-mini';
 const mcp = 'http://localhost:15281';
 const delegated = 'http://localhost:15282';
-const registryUrl = 'http://localhost:15283/v0.1/servers';
+const registryUrl = `${mcp}/v0.1/servers`;
 const version = '2026-07-28';
 const auth = { openai: { Authorization: 'Bearer browser-openai' }, google: { 'x-goog-api-key': 'browser-google' },
   anthropic: { 'x-api-key': 'browser-anthropic' } };
@@ -466,9 +466,15 @@ async function rpcBody(response: APIResponse) {
     : JSON.parse(text);
 }
 
-test('tool hosts do not serve discovery and enforce isolated, stateless, versioned routes', async ({ request }) => {
+test('tool hosts export discovery and enforce isolated, stateless, versioned routes', async ({ request }) => {
   for (const host of [mcp, delegated]) {
-    for (const path of ['/catalog.json', '/v0.1/servers', '/v1/servers']) {
+    const response = await request.get(`${host}/v0.1/servers`);
+    expect(response.status()).toBe(200);
+    const listing = await response.json();
+    expect(listing.metadata.count).toBe(listing.servers.length);
+    expect(listing.servers.some(({ server }: { server: { remotes: { url: string }[] } }) =>
+      server.remotes.some(remote => remote.url === `${host}/openai-images`))).toBe(true);
+    for (const path of ['/catalog.json', '/v1/servers']) {
       expect((await request.get(`${host}${path}`)).status()).toBe(404);
     }
   }

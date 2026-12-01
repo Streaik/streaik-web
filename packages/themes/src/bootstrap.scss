@@ -1,3 +1,6 @@
+@use 'sass:color';
+@use 'sass:meta';
+
 // Bootstrap 5's Sass partials share globals. Import only the components this
 // adapter uses, never Reboot or Bootstrap's document-level :root stylesheet.
 @import 'bootstrap/scss/functions';
@@ -6,13 +9,17 @@
 @import 'bootstrap/scss/maps';
 @import 'bootstrap/scss/mixins';
 
+@function streaik-bootstrap-rgb($value) {
+  @return color.channel($value, 'red', $space: rgb), color.channel($value, 'green', $space: rgb), color.channel($value, 'blue', $space: rgb);
+}
+
 @mixin streaik-bootstrap-mode($ink, $background, $emphasis, $muted, $secondary, $tertiary, $border, $stroke, $link, $link-hover, $active, $danger) {
   --bs-body-color: #{$ink};
-  --bs-body-color-rgb: #{to-rgb($ink)};
+  --bs-body-color-rgb: #{streaik-bootstrap-rgb($ink)};
   --bs-body-bg: #{$background};
-  --bs-body-bg-rgb: #{to-rgb($background)};
+  --bs-body-bg-rgb: #{streaik-bootstrap-rgb($background)};
   --bs-emphasis-color: #{$emphasis};
-  --bs-emphasis-color-rgb: #{to-rgb($emphasis)};
+  --bs-emphasis-color-rgb: #{streaik-bootstrap-rgb($emphasis)};
   --bs-secondary-color: #{$muted};
   --bs-secondary-bg: #{$secondary};
   --bs-tertiary-bg: #{$tertiary};
@@ -33,8 +40,8 @@
   --bs-border-radius-sm: #{$border-radius-sm};
   --bs-border-radius-lg: #{$border-radius-lg};
   --bs-box-shadow-lg: #{$box-shadow-lg};
-  --bs-font-sans-serif: #{inspect($font-family-sans-serif)};
-  --bs-font-monospace: #{inspect($font-family-monospace)};
+  --bs-font-sans-serif: #{meta.inspect($font-family-sans-serif)};
+  --bs-font-monospace: #{meta.inspect($font-family-monospace)};
   --bs-body-font-family: var(--bs-font-sans-serif);
 
   --background: var(--bs-body-bg);
