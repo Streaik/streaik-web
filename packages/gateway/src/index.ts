@@ -31,7 +31,7 @@ import type { TokenRates } from './tokenPricing.ts';
 export { createDirectChat } from './directChat.ts';
 export type { DirectChat } from './directChat.ts';
 export { createAgentBackend } from './agentBackend.ts';
-export type { AgentBackend, AgentBackendCredentials, HostedAgent, HostedAgentSelection } from './agentBackend.ts';
+export type { AgentBackend, AgentBackendCredentials, AgentWorkflowType, HostedAgent, HostedAgentSelection, HostedAgentWorkflow } from './agentBackend.ts';
 export { gatewayDecisionEndpoints } from './decisionChoice.ts';
 export type { DecisionChoice, DecisionChoiceResult, GatewayDecisionEndpoint } from './decisionChoice.ts';
 export { gatewayImageEndpoints, imageBatchSizes, imageSource, isImageEndpoint, maxImageCount, maxNativeImageCount } from './images.ts';

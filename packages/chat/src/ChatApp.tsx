@@ -29,6 +29,8 @@ import { ModelPicker } from './ModelPicker';
 import { AgentChatPicker, ChatModeButtons } from './AgentChatPicker';
 import { browserAgentModel, browserGatewayAgentModels } from './agentChat';
 import { useAgentChat } from './useAgentChat';
+import { favoriteAgentRoleId, favoriteDecisionModel, hostedAgentSelection, hostedWorkflowSelection } from './agentWorkflows';
+import type { AgentWorkflowPreference } from './agentWorkflows';
 import { defaultAgentModelIds, resolveModelSelection } from './modelSelection';
 import { selectDictationTarget } from './composerDictation';
 import type { ComposerDictation } from './composerDictation';
@@ -531,6 +533,9 @@ type ChatVoiceRun = { controller: AbortController; output?: ReturnType<typeof cr
   hearing: boolean; reply?: { userId: string; settled: boolean; silent: boolean; interrupted?: boolean } };
 type TurnDecision = { choice: ModelDecision; agent?: { context: DecisionAgentContext;
   settings: ReadonlyMap<string, ProviderChatSettings | undefined> } };
+type FavoriteDecision = { choice: ModelDecision; names: ReadonlyMap<string, string>;
+  prepare: (key: string, signal?: AbortSignal) => Promise<object> };
+type FavoritePreparation = { key: string; interactive: boolean; complete: (body: object | Error) => void };
 type Turn = { model: string; route: ChatRoute; tools: ChatTool[]; context?: RequestContext; hosted?: HostedTurn;
   requestTools: ChatRequestTool[];
   voiceMessage?: string; liveClient?: { id: string; lastId?: string; finished: boolean };
@@ -614,7 +619,11 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const [selectedIds, setSelectedIds] = useLaunchSelection(chatLaunch, conversation.metadata?.model ? [conversation.metadata.model] : undefined);
   const [linkedDraft, setLinkedDraft] = useState<string>();
   const [pendingModel, setPendingModel] = useState<string>();
-  const [deciding, setDeciding] = useState(false);
+  const [deciding, setDeciding] = useState<'agent' | 'model'>();
+  const [workflow, setWorkflow] = useState<AgentWorkflowPreference>('none');
+  const [workflowLead, setWorkflowLead] = useState<string>();
+  const [favoriteKey, setFavoriteKey] = useState<string>();
+  const [favoritePreparation, setFavoritePreparation] = useState<FavoritePreparation>();
   const [turn, setTurn] = useState<Turn>();
   const locationTurn = useRef<AbortController>(undefined);
   const [sharedTurnLocation, setSharedTurnLocation] = useState<{ signal: AbortSignal; coordinates: ChatCoordinates }>();
@@ -646,15 +655,6 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const hasGateway = gateway.historyScope !== 'direct';
   const directEndpoints = direct?.endpoints(!connection.ready);
   const revision = connection.modelRevision ?? 0;
-  const agentChat = useAgentChat({ active: agentMode && view === 'chat', backend: connection.agentBackend, ready: connection.ready,
-    scope, revision, entries: agents?.entries ?? [],
-    gateway: hasGateway, direct: directEndpoints ?? [] });
-  const agentRoute = agentMode ? agentChat.route : undefined;
-  const hostedRoute = agentRoute?.mode === 'agents' ? agentRoute : undefined;
-  const runRoute = agentRoute && agentRoute.mode !== 'agents' ? agentRoute : route;
-  const chatAgent = agentMode ? agentChat.definition : defaultChatAgent;
-  const fallbackSource = runRoute.mode !== route.mode ? runRoute.mode === 'direct' ? direct : gateway : undefined;
-  const fallbackModels = useModels(fallbackSource, connection.ready && agentMode && !hostedRoute, revision, scope);
   // Agents and media use the gateway catalog even when chat is routed directly.
   const mediaView = view === 'images' || view === 'videos' || view === 'transcriptions' || view === 'speech';
   const dictateChat = preferences.dictate && view === 'chat' && !locationIssue;
@@ -667,8 +667,21 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   useEffect(() => { if (view !== 'speech') setSpeechSelection(undefined); }, [view]);
   const fetchGatewayModels = route.mode === 'direct' && (view === 'agents' ||
     hasGateway && (mediaView || transcriptionModelIds.length > 0 || view === 'chat' && !locationIssue &&
-      (speechModelIds.length > 0 || !!chatAgent?.transcription || !agentMode && !!transcriptionAgent)));
+      (agentMode || speechModelIds.length > 0 || !!defaultChatAgent?.transcription || !!transcriptionAgent)));
   const gatewayModels = useModels(gateway, connection.ready && fetchGatewayModels, connection.modelRevision ?? 0, scope);
+  const favoriteAgent = assignedAgent(agents, favoriteAgentRoleId);
+  const favoriteModel = favoriteDecisionModel(favoriteAgent, (route.mode === 'direct' ? gatewayModels.result : models.result)?.catalog ?? []);
+  const canDecideAgent = !!favoriteModel && decisions.selected !== 'off' && hasGateway;
+  const agentChat = useAgentChat({ active: agentMode && view === 'chat', backend: connection.agentBackend, ready: connection.ready,
+    scope, revision, entries: agents?.entries ?? [], gateway: hasGateway, direct: directEndpoints ?? [],
+    deciding: canDecideAgent, workflow: workflow !== 'none', winner: favoriteKey });
+  const agentRoute = agentMode ? agentChat.route : undefined;
+  const hostedRoute = agentRoute?.mode === 'agents' ? agentRoute : undefined;
+  const activeWorkflow = hostedRoute && workflow !== 'none' ? workflow : undefined;
+  const runRoute = agentRoute && agentRoute.mode !== 'agents' ? agentRoute : route;
+  const chatAgent = agentMode ? agentChat.definition : defaultChatAgent;
+  const fallbackSource = runRoute.mode !== route.mode ? runRoute.mode === 'direct' ? direct : gateway : undefined;
+  const fallbackModels = useModels(fallbackSource, connection.ready && agentMode && !hostedRoute, revision, scope);
   // Execution decisions are input for one request; completed receipts are the replayable history.
   const sentNativeApprovals = useRef(new Set<string>());
   const latestMcpServers = useRef(mcpServers);
@@ -681,6 +694,25 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
         const previous = request.trigger === 'submit-message' && last?.role === 'assistant' ? last : undefined;
         const usedIds = new Set(request.messages.map(message => message.id));
         request = { ...request, messages: withoutDecisionActivity(request.messages) };
+        const favorite = (request.body as { favorite?: FavoriteDecision } | undefined)?.favorite;
+        let activity: ReturnType<typeof decisionActivity> | undefined;
+        if (favorite) {
+          const { endpoint, ...choice } = favorite.choice;
+          setDeciding('agent');
+          try {
+            const { choice: key, ...scores } = await gateway.decideChoiceResult(endpoint,
+              { ...choice, input: chatDecisionInput(request.messages) }, request.abortSignal);
+            request.abortSignal?.throwIfAborted();
+            const name = favorite.names.get(key);
+            if (name === undefined) throw new GatewayError('Decisions did not return one of the selected agents.');
+            activity = decisionActivity(favorite.choice, undefined, { selectedAgent: name, ...scores }, 'agent');
+            request = { ...request, body: await favorite.prepare(key, request.abortSignal) };
+          } catch (error) {
+            request.abortSignal?.throwIfAborted();
+            if (error instanceof Error && error.name === 'AbortError') throw error;
+            return withDecisionActivity({ error }, activity ?? decisionActivity(favorite.choice, undefined, undefined, 'agent'));
+          } finally { setDeciding(undefined); }
+        }
         const { route, decision, context: baseContext, locationSignal, resourceServerIds, providerSettings: initialSettings, clientToolSearch, hosted, loadHostedSkills, ...body } = (request.body ?? {}) as {
           model?: string; route?: ChatRoute; decision?: TurnDecision; context?: RequestContext; tools?: ChatRequestTool[];
           locationSignal?: AbortSignal;
@@ -736,16 +768,22 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
             });
             return parts.length ? [{ ...message, parts }] : [];
           });
-          const stream = await connection.agentBackend.chatTransport(hosted.endpoint, hosted.selection)
-            .sendMessages({ ...request, body: { tools }, messages });
-          return withReplyMetadata(api ? stream.pipeThrough(new TransformStream({ transform(chunk, controller) {
-            controller.enqueue(chunk.type === 'tool-input-available' ? { ...chunk,
-              toolMetadata: { ...chunk.toolMetadata, streaikAgent: hosted.selection.id } } : chunk);
-          } })) : stream, body.model, previous, usedIds);
+          try {
+            const stream = await connection.agentBackend.chatTransport(hosted.endpoint, hosted.selection)
+              .sendMessages({ ...request, body: { tools }, messages });
+            const reply = withReplyMetadata(api ? stream.pipeThrough(new TransformStream({ transform(chunk, controller) {
+              controller.enqueue(chunk.type === 'tool-input-available' ? { ...chunk,
+                toolMetadata: { ...chunk.toolMetadata, streaikAgent: hosted.selection.id } } : chunk);
+            } })) : stream, body.model, previous, usedIds);
+            return activity ? withDecisionActivity({ stream: reply }, activity, body.model) : reply;
+          } catch (error) {
+            request.abortSignal?.throwIfAborted();
+            if (!activity || (error instanceof Error && error.name === 'AbortError')) throw error;
+            return withDecisionActivity({ error }, activity, body.model);
+          }
         }
         let model = body.model;
         let providerSettings = initialSettings;
-        let activity: ReturnType<typeof decisionActivity> | undefined;
         const reply = async (send: ReturnType<typeof apiChat.sendMessages>) => {
           try {
             const source = await send;
@@ -779,7 +817,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
         if (route?.mode === 'gateway' && decision) {
           const { endpoint, ...choice } = decision.choice;
           const input = chatDecisionInput(request.messages, decision.agent?.context);
-          setDeciding(true);
+          setDeciding('model');
           try {
             let result: DecisionChoiceResult | undefined;
             try {
@@ -799,10 +837,10 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
               setTurn((current) => current && { ...current, model: winner, providerSettings });
               request = { ...request, body: { ...body, model: winner } };
             }
-            activity = decisionActivity(decision.choice, decision.agent?.context,
-              winner ? { selectedModel: winner, ...scores } : { selectedModel: model, fallback: true });
+            activity = [...activity ?? [], ...decisionActivity(decision.choice, decision.agent?.context,
+              winner ? { selectedModel: winner, ...scores } : { selectedModel: model, fallback: true })];
             setPendingModel(model);
-          } finally { setDeciding(false); }
+          } finally { setDeciding(undefined); }
         }
         // A provider form is a continuation, not a historical tool result that can go to another model.
         request = { ...request, messages: request.messages.flatMap((message, index, history) => {
@@ -1222,8 +1260,30 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
       skillArchives: chatSkills.archives.length ? { skills: chatSkills.archives, bundles: new Map() } : undefined };
   }
 
-  function beginTurn(model: string, interactive: boolean) {
+  function beginTurn(model: string | undefined, interactive: boolean, prepared = false) {
     setToolNotice('');
+    if (favoriteDecision && !prepared) {
+      setPendingModel(undefined);
+      setTurn(undefined);
+      return { favorite: { ...favoriteDecision, prepare(key, signal) {
+        return new Promise<object>((resolve, reject) => {
+          signal?.throwIfAborted();
+          const preparation: FavoritePreparation = { key, interactive, complete(body) {
+            signal?.removeEventListener('abort', abort);
+            if (body instanceof Error) reject(body);
+            else resolve(body);
+          } };
+          const abort = () => {
+            setFavoritePreparation(current => current === preparation ? undefined : current);
+            reject(signal?.reason);
+          };
+          signal?.addEventListener('abort', abort, { once: true });
+          setFavoriteKey(key);
+          setFavoritePreparation(preparation);
+        });
+      } } satisfies FavoriteDecision };
+    }
+    if (!model) throw new GatewayError('No compatible model is available for this agent on the selected route.');
     setPendingModel(decision ? undefined : model);
     const next = createTurn(model);
     setTurn(next);
@@ -1270,7 +1330,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const contextTurn = busy || toolParts.length > 0 ? turn : undefined;
   // Ready can also mean waiting for approval or about to submit a tool continuation.
   const latestReplySettled = status === 'ready' && !toolBusy && !toolParts.length && !voiceRun.current;
-  const progress = busy ? deciding ? t('Choosing a model…') : t('Assistant is responding…')
+  const progress = busy ? deciding === 'agent' ? t('Choosing an agent…') : deciding ? t('Choosing a model…') : t('Assistant is responding…')
     : toolBusy && turn ? t('Running tool…') : undefined;
   const agentModels = route.mode === 'direct' ? gatewayModels.result : result;
   const mediaModels = hasGateway ? agentModels : undefined;
@@ -1308,13 +1368,10 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const agentModelOptions = gatewayAgent ? gatewayAgent.answers[0]?.configuration
     : browserModel && configuredAgentModels(chatAgent).find(({ id }) => id === browserModel.id);
   const turnProviderSettings = agentMode ? agentChatProviderSettings(agentModelOptions) : preferences.providerSettings;
-  const hostedDefinition = hostedRoute && chatAgent && (configuredAgentModels(chatAgent).length ? chatAgent
-    : selected.find(model => !isVoiceCatalogModel(model)) ? { ...chatAgent, model: { id: selected.find(model => !isVoiceCatalogModel(model))!.id } } : undefined);
-  const hostedSelection: HostedAgentSelection | undefined = hostedRoute && agentChat.option && (agentChat.remoteId || hostedDefinition)
-    ? { id: agentChat.remoteId ?? agentChat.option.name,
-      modelIds: configuredAgentModels(hostedDefinition || chatAgent).map(({ id }) => id),
-      definition: agentChat.remoteId ? undefined : hostedDefinition || undefined }
-    : undefined;
+  const workflowRequest = activeWorkflow && !agentChat.loadingDefinition
+    ? hostedWorkflowSelection(activeWorkflow, agentChat.selection, workflowLead, favoriteModel, preferred) : undefined;
+  const hostedSelection = activeWorkflow ? workflowRequest?.selection
+    : hostedRoute && agentChat.option ? hostedAgentSelection(agentChat.option, preferred) : undefined;
   const modelId = agentMode ? hostedSelection?.id ?? browserModel?.id : selected[0]?.id;
   const socketVoice = voiceProtocol === 'google' || voiceProtocol === 'xai';
   const canUseVoice = microphone && (socketVoice ? capture.socket : capture.peer);
@@ -1348,7 +1405,13 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
       metadata: { ...conversation.metadata, model: pendingModel ?? modelId, updatedAt: new Date().toISOString() } }, nameRequest.current);
   }, [messages, status, conversation, pendingModel, modelId, onPersist]);
   const agentRouter = gatewayAgent && gatewayAgent.answers.length > 1 ? gatewayAgent.router : undefined;
-  const hasDecisions = view === 'chat' && agentMode ? !!agentRouter : agents?.config.roles?.some(({ id }) => id === selectModelRoleId);
+  const hasDecisions = view === 'chat' && agentMode ? !!favoriteModel || !!agentRouter : agents?.config.roles?.some(({ id }) => id === selectModelRoleId);
+  const favoriteDecision = agentMode && !activeWorkflow && canDecideAgent && favoriteAgent && favoriteModel && decisions.selected !== 'off' && agentChat.selection.length > 1
+    ? { choice: { endpoint: decisions.selected, model: favoriteModel, instructions: favoriteAgent.instructions,
+      choices: agentChat.selection.map(({ key: value, name, definition, description }) => ({ value,
+        description: JSON.stringify({ name, description: definition?.description ?? description, tags: definition?.tags,
+          models: configuredAgentModels(definition).map(({ id }) => id) }) })) },
+    names: new Map(agentChat.selection.map(({ key, name }) => [key, name])) } : undefined;
   const agentChoice = gatewayAgent && agentRouter && decisions.selected !== 'off'
     ? chatModelDecision({ endpoint: decisions.selected, model: agentRouter.id, instructions: agentModelDecisionInstructions },
       gatewayAgent.answers.map(({ model }) => model)) : undefined;
@@ -1358,13 +1421,28 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     : modelChoice && { choice: modelChoice };
   const routesLocked = busy || !!voicePhase || toolBusy || (status === 'ready' && toolParts.length > 0);
   const toolCapabilities = chatToolCapabilities(runRoute, modelId);
-  const chatReady = connection.ready && !!modelId && !restoringSkills && !connectingMcp && !invalidHostedMcp &&
+  const requiredMcpMissing = missingMcp.some(({ server }) => server.required === true);
+  const configReady = !!modelId && !restoringSkills && !connectingMcp && !invalidHostedMcp && !requiredMcpMissing;
+  const chatReady = connection.ready && (!!favoriteDecision || configReady) &&
     (!agentMode || (!!agentRoute && !agentChat.checking && !agentChat.loadingDefinition)) &&
-    !missingMcp.some(({ server }) => server.required === true) && (!voiceProtocol || canUseVoice);
+    (!voiceProtocol || canUseVoice);
   const canSend = chatReady && !routesLocked && !resolvingLaunch;
 
+  // Route-dependent hooks (including MCP discovery and skills) must observe the
+  // winning definition before taking the same snapshot as a single-agent turn.
+  useLayoutEffect(() => {
+    if (!favoritePreparation || agentChat.loadingDefinition || restoringSkills || connectingMcp || (!hostedRoute && !runResult && agentRoute)) return;
+    const { key, complete, interactive } = favoritePreparation;
+    setFavoritePreparation(undefined);
+    if (!connection.ready || key !== agentChat.option?.key || !configReady || !modelId) {
+      complete(new GatewayError(requiredMcpMissing || invalidHostedMcp
+        ? 'The selected agent’s required MCP servers are unavailable.'
+        : 'No compatible model is available for this agent on the selected route.'));
+    } else complete(beginTurn(modelId, interactive, true));
+  });
+
   function submitChat(parts: ChatMessage['parts'], interactive: boolean, id?: string) {
-    if (!modelId || voiceProtocol) return;
+    if ((!modelId && !favoriteDecision) || voiceProtocol) return;
     if (!latestMessages.current.length && !agentMode) prepareName();
     return sendMessage({ id, role: 'user', parts, metadata: { timestamp: new Date().toISOString() } }, { body: beginTurn(modelId, interactive) });
   }
@@ -1588,7 +1666,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const routeMenu = pageRouteMenu(view, {
     chat: connection.account ? { selected: route, direct: directEndpoints, disabled: routesLocked, onSelect: onRoute } : undefined,
     agents: agentMode ? { selected: agentRoute, hosted: agentChat.hosted, gateway: hasGateway, direct: directEndpoints,
-      disabled: routesLocked, onSelect: agentChat.setRoute } : undefined,
+      disabled: routesLocked, onSelect: next => { setFavoriteKey(undefined); agentChat.setRoute(next); } } : undefined,
     decisions: connection.account && hasDecisions ? decisions : undefined,
     images: hasGateway ? images : undefined,
     transcriptions: hasGateway ? transcriptions : undefined,
@@ -1603,7 +1681,8 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
       : !hostedRoute && !chatAgent ? t('This hosted agent has no browser-readable definition.')
       : !hostedRoute && !runResult ? t('Loading models…')
       : !hostedRoute && runResult?.error ? runResult.error
-      : !modelId ? t('No compatible model is available for this agent on the selected route.') : null
+      : workflowRequest?.issue ? t(workflowRequest.issue)
+      : !modelId && !favoriteDecision && agentChat.option ? t('No compatible model is available for this agent on the selected route.') : null
     : !result ? t('Loading models…') :
     result.error ?? (linkedModelUnavailable && !launchNotice ? t(unavailableLinkedModel) : !compatible.length ? route.mode === 'direct' ? t('No models for this Direct route. Check your provider keys or choose another route.')
       : t('No compatible models are available. Check the gateway and its provider credentials.') : null);
@@ -1618,8 +1697,8 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
       <header className="chat-toolbar" hidden={view !== 'chat' && view !== 'agents' && view !== 'skills' && view !== 'mcp' && view !== 'files' && !mediaView && !connection.signIn}>
         {view === 'chat' && !locationIssue && <div className="chat-picker-bar">
           {agentModeEnabled && <ChatModeButtons agentMode={agentMode} disabled={routesLocked} onChange={setAgentMode} />}
-          {agentMode ? <AgentChatPicker options={agentChat.options} selected={agentChat.option?.key} loading={agentChat.checking}
-            disabled={routesLocked} onChange={agentChat.select} />
+          {agentMode ? <AgentChatPicker options={agentChat.options} selected={agentChat.selection} multiple={agentChat.multiple} loading={agentChat.checking}
+            disabled={routesLocked} onChange={keys => { setFavoriteKey(undefined); agentChat.select(keys); }} />
             : <ModelPicker models={compatible} selected={selected} multiple={!!router}
               loading={connection.ready && !result} disabled={routesLocked} onChange={ids => {
                 setVoiceNotice('');
@@ -1656,7 +1735,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
           {agentMode && agentChat.hostedUnavailable && agentRoute && <p className="chat-notice" role="status">{t('Agent backend unavailable. Using a browser route.')}</p>}
           {error && !voiceProtocol && <div className="chat-notice chat-error" role="alert">
             {t(errorMessage(error, 'The reply was interrupted. You can retry or send another message.'))}
-            <Button disabled={!canSend} onClick={() => { if (modelId && canSend) void regenerate({ body: beginTurn(modelId, true) }); }}>{t('Retry')}</Button>
+            <Button disabled={!canSend} onClick={() => { if (canSend) void regenerate({ body: beginTurn(modelId, true) }); }}>{t('Retry')}</Button>
           </div>}
           {toolNotice && <p className="chat-notice" role="status">{t(toolNotice)}</p>}
            {voiceNotice && <p className="chat-notice chat-error" role="alert">{t(voiceNotice)}</p>}
@@ -1689,6 +1768,8 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
         </div>
       </main>
       <ChatSettingsDialog dialog={chatSettings} value={preferences} onChange={onPreferences} gateway={gatewayRoute} hostedSkillsSupported={hostedSkillsSupported}
+        workflow={hostedRoute ? { value: workflow, onChange: value => { setFavoriteKey(undefined); setWorkflow(value); },
+          agents: agentChat.selection, lead: workflowLead, onLead: setWorkflowLead, issue: workflowRequest?.issue } : undefined}
         hostedToolSearch={hostedToolSearch} localToolSearch={localToolSearch}
         modelContext={{ servers: contextMcp, registry: connection.mcp, route: mcpRoute, installed: mcpServers.records.length > 0,
           descriptions: new Map(declaredMcp.flatMap(({ endpoint, server }) => endpoint && typeof server.server_description === 'string'

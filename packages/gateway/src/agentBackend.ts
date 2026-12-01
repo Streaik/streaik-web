@@ -5,8 +5,24 @@ import type { ChatMessage, GatewayChatEndpoint } from './index.ts';
 import { nativeChatTransport } from './nativeChat.ts';
 
 export type HostedAgent = { id: string; name: string; description?: string; owned_by?: string; tags?: readonly string[] };
-export type HostedAgentSelection = { id: string; modelIds: readonly string[]; definition?: object };
+export type AgentWorkflowType = 'sequential' | 'concurrent' | 'handoff' | 'groupchat' | 'magentic' | 'decisions';
+export type HostedAgentWorkflow = {
+  participants: readonly { id: string; definition?: object }[];
+} & ({ type: 'handoff'; metadata: { handoff: { handoffs: readonly (readonly [string, readonly string[]])[] } } }
+  | { type: 'decisions'; metadata: { decisions: { model: string } } }
+  | { type: Exclude<AgentWorkflowType, 'handoff' | 'decisions'>; metadata?: never });
+export type HostedAgentSelection = { id: string; modelIds: readonly string[]; definition?: object; workflow?: HostedAgentWorkflow };
 export type AgentBackendCredentials = (request: { kind: 'catalog' } | { kind: 'chat'; modelIds: readonly string[] }) => HeadersInit | Promise<HeadersInit>;
+
+function requestSelection(selection: HostedAgentSelection, ui: boolean) {
+  const { workflow } = selection;
+  if (!workflow) return selection.definition ? { agent: selection.definition } : { model: selection.id };
+  const agents = workflow.participants.flatMap(({ definition }) => definition ? [definition] : []);
+  const models = workflow.participants.flatMap(({ id, definition }) => definition ? [] : [id]);
+  return { ...(agents.length && { agents }), ...(models.length && { models }),
+    [ui ? 'workflowType' : 'workflow_type']: workflow.type,
+    ...(workflow.metadata && { [ui ? 'workflowMetadata' : 'workflow_metadata']: workflow.metadata }) };
+}
 
 export function createAgentBackend(base: URL, credentials: AgentBackendCredentials, fetcher: typeof fetch = globalThis.fetch) {
   const root = normalizeGatewayBase(base.href, base.href);
@@ -43,7 +59,7 @@ export function createAgentBackend(base: URL, credentials: AgentBackendCredentia
     chatTransport(endpoint: GatewayChatEndpoint, selection: HostedAgentSelection): ChatTransport<ChatMessage> {
       if (!gatewayChatEndpoints.includes(endpoint)) throw new GatewayError('The selected agent route is unavailable.');
       const url = new URL(endpoint.slice(1), root).href;
-      const selector = selection.definition ? { agent: selection.definition } : { model: selection.id };
+      const selector = requestSelection(selection, endpoint === '/api/chat');
       const send: typeof fetch = async (input, init) => {
         if (input !== url || init?.method !== 'POST') throw new GatewayError('Unexpected agent request.');
         try {

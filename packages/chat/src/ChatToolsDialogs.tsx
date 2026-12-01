@@ -3,6 +3,8 @@ import type { ChatModel, RemoteSkill } from '@streaik/gateway';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 import { ChatIcon } from './ChatIcon';
+import { AgentWorkflowCard } from './AgentWorkflowCard';
+import type { AgentWorkflowSettings } from './AgentWorkflowCard';
 import { DialogTabs } from './DialogTabs';
 import { ToolDetails, ToolValue } from './ToolDetails';
 import { describeToolOutput } from './toolOutputContent';
@@ -79,7 +81,7 @@ function ToolPolicyFields({ value, onChange, rows, disabled }: {
   </section>;
 }
 
-export function ChatSettingsDialog({ dialog, value, onChange, gateway, hostedSkillsSupported, browserToolsSupported, hasHistory, locked, localSkills, remoteSkills, providerModels, toolRows, namespaceSupported, toolOptionsSupported, voice, modelContext, hostedToolSearch, localToolSearch }: {
+export function ChatSettingsDialog({ dialog, value, onChange, gateway, hostedSkillsSupported, browserToolsSupported, hasHistory, locked, localSkills, remoteSkills, providerModels, toolRows, namespaceSupported, toolOptionsSupported, voice, modelContext, hostedToolSearch, localToolSearch, workflow }: {
   dialog: DialogRef; value: ChatPreferences; onChange: (preferences: ChatPreferences) => void;
   hostedSkillsSupported: boolean;
   gateway: boolean; browserToolsSupported: boolean; hasHistory: boolean; locked: boolean; localSkills: LocalSkills; remoteSkills: RemoteSkills;
@@ -88,6 +90,7 @@ export function ChatSettingsDialog({ dialog, value, onChange, gateway, hostedSki
   toolRows: readonly ToolConfigurationRow[]; namespaceSupported: boolean; toolOptionsSupported: boolean;
   modelContext: ChatModelContextServers;
   hostedToolSearch: boolean; localToolSearch: boolean;
+  workflow?: AgentWorkflowSettings;
 }) {
   const { t } = useAppTranslation();
   const id = useId();
@@ -137,6 +140,7 @@ export function ChatSettingsDialog({ dialog, value, onChange, gateway, hostedSki
           <input id={`${id}-delay`} type="range" min={0} max={1000} step={10} value={value.delay}
             onChange={event => onChange({ ...value, delay: event.currentTarget.valueAsNumber })} />
         </section>
+        {workflow && <AgentWorkflowCard {...workflow} disabled={locked} />}
         {browserToolsSupported && <ToolPolicyFields value={value.toolPolicy} rows={toolRows} disabled={locked}
           onChange={toolPolicy => onChange({ ...value, toolPolicy })} />}
       </div>

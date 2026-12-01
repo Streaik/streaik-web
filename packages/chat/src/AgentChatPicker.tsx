@@ -18,8 +18,9 @@ export function ChatModeButtons({ agentMode, disabled, onChange }: {
 
 export type AgentChatOption = { key: string; name: string; hosted?: boolean; owned_by?: string; tags?: readonly string[] };
 
-export function AgentChatPicker({ options, selected, loading, disabled, onChange }: {
-  options: readonly AgentChatOption[]; selected?: string; loading: boolean; disabled: boolean; onChange: (key: string) => void;
+export function AgentChatPicker({ options, selected, multiple, loading, disabled, onChange }: {
+  options: readonly AgentChatOption[]; selected: readonly AgentChatOption[]; multiple: boolean;
+  loading: boolean; disabled: boolean; onChange: (keys: string[]) => void;
 }) {
   const { t, i18n } = useAppTranslation();
   const { compare } = new Intl.Collator(i18n.resolvedLanguage, { sensitivity: 'base' });
@@ -41,8 +42,12 @@ export function AgentChatPicker({ options, selected, loading, disabled, onChange
       else metadata.set(name, [row]);
     }
   }
-  return <Select label={t('Agent')} disabled={disabled || !options.length} value={selected ?? ''} onValueChange={onChange}
-    placeholder={t(options.length ? 'Select an agent' : loading ? 'Loading agents…' : 'No agent available')}
-    search={{ label: t('Search agents'), placeholder: t('Search agents…'), emptyMessage: t('No matching agents.') }}
-    options={[...[...metadata].sort(([a], [b]) => compare(a, b)).flatMap(([, rows]) => rows), ...central, ...local]} />;
+  const picker = { label: t(multiple ? 'Agents' : 'Agent'), disabled: disabled || !options.length,
+    placeholder: t(options.length ? multiple ? 'Select agents' : 'Select an agent' : loading ? 'Loading agents…' : 'No agent available'),
+    search: { label: t('Search agents'), placeholder: t('Search agents…'), emptyMessage: t('No matching agents.') },
+    options: [...[...metadata].sort(([a], [b]) => compare(a, b)).flatMap(([, rows]) => rows), ...central, ...local] };
+  return multiple ? <Select {...picker} multiple value={selected.map(({ key }) => key)} onValueChange={onChange}
+    className={selected.length > 1 ? 'chat-model-summary' : undefined}
+    selectionSummary={selected.length > 1 ? selected.map(({ name }) => name).join(', ') : undefined} />
+    : <Select {...picker} value={selected[0]?.key ?? ''} onValueChange={key => onChange(key ? [key] : [])} />;
 }

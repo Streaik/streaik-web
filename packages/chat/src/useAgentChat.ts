@@ -6,15 +6,16 @@ import type { AgentEntry } from './agentCatalog';
 import { isAgentDefinition } from './agentDefinition';
 import type { AgentDefinition } from './agentDefinition';
 
-export function useAgentChat({ active, backend, ready, scope, revision, entries, gateway, direct }: {
+export function useAgentChat({ active, backend, ready, scope, revision, entries, gateway, direct, deciding, workflow, winner }: {
   active: boolean; backend?: AgentBackend; ready: boolean; scope?: string; revision: number;
   entries: readonly AgentEntry[]; gateway: boolean; direct: readonly NativeChatEndpoint[];
+  deciding: boolean; workflow: boolean; winner?: string;
 }) {
   const stamp = JSON.stringify([scope, revision]);
   const [requested, setRoute] = useState<AgentChatRoute>();
-  const [selectedKey, select] = useState<string>();
+  const [keys, select] = useState<string[]>([]);
   const [probe, setProbe] = useState<{ backend: AgentBackend; stamp: string; agents?: HostedAgent[] }>();
-  const [detail, setDetail] = useState<{ backend: AgentBackend; stamp: string; id: string; definition?: AgentDefinition }>();
+  const [details, setDetails] = useState<{ backend: AgentBackend; stamp: string; values: ReadonlyMap<string, AgentDefinition | undefined> }>();
   useEffect(() => {
     if (!active || !backend || !ready) return;
     const controller = new AbortController();
@@ -27,25 +28,40 @@ export function useAgentChat({ active, backend, ready, scope, revision, entries,
   const current = ready && probe?.backend === backend && probe?.stamp === stamp ? probe : undefined;
   const remote = current?.agents;
   const hosted = !!remote;
-  const remoteOptions = (remote ?? []).map(agent => ({ ...agent, key: `remote:${agent.id}`, hosted: true }));
-  const localOptions = entries.map(({ key, definition, id }) => ({ key, name: definition.name, definition, id,
+  const cached = details?.backend === backend && details?.stamp === stamp ? details.values : undefined;
+  const remoteOptions = (remote ?? []).map(agent => ({ ...agent, key: `remote:${agent.id}`, hosted: true,
+    definition: cached?.get(agent.id) }));
+  const localOptions = entries.map(({ key, definition, id }) => ({ key, name: definition.name, description: definition.description, definition, id,
     owned_by: typeof definition.owned_by === 'string' ? definition.owned_by : undefined, tags: definition.tags ?? undefined }));
   const options = [...localOptions, ...remoteOptions];
-  const option = options.find(({ key }) => key === selectedKey);
+  const hostedWorkflow = workflow && resolveAgentChatRoute(requested, hosted, gateway, direct)?.mode === 'agents';
+  const multiple = deciding || hostedWorkflow;
+  const byKey = new Map(options.map(option => [option.key, option]));
+  const available = keys.flatMap(key => byKey.get(key) ?? []);
+  const selection = multiple ? available : available.slice(0, 1);
+  const option = (!hostedWorkflow && selection.find(({ key }) => key === winner)) || selection[0];
   const remoteId = option && 'hosted' in option ? option.id : undefined;
+  const missing = JSON.stringify(selection.flatMap(option => 'hosted' in option && !cached?.has(option.id) ? [option.id] : []));
   useEffect(() => {
-    if (!active || !backend || !ready || !remoteId) return;
+    if (!active || !backend || !ready) return;
+    const ids: string[] = JSON.parse(missing);
+    if (!ids.length) return;
     const controller = new AbortController();
-    void backend.getAgent(remoteId, controller.signal).then(
-      value => { if (!controller.signal.aborted) setDetail({ backend, stamp, id: remoteId, definition: isAgentDefinition(value) ? value : undefined }); },
-      () => { if (!controller.signal.aborted) setDetail({ backend, stamp, id: remoteId }); },
-    );
+    void Promise.all(ids.map(async id => {
+      try {
+        const value = await backend.getAgent(id, controller.signal);
+        return [id, isAgentDefinition(value) ? value : undefined] as const;
+      } catch { return [id, undefined] as const; }
+    })).then(values => {
+      if (!controller.signal.aborted) setDetails(previous => ({ backend, stamp, values: new Map([
+        ...(previous?.backend === backend && previous.stamp === stamp ? previous.values : []), ...values,
+      ]) }));
+    });
     return () => controller.abort();
-  }, [active, backend, ready, remoteId, stamp]);
-  const loaded = detail?.backend === backend && detail?.stamp === stamp && detail?.id === remoteId ? detail : undefined;
-  const definition = option && 'definition' in option ? option.definition : loaded?.definition;
+  }, [active, backend, ready, missing, stamp]);
+  const definition = option?.definition;
   const route = resolveAgentChatRoute(requested, hosted, gateway, direct, definition?.transport);
-  return { route, setRoute, options, option, select, definition, remoteId, hosted,
+  return { route, setRoute, options, option, selection, select, multiple, definition, remoteId, hosted,
     checking: !!backend && ready && !current && (requested ? requested.mode === 'agents' : !gateway),
-    loadingDefinition: !!remoteId && !loaded, hostedUnavailable: !!current && !hosted };
+    loadingDefinition: missing !== '[]', hostedUnavailable: !!current && !hosted };
 }

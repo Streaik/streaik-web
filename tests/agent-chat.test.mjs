@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createAgentBackend, gatewayChatEndpoints, pickChatCatalogModels, readModelCatalog } from '../packages/gateway/src/index.ts';
 import { browserAgentModel, browserGatewayAgentModels, resolveAgentChatRoute } from '../packages/chat/src/agentChat.ts';
+import { favoriteDecisionModel, hostedWorkflowSelection } from '../packages/chat/src/agentWorkflows.ts';
 import { agentProviderHeaders } from '../samples/byok/src/providerKeys.ts';
 
 const base = new URL('https://agent.example.invalid/tenant/');
@@ -124,6 +125,51 @@ test('hosted native routes send native payloads to the agent backend, without re
     const chunks = await Array.fromAsync(stream);
     assert.equal(count, 1);
     assert.ok(chunks.some(chunk => chunk.type === 'error'));
+  }
+});
+
+test('favorite-agent eligibility requires a decision model entry in the gateway catalog', () => {
+  const catalog = readModelCatalog({ data: [{ id: modelId, type: 'language' }, { id: 'openai/other', type: 'decision' }] });
+  assert.equal(favoriteDecisionModel({ ...definition, model: { id: modelId, type: 'decision' } }, catalog), undefined);
+  assert.equal(favoriteDecisionModel(definition, [...catalog, { id: modelId, type: 'decision' }]), modelId);
+});
+
+test('all hosted workflows keep participant order, use the route contract, and scope credentials', async () => {
+  const remote = { key: 'remote:a', id: 'CatalogA', name: 'Remote A', hosted: true,
+    definition: { ...definition, name: 'Remote A', model: { id: 'anthropic/example' } } };
+  const local = { key: 'local:b', id: 'b', name: definition.name, definition };
+  const tail = { ...remote, key: 'remote:c', id: 'CatalogC', name: 'Remote C', definition: { ...remote.definition, name: 'Remote C' } };
+  const decisionModel = 'cohere/router';
+  for (const type of ['sequential', 'concurrent', 'groupchat', 'handoff', 'magentic', 'decisions']) {
+    const { selection, issue } = hostedWorkflowSelection(type, [remote, local, tail], local.key, decisionModel);
+    assert.equal(issue, undefined);
+    const leadLocal = type === 'handoff' || type === 'magentic';
+    for (const endpoint of gatewayChatEndpoints) {
+      const ui = endpoint === '/api/chat';
+      let called = false;
+      const backend = createAgentBackend(base, ({ modelIds }) => agentProviderHeaders({ openai: 'a', anthropic: 'b', cohere: 'c', google: 'd' }, modelIds),
+        async (_url, init) => {
+          called = true;
+          const body = JSON.parse(init.body);
+          assert.equal(init.headers.get('x-openai-key'), 'a');
+          assert.equal(init.headers.get('x-anthropic-key'), 'b');
+          assert.equal(init.headers.get('x-cohere-key'), type === 'decisions' ? 'c' : null);
+          assert.equal(init.headers.get('x-google-key'), null);
+          assert.deepEqual(body.agents, leadLocal ? [definition] : [remote.definition, definition]);
+          assert.deepEqual(body.models, leadLocal ? ['CatalogA', 'CatalogC'] : ['CatalogC']);
+          assert.equal(body[ui ? 'workflowType' : 'workflow_type'], type);
+          assert.equal(body[ui ? 'workflow_type' : 'workflowType'], undefined);
+          assert.equal(body[ui ? 'workflow_metadata' : 'workflowMetadata'], undefined);
+          assert.deepEqual(body[ui ? 'workflowMetadata' : 'workflow_metadata'], type === 'handoff'
+            ? { handoff: { handoffs: [['Greeting', ['Remote A']], ['Remote A', ['Remote C']]] } }
+            : type === 'decisions' ? { decisions: { model: decisionModel } } : undefined);
+          assert.equal(body.model, undefined);
+          assert.equal(body.agent, undefined);
+          return ui ? sse({ type: 'start' }, { type: 'finish' }) : new Response(null, { status: 404 });
+        });
+      await Array.fromAsync(await backend.chatTransport(endpoint, selection).sendMessages({ chatId: 'workflow', trigger: 'submit-message', messages: [message] }));
+      assert.ok(called);
+    }
   }
 });
 

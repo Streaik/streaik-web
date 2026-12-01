@@ -19,7 +19,14 @@ function stream(text: string) {
 
 const chatMode = (page: Page, name: 'Model' | 'Agent') => page.getByRole('group', { name: 'Chat mode' })
   .getByRole('button', { name: `${name} chat`, exact: true });
-const agentPicker = (page: Page) => page.getByRole('button', { name: 'Agent', exact: true });
+const agentPicker = (page: Page) => page.locator('.chat-picker-bar').getByRole('button', { name: /^Agents?$/ });
+
+async function pickAgents(page: Page, ...names: string[]) {
+  const picker = agentPicker(page);
+  if (await picker.getAttribute('aria-expanded') !== 'true') await picker.click();
+  for (const name of names) await page.getByRole('option', { name, exact: true }).click();
+  if (await picker.getAttribute('aria-expanded') === 'true') await page.keyboard.press('Escape');
+}
 
 async function start(page: Page, data: { id: string; type?: string; name?: string }[] = [{ id: model }]) {
   await page.route(faviconEndpoint, route => route.fulfill(iconResponse));
@@ -38,12 +45,11 @@ async function start(page: Page, data: { id: string; type?: string; name?: strin
   await page.getByRole('button', { name: 'Close', exact: true }).click();
   await chatMode(page, 'Agent').click();
   await expect(agentPicker(page)).toBeEnabled();
-  await expect(agentPicker(page)).toHaveText('Select an agent');
+  await expect(agentPicker(page)).toHaveText(data.some(row => row.id === model && row.type === 'decision') ? 'Select agents' : 'Select an agent');
 }
 
 async function pickChatAgent(page: Page) {
-  await agentPicker(page).click();
-  await page.getByRole('option', { name: 'ChatAgent', exact: true }).click();
+  await pickAgents(page, 'ChatAgent');
   await expect(agentPicker(page)).toHaveText('ChatAgent');
 }
 
@@ -62,6 +68,143 @@ async function send(page: Page, text: string) {
   await page.getByRole('textbox', { name: 'Message', exact: true }).fill(text);
   await page.getByRole('button', { name: 'Send', exact: true }).click();
 }
+
+test('favorite routing runs in the browser and sends only the hosted winner, including tool continuations', async ({ page }) => {
+  const sequence: string[] = [];
+  const remote = { name: 'Hosted Specialist', description: 'Specializes in the request.', instructions: 'Answer as the specialist.', model: { id: model } };
+  await page.route('**/test-agents/v1/models', route => route.fulfill({ json: { data: [{ id: 'specialist', name: remote.name }] } }));
+  await page.route('**/test-agents/v1/models/specialist', route => route.fulfill({ json: { agent: remote } }));
+  await page.route('**/gateway/api/chat', route => route.fulfill(stream('Welcome')));
+  await page.route('**/gateway/v1/decisions', route => {
+    sequence.push('browser decision');
+    const { model: router, input, questions } = route.request().postDataJSON();
+    expect(router).toBe(model);
+    expect(JSON.parse(input)).toEqual(expect.arrayContaining([{ role: 'user', text: 'Route to the specialist' }]));
+    expect(questions[0].instructions).toContain('Choose one offered agent');
+    expect(questions[0].choices).toHaveLength(2);
+    return route.fulfill({ json: { answers: [{ name: 'chat_model', type: 'choice', choice: 'remote:specialist' }] } });
+  });
+  const toolName = 'local_conversations_list_all';
+  await page.route('**/test-agents/api/chat', route => {
+    const body = route.request().postDataJSON();
+    expect(body.workflowType).toBeUndefined();
+    expect(body.workflowMetadata).toBeUndefined();
+    expect(body.models).toBeUndefined();
+    expect(body.agents).toBeUndefined();
+    if (!JSON.stringify(body.messages).includes('Route to the specialist')) {
+      expect(body.agent.name).toBe('ChatAgent');
+      sequence.push('single');
+      return route.fulfill(stream('Single reply'));
+    }
+    expect(body.model).toBe('specialist');
+    expect(body.agent).toBeUndefined();
+    if (sequence.includes('winner')) {
+      expect(JSON.stringify(body.messages)).toContain('output-available');
+      expect(JSON.stringify(body.messages)).not.toContain('streaik_client_model_decision');
+      sequence.push('winner continuation');
+      return route.fulfill(stream('Specialist reply'));
+    }
+    sequence.push('winner');
+    expect(body.tools).toEqual(expect.arrayContaining([expect.objectContaining({ name: toolName })]));
+    const toolCallId = 'favorite-history';
+    const chunks = [{ type: 'start' }, { type: 'start-step' },
+      { type: 'tool-input-available', toolCallId, toolName, input: {}, dynamic: true },
+      { type: 'tool-approval-request', toolCallId, approvalId: 'favorite-approval', signature: 'fixture-signature' },
+      { type: 'finish-step' }, { type: 'finish', finishReason: 'tool-calls' }];
+    return route.fulfill({ ...stream(''), body: chunks.map(chunk => `data: ${JSON.stringify(chunk)}\n\n`).join('') + 'data: [DONE]\n\n' });
+  });
+  await start(page, [{ id: model, type: 'language' }, { id: model, type: 'decision' }]);
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+  await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
+  await settings.getByRole('tab', { name: 'Tools', exact: true }).click();
+  await settings.getByRole('switch', { name: 'Chat History', exact: true }).check();
+  await settings.getByRole('button', { name: 'Close', exact: true }).click();
+  await routeGroup(page, 'Agents');
+  await page.getByRole('menuitemradio', { name: '/api/chat', exact: true }).click();
+  await pickChatAgent(page);
+  await send(page, 'Run one agent');
+  await expect(page.getByText('Single reply', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
+  await expect(settings.getByRole('combobox', { name: 'Workflow', exact: true })).toHaveText('None');
+  await settings.getByRole('button', { name: 'Close', exact: true }).click();
+  await pickAgents(page, remote.name);
+  await send(page, 'Route to the specialist');
+  await page.getByRole('dialog', { name: 'Approve tool execution' }).getByRole('button', { name: 'Approve and run', exact: true }).click();
+  await expect(page.getByText('Specialist reply', { exact: true })).toBeVisible();
+  expect(sequence).toEqual(['single', 'browser decision', 'winner', 'winner continuation']);
+});
+
+test('hosted workflows are opt-in; explicit Decisions skips browser routing', async ({ page }) => {
+  let hostedTurns = 0;
+  await page.route('**/test-agents/v1/models', route => route.fulfill({ json: { data: [] } }));
+  await page.route('**/gateway/api/chat', route => route.fulfill(stream('Welcome')));
+  await page.route('**/gateway/v1/decisions', () => { throw new Error('Unexpected browser decision'); });
+  await page.route('**/test-agents/api/chat', route => {
+    hostedTurns++;
+    const body = route.request().postDataJSON();
+    expect(body.workflowType).toBe('decisions');
+    expect(body.workflowMetadata).toEqual({ decisions: { model } });
+    expect(body.agents.map(({ name }: { name: string }) => name)).toEqual(['ChatAgent', 'WelcomeMessageAgent']);
+    return route.fulfill(stream('Hosted workflow reply'));
+  });
+  await start(page, [{ id: model, type: 'language' }, { id: model, type: 'decision' }]);
+  const openSettings = () => page.getByRole('button', { name: 'Chat settings', exact: true }).click();
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+  const workflow = () => settings.getByRole('combobox', { name: 'Workflow', exact: true });
+  const close = () => settings.getByRole('button', { name: 'Close', exact: true }).click();
+  await openSettings();
+  await expect(workflow()).toHaveCount(0);
+  await close();
+  await routeGroup(page, 'Agents');
+  await page.getByRole('menuitemradio', { name: '/api/chat', exact: true }).click();
+  await openSettings();
+  await expect(workflow()).toHaveText('None');
+  await workflow().click();
+  for (const name of ['None', 'Sequential', 'Concurrent', 'Handoff', 'Group Chat', 'Magentic', 'Decisions'])
+    await expect(page.getByRole('option', { name, exact: true })).toBeVisible();
+  await page.getByRole('option', { name: 'Decisions', exact: true }).click();
+  await close();
+  await pickAgents(page, 'ChatAgent', 'WelcomeMessageAgent');
+  await send(page, 'Run explicit Decisions');
+  await expect(page.getByText('Hosted workflow reply', { exact: true })).toBeVisible();
+  await routeGroup(page, 'Gateway');
+  await page.getByRole('menuitemradio', { name: '/api/chat', exact: true }).click();
+  await openSettings();
+  await expect(workflow()).toHaveCount(0);
+  expect(hostedTurns).toBe(1);
+});
+
+test('invalid or cancelled browser decisions do not start a chat request', async ({ page }) => {
+  let decisions = 0;
+  let chatRequests = 0;
+  let release!: () => void;
+  const wait = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/test-agents/v1/models', route => route.fulfill({ json: { data: [] } }));
+  await page.route('**/gateway/api/chat', route => {
+    if (JSON.stringify(route.request().postDataJSON()).includes('Route these agents')) chatRequests++;
+    return route.fulfill(stream('Gateway reply'));
+  });
+  await page.route('**/gateway/v1/decisions', async route => {
+    decisions++;
+    if (decisions === 1) return route.fulfill({ json: { answers: [{ name: 'chat_model', type: 'choice', choice: 'not-offered' }] } });
+    const key = route.request().postDataJSON().questions[0].choices[0].value;
+    await wait;
+    await route.fulfill({ json: { answers: [{ name: 'chat_model', type: 'choice', choice: key }] } }).catch(() => {});
+  });
+  await start(page, [{ id: model, type: 'language' }, { id: model, type: 'decision' }]);
+  await pickAgents(page, 'ChatAgent', 'WelcomeMessageAgent');
+  await send(page, 'Route these agents');
+  await expect(page.getByRole('button', { name: 'Retry', exact: true })).toBeVisible();
+  expect(chatRequests).toBe(0);
+  await page.getByRole('button', { name: 'Retry', exact: true }).click();
+  await expect.poll(() => decisions).toBe(2);
+  const stop = page.getByRole('button', { name: 'Stop', exact: true });
+  await stop.click();
+  release();
+  await expect(stop).toBeHidden();
+  await expect(agentPicker(page)).toBeEnabled();
+  expect(chatRequests).toBe(0);
+});
 
 test('agent picker groups by owner, then each tag, then Central or Local', async ({ page }) => {
   await page.addInitScript(() => {
@@ -352,8 +495,7 @@ test('browser Gateway agents route dual-use IDs once per turn and keep the winni
   });
   await start(page, [{ id: model, name: 'Luna router', type: 'decision' }, { id: model, name: 'Luna answer', type: 'language' },
     { id: alternate, name: 'Mini answer', type: 'language' }]);
-  await agentPicker(page).click();
-  await page.getByRole('option', { name: agent.name, exact: true }).click();
+  await pickAgents(page, agent.name);
   await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
   await settings.getByRole('tab', { name: 'Tools', exact: true }).click();

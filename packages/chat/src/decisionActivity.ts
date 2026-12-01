@@ -33,17 +33,17 @@ export function decisionActivityDisplayInput(input: unknown): unknown {
   return display.some((entry, index) => entry !== choices[index]) ? { ...value, choices: display } : input;
 }
 
-type DecisionActivityResult = Omit<DecisionChoiceResult, 'choice'> & { selectedModel: string | undefined; fallback?: true };
+type DecisionActivityResult = Omit<DecisionChoiceResult, 'choice'> & ({ selectedModel: string | undefined; fallback?: true } | { selectedAgent: string });
 
 export function decisionActivity({ endpoint, model, instructions, choices }: ModelDecision, agent: DecisionAgentContext | undefined,
-  result?: DecisionActivityResult): UIMessageChunk[] {
+  result?: DecisionActivityResult, kind: 'model' | 'agent' = 'model'): UIMessageChunk[] {
   // Build the display input from routing configuration, never from the serialized conversation.
   const input = { endpoint, model, instructions, choices,
     ...(agent && { agent: { name: agent.name, description: agent.description, instructions: agent.instructions } }) };
   const tool = { toolName, toolCallId: `${callPrefix}${crypto.randomUUID()}`, input, dynamic: true, providerExecuted: true };
   return result ? [{ type: 'tool-input-available', ...tool }, { type: 'tool-output-available', toolCallId: tool.toolCallId,
     output: result, providerExecuted: true, dynamic: true }]
-    : [{ type: 'tool-input-error', ...tool, errorText: decisionFailedMessage }];
+    : [{ type: 'tool-input-error', ...tool, errorText: kind === 'agent' ? 'No agent could be selected.' : decisionFailedMessage }];
 }
 
 export function withoutDecisionActivity(messages: ChatMessage[]) {
