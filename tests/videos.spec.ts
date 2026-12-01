@@ -16,7 +16,7 @@ async function chooseModel(page: Page) {
 
 async function openSettings(page: Page) {
   await composer(page).getByRole('button', { name: 'Video settings' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Video settings' });
+  const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
   await expect(dialog.getByRole('tab', { name: 'General', exact: true })).toHaveAttribute('aria-selected', 'true');
   return dialog;
 }
@@ -183,7 +183,10 @@ test('settings and media are sent with each batch; settings and accepted jobs su
   await composer(page).getByRole('button', { name: 'Remove source.webm' }).click();
 
   const settings = await openSettings(page);
-  await settings.getByLabel('Resolution', { exact: true }).fill('720p');
+  await expect(settings.getByRole('heading', { name: 'Format', exact: true })).toBeVisible();
+  await expect(settings.getByRole('heading', { name: 'Video inputs' })).toHaveCount(0);
+  await expect(settings.locator('datalist option[label="720p"]')).toHaveAttribute('value', '1280x720');
+  await settings.getByLabel('Resolution', { exact: true }).fill('1280x720');
   await settings.getByLabel('Aspect ratio', { exact: true }).fill('16:9');
   await settings.getByLabel('Number of videos', { exact: true }).fill('5');
   await settings.getByLabel('Max videos per request', { exact: true }).fill('0');
@@ -192,11 +195,13 @@ test('settings and media are sent with each batch; settings and accepted jobs su
   await settings.getByLabel('Max videos per request', { exact: true }).fill('2');
   await settings.getByLabel('Duration (seconds)').fill('5');
   await settings.getByLabel('Generate audio').selectOption('false');
-  await settings.getByRole('combobox', { name: 'Use first.png as' }).selectOption('first_frame');
-  await settings.getByRole('combobox', { name: 'Use last.png as' }).selectOption('last_frame');
+  await settings.getByLabel('First frame', { exact: true }).setInputFiles({ name: 'opening.png', mimeType: 'image/png', buffer: Buffer.from([10, 11, 12]) });
+  await settings.getByLabel('Last frame', { exact: true }).setInputFiles({ name: 'closing.png', mimeType: 'image/png', buffer: Buffer.from([13, 14, 15]) });
+  await expect(settings.getByText('opening.png', { exact: true })).toBeVisible();
+  await expect(settings.getByText('closing.png', { exact: true })).toBeVisible();
   await settings.getByRole('button', { name: 'Save video settings' }).click();
   await expect(settings).toBeHidden();
-  await expect(composer(page).getByText('First frame', { exact: true })).toBeVisible();
+  await expect(composer(page).getByText('opening.png', { exact: true })).toHaveCount(0);
 
   const prompt = 'Animate these frames';
   await videoPrompt(page).fill(prompt);
@@ -204,19 +209,20 @@ test('settings and media are sent with each batch; settings and accepted jobs su
   await expect(videoPrompt(page)).toHaveValue('');
   await expect(composer(page).getByRole('list', { name: 'Attachments' })).toHaveCount(0);
   expect(bodies).toEqual([2, 2, 1].map(n => ({
-    model, prompt, n, resolution: '720p', aspectRatio: '16:9', duration: 5, generateAudio: false,
-    inputReferences: [{ type: 'url', url }], frameImages: [
-      { frameType: 'first_frame', image: { type: 'file', mediaType: 'image/png', data: 'AQID' } },
-      { frameType: 'last_frame', image: { type: 'file', mediaType: 'image/png', data: 'BAUG' } },
+    model, prompt, n, resolution: '1280x720', aspectRatio: '16:9', duration: 5, generateAudio: false,
+    inputReferences: [{ type: 'file', mediaType: 'image/png', data: 'AQID' }, { type: 'file', mediaType: 'image/png', data: 'BAUG' }, { type: 'url', url }],
+    frameImages: [
+      { frameType: 'first_frame', image: { type: 'file', mediaType: 'image/png', data: 'CgsM' } },
+      { frameType: 'last_frame', image: { type: 'file', mediaType: 'image/png', data: 'DQ4P' } },
     ],
   })));
   await page.reload();
   await openVideos(page);
   await expect(page.getByText(prompt, { exact: true })).toHaveCount(3);
   const saved = await openSettings(page);
-  await expect(saved.getByLabel('Resolution', { exact: true })).toHaveValue('720p');
+  await expect(saved.getByLabel('Resolution', { exact: true })).toHaveValue('1280x720');
   await expect(saved.getByLabel('Max videos per request', { exact: true })).toHaveValue('2');
-  await expect(saved.getByRole('combobox', { name: 'Use first.png as' })).toHaveCount(0);
+  await expect(saved.getByText('opening.png', { exact: true })).toHaveCount(0);
   await saved.getByRole('button', { name: 'Restore defaults' }).click();
   await saved.getByRole('button', { name: 'Cancel' }).click();
   await expect((await openSettings(page)).getByLabel('Max videos per request', { exact: true })).toHaveValue('2');

@@ -51,7 +51,7 @@ test('the video gateway forwards settings, primary images, references, and frame
     return Response.json({ operation: 'google/job' });
   });
   const image = { type: 'file', mediaType: 'image/png', data: 'AQID' };
-  const request = { model: 'google/veo', prompt: 'Move', resolution: '1080p', aspectRatio: '16:9', seed: 0, duration: 5.5, fps: 29.97,
+  const request = { model: 'google/veo', prompt: 'Move', resolution: '1920x1080', aspectRatio: '16:9', seed: 0, duration: 5.5, fps: 29.97,
     n: 2, generateAudio: false, providerOptions: { google: { negativePrompt: 'letters' } }, image,
     inputReferences: [{ type: 'url', url: 'https://media.example/clip.mp4?signature=abc' }, { type: 'file', mediaType: 'video/mp4', data: 'BAUG' }],
     frameImages: [{ frameType: 'last_frame', image: { type: 'url', url: 'https://media.example/frame.jpg' } }],

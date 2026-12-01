@@ -1,23 +1,31 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { canUseAsVideoImage, setVideoAttachmentRole, videoMedia } from '../packages/chat/src/videoDraft.ts';
+import { videoMedia, videoMediaBytes } from '../packages/chat/src/videoDraft.ts';
 import { videoBatchSizes, videoOptionsForModel } from '../packages/chat/src/videoPreferences.ts';
 
-test('video draft roles are exclusive and produce only the corresponding media fields', async () => {
+test('composer attachments stay references while the frame files produce ordered frame entries', async () => {
   const reference = { id: 1, name: 'clip.mp4', mediaType: 'video/mp4', file: new File([Uint8Array.of(1, 2)], 'clip.mp4') };
-  const first = { id: 2, name: 'first.png', mediaType: 'image/png', file: new File([Uint8Array.of(3, 4, 5)], 'first.png'), role: 'image' };
-  const last = { id: 3, name: 'last.png', mediaType: 'image/png', url: 'https://example.com/last.png' };
-  const primary = { id: 4, name: 'primary.png', mediaType: 'image/png', url: 'https://example.com/primary.png' };
-  const attachments = setVideoAttachmentRole(setVideoAttachmentRole(setVideoAttachmentRole([reference, first, last, primary], 4, 'image'), 2, 'first_frame'), 3, 'last_frame');
-  assert.equal(canUseAsVideoImage(reference), false);
-  assert.equal(canUseAsVideoImage(last), true);
-  assert.deepEqual(await videoMedia(attachments, new AbortController().signal), {
-    image: { type: 'url', url: primary.url },
-    inputReferences: [{ type: 'file', mediaType: 'video/mp4', data: 'AQI=' }],
+  const link = { id: 2, name: 'still.png', mediaType: 'image/png', url: 'https://example.com/still.png' };
+  const first = { mediaType: 'image/png', file: new File([Uint8Array.of(3, 4, 5)], 'first.png') };
+  const last = { mediaType: 'image/png', file: new File([Uint8Array.of(6, 7, 8)], 'last.png') };
+  const attachments = [reference, link];
+  const frames = { last_frame: last, first_frame: first };
+  assert.equal(videoMediaBytes(attachments, frames), 8);
+  assert.deepEqual(await videoMedia(attachments, frames, new AbortController().signal), {
+    inputReferences: [{ type: 'file', mediaType: 'video/mp4', data: 'AQI=' }, { type: 'url', url: link.url }],
     frameImages: [{ frameType: 'first_frame', image: { type: 'file', mediaType: 'image/png', data: 'AwQF' } },
-      { frameType: 'last_frame', image: { type: 'url', url: last.url } }],
+      { frameType: 'last_frame', image: { type: 'file', mediaType: 'image/png', data: 'BgcI' } }],
   });
-  await assert.rejects(videoMedia(attachments, AbortSignal.abort()), { name: 'AbortError' });
+  await assert.rejects(videoMedia(attachments, frames, AbortSignal.abort()), { name: 'AbortError' });
+});
+
+test('resolution preferences send dimensions, not legacy display labels', () => {
+  const options = resolution => videoOptionsForModel('google', { resolution, byProvider: {} });
+  assert.deepEqual(options('720p'), { resolution: '1280x720' });
+  assert.deepEqual(options('4K'), { resolution: '3840x2160' });
+  assert.deepEqual(options('2160p'), { resolution: '3840x2160' });
+  assert.deepEqual(options('720X1280'), { resolution: '720x1280' });
+  assert.deepEqual(options('0x1080'), {});
 });
 
 test('video batching is bounded and provider settings are scoped to the selected provider', () => {
