@@ -45,12 +45,13 @@ function containerOptions(tool: NativeOptions, persist: boolean): NativeOptions 
   return { ...tool, [key]: { ...container, network_policy: { ...rest, ...(domain_secrets.length && { domain_secrets }) } } };
 }
 
-export function persistOpenAIOptions(value: NativeOptions): NativeOptions {
+export function persistOpenAIOptions(value: NativeOptions, { keepInlineShellSkills = false } = {}): NativeOptions {
   return Array.isArray(value.tools) ? { ...value, tools: list(value.tools).map(item => {
     const tool = object(item);
     if (tool.type === 'code_interpreter') return containerOptions(tool, true);
     if (tool.type !== 'shell') return item;
     const safe = containerOptions(tool, true);
+    if (keepInlineShellSkills) return safe;
     const environment = object(safe.environment);
     if (!Array.isArray(environment.skills)) return safe;
     const { skills: _old, ...rest } = environment;

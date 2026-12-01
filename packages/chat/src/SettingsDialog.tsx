@@ -107,8 +107,7 @@ export function SettingsDialog({ dialog, selected, onSelect, apiKeySettings, acc
       </div>
       <ColorModeSettings translate={t} />
       <div className="chat-tool-switches"><Switch label={t('Share location')} checked={preferences.shareLocation}
-        aria-describedby={`${id}-location-description`} onCheckedChange={shareLocation => onPreferences({ ...preferences, shareLocation })} /></div>
-      <p id={`${id}-location-description`}>{t('Send your current coordinates to the selected model when you send or retry a chat message.')}</p>
+        onCheckedChange={shareLocation => onPreferences({ ...preferences, shareLocation })} /></div>
       {preferences.shareLocation && geolocationIssue && <p role="status">{t(locationIssueLabels[geolocationIssue])}</p>}
     </div>,
   }, { id: 'theme', label: t('Theme'), icon: 'palette', content:

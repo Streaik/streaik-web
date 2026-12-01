@@ -155,10 +155,8 @@ export function agentProviderRequest(model: AgentModel) {
 function persistentModel(model: AgentModel): AgentModel {
   const provider = chatProviderForModel(model.id);
   const options = agentProviderOptions(model);
-  if (!provider || !options) return model;
-  const adapter = chatProviders[provider];
-  if (!('persist' in adapter)) return model;
-  const safe = adapter.persist(options);
+  if (provider !== 'openai' || !options) return model;
+  const safe = chatProviders.openai.persist(options, { keepInlineShellSkills: true });
   return safe === options ? model : withAgentProviderOptions(model, safe);
 }
 
