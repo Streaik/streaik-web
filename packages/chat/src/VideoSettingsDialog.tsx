@@ -80,7 +80,7 @@ export function VideoSettingsDialog({ model, initial, frameFiles, onSave, onClos
             <NumberField label="Max videos per request" value={value.maxVideosPerCall} onChange={cap => setOption('maxVideosPerCall', cap)} min={1} max={maxVideoCount} />
           </div>
         </section>
-        <section className="chat-tool-card"><h3>{t('Video properties')}</h3>
+        <section className="chat-tool-card"><h3>{t('Properties')}</h3>
           <div className="image-settings-fields">
             <NumberField label="Duration (seconds)" value={value.duration} onChange={duration => setOption('duration', duration)} min={0.001} step="any" />
             <NumberField label="Frames per second" value={value.fps} onChange={fps => setOption('fps', fps)} min={0.001} step="any" />
@@ -90,6 +90,8 @@ export function VideoSettingsDialog({ model, initial, frameFiles, onSave, onClos
               <option value="">{t('Default')}</option><option value="true">{t('On')}</option><option value="false">{t('Off')}</option>
             </select></label>
           </div>
+        </section>
+        <section className="chat-tool-card"><h3>{t('Frames')}</h3>
           <div className="image-settings-fields">
             <ImageFileField label={t('First frame')} value={frames.first_frame} onChange={file => setFrames(current => ({ ...current, first_frame: file }))} />
             <ImageFileField label={t('Last frame')} value={frames.last_frame} onChange={file => setFrames(current => ({ ...current, last_frame: file }))} />

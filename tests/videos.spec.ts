@@ -184,6 +184,10 @@ test('settings and media are sent with each batch; settings and accepted jobs su
 
   const settings = await openSettings(page);
   await expect(settings.getByRole('heading', { name: 'Format', exact: true })).toBeVisible();
+  const properties = settings.locator('section').filter({ has: page.getByRole('heading', { name: 'Properties', exact: true }) });
+  const frames = settings.locator('section').filter({ has: page.getByRole('heading', { name: 'Frames', exact: true }) });
+  await expect(properties).toBeVisible();
+  await expect(frames).toBeVisible();
   await expect(settings.getByRole('heading', { name: 'Video inputs' })).toHaveCount(0);
   await expect(settings.locator('datalist option[label="720p"]')).toHaveAttribute('value', '1280x720');
   await settings.getByLabel('Resolution', { exact: true }).fill('1280x720');
@@ -193,12 +197,12 @@ test('settings and media are sent with each batch; settings and accepted jobs su
   await settings.getByRole('button', { name: 'Save video settings' }).click();
   await expect(settings).toBeVisible();
   await settings.getByLabel('Max videos per request', { exact: true }).fill('2');
-  await settings.getByLabel('Duration (seconds)').fill('5');
-  await settings.getByLabel('Generate audio').selectOption('false');
-  await settings.getByLabel('First frame', { exact: true }).setInputFiles({ name: 'opening.png', mimeType: 'image/png', buffer: Buffer.from([10, 11, 12]) });
-  await settings.getByLabel('Last frame', { exact: true }).setInputFiles({ name: 'closing.png', mimeType: 'image/png', buffer: Buffer.from([13, 14, 15]) });
-  await expect(settings.getByText('opening.png', { exact: true })).toBeVisible();
-  await expect(settings.getByText('closing.png', { exact: true })).toBeVisible();
+  await properties.getByLabel('Duration (seconds)').fill('5');
+  await properties.getByLabel('Generate audio').selectOption('false');
+  await frames.getByLabel('First frame', { exact: true }).setInputFiles({ name: 'opening.png', mimeType: 'image/png', buffer: Buffer.from([10, 11, 12]) });
+  await frames.getByLabel('Last frame', { exact: true }).setInputFiles({ name: 'closing.png', mimeType: 'image/png', buffer: Buffer.from([13, 14, 15]) });
+  await expect(frames.getByText('opening.png', { exact: true })).toBeVisible();
+  await expect(frames.getByText('closing.png', { exact: true })).toBeVisible();
   await settings.getByRole('button', { name: 'Save video settings' }).click();
   await expect(settings).toBeHidden();
   await expect(composer(page).getByText('opening.png', { exact: true })).toHaveCount(0);
