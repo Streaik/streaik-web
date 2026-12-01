@@ -55,7 +55,7 @@ import { agentHostedMcp, browserMcpAllows, chatHostedMcp, hostedMcpRoute, withMc
 import { chatProviderForModel, chatProviderRequest } from './providerChat/settings';
 import type { ProviderChatSettings } from './providerChat/settings';
 import { filterToolOutputContent } from './toolOutputContent';
-import { buildRequestContext, requestContextText, withRequestContext } from './chatContext';
+import { buildRequestContext, requestContextText, snapshotRequestContext, withRequestContext } from './chatContext';
 import type { RequestContext } from './chatContext';
 import { activeChatTools, clientResourceSearchName, filterLocalToolReplay, localPlugins, localResourceSearchPluginId, localToolSearchPluginId, runLocalTool, toolPartName } from './localPlugins';
 import type { ChatTool } from './localPlugins';
@@ -616,7 +616,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     chat?.output?.close();
   }, []);
   const chatSettings = useRef<HTMLDialogElement>(null);
-  const [contextOpen, setContextOpen] = useState(false);
+  const [contextOpenedAt, setContextOpenedAt] = useState<Date>();
   const [menuContainer, setMenuContainer] = useState<HTMLDivElement | null>(null);
   const [catalogToolbar, setCatalogToolbar] = useState<HTMLDivElement | null>(null);
   const [mediaToolbar, setMediaToolbar] = useState<HTMLDivElement | null>(null);
@@ -1171,7 +1171,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
       const { decision, language } = searchModels(configuredAgentModels(assignedAgent(agents, role)), catalog, id => compatibleById.has(id));
       return (decision ?? language)?.id;
     };
-    return { model, route: runRoute, tools: enabledTools, context, catalog: runCatalog, skills: chatSkills.local,
+    return { model, route: runRoute, tools: enabledTools, context: context && snapshotRequestContext(context), catalog: runCatalog, skills: chatSkills.local,
       loadHostedSkills: useHostedSkills ? hostedChatSkills(localSkills.skills, chatSkills.preferenceSkills) : undefined,
       agentMcpCredentials: Object.fromEntries(hostedDeclarations.flatMap(({ endpoint, server }) => endpoint
         ? [[endpoint, server.authorization != null || (typeof server.headers === 'object' && server.headers !== null && Object.keys(server.headers).length > 0)]] : [])),
@@ -1225,6 +1225,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   }
   const review = pendingReview();
   const busy = status === 'submitted' || status === 'streaming';
+  const contextTurn = busy || toolParts.length > 0 ? turn : undefined;
   // Ready can also mean waiting for approval or about to submit a tool continuation.
   const latestReplySettled = status === 'ready' && !toolBusy && !toolParts.length && !voiceRun.current;
   const progress = busy ? deciding ? t('Choosing a model…') : t('Assistant is responding…')
@@ -1449,7 +1450,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
       type: 'function', name: tool.name, description: tool.description, parameters: tool.inputSchema,
     })).filter(tool => /^[\w-]{1,64}$/.test(tool.name));
     const history = voiceHistory(messages);
-    const instructions = context ? requestContextText(context).join('\n\n') : undefined;
+    const instructions = nativeTurn.context ? requestContextText(nativeTurn.context).join('\n\n') : undefined;
     if (!messages.some(message => message.parts.length)) prepareName();
     setPendingModel(modelId);
     const run: VoiceRun = { controller: new AbortController() };
@@ -1492,7 +1493,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
             if (!current() || !target) return;
             const next = createTurn(target.id);
             next.route = { mode: 'gateway', endpoint: '/api/chat' };
-            if (agent?.instructions) next.context = { ...context, chatInstructions: agent.instructions };
+            if (agent?.instructions) next.context = { ...next.context, chatInstructions: agent.instructions };
             const provider = chatProviderForModel(target.id);
             const model = configuredAgentModels(agent).find(item => item.id === target.id);
             const options = model && agentProviderOptions(model);
@@ -1637,7 +1638,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
             convert={preferences.convertAttachmentsToText} badges={badges} dictation={dictateChat ? dictation : undefined}
             mcp={view === 'chat' && !hostedRoute && mcpServers.available ? { count: new Set([...mcpSelection.entries, ...agentMcp.entries].map(entry => entry.record.id)).size,
               disabled: routesLocked, open: () => setModelContextOpen(true), servers: connectedMcp, connect: mcpServers.connection } : undefined}
-            onChatSettings={() => chatSettings.current?.showModal()} onViewContext={() => setContextOpen(true)}
+            onChatSettings={() => chatSettings.current?.showModal()} onViewContext={() => setContextOpenedAt(new Date())}
             reasoning={!voiceProtocol && !hostedRoute ? { value: preferences.reasoning,
               onChange: reasoning => onPreferences({ ...preferences, reasoning }) } : undefined}
             onSend={(parts) => {
@@ -1657,8 +1658,9 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
             route.endpoint === '/v1/messages' && model.provider === 'anthropic'))} namespaceSupported={toolCapabilities.namespaces} toolOptionsSupported={toolCapabilities.options}
         toolRows={configuredTools.map(({ tool, source, options, namespace }) => ({ key: tool.definition.name, label: tool.definition.name, source,
           options, namespace: toolCapabilities.namespaces ? namespace?.name : undefined }))} />
-      {contextOpen && <ViewContextDialog onClose={() => setContextOpen(false)} context={(busy || toolParts.length > 0) && turn ? turn.context : context}
-        tools={(busy || toolParts.length > 0) && turn ? turn.tools : enabledTools} />}
+      {contextOpenedAt && <ViewContextDialog onClose={() => setContextOpenedAt(undefined)}
+        context={contextTurn ? contextTurn.context : context && snapshotRequestContext(context, contextOpenedAt)}
+        tools={contextTurn?.tools ?? enabledTools} />}
       {review && <ToolApprovalDialog key={`${review.id}:${review.kind}`} review={review} onAnswer={answerTool} onStop={stopTurn} />}
       {view === 'chat' && mcpServers.available && modelContextOpen && <ModelContextDialog store={mcpServers} options={connection.mcp}
         selection={mcpSelection} locked={routesLocked} onEdit={setMcpEditor} close={() => setModelContextOpen(false)} />}

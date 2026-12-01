@@ -1,7 +1,7 @@
 import type { ChatMessage, Gateway } from '@streaik/gateway';
 import type { agentProviderRequest } from './agentProviderSettings';
-import { requestContextText } from './chatContext.ts';
-import type { RequestContext } from './chatContext';
+import { requestContextText, snapshotRequestContext } from './chatContext.ts';
+import type { RequestContextConfig } from './chatContext';
 
 export const welcomeRoleId = 'welcome-message';
 export const conversationNameRoleId = 'conversation-name';
@@ -13,7 +13,7 @@ type TextRole = typeof welcomeRoleId | typeof conversationNameRoleId | SearchRol
 export type TextAppRequest = {
   model: string;
   instructions: string;
-  context: RequestContext;
+  context: RequestContextConfig;
   transport: Pick<ReturnType<Gateway['chatTransport']>, 'sendMessages'>;
   provider?: ReturnType<typeof agentProviderRequest>;
 };
@@ -40,7 +40,7 @@ export async function runTextAppAgent(role: TextRole, request: TextAppRequest, i
   const messages: ChatMessage[] = [
     { id: 'streaik-request-context', role: 'system', parts: [
       { type: 'text', text: `${instructions}\n\n${rules.instruction} Use the preferredLanguage from the request context.` },
-      ...requestContextText(context).map(text => ({ type: 'text' as const, text })),
+      ...requestContextText(snapshotRequestContext(context)).map(text => ({ type: 'text' as const, text })),
     ] },
     { id: 'streaik-app-agent-input', role: 'user', parts: [{ type: 'text', text: rules.words === 0 ? input : input.slice(0, 4000) }] },
   ];

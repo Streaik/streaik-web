@@ -4,8 +4,10 @@ import type { SkillSummary } from './skillTools.ts';
 import type { LocalSkill } from './skillBundles';
 import type { mcpResourceCatalog } from './mcpChatContext';
 
-export type RequestContext = {
-  system?: { systemInformation: { appName: string; timezone: string } };
+type SystemInformation = { appName: string; timezone: string };
+
+export type RequestContextConfig = {
+  system?: { systemInformation: SystemInformation };
   chatInstructions?: string;
   user?: { preferredLanguage: string; darkMode: boolean };
   skills?: ReturnType<typeof skillSystemBlock>;
@@ -13,11 +15,26 @@ export type RequestContext = {
   resourceSearchInstructions?: string;
 };
 
+export type RequestContext = RequestContextConfig & {
+  system?: { systemInformation: SystemInformation & { utcNow: string; localNow: string } };
+};
+
 export function buildRequestContext(appName: string, preferredLanguage: string, darkMode: boolean,
-  skills: readonly LocalSkill[] = [], archives: readonly SkillSummary[] = []): RequestContext {
+  skills: readonly LocalSkill[] = [], archives: readonly SkillSummary[] = []): RequestContextConfig {
   const catalog = skillSystemBlock(skills, archives);
   return { system: { systemInformation: { appName, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone } },
     user: { preferredLanguage, darkMode }, ...(catalog && { skills: catalog }) };
+}
+
+export function snapshotRequestContext(context: RequestContextConfig, now = new Date()): RequestContext {
+  const { system, ...rest } = context;
+  if (!system) return rest;
+  const { systemInformation } = system;
+  const formatter = new Intl.DateTimeFormat('en-GB', { timeZone: systemInformation.timezone,
+    year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
+  const { day, month, year, hour, minute, second } = Object.fromEntries(formatter.formatToParts(now).map(({ type, value }) => [type, value]));
+  const localNow = `${day}/${month}/${year}, ${hour}:${minute}:${second}`;
+  return { ...rest, system: { systemInformation: { ...systemInformation, utcNow: now.toISOString(), localNow } } };
 }
 
 export function requestContextText(context: RequestContext) {
