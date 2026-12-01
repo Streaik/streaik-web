@@ -126,3 +126,31 @@ test('hosted native routes send native payloads to the agent backend, without re
     assert.ok(chunks.some(chunk => chunk.type === 'error'));
   }
 });
+
+test('hosted agent HTTP diagnostics preserve status and actionable details, not secrets or malformed bodies', async () => {
+  const send = ({ body, status }) => createAgentBackend(base, () => ({ 'x-openai-key': 'private-fixture-key' }),
+    async () => new Response(body, { status, headers: { 'content-type': 'application/json' } }))
+    .chatTransport('/api/chat', { id: definition.name, modelIds: [modelId] })
+    .sendMessages({ chatId: 'errors', trigger: 'submit-message', messages: [message] });
+  await assert.rejects(send({ body: '{"error":{"message":"Unknown provider model."}}', status: 404 }),
+    error => error.httpStatus === 404 && error.message === 'Unknown provider model.');
+  for (const body of ['{malformed', '{"error":{"message":"Rejected private-fixture-key"}}']) {
+    await assert.rejects(send({ body, status: 400 }), error => error.httpStatus === 400 && error.message.endsWith('(HTTP 400).'));
+  }
+});
+
+test('hosted API Chat keeps partial text and sanitized terminal diagnostics', async () => {
+  for (const [errorText, expected] of [
+    ['Unsupported provider configuration.', 'Unsupported provider configuration.'],
+    ['stack trace: private upstream detail', 'The selected chat route could not complete the request.'],
+  ]) {
+    const backend = createAgentBackend(base, () => ({}), async () => sse({ type: 'start' }, { type: 'text-start', id: '1' },
+      { type: 'text-delta', id: '1', delta: 'Partial reply.' }, { type: 'error', errorText }));
+    const stream = await backend.chatTransport('/api/chat', { id: definition.name, modelIds: [modelId] }).sendMessages({
+      chatId: 'stream-error', trigger: 'submit-message', messages: [message],
+    });
+    const chunks = await Array.fromAsync(stream);
+    assert.equal(sseText(chunks), 'Partial reply.');
+    assert.equal(chunks.at(-1)?.errorText, expected);
+  }
+});

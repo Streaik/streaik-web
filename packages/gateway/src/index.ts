@@ -91,9 +91,11 @@ export type CatalogModel = ChatModel & {
 
 export class GatewayError extends Error {
   readonly httpStatus?: number;
-  constructor(message?: string, httpStatus?: number, readonly hasDiagnostic = false) {
+  readonly hasDiagnostic: boolean;
+  constructor(message?: string, httpStatus?: number, hasDiagnostic = false) {
     super(message);
     this.httpStatus = httpStatus;
+    this.hasDiagnostic = hasDiagnostic;
   }
 }
 
