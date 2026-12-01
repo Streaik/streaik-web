@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 
-async function openChatSettings(page: Page, theme: 'shadcn' | 'fluent' | 'html') {
+async function openChatSettings(page: Page, theme: 'shadcn' | 'fluent' | 'html' | 'bootstrap') {
   await page.addInitScript(theme => localStorage.setItem('streaik.theme', theme), theme);
   await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [] } }));
   await page.goto('/');
@@ -80,4 +80,19 @@ test('HTML chat tabs keep their plain buttons and wrapping layout', async ({ pag
   await expect(dialog.getByRole('button', { name: 'More tabs', exact: true })).toHaveCount(0);
   await general.press('End');
   await expectSelected(dialog, list.getByRole('tab', { name: 'Skills', exact: true }), 'Skills');
+});
+
+test('Bootstrap chat tabs keep their panels linked, and reveal keyboard focus on mobile', async ({ page }) => {
+  const { dialog, list, general } = await openChatSettings(page, 'bootstrap');
+  await expect(list).toHaveClass(/\bnav-tabs\b/);
+  await expect(general).toHaveClass(/\bnav-link\b/);
+  await expect.poll(() => list.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true);
+  expect(await rowCount(list)).toBe(1);
+
+  const skills = list.getByRole('tab', { name: 'Skills', exact: true });
+  await general.press('End');
+  await expectSelected(dialog, skills, 'Skills');
+  await expect.poll(() => list.evaluate(el => el.scrollLeft)).toBeGreaterThan(0);
+  await skills.press('ArrowRight');
+  await expectSelected(dialog, general, 'General');
 });

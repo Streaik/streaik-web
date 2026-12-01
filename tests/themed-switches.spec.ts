@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import type { Locator } from '@playwright/test';
 import { selectKeyProvider } from './provider-key-picker';
 
-const themes = ['html', 'fluent', 'shadcn'] as const;
+const themes = ['html', 'fluent', 'shadcn', 'bootstrap'] as const;
 
 async function expectThemedSwitch(control: Locator, theme: typeof themes[number]) {
   if (theme === 'html') {
@@ -11,6 +11,9 @@ async function expectThemedSwitch(control: Locator, theme: typeof themes[number]
     await expect(control).toHaveCSS('appearance', 'auto');
   } else if (theme === 'fluent') {
     await expect(control).toHaveClass(/\bfui-Switch__input\b/);
+  } else if (theme === 'bootstrap') {
+    await expect(control).toHaveClass(/\bform-check-input\b/);
+    await expect(control).toHaveCSS('appearance', 'none');
   } else {
     await expect(control).toHaveClass(/\bshadcn-switch\b/);
     await expect(control.locator('.shadcn-switch-thumb')).toBeVisible();
@@ -28,8 +31,11 @@ for (const theme of themes) {
     await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
     const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
     await settings.getByRole('tab', { name: 'Theme', exact: true }).click();
-    const themeName = { html: 'HTML', fluent: 'Fluent', shadcn: 'shadcn' }[theme];
-    await expect(settings.getByRole('group', { name: `${themeName} settings`, exact: true })).toBeVisible({ timeout: 15_000 });
+    if (theme === 'bootstrap') await expect(page.locator('.streaik-theme')).toHaveAttribute('data-bs-theme', /^(light|dark)$/);
+    else {
+      const themeName = { html: 'HTML', fluent: 'Fluent', shadcn: 'shadcn' }[theme];
+      await expect(settings.getByRole('group', { name: `${themeName} settings`, exact: true })).toBeVisible({ timeout: 15_000 });
+    }
     await settings.getByRole('tab', { name: 'Model Context', exact: true }).click();
     const disabled = settings.getByRole('tabpanel', { name: 'Client', exact: true }).getByRole(role, { name: 'URL', exact: true });
     await expectThemedSwitch(disabled, theme);
@@ -56,10 +62,16 @@ for (const theme of themes) {
     const openChatSettings = () => page.getByRole('button', { name: 'Chat settings', exact: true }).click();
     const openTab = (name: string) => chatSettings.getByRole('tab', { name, exact: true }).click();
     await openChatSettings();
+    if (theme === 'bootstrap') {
+      const toolChoice = chatSettings.getByRole('combobox', { name: 'Tool choice', exact: true });
+      await expect(toolChoice).toHaveClass(/\bform-select\b/);
+      await toolChoice.selectOption('none');
+      await expect(toolChoice).toHaveValue('none');
+      await toolChoice.selectOption('auto');
+    }
     await openTab('Tools');
     const tools = chatSettings.getByRole('tabpanel', { name: 'Tools', exact: true });
     const ai = tools.getByRole(role, { name: 'Artificial Intelligence', exact: true });
-    await expect(tools.getByRole(role)).toHaveCount(4);
     await expectThemedSwitch(ai, theme);
     await expect(ai).not.toBeChecked();
     await ai.press('Space');

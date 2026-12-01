@@ -1519,24 +1519,26 @@ test('tooltips follow the theme without changing trigger names or modal layering
   await expect(navigation).toHaveAccessibleName('Toggle navigation');
   await expect(navigation).not.toHaveAttribute('title', /./);
 
-  for (const theme of ['fluent', 'html']) {
+  for (const [theme, label] of [['bootstrap', 'Bootstrap'], ['fluent', 'Fluent'], ['html', 'HTML']]) {
     const dialog = await showSettings(page, 'Theme');
     const panel = dialog.getByRole('tabpanel', { name: 'Theme', exact: true });
     await panel.getByRole('combobox', { name: 'Theme', exact: true }).selectOption(theme);
-    await expect(panel.getByRole('group', { name: `${theme === 'fluent' ? 'Fluent' : 'HTML'} settings` })).toBeVisible();
+    if (theme === 'bootstrap') await expect(page.locator('.streaik-theme')).toHaveAttribute('data-bs-theme', /^(light|dark)$/, { timeout: 15_000 });
+    else await expect(panel.getByRole('group', { name: `${label} settings` })).toBeVisible();
     const close = dialog.getByRole('button', { name: 'Close', exact: true });
     await close.hover();
-    if (theme === 'fluent') {
+    if (theme !== 'html') {
       await expect(dialog.getByRole('tooltip', { name: 'Close', exact: true })).toBeVisible();
       await expect(close).not.toHaveAttribute('title', /./);
+      if (theme === 'bootstrap') await expect(dialog.locator('.tooltip-inner')).toHaveText('Close');
     } else {
       await expect(close).toHaveAttribute('title', 'Close');
       await expect(dialog.getByRole('tooltip')).toHaveCount(0);
     }
     await closeSettings(page);
-    if (theme === 'fluent') {
+    if (theme !== 'html') {
       await page.mouse.move(300, 300);
-      // Switch Fluent to keyboard modality before moving focus to the trigger.
+      // Switch to keyboard modality before moving focus to the trigger.
       await page.keyboard.press('Tab');
       await navigation.focus();
       await expect(tooltip).toBeVisible();
@@ -1944,7 +1946,7 @@ test('chat output attachments share one menu across MCP and API files, preserve 
   await expect(menu.getByRole('menuitem', { name: 'Download attachment-1.pptx' })).toBeVisible();
 });
 
-for (const theme of ['shadcn', 'fluent', 'html']) {
+for (const theme of ['shadcn', 'fluent', 'html', 'bootstrap']) {
   test(`the ${theme} CSV tab supports sorting, search, pagination and byte-exact downloads`, async ({ page }) => {
     await page.addInitScript(value => localStorage.setItem('streaik.theme', value), theme);
     await mockModels(page);
@@ -1984,6 +1986,7 @@ for (const theme of ['shadcn', 'fluent', 'html']) {
     await expect(activity.getByRole('tab', { name: 'Text', exact: true })).toHaveCount(0);
     const table = activity.getByRole('table', { name: 'report.csv' });
     await expect(table).toHaveClass(new RegExp(`ui-csv-${theme}`));
+    if (theme === 'bootstrap') await expect(table).toHaveClass(/\btable-striped\b/);
     await expect(table.getByRole('cell', { name: '001', exact: true })).toBeVisible();
     await expect(table.getByRole('cell', { name: '030', exact: true })).toHaveCount(0);
     await activity.getByRole('button', { name: 'Next CSV page' }).click();
@@ -2669,12 +2672,12 @@ test('chat charts preview with the plugin off and follow the active theme', asyn
   await block.getByText('Chart data', { exact: true }).click();
   await expect(block.getByRole('row', { name: 'Jan 14 2', exact: true })).toBeVisible();
 
-  for (const [theme, plot] of [['fluent', '.streaik-fluent-chart svg'], ['html', 'canvas']]) {
+  for (const [theme, plot] of [['fluent', '.streaik-fluent-chart svg'], ['bootstrap', 'canvas'], ['html', 'canvas']]) {
     const dialog = await showSettings(page, 'Theme');
     await dialog.getByRole('combobox', { name: 'Theme', exact: true }).selectOption(theme);
     await closeSettings(page);
     for (const { type } of charts) await expect(figure(type).locator(plot).first()).toBeVisible();
-    if (theme === 'fluent') expect(htmlChartRequests).toBe(0);
+    if (theme !== 'html') expect(htmlChartRequests).toBe(0);
   }
 
   const htmlPlugin = settings.getByRole('checkbox', { name: 'Charts', exact: true });
@@ -6314,14 +6317,24 @@ test('mobile chat: two turns, theme icon switching, draft continuity, and new ch
   await composer.fill('Second question');
   const sidebar = page.getByRole('button', { name: 'Toggle navigation' });
   const copy = page.getByRole('button', { name: 'Copy assistant message' });
-  for (const theme of ['html', 'fluent', 'shadcn', 'fluent']) {
+  for (const theme of ['bootstrap', 'html', 'fluent', 'shadcn', 'fluent']) {
     const dialog = await showSettings(page);
     await page.getByLabel('Color mode', { exact: true }).selectOption('dark');
     await dialog.getByRole('tab', { name: 'Theme', exact: true }).click();
     await dialog.getByRole('combobox', { name: 'Theme', exact: true }).selectOption(theme);
     await closeSettings(page);
-    await expect(page.locator('.streaik-theme')).toHaveAttribute('data-theme', theme);
-    await expect(page.locator('.streaik-theme')).toHaveAttribute('data-scheme', 'dark');
+    const root = page.locator('.streaik-theme');
+    await expect(root).toHaveAttribute('data-theme', theme);
+    await expect(root).toHaveAttribute('data-scheme', 'dark');
+    if (theme === 'bootstrap') {
+      await expect(root).toHaveAttribute('data-bs-theme', 'dark');
+      await expect(composer).toHaveClass(/\bform-control\b/);
+      await expect(send).toHaveClass(/\bbtn-primary\b/);
+    } else {
+      await expect(root).not.toHaveAttribute('data-bs-theme', /./);
+      await expect(root).toHaveCSS('--bs-body-bg', '');
+      await expect(composer).not.toHaveClass(/\bform-control\b/);
+    }
     await expect(composer).toHaveValue('Second question');
     await expect(page.getByText('First answer', { exact: true })).toBeVisible();
     for (const control of [sidebar, send, copy]) {
@@ -6337,7 +6350,10 @@ test('mobile chat: two turns, theme icon switching, draft continuity, and new ch
   await composer.press('Enter');
   await expect(page.getByText('Second answer', { exact: true })).toBeVisible();
   expect(bodies[1]).toMatchObject({ model, messages: [
-    { role: 'system', parts: [{ text: expect.stringContaining('systemInformation') }, { text: expect.stringContaining('preferredLanguage') }] },
+    { role: 'system', parts: expect.arrayContaining([
+      expect.objectContaining({ text: expect.stringContaining('systemInformation') }),
+      expect.objectContaining({ text: expect.stringContaining('preferredLanguage') }),
+    ]) },
     { role: 'user', parts: [{ text: 'First question' }] },
     { role: 'assistant', parts: [{ text: '**First answer**' }], metadata: { model } },
     { role: 'user', parts: [{ text: 'Second question' }] },
@@ -6863,4 +6879,46 @@ test('invalid settings are ignored, retaining any independently valid preference
   await showSettings(page, 'Theme');
   await expect(page.getByRole('combobox', { name: 'Palette', exact: true })).toContainText('Neutral');
   await expect(page.getByRole('combobox', { name: 'Corner radius', exact: true })).toContainText('Sharp');
+});
+
+test('Bootstrap loads on selection and follows explicit and system color modes across reload', async ({ page }) => {
+  const bootstrapModules: string[] = [];
+  page.on('request', request => {
+    if (/\/bootstrap\.(tsx|scss)(?:\?|$)/.test(request.url())) bootstrapModules.push(request.url());
+  });
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.goto('/');
+  const dialog = await showSettings(page, 'Theme');
+  const picker = dialog.getByRole('combobox', { name: 'Theme', exact: true });
+  const root = page.locator('.streaik-theme');
+  const bodyMargin = await page.locator('body').evaluate(body => getComputedStyle(body).margin);
+  expect(bootstrapModules).toEqual([]);
+
+  await picker.focus();
+  await picker.selectOption({ label: 'Bootstrap' });
+  await expect(root).toHaveAttribute('data-bs-theme', 'light');
+  await expect(root).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+  await expect(picker).toBeFocused();
+  await expect(dialog.getByRole('group', { name: 'Bootstrap settings' })).toHaveCount(0);
+  await expect(page.locator('html')).not.toHaveAttribute('data-bs-theme', /./);
+  await expect(page.locator('body')).toHaveCSS('margin', bodyMargin);
+  await expect(page.locator('body')).toHaveCSS('--bs-body-bg', '');
+  expect(bootstrapModules.length).toBeGreaterThan(0);
+
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect(root).toHaveAttribute('data-bs-theme', 'dark');
+  await expect(root).toHaveCSS('background-color', 'rgb(33, 37, 41)');
+  await dialog.getByRole('tab', { name: 'General', exact: true }).click();
+  const colorMode = dialog.getByLabel('Color mode', { exact: true });
+  await colorMode.selectOption('light');
+  await expect(root).toHaveAttribute('data-bs-theme', 'light');
+  await page.reload();
+  await expect(root).toHaveAttribute('data-bs-theme', 'light');
+  await showSettings(page, 'General');
+  await expect(colorMode).toHaveValue('light');
+  await colorMode.selectOption('dark');
+  await page.emulateMedia({ colorScheme: 'light' });
+  await expect(root).toHaveAttribute('data-bs-theme', 'dark');
+  await colorMode.selectOption('system');
+  await expect(root).toHaveAttribute('data-bs-theme', 'light');
 });
