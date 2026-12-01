@@ -44,7 +44,25 @@ test('video start and status use the configured gateway and only the matching pr
   assert.deepEqual(credentialRequests, Array.from({ length: 3 }, () => ({ kind: 'video', provider: 'google' })));
 });
 
-test('video references cannot redirect requests or switch providers', async () => {
+test('the video gateway forwards settings, primary images, references, and frame roles', async () => {
+  const calls = [];
+  const gateway = createGateway(new URL('https://gateway.example/'), () => ({}), async (_url, init) => {
+    calls.push(JSON.parse(init.body));
+    return Response.json({ operation: 'google/job' });
+  });
+  const image = { type: 'file', mediaType: 'image/png', data: 'AQID' };
+  const request = { model: 'google/veo', prompt: 'Move', resolution: '1080p', aspectRatio: '16:9', seed: 0, duration: 5.5, fps: 29.97,
+    n: 2, generateAudio: false, providerOptions: { google: { negativePrompt: 'letters' } }, image,
+    inputReferences: [{ type: 'url', url: 'https://media.example/clip.mp4?signature=abc' }, { type: 'file', mediaType: 'video/mp4', data: 'BAUG' }],
+    frameImages: [{ frameType: 'last_frame', image: { type: 'url', url: 'https://media.example/frame.jpg' } }],
+  };
+  await gateway.startVideo({ ...request, maxVideosPerCall: 1, draft: 'client only' });
+  assert.deepEqual(calls, [request]);
+  await assert.rejects(gateway.startVideo({ ...request, image: { type: 'url', url: 'https://user:secret@media.example/frame.jpg' } }), /HTTP or HTTPS URL without credentials/);
+  assert.equal(calls.length, 1);
+});
+
+test('video job references cannot redirect requests or switch providers', async () => {
   let credentialCalls = 0;
   const gateway = createGateway(new URL('https://gateway.example/'), () => { credentialCalls++; return {}; },
     async () => Response.json({ operation: 'openrouter/other-provider-token' }));
