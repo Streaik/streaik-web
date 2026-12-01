@@ -1,9 +1,12 @@
 import type { VideoOptions, VideoProviderOptions, VideoRequest } from '@streaik/gateway';
 
 export const maxVideoCount = 10;
-export const videoResolutions = ['480p', '540p', '720p', '1080p', '1440p', '2160p', '4k'];
+export const videoResolutions = [
+  { value: '854x480', label: '480p' }, { value: '960x540', label: '540p' }, { value: '1280x720', label: '720p' },
+  { value: '1920x1080', label: '1080p' }, { value: '2560x1440', label: '1440p' }, { value: '3840x2160', label: '4K' },
+] as const;
 export const videoAspectRatios = ['16:9', '9:16', '1:1', '4:3', '3:4', '3:2', '2:3', '21:9'];
-export const videoResolutionPattern = '[a-zA-Z0-9][a-zA-Z0-9._\\-]{0,23}';
+export const videoResolutionPattern = '[1-9][0-9]{0,4}[xX][1-9][0-9]{0,4}';
 export const videoAspectRatioPattern = '[1-9][0-9]{0,3}:[1-9][0-9]{0,3}';
 
 export type VideoPreferences = VideoOptions & { maxVideosPerCall?: number; byProvider: VideoProviderOptions };
@@ -15,12 +18,18 @@ const integer = (value: unknown, min: number, max: number) => validNumber(value)
 const positive = (value: unknown) => validNumber(value) && value >= 0.001 ? value : undefined;
 const matches = (value: unknown, pattern: string) => typeof value === 'string' && new RegExp(`^(?:${pattern})$`).test(value) ? value : undefined;
 
+function normalizeVideoResolution(value: unknown) {
+  if (typeof value !== 'string') return undefined;
+  const key = value.trim().toLowerCase();
+  return matches(key, videoResolutionPattern) ?? (key === '2160p' ? '3840x2160' : videoResolutions.find(preset => preset.label.toLowerCase() === key)?.value);
+}
+
 export function readVideoPreferences(scope?: string): VideoPreferences {
   if (scope) try {
     const saved: unknown = JSON.parse(localStorage.getItem(settingsKey(scope)) ?? 'null');
     if (!record(saved)) return defaultVideoPreferences;
     return {
-      resolution: matches(saved.resolution, videoResolutionPattern), aspectRatio: matches(saved.aspectRatio, videoAspectRatioPattern),
+      resolution: normalizeVideoResolution(saved.resolution), aspectRatio: matches(saved.aspectRatio, videoAspectRatioPattern),
       n: integer(saved.n, 1, maxVideoCount), maxVideosPerCall: integer(saved.maxVideosPerCall, 1, maxVideoCount),
       seed: integer(saved.seed, -2147483648, 2147483647), duration: positive(saved.duration), fps: positive(saved.fps),
       generateAudio: typeof saved.generateAudio === 'boolean' ? saved.generateAudio : undefined,
@@ -31,12 +40,15 @@ export function readVideoPreferences(scope?: string): VideoPreferences {
 }
 
 export function writeVideoPreferences(scope: string | undefined, value: VideoPreferences) {
-  if (scope) try { localStorage.setItem(settingsKey(scope), JSON.stringify(value)); } catch { /* Keep the current in-memory preferences. */ }
+  if (scope) try {
+    localStorage.setItem(settingsKey(scope), JSON.stringify({ ...value, resolution: normalizeVideoResolution(value.resolution) }));
+  } catch { /* Keep the current in-memory preferences. */ }
 }
 
-export function videoOptionsForModel(provider: string, { maxVideosPerCall: _, byProvider, ...options }: VideoPreferences): VideoOptions & Pick<VideoRequest, 'providerOptions'> {
+export function videoOptionsForModel(provider: string, { maxVideosPerCall: _, byProvider, resolution, ...options }: VideoPreferences): VideoOptions & Pick<VideoRequest, 'providerOptions'> {
   const selected = Object.hasOwn(byProvider, provider) ? byProvider[provider] : undefined;
-  return { ...options, ...(selected && Object.keys(selected).length > 0 && { providerOptions: { [provider]: selected } }) };
+  const size = normalizeVideoResolution(resolution);
+  return { ...options, ...(size && { resolution: size }), ...(selected && Object.keys(selected).length > 0 && { providerOptions: { [provider]: selected } }) };
 }
 
 export function videoBatchSizes(count?: number, cap?: number): (number | undefined)[] {

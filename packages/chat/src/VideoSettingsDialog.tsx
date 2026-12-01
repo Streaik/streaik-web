@@ -6,8 +6,8 @@ import { ChatIcon } from './ChatIcon';
 import { DialogTabs } from './DialogTabs';
 import { useAppTranslation } from './i18n';
 import { providerName } from './aiCatalog';
-import { canUseAsVideoImage, setVideoAttachmentRole, videoAttachmentRoleLabels } from './videoDraft';
-import type { VideoAttachment, VideoAttachmentRole } from './videoDraft';
+import { ImageFileField } from './ImageFileField';
+import type { VideoFrameFiles } from './videoDraft';
 import { defaultVideoPreferences, maxVideoCount, videoAspectRatioPattern, videoAspectRatios, videoResolutionPattern, videoResolutions } from './videoPreferences';
 import type { VideoPreferences } from './videoPreferences';
 
@@ -26,26 +26,28 @@ function NumberField({ label, value, onChange, min, max, step, placeholder }: {
 }
 
 function FormatField({ label, value, onChange, pattern, options }: {
-  label: string; value?: string; onChange: (value?: string) => void; pattern: string; options: readonly string[];
+  label: string; value?: string; onChange: (value?: string) => void; pattern: string;
+  options: readonly (string | { value: string; label: string })[];
 }) {
   const { t } = useAppTranslation();
   const id = useId();
   return <label><span>{t(label)}</span><input list={id} pattern={pattern} placeholder={t('Default')} value={value ?? ''}
     onChange={event => onChange(event.currentTarget.value || undefined)} />
-    <datalist id={id}>{options.map(option => <option key={option} value={option} />)}</datalist>
+    <datalist id={id}>{options.map(option => typeof option === 'string' ? <option key={option} value={option} />
+      : <option key={option.value} value={option.value} label={option.label} />)}</datalist>
   </label>;
 }
 
-export function VideoSettingsDialog({ model, initial, attachments, onSave, onClose }: {
-  model?: CatalogModel; initial: VideoPreferences; attachments: VideoAttachment[];
-  onSave: (value: VideoPreferences, attachments: VideoAttachment[]) => void; onClose: () => void;
+export function VideoSettingsDialog({ model, initial, frameFiles, onSave, onClose }: {
+  model?: CatalogModel; initial: VideoPreferences; frameFiles: VideoFrameFiles;
+  onSave: (value: VideoPreferences, frames: VideoFrameFiles) => void; onClose: () => void;
 }) {
   const { t } = useAppTranslation();
   const id = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => { if (dialog.current && !dialog.current.open) dialog.current.showModal(); }, []);
   const [value, setValue] = useState(initial);
-  const [inputs, setInputs] = useState(attachments);
+  const [frames, setFrames] = useState(frameFiles);
   const [selectedTab, setTab] = useState('general');
   const provider = model?.provider;
   const ProviderForm = provider && providerForms.get(provider);
@@ -55,16 +57,16 @@ export function VideoSettingsDialog({ model, initial, attachments, onSave, onClo
     setValue(current => ({ ...current, [key]: option }));
   }
   return <dialog ref={dialog} className="chat-settings chat-tools-dialog image-settings-dialog" aria-labelledby={`${id}-title`} onClose={onClose}>
-    <form onSubmit={event => { event.preventDefault(); onSave(value, inputs); dialog.current?.close(); }}>
+    <form onSubmit={event => { event.preventDefault(); onSave(value, frames); dialog.current?.close(); }}>
       <header className="chat-settings-header">
-        <h2 id={`${id}-title`}>{t('Video settings')}</h2>
+        <h2 id={`${id}-title`}>{t('Settings')}</h2>
         <Button type="button" className="chat-close" variant="subtle" aria-label={t('Close')} onClick={() => dialog.current?.close()}><ChatIcon name="close" /></Button>
       </header>
       <DialogTabs id={id} label={t('Video settings sections')} tabs={[
         ['general', t('General')], ...(provider && providerTab ? [[providerTab, providerName(provider)] as const] : []),
       ]} value={tab} onChange={setTab} />
       <div id={`${id}-general-panel`} role="tabpanel" aria-labelledby={`${id}-general-tab`} hidden={tab !== 'general'} onInvalid={() => setTab('general')}>
-        <section className="chat-tool-card"><h3>{t('Video format')}</h3>
+        <section className="chat-tool-card"><h3>{t('Format')}</h3>
           <div className="image-settings-fields">
             <FormatField label="Resolution" value={value.resolution} pattern={videoResolutionPattern} options={videoResolutions}
               onChange={resolution => setOption('resolution', resolution)} />
@@ -77,7 +79,6 @@ export function VideoSettingsDialog({ model, initial, attachments, onSave, onClo
             <NumberField label="Number of videos" value={value.n} onChange={n => setOption('n', n)} min={1} max={maxVideoCount} placeholder="1" />
             <NumberField label="Max videos per request" value={value.maxVideosPerCall} onChange={cap => setOption('maxVideosPerCall', cap)} min={1} max={maxVideoCount} />
           </div>
-          <p className="video-settings-hint">{t('Set a per-request limit to split the total into separate video jobs.')}</p>
         </section>
         <section className="chat-tool-card"><h3>{t('Video properties')}</h3>
           <div className="image-settings-fields">
@@ -89,21 +90,10 @@ export function VideoSettingsDialog({ model, initial, attachments, onSave, onClo
               <option value="">{t('Default')}</option><option value="true">{t('On')}</option><option value="false">{t('Off')}</option>
             </select></label>
           </div>
-          <p className="video-settings-hint">{t('Supported settings and media depend on the selected model.')}</p>
-        </section>
-        <section className="chat-tool-card"><h3>{t('Video inputs')}</h3>
-          {!inputs.length ? <p className="video-settings-hint">{t('Use the plus menu below the prompt to add media or links.')}</p> : <div className="image-settings-fields">
-            {inputs.map(attachment => <label key={attachment.id}><span className="video-input-name" title={attachment.name}>{attachment.name}</span>
-              <select aria-label={t('Use {{name}} as', { name: attachment.name })} value={attachment.role ?? 'reference'}
-                onChange={event => {
-                  const role = event.currentTarget.value as VideoAttachmentRole;
-                  setInputs(current => setVideoAttachmentRole(current, attachment.id, role));
-                }}>
-                {Object.entries(videoAttachmentRoleLabels).map(([role, label]) => <option key={role} value={role}
-                  disabled={role !== 'reference' && !canUseAsVideoImage(attachment)}>{t(label)}</option>)}
-              </select>
-            </label>)}
-          </div>}
+          <div className="image-settings-fields">
+            <ImageFileField label={t('First frame')} value={frames.first_frame} onChange={file => setFrames(current => ({ ...current, first_frame: file }))} />
+            <ImageFileField label={t('Last frame')} value={frames.last_frame} onChange={file => setFrames(current => ({ ...current, last_frame: file }))} />
+          </div>
         </section>
       </div>
       {model && provider && providerTab && ProviderForm && <div id={`${id}-${providerTab}-panel`} role="tabpanel"
@@ -113,7 +103,7 @@ export function VideoSettingsDialog({ model, initial, attachments, onSave, onClo
         }))} />
       </div>}
       <footer className="chat-tool-footer">
-        <Button type="button" variant="subtle" onClick={() => { setValue(defaultVideoPreferences); setTab('general'); }}>{t('Restore defaults')}</Button>
+        <Button type="button" variant="subtle" onClick={() => { setValue(defaultVideoPreferences); setFrames({}); setTab('general'); }}>{t('Restore defaults')}</Button>
         <Button type="button" variant="subtle" onClick={() => dialog.current?.close()}>{t('Cancel')}</Button>
         <Button type="submit" variant="primary" aria-label={t('Save video settings')}>{t('Save')}</Button>
       </footer>

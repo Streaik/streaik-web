@@ -4,5 +4,3 @@
 .video-tile-prompt { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 .video-preview { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: contain; overflow: hidden; border-radius: var(--radius); }
 video.video-preview { background: #000; }
-.video-settings-hint { margin: 0; color: var(--muted); font-size: .875rem; }
-.video-input-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

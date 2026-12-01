@@ -21,8 +21,8 @@ import { useFileLibrary } from './FileLibraryProvider';
 import { FilePicker } from './FilePicker';
 import { isRemoteFile } from './fileLibrary';
 import type { PickedFile } from './fileLibrary';
-import { isVideoInputMedia, videoAttachmentAccept, videoAttachmentRoleLabels } from './videoDraft';
-import type { VideoAttachment, VideoDraft } from './videoDraft';
+import { isVideoInputMedia, videoAttachmentAccept } from './videoDraft';
+import type { VideoDraft } from './videoDraft';
 
 export function AttachmentChip({ name, url, note, icon, children }: { name: string; url?: URL; note?: string; icon?: Parameters<typeof ChatIcon>[0]['name']; children?: ReactNode }) {
   return <Tooltip content={url?.href ?? name} visualOnly><span className="chat-attachment">
@@ -81,7 +81,7 @@ export function ChatComposer(props: ComposerProps) {
   if (mcp && resources.length !== mcpResources.length) setMcpResources(resources);
   if (!mcp && mcpPicker) setMcpPicker(undefined);
   const draft = visual?.draft.prompt ?? speech?.text ?? localDraft;
-  const attachments: VideoAttachment[] = visual?.draft.attachments ?? localAttachments;
+  const attachments = visual?.draft.attachments ?? localAttachments;
   const fileCount = attachments.length + resources.length;
   const voiceAction = voice && (!voice.emptyOnly || voice.phase || (!draft.trim() && !fileCount && !busy));
   const capture = !!voice?.emptyOnly && !!voice.phase;
@@ -225,8 +225,7 @@ export function ChatComposer(props: ComposerProps) {
       {fileCount > 0 && <ul className="chat-attachments" aria-label={t('Attachments')}>
         {attachments.map(item => <li key={item.id}>
           <AttachmentChip name={item.name} url={'url' in item ? httpLink(item.url) : undefined}
-            note={video && item.role && item.role !== 'reference' ? t(videoAttachmentRoleLabels[item.role])
-              : 'file' in item && convert ? t(isTextAttachment(item.mediaType) ? 'As text' : 'Original file') : undefined}>
+            note={'file' in item && convert ? t(isTextAttachment(item.mediaType) ? 'As text' : 'Original file') : undefined}>
             <Button type="button" variant="subtle" aria-label={t('Remove {{name}}', { name: item.name })} disabled={preparing || !!visual && busy}
               onClick={() => { setAttachments(attachments.filter(other => other.id !== item.id)); setNotice(''); }}><ChatIcon name="close" /></Button>
           </AttachmentChip>

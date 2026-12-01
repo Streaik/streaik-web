@@ -4,6 +4,7 @@ import { useEffect, useId, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { assignedAgent } from './agentCatalog';
 import { useAgents } from './AgentsProvider';
+import { attachmentByteLimit } from './chatAttachments';
 import { ChatComposer } from './ChatComposer';
 import type { ComposerDictation } from './composerDictation';
 import { useAppTranslation } from './i18n';
@@ -12,7 +13,8 @@ import { defaultAgentModelIds, resolveModelSelection } from './modelSelection';
 import { linkedModelMissing, linkedPromptModelIssue, unavailableLinkedModel, useLaunchPrompt, useLaunchSelection } from './useModelLaunch';
 import type { ModelLaunch } from './useModelLaunch';
 import type { useVideoJobs } from './useVideoJobs';
-import type { VideoDraft } from './videoDraft';
+import { videoMediaBytes } from './videoDraft';
+import type { VideoDraft, VideoFrameFiles } from './videoDraft';
 import type { FinishedVideoJob, PendingVideoJob } from './videoLibrary';
 import { readVideoPreferences, videoOptionsForModel, writeVideoPreferences } from './videoPreferences';
 import { VideoSettingsDialog } from './VideoSettingsDialog';
@@ -87,26 +89,29 @@ export default function VideosView({ gateway, scope, library, toolbar, menuConta
   const agent = assignedAgent(useAgents(), 'video');
   const heading = useId();
   const [draft, setDraft] = useState<VideoDraft>({ prompt: '', attachments: [] });
+  const [frames, setFrames] = useState<VideoFrameFiles>({});
   const [settings, setSettings] = useState(() => readVideoPreferences(scope));
   const [showSettings, setShowSettings] = useState(false);
   const [selectedIds, setSelectedIds] = useLaunchSelection(launch);
   const models = catalog?.filter(({ type }) => type === 'video') ?? [];
   const { selected } = resolveModelSelection(models, selectedIds, false, defaultAgentModelIds(agent));
   const model = selected[0];
-  const canSend = ready && !status && !!model && !library.loading;
+  const mediaTooLarge = videoMediaBytes(draft.attachments, frames) > attachmentByteLimit;
+  const canSend = ready && !status && !!model && !library.loading && !mediaTooLarge;
 
   async function generate(value = draft.prompt) {
     const text = value.trim();
     if (!canSend || !text || !model) return;
     const { attachments } = draft;
     const request = { ...videoOptionsForModel(model.provider, settings), model: model.id, prompt: text };
-    if (await library.start(request, attachments, settings.maxVideosPerCall)) {
+    if (await library.start(request, attachments, frames, settings.maxVideosPerCall)) {
       setDraft(current => current.prompt.trim() === text && current.attachments === attachments ? { prompt: '', attachments: [] } : current);
+      setFrames(current => current === frames ? {} : current);
     }
   }
 
-  const launchBlocked = linkedPromptModelIssue(launch, selected) || (draft.attachments.length > 0
-    ? 'The linked prompt was not run automatically because the video draft has attachments.' : undefined);
+  const launchBlocked = linkedPromptModelIssue(launch, selected) || (draft.attachments.length > 0 || frames.first_frame || frames.last_frame
+    ? 'The linked prompt was not run automatically because the video draft has media inputs.' : undefined);
   const launchNotice = useLaunchPrompt(launch, ready && !status && !!catalog && !library.loading && !library.busy && !showSettings,
     text => { keepPrompt(text); void generate(text); }, launchBlocked, keepPrompt);
   const modelNotice = launchNotice || (linkedModelMissing(launch, models) ? unavailableLinkedModel : '');
@@ -122,6 +127,7 @@ export default function VideosView({ gateway, scope, library, toolbar, menuConta
       {status && <p className="chat-attachment-notice" role="status">{status}</p>}
       {!status && modelNotice && <p className="chat-attachment-notice" role="status">{t(modelNotice)}</p>}
       {!status && !models.length && <p className="chat-attachment-notice" role="status">{t('No video models are available.')}</p>}
+      {mediaTooLarge && <p className="chat-attachment-notice" role="alert">{t('Add up to 10 MB of files per message.')}</p>}
       {library.startError && <p className="chat-attachment-notice" role="alert">{t(library.startError)}{library.partialStart && <>
         {' '}{t('Started {{started}} of {{total}} video jobs. Sending again starts the full batch.', library.partialStart)}
       </>}</p>}
@@ -142,8 +148,8 @@ export default function VideosView({ gateway, scope, library, toolbar, menuConta
         </ul>}
       </section>
     </div>
-    {showSettings && <VideoSettingsDialog model={model} initial={settings} attachments={draft.attachments}
-      onSave={(next, attachments) => { setSettings(next); writeVideoPreferences(scope, next); setDraft(current => ({ ...current, attachments })); }}
+    {showSettings && <VideoSettingsDialog model={model} initial={settings} frameFiles={frames}
+      onSave={(next, frames) => { setSettings(next); writeVideoPreferences(scope, next); setFrames(frames); }}
       onClose={() => setShowSettings(false)} />}
   </main>;
 }

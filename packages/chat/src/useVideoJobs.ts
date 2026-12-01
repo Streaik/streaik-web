@@ -1,8 +1,9 @@
 import { GatewayError } from '@streaik/gateway';
 import type { Gateway, VideoRequest } from '@streaik/gateway';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { DraftAttachment } from './chatAttachments';
 import { videoMedia } from './videoDraft';
-import type { VideoAttachment } from './videoDraft';
+import type { VideoFrameFiles } from './videoDraft';
 import { listVideoJobs, saveVideoJob } from './videoLibrary';
 import type { FinishedVideoJob, VideoJob } from './videoLibrary';
 import { videoBatchSizes } from './videoPreferences';
@@ -35,7 +36,7 @@ export function useVideoJobs(gateway: Gateway, scope: string | undefined, open: 
 
   useEffect(() => () => { submitting.current?.abort(); }, []);
 
-  async function start(request: VideoRequest, attachments: readonly VideoAttachment[], cap?: number) {
+  async function start(request: VideoRequest, attachments: readonly DraftAttachment[], frames: VideoFrameFiles, cap?: number) {
     if (submitting.current || loading) return false;
     const controller = new AbortController();
     submitting.current = controller;
@@ -45,7 +46,7 @@ export function useVideoJobs(gateway: Gateway, scope: string | undefined, open: 
     const batches = videoBatchSizes(request.n, cap);
     let started = 0;
     try {
-      const media = await videoMedia(attachments, controller.signal);
+      const media = await videoMedia(attachments, frames, controller.signal);
       for (const n of batches) {
         controller.signal.throwIfAborted();
         const operation = await gateway.startVideo({ ...request, ...media, n }, controller.signal);
