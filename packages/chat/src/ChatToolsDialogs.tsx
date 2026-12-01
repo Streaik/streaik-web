@@ -1,5 +1,5 @@
 import { Button, Select, Switch } from '@streaik/themes';
-import type { ChatModel } from '@streaik/gateway';
+import type { ChatModel, RemoteSkill } from '@streaik/gateway';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 import { ChatIcon } from './ChatIcon';
@@ -18,6 +18,9 @@ import { localPlugins, localToolSearchPluginId } from './localPlugins';
 import type { ChatTool } from './localPlugins';
 import { useAppTranslation } from './i18n';
 import { defaultSkillVersion } from './skillBundles';
+import type { LocalSkill } from './skillBundles';
+import { localSkillSearchDocument, remoteSkillSearchDocument } from './skillSearch';
+import { useCatalogSearch } from './useCatalogSearch';
 import type { LocalSkills } from './useLocalSkills';
 import type { RemoteSkills } from './useRemoteSkills';
 import { activeChatProviders, chatProviders, normalizeProviderChatSettings } from './providerChat/settings';
@@ -34,6 +37,9 @@ import type { RealtimeSettings } from './realtimeSettings';
 
 type DialogRef = RefObject<HTMLDialogElement | null>;
 type ChatSettingsTab = 'general' | 'model-context' | 'tools' | 'tool-configuration' | 'skills' | 'realtime' | ChatProviderId;
+type SkillRow = { source: 'local'; skill: LocalSkill } | { source: 'remote'; skill: RemoteSkill };
+const skillSearchDocument = (row: SkillRow) => row.source === 'local'
+  ? localSkillSearchDocument(row.skill) : remoteSkillSearchDocument(row.skill);
 
 function ToolPolicyFields({ value, onChange, rows, disabled }: {
   value: ChatToolPolicy; onChange: (policy: ChatToolPolicy) => void; rows: readonly ToolConfigurationRow[]; disabled: boolean;
@@ -86,6 +92,7 @@ export function ChatSettingsDialog({ dialog, value, onChange, gateway, hostedSki
   const { t } = useAppTranslation();
   const id = useId();
   const [requestedTab, setTab] = useState<ChatSettingsTab>('general');
+  const [skillQuery, setSkillQuery] = useState('');
   const [draft, setDraft] = useState<ProviderChatSettings>();
   const [voiceDraft, setVoiceDraft] = useState<RealtimeSettings>();
   const [resetKey, setResetKey] = useState(0);
@@ -104,11 +111,18 @@ export function ChatSettingsDialog({ dialog, value, onChange, gateway, hostedSki
   const providerTab = [...providers.keys()].find(provider => provider === tab);
   const providerSettings = draft ?? value.providerSettings;
   const { online, needsLoad, load, cursor, busy, error, skills } = remoteSkills;
+  const canBrowseRemote = gateway && online;
+  const skillRows = useMemo<SkillRow[]>(() => [
+    ...(localSkills.ready ? localSkills.skills.map(skill => ({ source: 'local' as const, skill })) : []),
+    ...(canBrowseRemote ? skills.map(skill => ({ source: 'remote' as const, skill })) : []),
+  ], [localSkills.ready, localSkills.skills, canBrowseRemote, skills]);
+  const skillSearch = useCatalogSearch(skillRows, tab === 'skills' ? skillQuery : '', skillSearchDocument);
+  const remoteLoading = canBrowseRemote && error === undefined && (busy || needsLoad || !!cursor);
   useEffect(() => {
-    if (tab === 'skills' && dialog.current?.open && gateway && online && !busy && error === undefined && (needsLoad || cursor)) load(cursor);
-  }, [tab, dialog, gateway, online, busy, error, needsLoad, cursor, load]);
+    if (tab === 'skills' && dialog.current?.open && remoteLoading && !busy) load(cursor);
+  }, [tab, dialog, remoteLoading, busy, cursor, load]);
   return <dialog ref={dialog} className="chat-settings chat-tools-dialog" aria-labelledby={`${id}-title`} onClose={() => {
-    setTab('general'); setDraft(undefined); setVoiceDraft(undefined);
+    setTab('general'); setSkillQuery(''); setDraft(undefined); setVoiceDraft(undefined);
   }}>
     <header className="chat-settings-header">
       <h2 id={`${id}-title`}>{t('Settings')}</h2>
@@ -157,37 +171,35 @@ export function ChatSettingsDialog({ dialog, value, onChange, gateway, hostedSki
       </>}
     </div>
     <div id={`${id}-skills-panel`} className="chat-skill-cards" role="tabpanel" aria-labelledby={`${id}-skills-tab`} hidden={tab !== 'skills'}>
-      {hostedSkillsSupported && <section className="chat-tool-card">
-        <ChatExecutionField value={value.skillExecution} disabled={locked}
-          onChange={skillExecution => onChange({ ...value, skillExecution })} />
-      </section>}
-      <section className="chat-tool-card" aria-labelledby={`${id}-local-skills`}>
-        <h3 id={`${id}-local-skills`}>{t('Local')}</h3>
+      <div className="chat-tool-card chat-skills-toolbar">
+        {hostedSkillsSupported && <ChatExecutionField value={value.skillExecution} disabled={locked}
+          onChange={skillExecution => onChange({ ...value, skillExecution })} />}
+        <input type="search" className="ui-input agent-input" aria-label={t('Search skills')} placeholder={t('Search skills…')}
+          value={skillQuery} onChange={event => setSkillQuery(event.currentTarget.value)} />
+      </div>
+      <section className="chat-tool-card" aria-labelledby={`${id}-skill-list`}>
+        <h3 id={`${id}-skill-list`}>{t('Skills')}</h3>
         {!gateway && <p>{t('Skills are available only on Gateway routes.')}</p>}
-        {!localSkills.ready ? <p role="status">{t('Loading local skills…')}</p> : !localSkills.skills.length
-          ? <p>{t('No local skills yet.')}</p> : <div className="chat-tool-switches">
-            {localSkills.skills.map(skill => <Switch key={skill.id} label={defaultSkillVersion(skill).metadata.name}
-              checked={skill.enabled} disabled={locked || !gateway}
-              onCheckedChange={enabled => localSkills.update(items => items.map(item => item.id === skill.id ? { ...item, enabled } : item))} />)}
-          </div>}
-        {localSkills.notice && <p role="status">{t(localSkills.notice)}</p>}
-      </section>
-      <section className="chat-tool-card" aria-labelledby={`${id}-remote-skills`}>
-        <h3 id={`${id}-remote-skills`}>{t('Central')}</h3>
         {gateway && !online && <p>{t('Connect to a gateway to browse provider skills.')}</p>}
-        {gateway && online && <>
-          {skills.length > 0 && <div className="chat-tool-switches">
-            {skills.map(skill => <Switch key={skill.id} title={skill.id} label={skill.name} checked={value.remoteSkillIds.includes(skill.id)}
-              disabled={locked} onCheckedChange={checked => onChange({ ...value, remoteSkillIds: checked ? [...value.remoteSkillIds, skill.id]
-                : value.remoteSkillIds.filter(id => id !== skill.id) })} />)}
-          </div>}
-          {error !== undefined ? <>
-            <p role="alert">{t(error || 'Could not load provider skills.')}</p>
-            <div><Button onClick={() => load(cursor)}>{t('Retry')}</Button></div>
-          </> : (busy || needsLoad || cursor) ? <p role="status">{t('Loading provider skills…')}</p>
-            : !skills.length && <p role="status">{t('No provider skills found.')}</p>}
+        {skillSearch.results.length > 0 && <div className="chat-tool-switches">
+          {skillSearch.results.map(row => row.source === 'local'
+            ? <Switch key={`local:${row.skill.id}`} label={defaultSkillVersion(row.skill).metadata.name}
+              checked={row.skill.enabled} disabled={locked || !gateway}
+              onCheckedChange={enabled => localSkills.update(items => items.map(item => item.id === row.skill.id ? { ...item, enabled } : item))} />
+            : <Switch key={`remote:${row.skill.id}`} title={row.skill.id} label={row.skill.name} checked={value.remoteSkillIds.includes(row.skill.id)}
+              disabled={locked} onCheckedChange={checked => onChange({ ...value, remoteSkillIds: checked ? [...value.remoteSkillIds, row.skill.id]
+                : value.remoteSkillIds.filter(id => id !== row.skill.id) })} />)}
+        </div>}
+        {!localSkills.ready && <p role="status">{t('Loading local skills…')}</p>}
+        {localSkills.notice && <p role="status">{t(localSkills.notice)}</p>}
+        {remoteLoading && <p role="status">{t('Loading provider skills…')}</p>}
+        {canBrowseRemote && error !== undefined && <>
+          <p role="alert">{t(error || 'Could not load provider skills.')}</p>
+          <div><Button onClick={() => load(cursor)}>{t('Retry')}</Button></div>
         </>}
-        {!gateway && <p>{t('Skills are available only on Gateway routes.')}</p>}
+        {skillSearch.message ? <p role="status">{t(skillSearch.message)}</p>
+          : !skillSearch.results.length && localSkills.ready && !remoteLoading && !(canBrowseRemote && error !== undefined) &&
+            (skillQuery.trim() || canBrowseRemote) && <p role="status">{t(skillQuery.trim() ? 'No matching skills.' : 'No skills found.')}</p>}
       </section>
     </div>
     {voice && <div id={`${id}-realtime-panel`} role="tabpanel" aria-labelledby={`${id}-realtime-tab`} hidden={tab !== 'realtime'}>
@@ -237,27 +249,31 @@ export function ViewContextDialog({ context, tools, onClose }: { context?: Reque
   const { t } = useAppTranslation();
   const id = useId();
   const dialog = useRef<HTMLDialogElement>(null);
-  const [tab, setTab] = useState<'system' | 'user' | 'tools' | 'skills'>('system');
+  const [tab, setTab] = useState<'system' | 'instructions' | 'user' | 'tools' | 'skills'>('system');
+  const instructions = context?.chatInstructions;
   const skills = context?.skills?.skills ?? [];
-  if (tab === 'skills' && !skills.length) setTab('system');
+  if ((tab === 'skills' && !skills.length) || (tab === 'instructions' && !instructions)) setTab('system');
   useLayoutEffect(() => { dialog.current?.showModal(); }, []);
   return <dialog ref={dialog} className="chat-settings chat-tools-dialog" aria-labelledby={`${id}-title`} onClose={onClose}>
     <header className="chat-settings-header">
       <h2 id={`${id}-title`}>{t('Context')}</h2>
       <Button className="chat-close" variant="subtle" aria-label={t('Close')} onClick={() => dialog.current?.close()}><ChatIcon name="close" /></Button>
     </header>
-    <DialogTabs id={id} label={t('Context sections')} tabs={[[ 'system', t('System') ], [ 'user', t('User') ],
+    <DialogTabs id={id} label={t('Context sections')} tabs={[[ 'system', t('System') ],
+      ...(instructions ? [[ 'instructions', t('Instructions') ] as const] : []), [ 'user', t('User') ],
       [ 'tools', t('Tools ({{count, number}})', { count: tools.length }) ], ...(skills.length ? [[ 'skills', t('Skills') ] as const] : [])]}
       value={tab} onChange={setTab} />
     {(['system', 'user'] as const).map(key => <div key={key} id={`${id}-${key}-panel`} role="tabpanel" tabIndex={0}
       aria-labelledby={`${id}-${key}-tab`} hidden={tab !== key}>
       {tab === key && context?.[key] && <section className="chat-tool-card"><h3>{t(key === 'system' ? 'System context' : 'User context')}</h3>
         <ToolValue value={context[key]} /></section>}
-      {key === 'system' && tab === key && context?.chatInstructions && <section className="chat-tool-card">
-        <h3>{t('Instructions')}</h3><ToolValue value={context.chatInstructions} /></section>}
       {key === 'system' && tab === key && context?.mcp && <section className="chat-tool-card"><h3>{t('MCP resource catalog')}</h3><ToolValue value={context.mcp} /></section>}
-      {!context?.[key] && !(key === 'system' && (context?.mcp || context?.chatInstructions)) && <p>{t(context ? 'No additional context.' : 'No extra context is sent on Direct routes.')}</p>}
+      {!context?.[key] && !(key === 'system' && context?.mcp) && <p>{t(context ? 'No additional context.' : 'No extra context is sent on Direct routes.')}</p>}
     </div>)}
+    {instructions && <div id={`${id}-instructions-panel`} role="tabpanel" tabIndex={0}
+      aria-labelledby={`${id}-instructions-tab`} hidden={tab !== 'instructions'}>
+      {tab === 'instructions' && <section className="chat-tool-card"><h3>{t('Instructions')}</h3><ToolValue value={instructions} /></section>}
+    </div>}
     <div id={`${id}-tools-panel`} role="tabpanel" tabIndex={0} aria-labelledby={`${id}-tools-tab`} hidden={tab !== 'tools'}>
       {tab === 'tools' && (tools.length ? <div className="chat-tool-list">{tools.map(item => {
         const remote = item.source === 'mcp' ? item.tool : undefined;

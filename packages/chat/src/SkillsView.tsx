@@ -8,8 +8,9 @@ import { ChatIcon } from './ChatIcon';
 import { useAppTranslation } from './i18n';
 import { ProtocolLinks } from './ProtocolLinks';
 import { defaultSkillVersion, importSkillZip, saveSkillVersion } from './skillBundles';
-import type { LocalSkill, SkillBundle, SkillVersion } from './skillBundles';
+import type { SkillBundle, SkillVersion } from './skillBundles';
 import { LocalSkillDetails, RemoteSkillDetails, SkillDialog, SkillEditor, SkillTabs, SkillUploadDialog, skillError } from './SkillDialogs';
+import { localSkillSearchDocument, remoteSkillSearchDocument } from './skillSearch';
 import { useCatalogSearch } from './useCatalogSearch';
 import type { LocalSkills } from './useLocalSkills';
 import type { RemoteSkills } from './useRemoteSkills';
@@ -19,15 +20,6 @@ import './skills.css';
 type Action = { kind: 'create' } | { kind: 'edit' | 'details' | 'delete'; id: string }
   | { kind: 'remote-details'; skill: RemoteSkill }
   | { kind: 'upload'; source: { local: SkillVersion } | { remote: RemoteSkill; version?: string } };
-
-function localSkillSearchDocument(skill: LocalSkill) {
-  const { name, description } = defaultSkillVersion(skill).metadata;
-  return { title: name, text: description };
-}
-
-function remoteSkillSearchDocument({ name, description, id }: RemoteSkill) {
-  return { title: name, text: `${description}\n${id}` };
-}
 
 function SkillCardMenu({ name, container, actions, onAction }: {
   name: string; container: HTMLDivElement | null; actions: { label: string; action: Action; danger?: boolean }[];
