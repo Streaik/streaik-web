@@ -1,8 +1,34 @@
 import { GatewayError } from './index.ts';
 
-export type VideoRequest = { model: string; prompt: string };
+type VideoJsonValue = string | number | boolean | null | VideoJsonObject | readonly VideoJsonValue[];
+export type VideoJsonObject = { [key: string]: VideoJsonValue | undefined };
+export type VideoProviderOptions = Record<string, VideoJsonObject>;
+export type VideoFileInput = ({ type: 'file'; mediaType: string; data: string } | { type: 'url'; url: string }
+  | { type: 'file_id' | 'fileId'; data: string; mediaType?: string }) & { providerOptions?: VideoProviderOptions };
+export type VideoFrameType = 'first_frame' | 'last_frame';
+export type VideoOptions = { resolution?: string; aspectRatio?: string; seed?: number; duration?: number; fps?: number; n?: number; generateAudio?: boolean };
+export type VideoRequest = VideoOptions & { model: string; prompt: string; image?: VideoFileInput;
+  inputReferences?: readonly VideoFileInput[]; frameImages?: readonly { frameType: VideoFrameType; image: VideoFileInput }[];
+  providerOptions?: VideoProviderOptions };
 export type VideoAsset = { type: 'url'; url: string } | { type: 'file'; blob: Blob };
 export type VideoStatus = { status: 'pending' } | { status: 'completed'; videos: VideoAsset[] } | { status: 'error'; error: string };
+
+function videoInput(input: VideoFileInput): VideoFileInput {
+  if (input.type !== 'url') return input;
+  let url: URL | undefined;
+  try { if (/^https?:\/\//i.test(input.url.trim())) url = new URL(input.url.trim()); } catch { /* Report invalid links uniformly. */ }
+  if (!url || !['https:', 'http:'].includes(url.protocol) || url.username || url.password) {
+    throw new GatewayError('Enter an HTTP or HTTPS URL without credentials.');
+  }
+  return { type: 'url', url: url.href, providerOptions: input.providerOptions };
+}
+
+export function videoRequestBody({ model, prompt, resolution, aspectRatio, seed, duration, fps, n, generateAudio,
+  providerOptions, image, inputReferences, frameImages }: VideoRequest) {
+  return { model, prompt, resolution, aspectRatio, seed, duration, fps, n, generateAudio, providerOptions,
+    image: image && videoInput(image), inputReferences: inputReferences?.length ? inputReferences.map(videoInput) : undefined,
+    frameImages: frameImages?.length ? frameImages.map(({ frameType, image }) => ({ frameType, image: videoInput(image) })) : undefined };
+}
 
 export function videoOperationParts(value: unknown) {
   // The gateway returns a provider prefix and a Data Protection base64url token,

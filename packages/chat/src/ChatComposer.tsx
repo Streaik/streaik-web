@@ -21,6 +21,8 @@ import { useFileLibrary } from './FileLibraryProvider';
 import { FilePicker } from './FilePicker';
 import { isRemoteFile } from './fileLibrary';
 import type { PickedFile } from './fileLibrary';
+import { isVideoInputMedia, videoAttachmentAccept, videoAttachmentRoleLabels } from './videoDraft';
+import type { VideoAttachment, VideoDraft } from './videoDraft';
 
 export function AttachmentChip({ name, url, note, icon, children }: { name: string; url?: URL; note?: string; icon?: Parameters<typeof ChatIcon>[0]['name']; children?: ReactNode }) {
   return <Tooltip content={url?.href ?? name} visualOnly><span className="chat-attachment">
@@ -42,18 +44,19 @@ type ComposerProps = { busy: boolean; canSend: boolean; dictation?: ComposerDict
       emptyOnly?: boolean; preview?: string };
     reasoning?: { value: ReasoningLevel; onChange: (value: ReasoningLevel) => void } } |
   { image: { draft: ImageDraft; onChange: (value: ImageDraft) => void; onSend: () => void; onSettings: () => void }; video?: undefined; speech?: undefined; onStop: () => void; menuContainer: HTMLDivElement | null } |
-  { image?: undefined; video: { prompt: string; onChange: (prompt: string) => void; onSend: () => void }; speech?: undefined; onStop?: undefined } |
+  { image?: undefined; video: { draft: VideoDraft; onChange: (value: VideoDraft) => void; onSend: () => void; onSettings: () => void }; speech?: undefined; onStop?: undefined; menuContainer: HTMLDivElement | null } |
   { image?: undefined; video?: undefined; speech: { text: string; onChange: (text: string) => void; onSend: () => void; onSettings: () => void }; onStop: () => void; menuContainer: HTMLDivElement | null }
 );
 
 export function ChatComposer(props: ComposerProps) {
   const { busy, canSend, onStop, image, video, speech } = props;
-  const media = !!(image || video || speech);
+  const visual = image ?? video;
+  const media = !!(visual || speech);
   const convert = !image && !video && !speech && props.convert;
   const { t } = useAppTranslation();
   const reasoning = !image && !video && !speech ? props.reasoning : undefined;
   const library = useFileLibrary();
-  const active = media || props.active !== false;
+  const active = image || video || speech ? true : props.active !== false;
   const browseFiles = !!library?.scope && active;
   const [filePicker, setFilePicker] = useState(false);
   if (filePicker && !browseFiles) setFilePicker(false);
@@ -77,14 +80,14 @@ export function ChatComposer(props: ComposerProps) {
   const resources = mcpResources.filter(item => resourceAttached(item, mcp));
   if (mcp && resources.length !== mcpResources.length) setMcpResources(resources);
   if (!mcp && mcpPicker) setMcpPicker(undefined);
-  const draft = image?.draft.prompt ?? video?.prompt ?? speech?.text ?? localDraft;
-  const attachments = image?.draft.attachments ?? localAttachments;
+  const draft = visual?.draft.prompt ?? speech?.text ?? localDraft;
+  const attachments: VideoAttachment[] = visual?.draft.attachments ?? localAttachments;
   const fileCount = attachments.length + resources.length;
   const voiceAction = voice && (!voice.emptyOnly || voice.phase || (!draft.trim() && !fileCount && !busy));
   const capture = !!voice?.emptyOnly && !!voice.phase;
   const byteCount = attachments.reduce((sum, item) => sum + ('file' in item ? item.file.size : 0), 0) + resources.reduce((sum, item) => sum + item.size, 0);
-  const setDraft = (prompt: string) => image ? image.onChange({ prompt, attachments }) : video ? video.onChange(prompt) : speech ? speech.onChange(prompt) : setLocalDraft(prompt);
-  const setAttachments = (items: DraftAttachment[]) => image ? image.onChange({ prompt: draft, attachments: items }) : setLocalAttachments(items);
+  const setDraft = (prompt: string) => visual ? visual.onChange({ prompt, attachments }) : speech ? speech.onChange(prompt) : setLocalDraft(prompt);
+  const setAttachments = (items: DraftAttachment[]) => visual ? visual.onChange({ prompt: draft, attachments: items }) : setLocalAttachments(items);
   const [notice, setNotice] = useState('');
   const [preparing, setPreparing] = useState(false);
   const dictation = useComposerDictation(props.dictation, busy || preparing, text => setDraft(appendDictation(draft, text)));
@@ -123,6 +126,7 @@ export function ChatComposer(props: ComposerProps) {
     const added: DraftAttachment[] = [...files].map((file, index) => ({ id: nextId + index, ...(file instanceof File
       ? { name: file.name, file, mediaType: fileMediaType(file) } : file) }));
     if (image && added.some(item => !item.mediaType.startsWith('image/') || 'file' in item && !item.file.size)) { setNotice('Choose an image file.'); return; }
+    if (video && added.some(item => !isVideoInputMedia(item.mediaType) || 'file' in item && !item.file.size)) { setNotice('Choose a non-empty image, video, or audio file.'); return; }
     if (fileCount + added.length > attachmentCountLimit) { setNotice('Add up to 10 attachments per message.'); return; }
     if (byteCount + added.reduce((sum, item) => sum + ('file' in item ? item.file.size : 0), 0) > attachmentByteLimit) {
       setNotice('Add up to 10 MB of files per message.'); return;
@@ -133,7 +137,7 @@ export function ChatComposer(props: ComposerProps) {
 
   function addLink(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (capture || image && busy) return;
+    if (capture || visual && busy) return;
     if (!link) { setLinkError(true); return; }
     if (fileCount >= attachmentCountLimit) { setNotice('Add up to 10 attachments per message.'); dialog.current?.close(); return; }
     const item = { id: Math.max(0, ...attachments.map(item => item.id)) + 1, name: `${link.host}${link.pathname === '/' ? '' : link.pathname}`,
@@ -202,20 +206,18 @@ export function ChatComposer(props: ComposerProps) {
       onDragEnter={event => {
         if (!event.dataTransfer.types.includes('Files')) return;
         event.preventDefault();
-        if (video) return;
         dragDepth.current++;
-        if (!capture && !pending.current && !(speech && (busy || dictating))) setDragging(true);
+        if (!capture && !pending.current && !(media && busy) && !(speech && dictating)) setDragging(true);
       }} onDragOver={event => {
         if (!event.dataTransfer.types.includes('Files')) return;
         event.preventDefault();
-        event.dataTransfer.dropEffect = video || capture || pending.current || (speech && (busy || dictating)) ? 'none' : 'copy';
+        event.dataTransfer.dropEffect = capture || pending.current || media && busy || speech && dictating ? 'none' : 'copy';
       }} onDragLeave={() => {
         dragDepth.current = Math.max(0, dragDepth.current - 1);
         if (!dragDepth.current) setDragging(false);
       }} onDrop={event => {
         if (!event.dataTransfer.types.includes('Files')) return;
         event.preventDefault();
-        if (video) return;
         dragDepth.current = 0;
         setDragging(false);
         void addFiles(event.dataTransfer.files);
@@ -223,8 +225,9 @@ export function ChatComposer(props: ComposerProps) {
       {fileCount > 0 && <ul className="chat-attachments" aria-label={t('Attachments')}>
         {attachments.map(item => <li key={item.id}>
           <AttachmentChip name={item.name} url={'url' in item ? httpLink(item.url) : undefined}
-            note={'file' in item && convert ? t(isTextAttachment(item.mediaType) ? 'As text' : 'Original file') : undefined}>
-            <Button type="button" variant="subtle" aria-label={t('Remove {{name}}', { name: item.name })} disabled={preparing || !!image && busy}
+            note={video && item.role && item.role !== 'reference' ? t(videoAttachmentRoleLabels[item.role])
+              : 'file' in item && convert ? t(isTextAttachment(item.mediaType) ? 'As text' : 'Original file') : undefined}>
+            <Button type="button" variant="subtle" aria-label={t('Remove {{name}}', { name: item.name })} disabled={preparing || !!visual && busy}
               onClick={() => { setAttachments(attachments.filter(other => other.id !== item.id)); setNotice(''); }}><ChatIcon name="close" /></Button>
           </AttachmentChip>
         </li>)}
@@ -249,32 +252,30 @@ export function ChatComposer(props: ComposerProps) {
       {dictation.error && <p className="chat-attachment-notice" role="alert">{t(dictation.error)}</p>}
       {preparing && <p className="chat-attachment-notice" role="status">{t('Preparing attachments…')}</p>}
       <div className="chat-composer-actions">
-        {!video && <>
-          {active && <ComposerAttachmentMenu label={plusLabel} container={props.menuContainer} side={image ? 'bottom' : 'top'}
-            disabled={capture || preparing || media && busy || !!speech && dictating} icon={speech ? 'attachment' : 'add'} direct={!!speech && !browseFiles}
-            onSelectFile={() => picker.current?.click()} onSearchFiles={browseFiles ? () => setFilePicker(true) : undefined}>
-            {deferDialog => <>
-              {!speech && <Menu.Item className="chat-menu-item" aria-haspopup="dialog" onSelect={() => deferDialog(() => {
-                setLinkInput(''); setLinkType(''); setLinkError(false);
-                dialog.current?.showModal();
-              })}><ChatIcon name="link" />{t('Link')}</Menu.Item>}
-              {mcp?.servers.some(({ discovery }) => discovery.hasPrompts) && <Menu.Item className="chat-menu-item" aria-haspopup="dialog"
-                disabled={mcp.disabled || preparing || dictating} onSelect={() => deferDialog(() => setMcpPicker('prompts'))}><ChatIcon name="compose" />{t('Prompts')}</Menu.Item>}
-              {mcp && hasMcpPickerResources(mcp.servers) && <Menu.Item className="chat-menu-item" aria-haspopup="dialog"
-                disabled={mcp.disabled || preparing} onSelect={() => deferDialog(() => setMcpPicker('resources'))}><ChatIcon name="docs" />{t('Resources')}</Menu.Item>}
-              {mcp && <Menu.Item className="chat-menu-item" aria-haspopup="dialog" disabled={mcp.disabled || preparing}
-                onSelect={() => deferDialog(mcp.open)}><ChatIcon name="tool" />{t('Model Context')}
-                {mcp.count > 0 && <span className="mcp-selected-count" aria-hidden="true">{mcp.count}</span>}
-              </Menu.Item>}
-            </>}
-          </ComposerAttachmentMenu>}
-          <input ref={picker} type="file" multiple hidden accept={image ? 'image/*' : speech ? speechFileAccept : undefined} onChange={event => {
-            if (event.currentTarget.files) void addFiles(event.currentTarget.files);
-            event.currentTarget.value = '';
-          }} />
-        </>}
-        {image || speech ? <Button className="chat-composer-icon" type="button" variant="subtle" aria-label={t(image ? 'Image settings' : 'Speech settings')}
-          title={t(image ? 'Image settings' : 'Speech settings')} aria-haspopup="dialog" disabled={busy} onClick={(image ?? speech)?.onSettings}><ChatIcon name="settings" /></Button> : !video && <>
+        {active && <ComposerAttachmentMenu label={plusLabel} container={props.menuContainer} side={visual ? 'bottom' : 'top'}
+          disabled={capture || preparing || media && busy || !!speech && dictating} icon={speech ? 'attachment' : 'add'} direct={!!speech && !browseFiles}
+          onSelectFile={() => picker.current?.click()} onSearchFiles={browseFiles ? () => setFilePicker(true) : undefined}>
+          {deferDialog => <>
+            {!speech && <Menu.Item className="chat-menu-item" aria-haspopup="dialog" onSelect={() => deferDialog(() => {
+              setLinkInput(''); setLinkType(''); setLinkError(false);
+              dialog.current?.showModal();
+            })}><ChatIcon name="link" />{t('Link')}</Menu.Item>}
+            {mcp?.servers.some(({ discovery }) => discovery.hasPrompts) && <Menu.Item className="chat-menu-item" aria-haspopup="dialog"
+              disabled={mcp.disabled || preparing || dictating} onSelect={() => deferDialog(() => setMcpPicker('prompts'))}><ChatIcon name="compose" />{t('Prompts')}</Menu.Item>}
+            {mcp && hasMcpPickerResources(mcp.servers) && <Menu.Item className="chat-menu-item" aria-haspopup="dialog"
+              disabled={mcp.disabled || preparing} onSelect={() => deferDialog(() => setMcpPicker('resources'))}><ChatIcon name="docs" />{t('Resources')}</Menu.Item>}
+            {mcp && <Menu.Item className="chat-menu-item" aria-haspopup="dialog" disabled={mcp.disabled || preparing}
+              onSelect={() => deferDialog(mcp.open)}><ChatIcon name="tool" />{t('Model Context')}
+              {mcp.count > 0 && <span className="mcp-selected-count" aria-hidden="true">{mcp.count}</span>}
+            </Menu.Item>}
+          </>}
+        </ComposerAttachmentMenu>}
+        <input ref={picker} type="file" multiple hidden accept={image ? 'image/*' : video ? videoAttachmentAccept : speech ? speechFileAccept : undefined} onChange={event => {
+          if (event.currentTarget.files) void addFiles(event.currentTarget.files);
+          event.currentTarget.value = '';
+        }} />
+        {image || video || speech ? <Button className="chat-composer-icon" type="button" variant="subtle" aria-label={t(image ? 'Image settings' : video ? 'Video settings' : 'Speech settings')}
+          title={t(image ? 'Image settings' : video ? 'Video settings' : 'Speech settings')} aria-haspopup="dialog" disabled={busy} onClick={(visual ?? speech)?.onSettings}><ChatIcon name="settings" /></Button> : <>
           <span className="chat-composer-settings"><Button className="chat-composer-icon" type="button" variant="subtle" aria-label={t('Chat settings')}
             title={t('Chat settings')} aria-haspopup="dialog" onClick={props.onChatSettings}><ChatIcon name="settings" /></Button></span>
           {reasoning && <Tooltip content={t('Reasoning level')} visualOnly><span className="chat-composer-reasoning">
@@ -309,17 +310,17 @@ export function ChatComposer(props: ComposerProps) {
       </div>
     </form>
     {browseFiles && filePicker && <FilePicker accepts={file => image ? file.mediaType.startsWith('image/')
-      : !speech || !isRemoteFile(file) && isSpeechTextFile(file.name, file.mediaType)} onPick={files => { void addFiles(files); }} close={() => setFilePicker(false)} />}
+      : video ? isVideoInputMedia(file.mediaType) : !speech || !isRemoteFile(file) && isSpeechTextFile(file.name, file.mediaType)} onPick={files => { void addFiles(files); }} close={() => setFilePicker(false)} />}
     {mcp && mcpPicker && <McpComposerPicker mode={mcpPicker} servers={mcp.servers} canSend={canSend && !dictating} connect={mcp.connect}
       onPrompt={sendText} onResource={attachResource} close={() => setMcpPicker(undefined)} />}
-    {!video && !speech && <dialog ref={dialog} className="chat-settings chat-link-dialog" aria-labelledby={`${id}-link-title`}>
+    {!speech && <dialog ref={dialog} className="chat-settings chat-link-dialog" aria-labelledby={`${id}-link-title`}>
       <form onSubmit={addLink}>
         <header className="chat-settings-header"><h2 id={`${id}-link-title`}>{t('Link')}</h2></header>
         <div className="chat-link-fields">
           <label htmlFor={`${id}-url`}>{t('URL')}</label>
           <input id={`${id}-url`} type="url" autoFocus required maxLength={4096} placeholder="https://" value={linkInput}
             aria-invalid={linkError || undefined} onChange={event => { setLinkInput(event.currentTarget.value); setLinkError(false); }} />
-          {!image && <><label htmlFor={`${id}-type`}>{t('Link type')}</label>
+          {!visual && <><label htmlFor={`${id}-type`}>{t('Link type')}</label>
           <select id={`${id}-type`} value={linkType} onChange={event => setLinkType(event.currentTarget.value)}>
             <option value="">{t('Automatic')}</option>
             {['text/html', 'application/pdf', 'image/png', 'image/jpeg', 'image/webp', 'image/gif'].map(type => <option value={type} key={type}>{type}</option>)}

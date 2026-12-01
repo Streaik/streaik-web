@@ -16,7 +16,7 @@ import { decisionSearchBody, readDecisionSearch } from './decisionSearch.ts';
 import type { DecisionChoice, DecisionChoiceResult, GatewayDecisionEndpoint } from './decisionChoice.ts';
 import { imageRequestBody, isImageEndpoint, readImageResponse } from './images.ts';
 import type { GatewayImageEndpoint, ImageRequest, ImageResponse } from './images.ts';
-import { readVideoOperation, readVideoStatus, videoOperationParts } from './videos.ts';
+import { readVideoOperation, readVideoStatus, videoOperationParts, videoRequestBody } from './videos.ts';
 import type { VideoRequest, VideoStatus } from './videos.ts';
 import { isSpeechEndpoint, readSpeech, speechRequestBody } from './speech.ts';
 import type { GatewaySpeechEndpoint, SpeechChunk, SpeechRequest } from './speech.ts';
@@ -36,7 +36,7 @@ export { gatewayDecisionEndpoints } from './decisionChoice.ts';
 export type { DecisionChoice, DecisionChoiceResult, GatewayDecisionEndpoint } from './decisionChoice.ts';
 export { gatewayImageEndpoints, imageBatchSizes, imageSource, isImageEndpoint, maxImageCount, maxNativeImageCount } from './images.ts';
 export type { GatewayImageEndpoint, ImageFileInput, ImageInput, ImageJsonObject, ImageOptions, ImageProviderOptions, ImageRequest, ImageResponse } from './images.ts';
-export type { VideoAsset, VideoRequest, VideoStatus } from './videos.ts';
+export type { VideoAsset, VideoFileInput, VideoFrameType, VideoJsonObject, VideoOptions, VideoProviderOptions, VideoRequest, VideoStatus } from './videos.ts';
 export { gatewaySpeechEndpoints, isSpeechEndpoint, speechFormats } from './speech.ts';
 export type { GatewaySpeechEndpoint, SpeechChunk, SpeechOptions, SpeechProviderConfig, SpeechRequest, SpeechResponse } from './speech.ts';
 export { isRealtimeOnlySpeechModel, isSpeechCatalogModel, supportsRealtimeSpeech } from './realtimeSpeech.ts';
@@ -458,11 +458,11 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
         }
       }, signal, onPcm);
     },
-    async startVideo({ model, prompt }: VideoRequest, signal?: AbortSignal): Promise<string> {
-      const match = /^([a-z0-9-]+)\/(\S.*)$/.exec(model);
+    async startVideo(video: VideoRequest, signal?: AbortSignal): Promise<string> {
+      const match = /^([a-z0-9-]+)\/(\S.*)$/.exec(video.model);
       if (!match) throw new GatewayError('Choose a valid video model.');
       const payload = await videoRequest(videosUrl, match[1], {
-        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model, prompt }), signal,
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(videoRequestBody(video)), signal,
       });
       return readVideoOperation(payload, match[1]);
     },

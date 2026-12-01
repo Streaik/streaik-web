@@ -12,7 +12,10 @@ import { defaultAgentModelIds, resolveModelSelection } from './modelSelection';
 import { linkedModelMissing, linkedPromptModelIssue, unavailableLinkedModel, useLaunchPrompt, useLaunchSelection } from './useModelLaunch';
 import type { ModelLaunch } from './useModelLaunch';
 import type { useVideoJobs } from './useVideoJobs';
+import type { VideoDraft } from './videoDraft';
 import type { FinishedVideoJob, PendingVideoJob } from './videoLibrary';
+import { readVideoPreferences, videoOptionsForModel, writeVideoPreferences } from './videoPreferences';
+import { VideoSettingsDialog } from './VideoSettingsDialog';
 import './images.css';
 import './videos.css';
 
@@ -76,42 +79,52 @@ function VideoPlayer({ video }: { video: VideoAsset }) {
   </>;
 }
 
-export default function VideosView({ gateway, library, toolbar, catalog, loading: loadingModels, ready, status, dictation, launch }: {
-  gateway: Gateway; library: ReturnType<typeof useVideoJobs>; toolbar: HTMLDivElement | null;
+export default function VideosView({ gateway, scope, library, toolbar, menuContainer, catalog, loading: loadingModels, ready, status, dictation, launch }: {
+  gateway: Gateway; scope?: string; library: ReturnType<typeof useVideoJobs>; toolbar: HTMLDivElement | null; menuContainer: HTMLDivElement | null;
   catalog?: readonly CatalogModel[]; loading: boolean; ready: boolean; status?: string; dictation: ComposerDictation; launch?: ModelLaunch;
 }) {
   const { t } = useAppTranslation();
   const agent = assignedAgent(useAgents(), 'video');
   const heading = useId();
-  const [prompt, setPrompt] = useState('');
+  const [draft, setDraft] = useState<VideoDraft>({ prompt: '', attachments: [] });
+  const [settings, setSettings] = useState(() => readVideoPreferences(scope));
+  const [showSettings, setShowSettings] = useState(false);
   const [selectedIds, setSelectedIds] = useLaunchSelection(launch);
   const models = catalog?.filter(({ type }) => type === 'video') ?? [];
   const { selected } = resolveModelSelection(models, selectedIds, false, defaultAgentModelIds(agent));
   const model = selected[0];
   const canSend = ready && !status && !!model && !library.loading;
 
-  async function generate(value = prompt) {
+  async function generate(value = draft.prompt) {
     const text = value.trim();
     if (!canSend || !text || !model) return;
-    if (await library.start({ model: model.id, prompt: text })) setPrompt('');
+    const { attachments } = draft;
+    const request = { ...videoOptionsForModel(model.provider, settings), model: model.id, prompt: text };
+    if (await library.start(request, attachments, settings.maxVideosPerCall)) {
+      setDraft(current => current.prompt.trim() === text && current.attachments === attachments ? { prompt: '', attachments: [] } : current);
+    }
   }
 
-  const launchNotice = useLaunchPrompt(launch, ready && !status && !!catalog && !library.loading && !library.busy,
-    text => { keepPrompt(text); void generate(text); }, linkedPromptModelIssue(launch, selected), keepPrompt);
+  const launchBlocked = linkedPromptModelIssue(launch, selected) || (draft.attachments.length > 0
+    ? 'The linked prompt was not run automatically because the video draft has attachments.' : undefined);
+  const launchNotice = useLaunchPrompt(launch, ready && !status && !!catalog && !library.loading && !library.busy && !showSettings,
+    text => { keepPrompt(text); void generate(text); }, launchBlocked, keepPrompt);
   const modelNotice = launchNotice || (linkedModelMissing(launch, models) ? unavailableLinkedModel : '');
-  function keepPrompt(text: string) { setPrompt(current => current.trim() ? current : text); }
+  function keepPrompt(text: string) { setDraft(current => current.prompt.trim() ? current : { ...current, prompt: text }); }
 
   return <main className="catalog-main videos-main" aria-labelledby={heading}>
     {toolbar && createPortal(<ModelPicker models={models} selected={selected} multiple={false} loading={loadingModels}
       disabled={library.busy} onChange={setSelectedIds} />, toolbar)}
     <div className="images-content">
       <h1 id={heading}>{t('Videos')}</h1>
-      <ChatComposer busy={library.busy} canSend={canSend} dictation={dictation}
-        video={{ prompt, onChange: setPrompt, onSend: () => { void generate(); } }} />
+      <ChatComposer busy={library.busy} canSend={canSend} dictation={dictation} menuContainer={menuContainer}
+        video={{ draft, onChange: setDraft, onSettings: () => setShowSettings(true), onSend: () => { void generate(); } }} />
       {status && <p className="chat-attachment-notice" role="status">{status}</p>}
       {!status && modelNotice && <p className="chat-attachment-notice" role="status">{t(modelNotice)}</p>}
       {!status && !models.length && <p className="chat-attachment-notice" role="status">{t('No video models are available.')}</p>}
-      {library.startError && <p className="chat-attachment-notice" role="alert">{t(library.startError)}</p>}
+      {library.startError && <p className="chat-attachment-notice" role="alert">{t(library.startError)}{library.partialStart && <>
+        {' '}{t('Started {{started}} of {{total}} video jobs. Sending again starts the full batch.', library.partialStart)}
+      </>}</p>}
       <section className="images-library" aria-labelledby={`${heading}-library`}>
         <h2 id={`${heading}-library`}>{t('My videos')}</h2>
         {library.loading && <p role="status">{t('Loading videos…')}</p>}
@@ -129,5 +142,8 @@ export default function VideosView({ gateway, library, toolbar, catalog, loading
         </ul>}
       </section>
     </div>
+    {showSettings && <VideoSettingsDialog model={model} initial={settings} attachments={draft.attachments}
+      onSave={(next, attachments) => { setSettings(next); writeVideoPreferences(scope, next); setDraft(current => ({ ...current, attachments })); }}
+      onClose={() => setShowSettings(false)} />}
   </main>;
 }
