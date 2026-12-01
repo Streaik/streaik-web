@@ -99,6 +99,7 @@ export function ChatSettingsDialog({ dialog, value, onChange, gateway, hostedSki
   const [draft, setDraft] = useState<ProviderChatSettings>();
   const [voiceDraft, setVoiceDraft] = useState<RealtimeSettings>();
   const [resetKey, setResetKey] = useState(0);
+  const [shellSkillBusy, setShellSkillBusy] = useState(false);
   const providers = activeChatProviders(providerModels);
   if (voice) providers.delete('openai');
   const voiceLabel = voice?.protocol === 'google' ? 'Google' : voice?.protocol === 'xai' ? 'xAI' : chatProviders.openai.label;
@@ -220,7 +221,10 @@ export function ChatSettingsDialog({ dialog, value, onChange, gateway, hostedSki
       role="tabpanel" aria-labelledby={`${id}-${provider}-tab`} hidden={tab !== provider}>
       {tab === provider && <fieldset className="chat-provider-fields" disabled={locked} aria-label={chatProviders[provider].label}>
         <ProviderChatForm key={resetKey} provider={provider} value={providerSettings[provider] ?? {}} models={models}
-          onChange={next => setDraft(current => ({ ...(current ?? value.providerSettings), [provider]: next }))} />
+          shellSkills={{ local: localSkills, remote: remoteSkills, onBusyChange: setShellSkillBusy }}
+          onChange={next => {
+            if (dialog.current?.open) setDraft(current => ({ ...(current ?? value.providerSettings), [provider]: next }));
+          }} />
       </fieldset>}
     </div>)}
     <footer className="chat-tool-footer">
@@ -235,7 +239,7 @@ export function ChatSettingsDialog({ dialog, value, onChange, gateway, hostedSki
           ...(tab === 'skills' && hostedSkillsSupported && { skillExecution: undefined }) });
       }}>{t(providerTab ? 'Reset provider settings' : 'Defaults')}</Button>
       <Button variant={draft || voiceDraft ? 'subtle' : undefined} onClick={() => dialog.current?.close()}>{t(draft || voiceDraft ? 'Cancel' : 'Close')}</Button>
-      {(providerTab || draft || tab === 'realtime' || voiceDraft) && <Button disabled={locked || (!draft && !voiceDraft)} onClick={() => {
+      {(providerTab || draft || tab === 'realtime' || voiceDraft) && <Button disabled={locked || shellSkillBusy || (!draft && !voiceDraft)} onClick={() => {
         onChange({ ...value, ...(draft && { providerSettings: normalizeProviderChatSettings(draft) }),
           ...(voiceDraft && { realtimeSettings: normalizeRealtimeSettings(voiceDraft) }) });
         dialog.current?.close();

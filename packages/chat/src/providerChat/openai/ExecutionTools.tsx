@@ -1,12 +1,11 @@
 import { Button } from '@streaik/themes';
-import { useState } from 'react';
-import { asDataUrl } from '../../chatAttachments';
 import { useAppTranslation } from '../../i18n';
-import { importSkillZip } from '../../skillBundles';
 import { Card, Choice, FieldGrid, ListField, Text, Toggle, setOption } from '../fields';
 import type { OptionsEditor } from '../fields';
 import type { NativeOptions, NativeValue } from '../settings';
 import { list, object, toggleInclude, typedItem, updateTypedItem } from './options';
+import { ShellSkillPicker } from './ShellSkillPicker';
+import type { ShellSkillCatalog } from './ShellSkillPicker';
 
 function ContainerOptions({ value, onChange }: OptionsEditor) {
   const { t } = useAppTranslation();
@@ -42,59 +41,13 @@ function ContainerOptions({ value, onChange }: OptionsEditor) {
   </>;
 }
 
-function SkillReferences({ value, onChange }: OptionsEditor) {
-  const { t } = useAppTranslation();
-  const [inline, setInline] = useState<NativeOptions>();
-  const [reading, setReading] = useState(false);
-  const [invalid, setInvalid] = useState(false);
-  const skills = list(value.skills);
-  const save = (next: readonly NativeValue[]) => onChange(setOption(value, 'skills', next.length ? next : undefined));
-  async function read(file: File) {
-    setReading(true); setInvalid(false); setInline(undefined);
-    try {
-      const { metadata: { name, description } } = await importSkillZip(file);
-      const url = await asDataUrl(file, 'application/zip');
-      setInline({ type: 'inline', name, description, source: { type: 'base64', media_type: 'application/zip', data: url.split(',')[1] } });
-    } catch { setInvalid(true); }
-    finally { setReading(false); }
-  }
-  return <fieldset><legend>{t('Shell skills')}</legend>
-    <p>{t('Attach uploaded OpenAI skills by ID. Leave the version empty to use the provider default.')}</p>
-    {skills.map((item, index) => {
-      const skill = object(item);
-      const edit = (key: string, next?: string) => save(skills.map((row, i) => i === index ? setOption(skill, key, next) : row));
-      return <fieldset key={index}><legend>{t('Shell skill {{index}}', { index: index + 1 })}</legend>
-        {skill.type === 'inline' ? <p>{typeof skill.name === 'string' ? skill.name : t('Inline skill')}</p> : <FieldGrid>
-          <Text label="OpenAI skill ID" value={skill.skill_id} onChange={next => edit('skill_id', next)} />
-          <Text label="Skill version" value={skill.version} onChange={next => edit('version', next)} />
-        </FieldGrid>}
-        <div><Button variant="subtle" onClick={() => save(skills.filter((_, i) => i !== index))}>{t('Remove skill')}</Button></div>
-      </fieldset>;
-    })}
-    <div><Button variant="subtle" onClick={() => save([...skills, { type: 'skill_reference' }])}>{t('Add skill reference')}</Button></div>
-    <label>{t('Inline Shell skill ZIP')}<input type="file" accept=".zip,application/zip" disabled={reading}
-      onChange={event => {
-        const file = event.currentTarget.files?.item(0);
-        event.currentTarget.value = '';
-        if (file) void read(file);
-      }} /></label>
-    <p>{t('An attached ZIP is sent to OpenAI with Shell requests during this session. The archive is not saved with preferences.')}</p>
-    {invalid && <p role="status">{t('Choose a valid skill ZIP with a SKILL.md manifest.')}</p>}
-    {inline && <div>
-      <Button variant="subtle" onClick={() => { save([...skills, inline]); setInline(undefined); }}>
-        {t('Attach inline skill {{name}}', { name: inline.name })}
-      </Button>
-    </div>}
-  </fieldset>;
-}
-
 const clientSearch = {
   execution: 'client', description: 'Search the available tool catalog for tools that satisfy a goal.',
   parameters: { type: 'object', properties: { goal: { type: 'string', description: 'The capability or task to find tools for.' } },
     required: ['goal'], additionalProperties: false },
 };
 
-export function ExecutionTools({ value, onChange }: OptionsEditor) {
+export function ExecutionTools({ value, onChange, shellSkills }: OptionsEditor & { shellSkills?: ShellSkillCatalog }) {
   const { t } = useAppTranslation();
   const tool = (kind: string) => typedItem(value.tools, kind);
   const setTool = (kind: string, next?: NativeOptions) => onChange(setOption(value, 'tools', updateTypedItem(value.tools, kind, next)));
@@ -166,8 +119,11 @@ export function ExecutionTools({ value, onChange }: OptionsEditor) {
         </FieldGrid>
         {environment.type === 'local' ? <p role="status">{t('Local Shell is saved but not sent. Default Chat does not run commands on your device.')}</p>
           : environment.type === 'container_reference' ? <p role="status">{t('Existing Shell containers are saved but not sent. This route does not provide signed Shell container references.')}</p>
-          : <ContainerOptions value={environment} onChange={next => setTool('shell', { ...shell, environment: next })} />}
-        {environment.type !== 'local' && <SkillReferences value={environment} onChange={next => setTool('shell', { ...shell, environment: next })} />}
+          : <>
+            <ContainerOptions value={environment} onChange={next => setTool('shell', { ...shell, environment: next })} />
+            {shellSkills && <ShellSkillPicker key={String(environment.type ?? 'container_auto')} catalog={shellSkills} value={environment}
+              onChange={next => setTool('shell', { ...shell, environment: next })} />}
+          </>}
       </>}
     </Card>
     <Card title="Apply Patch">

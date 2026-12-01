@@ -7,6 +7,7 @@ import { efforts, list, object, summaries, tiers } from './options';
 import { HostedTools } from './HostedTools';
 import { ExecutionTools } from './ExecutionTools';
 import { ManagedSessions } from './ManagedSessions';
+import type { ShellSkillCatalog } from './ShellSkillPicker';
 
 const defaultReasoning = { effort: 'medium', context: 'auto', mode: 'standard', summary: 'auto' };
 const defaultModeration = { model: 'omni-moderation-latest', policy: { input: { mode: 'score' }, output: { mode: 'score' } } };
@@ -93,13 +94,13 @@ function ResponseOptions({ value, onChange }: OptionsEditor) {
   </>;
 }
 
-export function OpenAIChatConfigForm({ value, onChange }: ProviderFormProps) {
+export function OpenAIChatConfigForm({ value, onChange, shellSkills }: ProviderFormProps & { shellSkills?: ShellSkillCatalog }) {
   const props = { value, onChange };
   const text = object(value.text);
   return <>
     <ResponseOptions {...props} />
     <HostedTools {...props} />
-    <ExecutionTools {...props} />
+    <ExecutionTools {...props} shellSkills={shellSkills} />
     <ManagedSessions {...props} />
     <Card title="Other">
       <FieldGrid>

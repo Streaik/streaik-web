@@ -10,7 +10,7 @@ import { prepareShellSkill, shellSkillKey, shellSkillOptionKey, shellSkillOption
 
 export type ShellSkillCatalog = { local: LocalSkills; remote: RemoteSkills; onBusyChange: (busy: boolean) => void };
 
-export function ShellSkills({ value, onChange, catalog: { local, remote, onBusyChange } }: OptionsEditor & { catalog: ShellSkillCatalog }) {
+export function ShellSkillPicker({ value, onChange, catalog: { local, remote, onBusyChange } }: OptionsEditor & { catalog: ShellSkillCatalog }) {
   const { t } = useAppTranslation();
   const id = useId();
   const [adding, setAdding] = useState(false);
