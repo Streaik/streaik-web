@@ -48,6 +48,7 @@ export function mcpFailure(error: unknown): string {
 }
 type McpCatalogIcon = { src: string; theme?: 'light' | 'dark' };
 export type McpCatalogServer = { name: string; title: string; description?: string; version?: string; websiteUrl?: string;
+  repositoryUrl?: string;
   icons: McpCatalogIcon[];
   remotes: (Pick<McpServerRecord, 'endpoint' | 'declarations'> & { requiresEntra?: true })[] };
 
@@ -114,7 +115,7 @@ export async function fetchMcpCatalog(registryUrl: URL, signal: AbortSignal, cur
   const names = new Set<string>();
   for (const item of listing.servers) {
     if (!isObject(item) || !isObject(item.server)) continue;
-    const { name, title, description, version, websiteUrl, icons, remotes, _meta } = item.server;
+    const { name, title, description, version, websiteUrl, repository, icons, remotes, _meta } = item.server;
     if (typeof name !== 'string' || !name.trim() || name.length > 240 || names.has(name)) continue;
     const protectedUrls = isObject(_meta) ? _meta[entraProtectedRemotes] : undefined;
     const protectedEndpoints = new Set(Array.isArray(protectedUrls) ? protectedUrls.flatMap(url => {
@@ -131,9 +132,11 @@ export async function fetchMcpCatalog(registryUrl: URL, signal: AbortSignal, cur
       }
     }
     names.add(name);
+    const repositoryUrl = isObject(repository) ? repository.url : undefined;
     servers.push({ name, title: (typeof title === 'string' && title.trim() || name.trim()).slice(0, 160),
       description: typeof description === 'string' ? description.slice(0, 1600) : undefined,
-      websiteUrl: typeof websiteUrl === 'string' ? websiteUrl : undefined, icons: catalogIcons(icons),
+      websiteUrl: typeof websiteUrl === 'string' ? publicWebUrl(websiteUrl)?.href : undefined,
+      repositoryUrl: typeof repositoryUrl === 'string' ? publicWebUrl(repositoryUrl)?.href : undefined, icons: catalogIcons(icons),
       version: typeof version === 'string' ? version.slice(0, 80) : undefined, remotes: choices });
   }
   const next = isObject(listing.metadata) ? listing.metadata.nextCursor : undefined;

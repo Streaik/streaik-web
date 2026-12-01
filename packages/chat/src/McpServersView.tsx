@@ -160,14 +160,22 @@ function registrySearchDocument({ title, name, description, remotes }: McpCatalo
   return { title, text: [name, description, ...remotes.map(remote => remote.endpoint)].join('\n') };
 }
 
+function McpCardLink({ href, label, icon }: { href: string; label: string; icon: 'website' | 'link' }) {
+  return <Tooltip content={label}><a className="mcp-card-link" href={href} target="_blank" rel="noopener noreferrer" aria-label={label}>
+    <ChatIcon name={icon} />
+  </a></Tooltip>;
+}
+
 export function McpServerCard({ title, version, registryEntry, description = registryEntry?.description, endpoint, actions, inDialog, children }: {
   title: string; version?: string; registryEntry?: McpCatalogServer;
   description?: string; endpoint?: ReactNode; actions?: ReactNode; inDialog?: boolean; children?: ReactNode;
 }) {
+  const { t } = useAppTranslation();
   const scheme = useColorScheme();
+  const { websiteUrl, repositoryUrl } = registryEntry ?? {};
   const registryIcons = registryEntry?.icons ?? [];
   const icons = [...registryIcons.filter(icon => icon.theme === scheme), ...registryIcons.filter(icon => !icon.theme)].map(icon => icon.src);
-  const favicon = websiteFavicon(registryEntry?.websiteUrl);
+  const favicon = websiteFavicon(websiteUrl);
   if (favicon) icons.push(favicon);
   const Heading = inDialog ? 'h3' : 'h2';
   return <article className="catalog-card mcp-card">
@@ -177,9 +185,13 @@ export function McpServerCard({ title, version, registryEntry, description = reg
       </div></div>
     {description && <p>{description}</p>}
     {children}
-    {(endpoint || actions) && <div className="mcp-card-footer">
+    {(endpoint || actions || websiteUrl || repositoryUrl) && <div className="mcp-card-footer">
       {endpoint}
-      <div className="mcp-actions">{actions}</div>
+      <div className="mcp-actions">
+        {actions}
+        {websiteUrl && <McpCardLink href={websiteUrl} label={t('Website')} icon="website" />}
+        {repositoryUrl && <McpCardLink href={repositoryUrl} label={t('Repository')} icon="link" />}
+      </div>
     </div>}
   </article>;
 }

@@ -21,6 +21,9 @@
 .mcp-card-footer { display: grid; gap: .75rem; margin-block-start: auto; }
 .mcp-card .mcp-actions { min-block-size: 2.25rem; }
 .mcp-card .mcp-actions [role=status]:first-child { margin-inline-end: auto; }
+.mcp-card-link { display: inline-grid; place-items: center; width: 2.25rem; height: 2.25rem; color: var(--foreground); border-radius: var(--radius); }
+.mcp-card-link:is(:hover, :focus-visible) { background: var(--soft); }
+.mcp-card-link:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .mcp-endpoint select { max-width: 100%; }
 .mcp-fields { min-width: 0; margin: 0; border: 1px solid var(--border); border-radius: .5rem; padding: .75rem; }
 .mcp-add-header { display: inline-flex; align-items: center; justify-self: start; gap: .35rem; }

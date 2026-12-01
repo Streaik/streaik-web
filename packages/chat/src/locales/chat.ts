@@ -668,6 +668,7 @@ export const chatMessages = {
   '{{count, number}} providers_other': ['{{count, number}} providers', '{{count, number}} proveedores'],
   'No providers match these filters.': ['Geen providers voldoen aan deze filters.', 'Ningún proveedor coincide con estos filtros.'],
   'Website': ['Website', 'Sitio web'],
+  'Repository': ['Repository', 'Repositorio'],
   'Docs': ['Documentatie', 'Documentación'],
   'Pricing': ['Prijzen', 'Precios'],
   'Terms': ['Voorwaarden', 'Condiciones'],
