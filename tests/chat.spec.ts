@@ -858,7 +858,7 @@ test('app agent defaults select only available models, and transcription clearin
   await expect(picker).toHaveText('Select a model');
 });
 
-test('edited chat agent instructions are visible and sent as system context after a model override', async ({ page }) => {
+test('edited chat agent instructions have their own context tab and system message part after a model override', async ({ page }) => {
   const instructions = 'Keep replies brief.\nEnd with a summary.';
   await page.addInitScript(({ instructions, model }) => {
     const scope = JSON.stringify([new URL('/gateway/api/chat', location.href).href, 'byok']);
@@ -873,7 +873,9 @@ test('edited chat agent instructions are visible and sent as system context afte
   await page.route('**/gateway/api/chat', async route => {
     const body = route.request().postDataJSON();
     expect(body.model).toBe(replies ? alternate : model);
-    expect(body.messages[0]).toMatchObject({ role: 'system', parts: expect.arrayContaining([{ type: 'text', text: instructions }]) });
+    expect(body.messages[0].role).toBe('system');
+    expect(body.messages[0].parts.filter(({ text }: { text?: string }) => text?.includes(instructions)))
+      .toEqual([{ type: 'text', text: instructions }]);
     expect(body.messages.slice(1).every(({ role }: { role: string }) => role !== 'system')).toBe(true);
     await route.fulfill({ contentType: 'text/event-stream', headers: { 'x-vercel-ai-ui-message-stream': 'v1' },
       body: sse(`Instruction reply ${++replies}`, replies, body.model) });
@@ -891,7 +893,11 @@ test('edited chat agent instructions are visible and sent as system context afte
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'View context', exact: true }).click();
   const context = page.getByRole('dialog', { name: 'Context', exact: true });
-  await expect(context.getByRole('tabpanel', { name: 'System', exact: true }).getByText(instructions, { exact: true })).toBeVisible();
+  const system = context.getByRole('tabpanel', { name: 'System', exact: true });
+  await expect(system.getByRole('heading', { name: 'System context' })).toBeVisible();
+  await expect(system).not.toContainText(instructions);
+  await context.getByRole('tab', { name: 'Instructions', exact: true }).click();
+  await expect(context.getByRole('tabpanel', { name: 'Instructions', exact: true }).getByText(instructions, { exact: true })).toBeVisible();
   await context.getByRole('button', { name: 'Close', exact: true }).click();
   await composer.fill('Continue with an override'); await composer.press('Enter');
   await expect(page.getByText('Instruction reply 2', { exact: true })).toBeVisible();
@@ -1037,9 +1043,10 @@ test('local Skills tabs persist versions and chat progressively discloses approv
   const marker = 'Prefer a concise five-line digest.';
   const resource = 'List the team’s three accomplishments.';
   const description = 'Write a short digest from the user’s notes.';
+  const centralSkill = { id: 'openai/skill_meeting', name: 'transcript-summary', description: 'Write a short transcript summary.' };
   const requests: any[] = [];
   await mockModels(page);
-  await page.route('**/gateway/v1/skills?*', route => route.fulfill({ json: { data: [], has_more: false } }));
+  await page.route('**/gateway/v1/skills?*', route => route.fulfill({ json: { data: [centralSkill], has_more: false } }));
   await page.route('**/gateway/api/chat', async route => {
     const body = route.request().postDataJSON(); requests.push(body);
     const [skillText, systemText, userText, instructions] = body.messages[0].parts.map(({ text }: { text: string }) => text);
@@ -1114,7 +1121,26 @@ test('local Skills tabs persist versions and chat progressively discloses approv
   await chooseChatModel(page);
 
   const settings = await showChatSkills(page);
-  const toggle = settings.getByRole('switch', { name: 'weekly-digest', exact: true });
+  const panel = settings.getByRole('tabpanel', { name: 'Skills', exact: true });
+  const list = panel.getByRole('region', { name: 'Skills', exact: true });
+  const toggle = list.getByRole('switch', { name: 'weekly-digest', exact: true });
+  const centralToggle = list.getByRole('switch', { name: centralSkill.name, exact: true });
+  const search = panel.getByRole('searchbox', { name: 'Search skills', exact: true });
+  await expect(search).toHaveAttribute('placeholder', 'Search skills…');
+  await expect(panel.getByRole('region')).toHaveCount(1);
+  await expect(list.getByRole('switch')).toHaveCount(2);
+  await search.fill('short');
+  await expect(list.getByRole('switch')).toHaveCount(2);
+  await search.fill('notes short');
+  await expect(toggle).toBeVisible();
+  await expect(centralToggle).toHaveCount(0);
+  await search.fill('meeting openai');
+  await expect(centralToggle).toBeVisible();
+  await expect(toggle).toHaveCount(0);
+  await search.fill('no-matching-skill');
+  await expect(list.getByText('No matching skills.', { exact: true })).toBeVisible();
+  await search.clear();
+  await expect(centralToggle).not.toBeChecked();
   await expect(toggle).toBeChecked();
   await toggle.uncheck();
   await settings.getByRole('button', { name: 'Close', exact: true }).click();
@@ -1243,11 +1269,11 @@ test('chat settings list and remember remote skills without downloading until th
   await chooseChatModel(page);
   expect(cursors).toEqual([]);
   const settings = await showChatSkills(page);
-  const remote = settings.getByRole('region', { name: 'Central', exact: true });
-  await remote.getByRole('button', { name: 'Retry', exact: true }).click();
-  const toggle = remote.getByRole('switch', { name, exact: true });
+  const skills = settings.getByRole('region', { name: 'Skills', exact: true });
+  await skills.getByRole('button', { name: 'Retry', exact: true }).click();
+  const toggle = skills.getByRole('switch', { name, exact: true });
   await expect(toggle).not.toBeChecked();
-  await expect(remote.getByRole('switch', { name: first.name, exact: true })).not.toBeChecked();
+  await expect(skills.getByRole('switch', { name: first.name, exact: true })).not.toBeChecked();
   expect(cursors).toEqual([null, null, first.id]);
   await toggle.check();
   await settings.getByRole('button', { name: 'Close', exact: true }).click();
@@ -1275,16 +1301,17 @@ test('chat settings list and remember remote skills without downloading until th
   await composer.fill('Prepare a digest.'); await composer.press('Enter');
   const approve = page.getByRole('button', { name: 'Approve and run' });
   await expect(approve).toBeVisible();
-  expect(downloads).toBe(1);
+  expect(downloads).toBe(0);
   await approve.click();
   await expect.poll(() => requests).toBe(2);
+  expect(downloads).toBe(1);
   await approve.click();
   await expect(page.getByText('Remote skill complete.', { exact: true })).toBeVisible();
   expect(downloads).toBe(1);
 
   await showChatSkills(page);
   await expect(toggle).toBeChecked();
-  await expect(settings.getByRole('region', { name: 'Local', exact: true }).getByRole('switch')).toHaveCount(0);
+  await expect(skills.getByRole('switch')).toHaveCount(2);
   await toggle.uncheck();
   await settings.getByRole('button', { name: 'Close', exact: true }).click();
   await page.getByRole('button', { name: 'View context', exact: true }).click();
@@ -1468,7 +1495,8 @@ test('a pinned remote skill can be downloaded, saved locally, and uploaded using
   expect(uploads).toBe(1);
   await page.getByRole('button', { name: 'New chat', exact: true }).click();
   const settings = await showChatSkills(page);
-  await expect(settings.getByRole('region', { name: 'Local', exact: true }).getByRole('switch', { name: 'meeting-brief', exact: true })).not.toBeChecked();
+  const skills = settings.getByRole('region', { name: 'Skills', exact: true });
+  await expect(skills.getByRole('switch', { name: 'meeting-brief', exact: true, checked: false })).toHaveCount(3);
   await settings.getByRole('button', { name: 'Close', exact: true }).click();
   await page.getByRole('button', { name: 'Skills', exact: true }).click();
   await central.click();
@@ -5586,9 +5614,9 @@ test('BYOK can chat and persist Direct performance and cost with every gateway r
   await page.getByRole('button', { name: 'View context', exact: true }).click();
   const context = page.getByRole('dialog', { name: 'Context', exact: true });
   const system = context.getByRole('tabpanel', { name: 'System', exact: true });
-  await expect(system.getByRole('heading', { name: 'Instructions', exact: true })).toBeVisible();
-  await expect(system.getByText('Chat', { exact: true })).toBeVisible();
   await expect(system.getByRole('heading', { name: 'System context', exact: true })).toHaveCount(0);
+  await context.getByRole('tab', { name: 'Instructions', exact: true }).click();
+  await expect(context.getByRole('tabpanel', { name: 'Instructions', exact: true }).getByText('Chat', { exact: true })).toBeVisible();
   await expect(context.getByRole('tab', { name: 'Skills', exact: true })).toHaveCount(0);
   await context.getByRole('button', { name: 'Close', exact: true }).click();
   const composer = page.getByRole('textbox', { name: 'Message', exact: true });
