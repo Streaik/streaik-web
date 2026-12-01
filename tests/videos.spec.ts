@@ -6,7 +6,26 @@ import { recordVideoFixture } from './video-fixtures';
 const model = 'google/veo-3.1-generate';
 const openVideos = (page: Page) => page.getByRole('button', { name: 'Videos', exact: true }).click();
 const videoPrompt = (page: Page) => page.getByRole('textbox', { name: 'Video prompt' });
-const send = (page: Page) => page.getByRole('form', { name: 'Video composer' }).getByRole('button', { name: 'Send', exact: true });
+const composer = (page: Page) => page.getByRole('form', { name: 'Video composer' });
+const send = (page: Page) => composer(page).getByRole('button', { name: 'Send', exact: true });
+
+async function chooseModel(page: Page) {
+  await page.getByRole('button', { name: 'Model', exact: true }).click();
+  await page.getByRole('option', { name: 'Veo', exact: true }).click();
+}
+
+async function openSettings(page: Page) {
+  await composer(page).getByRole('button', { name: 'Video settings' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Video settings' });
+  await expect(dialog.getByRole('tab', { name: 'General', exact: true })).toHaveAttribute('aria-selected', 'true');
+  return dialog;
+}
+
+async function openFilesMenu(page: Page) {
+  await composer(page).getByRole('button', { name: 'Add attachments' }).click();
+  await page.getByRole('menu', { name: 'Add attachments', exact: true }).getByRole('menuitem', { name: 'Files', exact: true }).click();
+  return page.getByRole('menu', { name: 'Files', exact: true });
+}
 
 async function mockCatalog(page: Page) {
   await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [
@@ -56,7 +75,7 @@ test('a pending video resumes after reload and its playable result is saved', as
   await page.getByRole('button', { name: 'Model', exact: true }).click();
   await expect(page.getByRole('listbox', { name: 'Model', exact: true }).getByRole('option')).toHaveText(['Veo']);
   await page.getByRole('option', { name: 'Veo', exact: true }).click();
-  await expect(page.getByRole('form', { name: 'Video composer' }).getByRole('button', { name: 'Add attachments' })).toHaveCount(0);
+  await expect(composer(page).getByRole('button', { name: 'Add attachments' })).toBeVisible();
   await videoPrompt(page).fill(`  ${prompt}  `);
   await send(page).click();
   await expect(page.getByText('Generating video…', { exact: true })).toBeVisible();
@@ -110,4 +129,123 @@ test('transient status errors retry without a new submission; terminal failures 
   await page.reload();
   await openVideos(page);
   await expect(page.getByRole('alert')).toHaveText('Provider could not finish this video.');
+});
+
+test('settings and media are sent with each batch; settings and accepted jobs survive reload', async ({ page }) => {
+  await mockCatalog(page);
+  const bodies: Record<string, unknown>[] = [];
+  await page.route('**/gateway/api/videos', route => {
+    bodies.push(route.request().postDataJSON());
+    return route.fulfill({ json: { operation: `google/batch_${bodies.length}` } });
+  });
+  await page.route('**/gateway/api/videos/google/batch_*', route => route.fulfill({ json: { status: 'pending' } }));
+  await page.goto('/files');
+  const pickingLibrary = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: 'Add files', exact: true }).click();
+  await (await pickingLibrary).setFiles([
+    { name: 'last.png', mimeType: 'image/png', buffer: Buffer.from([4, 5, 6]) },
+    { name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('not video media') },
+  ]);
+  await expect(page.getByRole('article', { name: 'last.png', exact: true })).toBeVisible();
+  await addKey(page);
+  await openVideos(page);
+  await chooseModel(page);
+
+  const files = await openFilesMenu(page);
+  const choosingFile = page.waitForEvent('filechooser');
+  await files.getByRole('menuitem', { name: 'Select', exact: true }).click();
+  await (await choosingFile).setFiles({ name: 'first.png', mimeType: 'image/png', buffer: Buffer.from([1, 2, 3]) });
+  await expect(composer(page).getByRole('button', { name: 'Remove first.png' })).toBeVisible();
+  await (await openFilesMenu(page)).getByRole('menuitem', { name: 'Search', exact: true }).click();
+  const picker = page.getByRole('dialog', { name: 'Browse Files' });
+  await expect(picker.getByRole('checkbox', { name: /notes\.txt/ })).toHaveCount(0);
+  await picker.getByRole('checkbox', { name: /last\.png/ }).check();
+  await picker.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(composer(page).getByRole('button', { name: 'Remove last.png' })).toBeVisible();
+
+  const add = composer(page).getByRole('button', { name: 'Add attachments' });
+  await add.click();
+  await page.getByRole('menuitem', { name: 'Link', exact: true }).click();
+  const linkDialog = page.getByRole('dialog', { name: 'Link', exact: true });
+  const url = 'https://media.example/clip.mp4?signature=abc';
+  await linkDialog.getByLabel('URL').fill(url);
+  await linkDialog.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(composer(page).getByRole('link', { name: 'media.example/clip.mp4' })).toHaveAttribute('href', url);
+  await expect(add).toBeFocused();
+
+  const dataTransfer = await page.evaluateHandle(() => {
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([new Uint8Array([7, 8, 9])], 'source.webm', { type: 'video/webm' }));
+    return transfer;
+  });
+  await composer(page).dispatchEvent('drop', { dataTransfer });
+  await expect(composer(page).getByRole('button', { name: 'Remove source.webm' })).toBeVisible();
+  await composer(page).getByRole('button', { name: 'Remove source.webm' }).click();
+
+  const settings = await openSettings(page);
+  await settings.getByLabel('Resolution', { exact: true }).fill('720p');
+  await settings.getByLabel('Aspect ratio', { exact: true }).fill('16:9');
+  await settings.getByLabel('Number of videos', { exact: true }).fill('5');
+  await settings.getByLabel('Max videos per request', { exact: true }).fill('0');
+  await settings.getByRole('button', { name: 'Save video settings' }).click();
+  await expect(settings).toBeVisible();
+  await settings.getByLabel('Max videos per request', { exact: true }).fill('2');
+  await settings.getByLabel('Duration (seconds)').fill('5');
+  await settings.getByLabel('Generate audio').selectOption('false');
+  await settings.getByRole('combobox', { name: 'Use first.png as' }).selectOption('first_frame');
+  await settings.getByRole('combobox', { name: 'Use last.png as' }).selectOption('last_frame');
+  await settings.getByRole('button', { name: 'Save video settings' }).click();
+  await expect(settings).toBeHidden();
+  await expect(composer(page).getByText('First frame', { exact: true })).toBeVisible();
+
+  const prompt = 'Animate these frames';
+  await videoPrompt(page).fill(prompt);
+  await send(page).click();
+  await expect(videoPrompt(page)).toHaveValue('');
+  await expect(composer(page).getByRole('list', { name: 'Attachments' })).toHaveCount(0);
+  expect(bodies).toEqual([2, 2, 1].map(n => ({
+    model, prompt, n, resolution: '720p', aspectRatio: '16:9', duration: 5, generateAudio: false,
+    inputReferences: [{ type: 'url', url }], frameImages: [
+      { frameType: 'first_frame', image: { type: 'file', mediaType: 'image/png', data: 'AQID' } },
+      { frameType: 'last_frame', image: { type: 'file', mediaType: 'image/png', data: 'BAUG' } },
+    ],
+  })));
+  await page.reload();
+  await openVideos(page);
+  await expect(page.getByText(prompt, { exact: true })).toHaveCount(3);
+  const saved = await openSettings(page);
+  await expect(saved.getByLabel('Resolution', { exact: true })).toHaveValue('720p');
+  await expect(saved.getByLabel('Max videos per request', { exact: true })).toHaveValue('2');
+  await expect(saved.getByRole('combobox', { name: 'Use first.png as' })).toHaveCount(0);
+  await saved.getByRole('button', { name: 'Restore defaults' }).click();
+  await saved.getByRole('button', { name: 'Cancel' }).click();
+  await expect((await openSettings(page)).getByLabel('Max videos per request', { exact: true })).toHaveValue('2');
+});
+
+test('a failed batch start leaves accepted jobs and the unsent draft intact', async ({ page }) => {
+  await mockCatalog(page);
+  const requests: number[] = [];
+  await page.route('**/gateway/api/videos', route => {
+    requests.push(route.request().postDataJSON().n);
+    return requests.length === 1 ? route.fulfill({ json: { operation: 'google/accepted' } }) : route.fulfill({ status: 503 });
+  });
+  await page.route('**/gateway/api/videos/google/accepted', route => route.fulfill({ json: { status: 'pending' } }));
+  await page.goto('/');
+  await addKey(page);
+  await openVideos(page);
+  await chooseModel(page);
+  const settings = await openSettings(page);
+  await settings.getByLabel('Number of videos', { exact: true }).fill('5');
+  await settings.getByLabel('Max videos per request', { exact: true }).fill('2');
+  await settings.getByRole('button', { name: 'Save video settings' }).click();
+  await videoPrompt(page).fill('A tree in the wind');
+  await send(page).click();
+  await expect(page.getByRole('alert')).toContainText('Started 1 of 3 video jobs. Sending again starts the full batch.');
+  await expect(videoPrompt(page)).toHaveValue('A tree in the wind');
+  await expect(page.getByText('Generating video…', { exact: true })).toHaveCount(1);
+  expect(requests).toEqual([2, 2]);
+  await page.reload();
+  await openVideos(page);
+  await expect(page.getByText('A tree in the wind', { exact: true })).toBeVisible();
+  expect(requests).toEqual([2, 2]);
 });
