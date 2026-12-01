@@ -6,6 +6,7 @@ import { useRef, useState } from 'react';
 import { appAgents } from '../../shared/appAgents';
 import type { McpConfig } from '../../shared/mcpConfig';
 import type { EntraAuth } from './auth';
+import { withEntraGatewayMcpAuth } from './gatewayMcpAuth';
 import { withEntraMcpAuth } from './mcpAuth';
 
 export function EntraApp({ appName, base, agentBase, auth, mcpConfig }: { appName: string; base: URL; agentBase?: URL; auth: EntraAuth; mcpConfig?: McpConfig }) {
@@ -17,7 +18,8 @@ export function EntraApp({ appName, base, agentBase, auth, mcpConfig }: { appNam
   const working = useRef(false);
   const [gateway] = useState(() => createGateway(base, auth.headers));
   const [agentBackend] = useState(() => agentBase && auth.hasAgentScope ? createAgentBackend(agentBase, auth.agentHeaders) : undefined);
-  const [mcp] = useState<McpOptions | undefined>(() => auth.hasMcpScope ? withEntraMcpAuth(mcpConfig, auth, auth.clientId) : mcpConfig);
+  const [mcp] = useState<McpOptions | undefined>(() => withEntraGatewayMcpAuth(
+    auth.hasMcpScope ? withEntraMcpAuth(mcpConfig, auth, auth.clientId) : mcpConfig, base, auth));
 
   async function authenticate(signOut = false) {
     if (working.current) return;

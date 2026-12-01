@@ -24,6 +24,8 @@ export type McpOptions = {
   registryUrl?: URL;
   filterRegistryRemote?: (name: string, remote: McpCatalogServer['remotes'][number]) => boolean;
   headersForRemote?: (headers: readonly McpRemoteHeader[], endpoint: string) => McpAppAuth | undefined;
+  /** Adapter for explicitly configured endpoints outside the standalone runtime base. Must match full URLs. */
+  headersForExactEndpoint?: (headers: readonly McpRemoteHeader[], endpoint: string) => McpAppAuth | undefined;
   /** Opt in to wire-only credentials for an uninstalled endpoint on the trusted runtime. */
   descriptorHeadersForEndpoint?: (endpoint: string, signal?: AbortSignal) => ReturnType<RequestHeaders> | undefined;
 };
@@ -67,8 +69,9 @@ export function isMcpRuntime(endpoint: string, base?: URL) {
 }
 
 export function mcpAppAuth(options: McpOptions | undefined, server: Pick<McpServerRecord, 'source' | 'endpoint' | 'declarations'>) {
-  if (server.source !== 'registry' || !isMcpRuntime(server.endpoint, options?.base) || server.declarations.some(header => header.manualOnly)) return;
-  return options?.headersForRemote?.(server.declarations, server.endpoint);
+  if (server.source !== 'registry' || mcpEndpoint(server.endpoint) !== server.endpoint || server.declarations.some(header => header.manualOnly)) return;
+  return options?.headersForExactEndpoint?.(server.declarations, server.endpoint) ??
+    (isMcpRuntime(server.endpoint, options?.base) ? options?.headersForRemote?.(server.declarations, server.endpoint) : undefined);
 }
 
 export class McpDescriptorAuthUnsupported extends Error {}
