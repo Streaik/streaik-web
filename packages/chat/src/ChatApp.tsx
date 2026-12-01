@@ -727,7 +727,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
           const active: string[] = [];
           request = { ...request, messages: request.messages.map(message => ({ ...message, parts: message.parts.filter(part => {
             if (!('toolCallId' in part) || !isOneShotMcpApproval(part)) return true;
-            if (isHostedMcpApproval(part) && (!apiRoute || (part.toolMetadata?.streaikAgent ?? undefined) !== hosted?.selection.id)) return false;
+            if (hosted?.selection.workflow || (isHostedMcpApproval(part) && (!apiRoute || part.toolMetadata?.streaikAgent !== hosted?.selection.id))) return false;
             if (message.id !== previous?.id || part.state !== 'approval-responded' || sentNativeApprovals.current.has(part.approval.id)) return false;
             sentNativeApprovals.current.add(part.approval.id);
             active.push(part.approval.id);
@@ -753,7 +753,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
             const parts = message.parts.flatMap((part): ChatMessage['parts'] => {
               if (part.type === 'text' || (message.role === 'user' && part.type === 'file')) return [part];
               if (!api && 'toolCallId' in part && isNativeMcpApproval(part)) return [part];
-              if (!api || message.role !== 'assistant' || !('toolCallId' in part) || !toolComplete(part)
+              if (!api || hosted.selection.workflow || message.role !== 'assistant' || !('toolCallId' in part) || !toolComplete(part)
                 || !('toolMetadata' in part) || typeof part.toolMetadata !== 'object' || part.toolMetadata === null
                 || !('streaikAgent' in part.toolMetadata) || part.toolMetadata.streaikAgent !== hosted.selection.id) return [];
               if (isHostedMcpApproval(part)) return part.state === 'approval-responded' ? [part] : [];
@@ -999,7 +999,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     const declaration = declaredMcp.find(entry => entry.endpoint === record.endpoint);
     return discovery.tools.filter(tool => (!declaration || agentMcpAllows(declaration.server, tool.remoteName)) && browserMcpAllows(tool, preferences.modelContext));
   }).filter((tool, index, all) => all.findIndex(other => other.name === tool.name) === index);
-  const enabledTools = hostedRoute ? hostedRoute.endpoint === '/api/chat'
+  const enabledTools = hostedRoute ? hostedRoute.endpoint === '/api/chat' && !activeWorkflow
     ? activeChatTools({ mode: 'gateway', endpoint: '/api/chat' }, preferences.plugins, hasHistory, []).filter(tool => tool.source === 'local') : []
     : activeChatTools(runRoute, preferences.plugins, hasHistory, mcpTools, hasSkills,
       deferredResources ? deferredReadResourceTool : mcpCatalog ? readResourceTool : undefined);

@@ -174,21 +174,25 @@ test('hosted workflows are opt-in; explicit Decisions skips browser routing', as
   expect(hostedTurns).toBe(1);
 });
 
-test('invalid or cancelled browser decisions do not start a chat request', async ({ page }) => {
+test('browser Gateway chat runs the winning agent only after a valid, uncancelled decision', async ({ page }) => {
   let decisions = 0;
   let chatRequests = 0;
   let release!: () => void;
   const wait = new Promise<void>(resolve => { release = resolve; });
   await page.route('**/test-agents/v1/models', route => route.fulfill({ json: { data: [] } }));
   await page.route('**/gateway/api/chat', route => {
-    if (JSON.stringify(route.request().postDataJSON()).includes('Route these agents')) chatRequests++;
-    return route.fulfill(stream('Gateway reply'));
+    const body = JSON.stringify(route.request().postDataJSON());
+    if (!body.includes('Route these agents')) return route.fulfill(stream('Welcome'));
+    chatRequests++;
+    expect(body).toContain('Write a very short, friendly');
+    expect(body).not.toContain('streaik_client_model_decision');
+    return route.fulfill(stream('Gateway winner reply'));
   });
   await page.route('**/gateway/v1/decisions', async route => {
     decisions++;
     if (decisions === 1) return route.fulfill({ json: { answers: [{ name: 'chat_model', type: 'choice', choice: 'not-offered' }] } });
-    const key = route.request().postDataJSON().questions[0].choices[0].value;
-    await wait;
+    const key = route.request().postDataJSON().questions[0].choices[1].value;
+    if (decisions === 2) await wait;
     await route.fulfill({ json: { answers: [{ name: 'chat_model', type: 'choice', choice: key }] } }).catch(() => {});
   });
   await start(page, [{ id: model, type: 'language' }, { id: model, type: 'decision' }]);
@@ -204,6 +208,10 @@ test('invalid or cancelled browser decisions do not start a chat request', async
   await expect(stop).toBeHidden();
   await expect(agentPicker(page)).toBeEnabled();
   expect(chatRequests).toBe(0);
+  await send(page, 'Route these agents now');
+  await expect(page.getByText('Gateway winner reply', { exact: true })).toBeVisible();
+  expect(decisions).toBe(3);
+  expect(chatRequests).toBe(1);
 });
 
 test('agent picker groups by owner, then each tag, then Central or Local', async ({ page }) => {

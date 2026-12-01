@@ -165,9 +165,11 @@ test('all hosted workflows keep participant order, use the route contract, and s
             : type === 'decisions' ? { decisions: { model: decisionModel } } : undefined);
           assert.equal(body.model, undefined);
           assert.equal(body.agent, undefined);
+          assert.equal(body.tools, undefined);
           return ui ? sse({ type: 'start' }, { type: 'finish' }) : new Response(null, { status: 404 });
         });
-      await Array.fromAsync(await backend.chatTransport(endpoint, selection).sendMessages({ chatId: 'workflow', trigger: 'submit-message', messages: [message] }));
+      await Array.fromAsync(await backend.chatTransport(endpoint, selection).sendMessages({ chatId: 'workflow', trigger: 'submit-message', messages: [message],
+        body: { tools: [{ name: 'browser_lookup', description: 'Search locally', inputSchema: { type: 'object' } }] } }));
       assert.ok(called);
     }
   }

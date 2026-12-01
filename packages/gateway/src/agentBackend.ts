@@ -74,7 +74,7 @@ export function createAgentBackend(base: URL, credentials: AgentBackendCredentia
       };
       if (endpoint === '/api/chat') return new GatewayChatTransport({
         api: url, fetch: send, prepareSendMessagesRequest: ({ id, messages, body }) => ({
-          body: { ...selector, id, messages, ...(Array.isArray(body?.tools) && body.tools.length ? { tools: body.tools } : {}) },
+          body: { ...selector, id, messages, ...(!selection.workflow && Array.isArray(body?.tools) && body.tools.length ? { tools: body.tools } : {}) },
         }),
       });
 
