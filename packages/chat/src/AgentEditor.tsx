@@ -57,6 +57,7 @@ export function AgentEditor({ entry, seed, catalog, catalogStatus, tags, mcpServ
   const [draft, setDraft] = useState(initial);
   const skills = agentSkillsTool(draft.tools);
   const [skillBusy, setSkillBusy] = useState(false);
+  const [shellSkillBusy, setShellSkillBusy] = useState(false);
   const discovery = useMcpSelection(mcpServers);
   const [requestedTab, setTab] = useState<EditorTab>('general');
   const [error, setError] = useState<Error>();
@@ -88,7 +89,7 @@ export function AgentEditor({ entry, seed, catalog, catalogStatus, tags, mcpServ
 
   function save(event: FormEvent<HTMLFormElement>, close: () => void) {
     event.preventDefault();
-    if (skillBusy) return;
+    if (skillBusy || shellSkillBusy) return;
     try {
       onSave(saveAgentDraft(draft, source), entry);
       close();
@@ -119,12 +120,13 @@ export function AgentEditor({ entry, seed, catalog, catalogStatus, tags, mcpServ
         </section>)}
         {providerTabs.map(({ key, provider, entries }) => <section key={key} className="agent-panel" id={`${id}-${key}-panel`}
           role="tabpanel" aria-labelledby={`${id}-${key}-tab`} hidden={key !== tab}>
-          <AgentProviderFields provider={provider} entries={entries} onChange={patchModel} onChangeAll={patchProvider} />
+          <AgentProviderFields provider={provider} entries={entries} onChange={patchModel} onChangeAll={patchProvider}
+            shellSkills={tab === key ? { local: localSkills, remote: remoteSkills, onBusyChange: setShellSkillBusy } : undefined} />
         </section>)}
       </div>
       {error && <p ref={alert} className="chat-error agent-save-error" role="alert" tabIndex={-1}>{t(error.message)}</p>}
       <div className="agent-actions">
-        <Button onClick={close}>{t('Cancel')}</Button><Button type="submit" variant="primary" disabled={skillBusy}>{t('Save')}</Button>
+        <Button onClick={close}>{t('Cancel')}</Button><Button type="submit" variant="primary" disabled={skillBusy || shellSkillBusy}>{t('Save')}</Button>
       </div>
     </form>
     <div ref={dialogHost} />

@@ -5,6 +5,7 @@ import type { AgentModel } from './agentDefinition';
 import { agentProviderOptions, sharedAgentProviderOptions } from './agentProviderSettings';
 import { useAppTranslation } from './i18n';
 import { ProviderChatForm } from './providerChat/forms';
+import type { ShellSkillCatalog } from './providerChat/openai/ShellSkillPicker';
 import { chatProviderForModel, chatProviders } from './providerChat/settings';
 import type { ChatProviderId, NativeOptions } from './providerChat/settings';
 
@@ -28,9 +29,10 @@ export function agentProviderGroups(models: readonly AgentModel[], catalog: read
   return groups;
 }
 
-export function AgentProviderFields({ provider, entries, onChange, onChangeAll }: {
+export function AgentProviderFields({ provider, entries, onChange, onChangeAll, shellSkills }: {
   provider: ChatProviderId; entries: readonly ProviderModel[]; onChange: (index: number, options: NativeOptions) => void;
   onChangeAll: (provider: ChatProviderId, previous: NativeOptions, next: NativeOptions) => void;
+  shellSkills?: ShellSkillCatalog;
 }) {
   const { t } = useAppTranslation();
   const id = useId();
@@ -74,7 +76,7 @@ export function AgentProviderFields({ provider, entries, onChange, onChangeAll }
     </div>}
     {multiple && <div className="agent-provider-model-panel" role="tabpanel" id={`${id}-0-panel`} aria-labelledby={`${id}-0-tab`} hidden={active !== 'all'}>
       <fieldset className="chat-provider-fields" aria-label={chatProviders[provider].label}>
-        <ProviderChatForm provider={provider} models={entries.map(({ info }) => info)} value={shared}
+        <ProviderChatForm provider={provider} models={entries.map(({ info }) => info)} value={shared} shellSkills={active === 'all' ? shellSkills : undefined}
           onChange={options => onChangeAll(provider, shared, options)} />
       </fieldset>
     </div>}
@@ -83,7 +85,7 @@ export function AgentProviderFields({ provider, entries, onChange, onChangeAll }
       role={multiple ? 'tabpanel' : undefined} id={multiple ? `${id}-${position + 1}-panel` : undefined}
       aria-labelledby={multiple ? `${id}-${position + 1}-tab` : undefined} hidden={multiple && key !== active}>
       <fieldset className="chat-provider-fields" aria-label={chatProviders[provider].label}>
-        <ProviderChatForm provider={provider} models={[info]} value={agentProviderOptions(model) ?? {}}
+        <ProviderChatForm provider={provider} models={[info]} value={agentProviderOptions(model) ?? {}} shellSkills={!multiple || key === active ? shellSkills : undefined}
           onChange={options => onChange(index, options)} />
       </fieldset>
     </div>)}
