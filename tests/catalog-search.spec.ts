@@ -62,6 +62,7 @@ test('the Installed overview finds registry descriptions and logos on later page
   const endpoint = 'https://reports.example.test/archive';
   const description = 'Build monthly digests.';
   const icon = 'https://images.example.test/reports-dark.svg';
+  const repositoryUrl = 'https://code.example.test/tools/reports';
   const cursors: (string | null)[] = [];
   const releaseSecondPage = Promise.withResolvers<void>();
   await page.route(icon, route => route.fulfill(iconResponse));
@@ -72,6 +73,7 @@ test('the Installed overview finds registry descriptions and logos on later page
       await releaseSecondPage.promise;
       return route.fulfill({ json: { servers: [{ server: {
         name: 'example/reports', title: 'Published Reports', description, icons: [{ src: icon, theme: 'dark' }],
+        repository: { url: repositoryUrl },
         remotes: ['https://reports.example.test/current', 'https://REPORTS.example.test:443/archive']
           .map(url => ({ type: 'streamable-http', url })),
       } }], metadata: { nextCursor: 'page-3' } } });
@@ -106,6 +108,7 @@ test('the Installed overview finds registry descriptions and logos on later page
   await expect(matched.getByText(description, { exact: true })).toBeVisible();
   await expect(matched.locator('.catalog-mark img')).toHaveAttribute('src', icon);
   await expect(matched.locator('.catalog-mark img')).toHaveJSProperty('naturalWidth', 32);
+  await expect(matched.getByRole('link', { name: 'Repository', exact: true })).toHaveAttribute('href', repositoryUrl);
   await expect(matched.getByRole('button', { name: 'Configure My Reports' })).toBeVisible();
   await expect(matched.getByRole('button', { name: 'Remove My Reports' })).toBeVisible();
   expect(cursors).toEqual([null, 'page-2']);
@@ -116,6 +119,7 @@ test('the Installed overview finds registry descriptions and logos on later page
   await expect(unmatched.locator('.catalog-mark svg')).toBeVisible();
   await expect(unmatched.locator('.catalog-mark img')).toHaveCount(0);
   await expect(unmatched.getByText(description, { exact: true })).toHaveCount(0);
+  await expect(unmatched.getByRole('link')).toHaveCount(0);
 
   await page.getByRole('tab', { name: 'Registry', exact: true }).click();
   const registry = page.getByRole('tabpanel', { name: 'Registry', exact: true });
@@ -123,6 +127,37 @@ test('the Installed overview finds registry descriptions and logos on later page
   await registry.getByRole('button', { name: 'Load more servers' }).click();
   await expect(registry.getByRole('heading')).toHaveText(['Weather Forecast', 'Published Reports']);
   expect(cursors).toEqual([null, 'page-2', 'page-3']);
+});
+
+test('MCP card footers link only to valid published websites and repositories', async ({ page }) => {
+  const websiteUrl = 'https://reports.example.test/about?tab=overview#start';
+  const repository = { source: 'git', url: 'https://code.example.test/tools/reports' };
+  const items = [
+    { name: 'example/both', title: 'Published Reports', websiteUrl, repository,
+      remotes: [{ type: 'streamable-http', url: 'https://reports.example.test/mcp' }] },
+    { name: 'example/website', title: 'Website Only', websiteUrl, repository: { url: 'https://user@code.example.test/tools/reports' } },
+    { name: 'example/repository', title: 'Repository Only', websiteUrl: 'mailto:owner@example.test', repository },
+    { name: 'example/none', title: 'No Links' },
+    { name: 'example/malformed', title: 'Malformed Metadata', websiteUrl: '/relative', repository: repository.url },
+  ];
+  await page.route(faviconEndpoint, route => route.fulfill(iconResponse));
+  await page.route('**/test-mcp-registry*', route => route.fulfill({ json: { servers: items.map(server => ({ server })) } }));
+  await page.goto('http://localhost:15175/model-context');
+  await page.getByRole('tab', { name: 'Registry', exact: true }).click();
+  const footer = (title: string) => page.getByRole('article').filter({ has: page.getByRole('heading', { name: title, exact: true }) }).locator('.mcp-card-footer');
+  for (const [label, href] of [['Website', websiteUrl], ['Repository', repository.url]]) {
+    const link = footer('Published Reports').getByRole('link', { name: label, exact: true });
+    await expect(link).toHaveAttribute('href', href);
+    await expect(link).toHaveAttribute('target', '_blank');
+    await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+  }
+  await expect(footer('Published Reports').getByRole('button', { name: 'Copy server URL', exact: true })).toBeVisible();
+  await expect(footer('Published Reports').getByRole('button', { name: 'Install Published Reports', exact: true })).toBeVisible();
+  await expect(footer('Website Only').getByRole('link')).toHaveAccessibleName('Website');
+  await expect(footer('Repository Only').getByRole('link')).toHaveAccessibleName('Repository');
+  await expect(footer('No Links')).toBeVisible();
+  await expect(footer('No Links').getByRole('link')).toHaveCount(0);
+  await expect(footer('Malformed Metadata').getByRole('link')).toHaveCount(0);
 });
 
 test('MCP registry icons prefer themed external images, then website favicons, then the tool glyph', async ({ page }) => {
