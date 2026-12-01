@@ -21,6 +21,23 @@ test('old profiles get Chat defaults; only explicit, valid booleans override eac
   { ...defaultChatPreferences, dictate: false, showMetrics: true, showDecisions: false, toolOutput: { ...defaults, text: false, images: true } });
 });
 
+test('location sharing requires a boolean opt-in and is isolated per profile', (t) => {
+  const storage = new Map();
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  t.after(() => { if (original) Object.defineProperty(globalThis, 'localStorage', original); else delete globalThis.localStorage; });
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
+    getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value),
+  } });
+  for (const shareLocation of [undefined, null, false, 'true', 1]) {
+    assert.equal(normalizeChatPreferences({ shareLocation }).shareLocation, false);
+  }
+  saveChatPreferences('alpha', { ...defaultChatPreferences, shareLocation: true });
+  assert.equal(loadChatPreferences('alpha').shareLocation, true);
+  assert.equal(loadChatPreferences('beta').shareLocation, false);
+  saveChatPreferences('alpha', defaultChatPreferences);
+  assert.equal(loadChatPreferences('alpha').shareLocation, false);
+});
+
 test('the reasoning level defaults to Default and all four choices persist per profile', (t) => {
   const storage = new Map();
   const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');

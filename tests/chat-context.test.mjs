@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { requestContextText, snapshotRequestContext } from '../packages/chat/src/chatContext.ts';
+import { requestContextText, snapshotRequestContext, withUserLocation } from '../packages/chat/src/chatContext.ts';
 
 test('system timestamps describe the same instant in UTC and the reported time zone', () => {
   const config = { system: { systemInformation: { appName: 'Streaik', timezone: 'Europe/Amsterdam' } },
@@ -22,4 +22,14 @@ test('system timestamps describe the same instant in UTC and the reported time z
 test('snapshotting does not add system information to a context without it', () => {
   const config = { chatInstructions: 'Keep it concise.' };
   assert.deepEqual(snapshotRequestContext(config), config);
+});
+
+test('coordinates augment only the user context for the request with a fresh fix', () => {
+  const base = { user: { preferredLanguage: 'nl', darkMode: true } };
+  const location = { latitude: 52.25, longitude: 5.125, accuracy: 30 };
+  assert.strictEqual(withUserLocation(base, undefined), base);
+  assert.equal(withUserLocation(undefined, undefined), undefined);
+  assert.deepEqual(requestContextText(withUserLocation(undefined, location)).map(JSON.parse), [{ location }]);
+  assert.deepEqual(requestContextText(withUserLocation(base, location)).map(JSON.parse), [{ ...base.user, location }]);
+  assert.deepEqual(base.user, { preferredLanguage: 'nl', darkMode: true });
 });

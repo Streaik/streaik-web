@@ -103,6 +103,148 @@ async function connectLaunchFixture(page: Page, google = false) {
   await closeSettings(page);
 }
 
+type TestCoordinates = { latitude: number; longitude: number; accuracy: number };
+type TestGeolocation = Window & { locationLookups: { options?: PositionOptions; respond: (result: TestCoordinates | number) => void }[] };
+const firstFix = { latitude: 52.25, longitude: 5.125, accuracy: 30 };
+const secondFix = { latitude: 51.375, longitude: 4.5, accuracy: 18 };
+const locationSwitch = (page: Page) => page.getByRole('tabpanel', { name: 'General', exact: true }).getByRole('switch', { name: 'Share location' });
+const locationLookups = (page: Page) => page.evaluate(() => (window as unknown as TestGeolocation).locationLookups.map(({ options }) => options));
+async function mockGeolocation(page: Page) {
+  await page.addInitScript(() => {
+    const fixture = window as unknown as TestGeolocation;
+    fixture.locationLookups = [];
+    Object.defineProperty(navigator, 'geolocation', { value: {
+      getCurrentPosition(success: PositionCallback, error: PositionErrorCallback, options: PositionOptions) {
+        fixture.locationLookups.push({ options, respond: result => typeof result === 'number' ? error({ code: result } as GeolocationPositionError) :
+          success({ coords: { ...result, altitude: 20 } } as GeolocationPosition) });
+      },
+    } });
+  });
+}
+
+async function respondToLocation(page: Page, index: number, result: TestCoordinates | number) {
+  await expect.poll(() => locationLookups(page)).toHaveLength(index + 1);
+  await page.evaluate(({ index, result }) => (window as unknown as TestGeolocation).locationLookups[index].respond(result), { index, result });
+}
+
+test('chat location: Gateway shares only fresh opted-in coordinates and drops an in-flight fix on opt-out', async ({ page }) => {
+  await mockGeolocation(page);
+  await mockModels(page);
+  const requests: string[] = [];
+  await page.route('**/gateway/api/chat', route => {
+    requests.push(JSON.stringify(route.request().postDataJSON()));
+    return route.fulfill({ contentType: 'text/event-stream', headers: { 'x-vercel-ai-ui-message-stream': 'v1' },
+      body: sse(`Location reply ${requests.length}`, requests.length) });
+  });
+  await page.goto('/');
+  await connectLaunchFixture(page);
+  await chooseChatModel(page);
+  const composer = page.getByRole('textbox', { name: 'Message', exact: true });
+  const send = async (turn: number) => { await composer.fill(`Location question ${turn}`); await composer.press('Enter'); };
+  const reply = (turn: number) => expect(page.getByText(`Location reply ${turn}`, { exact: true })).toBeVisible();
+  await showSettings(page);
+  await expect(locationSwitch(page)).not.toBeChecked();
+  await closeSettings(page);
+  await send(1); await reply(1);
+  expect(await locationLookups(page)).toEqual([]);
+  expect(requests[0]).not.toContain('latitude');
+
+  await showSettings(page);
+  await locationSwitch(page).check();
+  await closeSettings(page);
+  expect(await locationLookups(page)).toEqual([]);
+  await send(2); await respondToLocation(page, 0, firstFix); await reply(2);
+  await send(3); await respondToLocation(page, 1, secondFix); await reply(3);
+  expect(await locationLookups(page)).toEqual([{ maximumAge: 0, timeout: 5000 }, { maximumAge: 0, timeout: 5000 }]);
+  const userContext = (request: string) => JSON.parse(request).messages[0].parts.map(({ text }: { text: string }) => text)
+    .find((text: string) => text.includes('preferredLanguage'));
+  expect(JSON.parse(userContext(requests[1]))).toEqual({ preferredLanguage: 'en', darkMode: expect.any(Boolean), location: firstFix });
+  expect(JSON.parse(userContext(requests[2])).location).toEqual(secondFix);
+  expect(requests[2]).not.toContain(String(firstFix.latitude));
+
+  await page.getByRole('button', { name: 'View context', exact: true }).click();
+  const context = page.getByRole('dialog', { name: 'Context', exact: true });
+  await context.getByRole('tab', { name: 'User', exact: true }).click();
+  await expect(context.getByRole('tree', { name: 'JSON' })).toContainText('location');
+  await context.getByRole('button', { name: 'Close', exact: true }).click();
+
+  await send(4);
+  await expect.poll(() => locationLookups(page)).toHaveLength(3);
+  await showSettings(page);
+  await locationSwitch(page).uncheck();
+  await closeSettings(page);
+  await respondToLocation(page, 2, firstFix);
+  await reply(4);
+  expect(requests[3]).not.toContain('latitude');
+  await showSettings(page); await locationSwitch(page).check(); await closeSettings(page);
+  const saved = await page.evaluate(() => Object.entries(localStorage).find(([key]) => key.startsWith('streaik-chat-preferences:'))?.[1]);
+  expect(JSON.parse(saved!)).toMatchObject({ shareLocation: true });
+  expect(saved).not.toMatch(/latitude|longitude/);
+  await page.reload();
+  await showSettings(page);
+  await expect(locationSwitch(page)).toBeChecked();
+  expect(await locationLookups(page)).toEqual([]);
+});
+
+test('chat location: Direct carries only the new coordinates and sends normally if permission is denied', async ({ page }) => {
+  await mockGeolocation(page);
+  await mockModels(page);
+  const requests: { role: string; content: string }[][] = [];
+  await page.route('https://api.openai.com/v1/**', route => {
+    const headers = { 'access-control-allow-origin': 'http://localhost:15173', 'access-control-allow-methods': 'GET, POST, OPTIONS',
+      'access-control-allow-headers': 'authorization, content-type' };
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
+    if (route.request().method() === 'GET') return route.fulfill({ headers, json: { data: [{ id: 'gpt-4.1-mini' }] } });
+    requests.push(route.request().postDataJSON().messages);
+    return route.fulfill({ headers: { ...headers, 'content-type': 'text/event-stream' }, body: nativeChatSse(`Direct location reply ${requests.length}`) });
+  });
+  await page.goto('/');
+  await openRoute(page, 'Direct');
+  await page.getByRole('menuitemradio', { name: '/v1/chat/completions', exact: true }).click();
+  await connectLaunchFixture(page);
+  await chooseChatModel(page);
+  await showSettings(page); await locationSwitch(page).check(); await closeSettings(page);
+  const composer = page.getByRole('textbox', { name: 'Message', exact: true });
+  await composer.fill('Direct location question'); await composer.press('Enter');
+  await respondToLocation(page, 0, firstFix);
+  await expect(page.getByText('Direct location reply 1', { exact: true })).toBeVisible();
+  const system = requests[0].filter(({ role }) => role === 'system' || role === 'developer');
+  expect(system.map(({ content }) => content)).toContain(JSON.stringify({ location: firstFix }));
+  expect(JSON.stringify(system)).not.toMatch(/systemInformation|preferredLanguage|altitude/);
+
+  await composer.fill('Direct question after permission was revoked'); await composer.press('Enter');
+  await respondToLocation(page, 1, 1);
+  await expect(page.getByText('Direct location reply 2', { exact: true })).toBeVisible();
+  expect(JSON.stringify(requests[1])).not.toMatch(/latitude|longitude/);
+  await showSettings(page);
+  await expect(page.getByRole('dialog', { name: 'Settings' }).getByRole('status')).toContainText('Location permission was denied.');
+  await expect(locationSwitch(page)).toBeChecked();
+});
+
+test('chat location: an automatic prompt and its title request never read or send coordinates', async ({ page }) => {
+  await mockGeolocation(page);
+  await page.addInitScript(() => {
+    const scope = JSON.stringify([new URL('/gateway/api/chat', location.href).href, 'byok']);
+    localStorage.setItem(`streaik-chat-preferences:${scope}`, JSON.stringify({ shareLocation: true }));
+  });
+  await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [{ id: model }, { id: 'openai/gpt-6-luna' }] } }));
+  const requests: string[] = [];
+  await page.route('**/gateway/api/chat', route => {
+    const body = JSON.stringify(route.request().postDataJSON());
+    requests.push(body);
+    const text = body.includes('Name the conversation') ? 'An automatic title' : body.includes('Automatic location question') ? 'Automatic reply' : 'Welcome to the chat';
+    return route.fulfill({ contentType: 'text/event-stream', headers: { 'x-vercel-ai-ui-message-stream': 'v1' }, body: sse(text, requests.length) });
+  });
+  await page.goto(modelLink('/', model, 'Automatic location question'));
+  await connectLaunchFixture(page);
+  await expect(page.getByText('Automatic reply', { exact: true })).toBeVisible();
+  await expect.poll(() => requests.some(body => body.includes('Name the conversation'))).toBe(true);
+  expect(await locationLookups(page)).toEqual([]);
+  expect(requests.every(body => !body.includes('latitude'))).toBe(true);
+  await showSettings(page);
+  await expect(locationSwitch(page)).toBeChecked();
+});
+
 test('model deep links: catalog cards offer an icon-only action for runnable models', async ({ page }) => {
   await page.route('**/gateway/v1/models', route => route.fulfill({ json: launchCatalog }));
   await page.goto('/models');
