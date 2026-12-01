@@ -3742,6 +3742,7 @@ for (const precedingGroup of [false, true]) test(`Trailing activity moves above 
 });
 
 test('Gateway chat shares context, keeps composer reasoning through approval, and replays approved results once', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-01T12:00:00.000Z'));
   await mockModels(page);
   const referenceId = 'openai/skill_reference_fixture';
   const inlineId = 'other/skill_inline_fixture';
@@ -3876,6 +3877,7 @@ test('Gateway chat shares context, keeps composer reasoning through approval, an
   await systemPanel.getByRole('button', { name: 'Expand all' }).click();
   await expect(systemPanel.getByRole('tree', { name: 'JSON' })).toContainText(system.systemInformation.timezone);
   await context.getByRole('tab', { name: 'System', exact: true }).press('ArrowRight');
+  await context.getByRole('tab', { name: 'Instructions', exact: true }).press('ArrowRight');
   await expect(context.getByRole('tabpanel', { name: 'User' }).getByRole('tree', { name: 'JSON' })).toContainText(user.preferredLanguage);
   await context.getByRole('tab', { name: 'User', exact: true }).press('End');
   const toolPanel = context.getByRole('tabpanel', { name: 'Tools (8)' });

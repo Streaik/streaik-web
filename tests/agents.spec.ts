@@ -444,6 +444,41 @@ async function enableOpenAI(page: Page) {
   await keys.getByRole('button', { name: 'Close', exact: true }).click();
 }
 
+test('agent OpenAI Shell skills survive save and reload', async ({ page }) => {
+  const name = 'Notes agent';
+  const hosted = { id: 'openai/skill_agent_ref', name: 'provider-notes', description: 'Organize notes.' };
+  const embedded = { id: 'other/skill_agent_inline', name: 'meeting-notes', description: 'Summarize notes.' };
+  const zip = await exportSkillZip({ metadata: embedded, instructions: 'Summarize the meeting.', files: [] });
+  const archive = Buffer.from(await zip.arrayBuffer());
+  await mockTextAgentModels(page);
+  await page.route('**/gateway/v1/skills?*', route => route.fulfill({ json: { data: [hosted, embedded], has_more: false } }));
+  await page.route(`**/gateway/v1/skills/${embedded.id}/content`, route =>
+    route.fulfill({ contentType: 'application/zip', body: archive }));
+  await page.goto('/');
+  await enableOpenAI(page);
+  await agents(page).click();
+  const editor = await create(page, name);
+  await editor.getByRole('button', { name: 'Add model', exact: true }).click();
+  await editor.getByRole('option', { name: /Answer model/ }).click();
+  await editor.getByRole('tab', { name: 'OpenAI', exact: true }).click();
+  await editor.getByRole('switch', { name: 'Shell', exact: true }).check();
+  const picker = editor.getByRole('combobox', { name: 'Shell skills', exact: true });
+  await picker.selectOption(hosted.id);
+  await expect(editor.getByRole('button', { name: 'Remove skill provider-notes', exact: true })).toBeVisible();
+  await picker.selectOption(embedded.id);
+  await expect(editor.getByRole('button', { name: 'Remove skill meeting-notes', exact: true })).toBeVisible();
+  await editor.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(editor).toBeHidden();
+
+  await page.reload();
+  await card(page, name).getByRole('button', { name: 'Edit', exact: true }).click();
+  const saved = page.getByRole('dialog', { name: 'Agent', exact: true });
+  await saved.getByRole('tab', { name: 'OpenAI', exact: true }).click();
+  await expect(saved.getByRole('switch', { name: 'Shell', exact: true })).toBeChecked();
+  await expect(saved.getByRole('button', { name: /^Remove skill (provider-notes|skill_agent_ref)$/ })).toBeVisible();
+  await expect(saved.getByRole('button', { name: 'Remove skill meeting-notes', exact: true })).toBeVisible();
+});
+
 function finishText(route: Route, text: string, messageId = 'agent-reply') {
   const chunks = [{ type: 'start', messageId }, { type: 'text-start', id: 'text' },
     { type: 'text-delta', id: 'text', delta: text.slice(0, 5) }, { type: 'text-delta', id: 'text', delta: text.slice(5) },
@@ -661,11 +696,11 @@ test('legacy selector settings load under SelectAgent and migrate on the next sa
   const override = { ...selector.definition, name: 'SelectFavoriteAgent', description: 'My selector override.' };
   const saved = { version: 1, local: [], overrides: [{ id: 'select-favorite', definition: override }],
     assignments: { 'select-favorite': 'sample:select-favorite', 'conversation-name': 'sample:select-favorite' } };
-  await page.addInitScript(data => {
+  await page.addInitScript(raw => {
     const scope = JSON.stringify([new URL('/gateway/api/chat', location.href).href, 'byok']);
     const key = `streaik.agents.v1:${scope}`;
-    if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify(data));
-  }, saved);
+    if (!localStorage.getItem(key)) localStorage.setItem(key, raw);
+  }, JSON.stringify(saved));
   const read = () => page.evaluate(() => {
     const scope = JSON.stringify([new URL('/gateway/api/chat', location.href).href, 'byok']);
     return JSON.parse(localStorage.getItem(`streaik.agents.v1:${scope}`)!);

@@ -159,7 +159,7 @@ test('hosted workflows are opt-in; explicit Decisions skips browser routing', as
   await page.getByRole('menuitemradio', { name: '/api/chat', exact: true }).click();
   await pickAgents(page, 'ChatAgent', 'WelcomeMessageAgent');
   await openSettings();
-  const orchestration = settings.locator('section').filter({ has: settings.getByRole('heading', { name: 'Orchestration', exact: true }) });
+  const orchestration = settings.locator('section').filter({ has: page.getByRole('heading', { name: 'Orchestration', exact: true }) });
   await expect(orchestration).toBeVisible();
   await expect(orchestration.locator('p:not([role="status"])')).toHaveCount(0);
   await expect(workflow()).toHaveText('None');
