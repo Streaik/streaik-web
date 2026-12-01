@@ -656,6 +656,35 @@ test('browser-only agent creation, search, deletion and assignments', async ({ p
   expect(network).toEqual([]);
 });
 
+test('legacy selector settings load under SelectAgent and migrate on the next save', async ({ page }) => {
+  const selector = appAgents.defaults.find(({ id }) => id === 'select-agent')!;
+  const override = { ...selector.definition, name: 'SelectFavoriteAgent', description: 'My selector override.' };
+  const saved = { version: 1, local: [], overrides: [{ id: 'select-favorite', definition: override }],
+    assignments: { 'select-favorite': 'sample:select-favorite', 'conversation-name': 'sample:select-favorite' } };
+  await page.addInitScript(data => {
+    const scope = JSON.stringify([new URL('/gateway/api/chat', location.href).href, 'byok']);
+    const key = `streaik.agents.v1:${scope}`;
+    if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify(data));
+  }, saved);
+  const read = () => page.evaluate(() => {
+    const scope = JSON.stringify([new URL('/gateway/api/chat', location.href).href, 'byok']);
+    return JSON.parse(localStorage.getItem(`streaik.agents.v1:${scope}`)!);
+  });
+
+  await page.goto('/');
+  await agents(page).click();
+  await expect(card(page, 'SelectAgent')).toContainText(override.description);
+  const dialog = await settings(page);
+  await expect(dialog.getByRole('combobox', { name: 'Select an agent', exact: true })).toHaveText('SelectAgent');
+  await expect(dialog.getByRole('combobox', { name: 'Conversation name', exact: true })).toHaveText('SelectAgent');
+  expect(await read()).toEqual(saved);
+
+  await dialog.getByRole('combobox', { name: 'Explain a tool call', exact: true }).click();
+  await dialog.getByRole('option', { name: 'None', exact: true }).click();
+  expect(await read()).toEqual({ ...saved, overrides: [{ id: 'select-agent', definition: override }],
+    assignments: { 'select-agent': 'sample:select-agent', 'conversation-name': 'sample:select-agent', 'explain-tool-call': null } });
+});
+
 test('a sample can be duplicated from the keyboard-accessible card menu', async ({ page }) => {
   await page.goto('/');
   await agents(page).click();
