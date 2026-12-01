@@ -2,6 +2,8 @@
 .mcp-page > .catalog-overview-header { margin-bottom: 0; }
 .mcp-page > .catalog-tabs ~ [role=tabpanel] { margin-top: 0; min-width: 0; }
 .mcp-section-heading, .mcp-actions { display: flex; align-items: center; gap: .35rem; }
+.mcp-access-notice { flex-wrap: wrap; gap: .75rem; }
+.mcp-access-notice p { margin: 0; }
 .mcp-section-heading { justify-content: space-between; flex-wrap: wrap; }
 .mcp-actions { justify-content: flex-end; flex-wrap: wrap; }
 .mcp-page .mcp-registry-toolbar { flex-wrap: nowrap; align-items: center; }

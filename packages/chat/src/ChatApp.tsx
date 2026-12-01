@@ -266,6 +266,11 @@ export function ChatApp({ appName = 'Streaik', gateway, connection, agents }: { 
   const scope = connection.historyProfile ? JSON.stringify([gateway.historyScope, connection.historyProfile]) : undefined;
   const mcpSession = connection.mcpSession ?? (!connection.signIn || connection.ready);
   const settings = useRef<HTMLDialogElement>(null);
+  const [settingsTab, setSettingsTab] = useState('general');
+  function openSettings(tab: 'general' | 'api-keys' = 'general') {
+    setSettingsTab(tab);
+    settings.current?.showModal();
+  }
   const [route, setRoute] = useState<ChatRoute>({ mode: 'gateway', endpoint: '/api/chat' });
   const [profile, setProfile] = useState(() => ({ scope, preferences: loadChatPreferences(scope) }));
   const decisions = useDecisionRoute(scope);
@@ -287,17 +292,17 @@ export function ChatApp({ appName = 'Streaik', gateway, connection, agents }: { 
     <AgentsProvider config={agents} scope={scope}>
       <McpElicitationProvider key={JSON.stringify([scope, mcpSession])} enabled={preferences.mcp.formElicitation}>
         <HistoryChat appName={appName} gateway={gateway} connection={connection} scope={scope} models={models} mcpSession={mcpSession}
-          route={route} onRoute={setRoute} decisions={decisions} images={images} transcriptions={transcriptions} speech={speech} onSettings={() => settings.current?.showModal()}
+          route={route} onRoute={setRoute} decisions={decisions} images={images} transcriptions={transcriptions} speech={speech} onSettings={openSettings}
           preferences={preferences} onPreferences={updatePreferences} />
       </McpElicitationProvider>
-      <SettingsDialog dialog={settings} apiKeySettings={connection.apiKeySettings} accountSettings={connection.settings}
+      <SettingsDialog dialog={settings} selected={settingsTab} onSelect={setSettingsTab} apiKeySettings={connection.apiKeySettings} accountSettings={connection.settings}
         preferences={preferences} onPreferences={updatePreferences} />
     </AgentsProvider>
   </ThemeRoot>;
 }
 
 function HistoryChat({ appName, gateway, connection, scope, models, route, onRoute, decisions, images, transcriptions, speech, onSettings, preferences, onPreferences, mcpSession }: {
-  appName: string; gateway: Gateway; connection: Connection; scope?: string; models: ReturnType<typeof useModels>; onSettings: () => void;
+  appName: string; gateway: Gateway; connection: Connection; scope?: string; models: ReturnType<typeof useModels>; onSettings: (tab?: 'api-keys') => void;
   mcpSession: boolean;
   route: ChatRoute; onRoute: (route: ChatRoute) => void;
   decisions: ReturnType<typeof useDecisionRoute>;
@@ -568,7 +573,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   nav: boolean; toggleNav: () => void; onPersist: (conversation: Conversation, nameRequest?: TextAppRequest) => void; onNew: () => void;
   view: ChatView; onView: (view: ChatView) => void;
   onSwitch: (conversation: Conversation) => void; onPin: (id: string) => void; onDelete: (id: string) => void;
-  models: ReturnType<typeof useModels>; onSettings: () => void;
+  models: ReturnType<typeof useModels>; onSettings: (tab?: 'api-keys') => void;
   route: ChatRoute; onRoute: (route: ChatRoute) => void;
   decisions: ReturnType<typeof useDecisionRoute>;
   images: ImageRouteSetting;
@@ -1673,7 +1678,8 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
         <TranscriptionsView gateway={gateway} scope={scope} route={transcriptions.selected} toolbar={mediaToolbar} catalog={mediaModels?.catalog}
           menuContainer={menuContainer} loading={hasGateway && connection.ready && !mediaModels} status={mediaStatus} splitting={preferences.transcriptionSplit} launch={launch} />
       </Suspense> : view === 'files' ? <FilesView toolbar={catalogToolbar} historyIssue={storageIssue} /> : view !== 'chat' && <main className="catalog-main">
-        {view === 'mcp' ? <McpServersView store={mcpServers} options={connection.mcp} locked={routesLocked} onEdit={setMcpEditor} toolbar={catalogToolbar} />
+        {view === 'mcp' ? <McpServersView store={mcpServers} options={connection.mcp} locked={routesLocked} onEdit={setMcpEditor} toolbar={catalogToolbar}
+          openApiKeySettings={!connection.signIn && connection.apiKeySettings ? () => onSettings('api-keys') : undefined} />
           : view === 'models' ? <ModelsView models={result?.error ? undefined : result?.catalog}
           status={!connection.ready ? connection.emptyMessage : !result ? t('Loading models…') : result.error}
            supportsDirect={route.mode === 'direct' ? model => !!direct?.supports(model.provider, route.endpoint) : undefined}

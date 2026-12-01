@@ -78,8 +78,10 @@ function TranscriptionSplitSettings({ value, onChange }: { value: TranscriptionS
   </section>;
 }
 
-export function SettingsDialog({ dialog, apiKeySettings, accountSettings, preferences, onPreferences }: {
+export function SettingsDialog({ dialog, selected, onSelect, apiKeySettings, accountSettings, preferences, onPreferences }: {
   dialog: RefObject<HTMLDialogElement | null>;
+  selected: string;
+  onSelect: (tab: string) => void;
   apiKeySettings?: ReactNode;
   accountSettings?: ReactNode;
   preferences: ChatPreferences;
@@ -88,7 +90,6 @@ export function SettingsDialog({ dialog, apiKeySettings, accountSettings, prefer
   const { t, i18n } = useAppTranslation();
   const id = useId();
   const agents = useAgents();
-  const [selected, setSelected] = useState('general');
   const tabs: SettingsTab[] = [{ id: 'general', label: t('General'), icon: 'settings', content:
     <div className="chat-settings-section">
       <h3>{t('General')}</h3>
@@ -150,7 +151,7 @@ export function SettingsDialog({ dialog, apiKeySettings, accountSettings, prefer
   const active = tabs.some((tab) => tab.id === selected) ? selected : 'general';
 
   return <dialog ref={dialog} className="chat-settings chat-settings-dialog" aria-labelledby={`${id}-title`}
-    onClose={() => setSelected('general')}>
+    onClose={() => onSelect('general')}>
     <div className="chat-settings-header">
       <h2 id={`${id}-title`}>{t('Settings')}</h2>
       <Button className="chat-close" variant="subtle" aria-label={t('Close')} title={t('Close')} onClick={() => dialog.current?.close()}><ChatIcon name="close" /></Button>
@@ -159,7 +160,7 @@ export function SettingsDialog({ dialog, apiKeySettings, accountSettings, prefer
       <div className="chat-settings-tabs" role="tablist" aria-label={t('Settings sections')} aria-orientation="vertical">
         {tabs.map((tab, index) => <Tooltip key={tab.id} content={tab.label}><button type="button" role="tab" id={`${id}-tab-${tab.id}`}
           aria-label={tab.label} aria-selected={tab.id === active} aria-controls={`${id}-panel-${tab.id}`}
-          tabIndex={tab.id === active ? 0 : -1} onClick={() => setSelected(tab.id)} onKeyDown={(event) => {
+          tabIndex={tab.id === active ? 0 : -1} onClick={() => onSelect(tab.id)} onKeyDown={(event) => {
             let next: number;
             switch (event.key) {
               case 'ArrowDown': next = (index + 1) % tabs.length; break;
@@ -169,7 +170,7 @@ export function SettingsDialog({ dialog, apiKeySettings, accountSettings, prefer
               default: return;
             }
             event.preventDefault();
-            setSelected(tabs[next].id);
+            onSelect(tabs[next].id);
             event.currentTarget.closest('[role="tablist"]')?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
           }}>
           <ChatIcon name={tab.icon} /><span>{tab.label}</span>
