@@ -1,4 +1,4 @@
-import type { McpOptions } from '@streaik/chat';
+import type { McpOptions, McpRemoteHeader } from '@streaik/chat';
 import type { EntraAuth } from './auth';
 
 const resourceMetadata = '/.well-known/oauth-protected-resource';
@@ -8,12 +8,23 @@ const accessTokenType = 'urn:ietf:params:oauth:token-type:access_token';
 const fetchOptions = { redirect: 'error', credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer' } as const;
 type Auth = Pick<EntraAuth, 'getAccount' | 'sessionVersion' | 'mcpScopeFor' | 'mcpHeaders'>;
 
+/** Recognize the runtime's bearer form, while keeping existing headerless installs working. */
+export function acceptsManagedEntraMcpToken(headers: readonly McpRemoteHeader[]) {
+  if (!headers.length) return true;
+  const [header] = headers;
+  if (headers.length !== 1 || !header || header.manualOnly || header.name.toLowerCase() !== 'authorization' ||
+    header.isRequired !== true || header.isSecret !== true || header.value !== 'Bearer {access_token}' ||
+    header.default !== undefined || header.choices !== undefined || !header.variables || Object.keys(header.variables).length !== 1) return false;
+  const token = header.variables['access_token'];
+  return token?.isSecret === true && token.isRequired === true && token.default === undefined && token.choices === undefined;
+}
+
 export function withEntraMcpAuth(config: McpOptions | undefined, auth: Auth, clientId: string): McpOptions | undefined {
   if (!config?.base) return config;
   const headersFor = createEntraMcpHeaders(config.base, auth, clientId);
   const descriptorHeadersForEndpoint = (endpoint: string, signal?: AbortSignal) =>
     auth.getAccount() ? headersFor(endpoint, signal, true) : undefined;
-  return { ...config, headersForRemote: (headers, endpoint) => headers.length === 0
+  return { ...config, headersForRemote: (headers, endpoint) => acceptsManagedEntraMcpToken(headers)
     ? { ready: !!auth.getAccount(), headers: signal => headersFor(endpoint, signal), challengeOnly: true,
         descriptorHeaders: signal => headersFor(endpoint, signal, true) } : undefined,
     descriptorHeadersForEndpoint };

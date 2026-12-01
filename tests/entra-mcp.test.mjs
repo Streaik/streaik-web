@@ -3,6 +3,7 @@ import test from 'node:test';
 import { createEntraMcpHeaders, withEntraMcpAuth } from '../samples/entra/src/mcpAuth.ts';
 import { readMcpScopes } from '../samples/entra/src/auth.ts';
 import { discoverMcpServer, expandMcpResource, fetchMcpCatalog, filterMcpCatalog, McpDescriptorAuthUnsupported, mcpAppAuth, mcpAppDescriptorHeaders, preferredMcpRemote, readMcpResource } from '../packages/chat/src/mcp.ts';
+import { parseMcpServer, resolveMcpHeaders } from '../packages/chat/src/mcpConfiguration.ts';
 import { chatHostedMcp, withMcpHeaders } from '../packages/chat/src/chatModelContext.ts';
 import { apiChatHostedMcp, withResponsesHostedMcp } from '../packages/gateway/src/hostedMcp.ts';
 import { byokRegistryRemote } from '../samples/shared/mcpConfig.ts';
@@ -15,6 +16,8 @@ const resourceDocument = `${base.origin}/.well-known/oauth-protected-resource/te
 const issuerDocument = `${base.origin}/.well-known/oauth-authorization-server/team/entra/oauth/images`;
 const grant = 'urn:ietf:params:oauth:grant-type:token-exchange';
 const accessTokenType = 'urn:ietf:params:oauth:token-type:access_token';
+const bearerForm = [{ name: 'Authorization', value: 'Bearer {access_token}', isRequired: true, isSecret: true,
+  variables: { access_token: { isRequired: true, isSecret: true, format: 'string' } } }];
 
 test('only local profile scopes are accepted in configuration', () => {
   assert.deepEqual(readMcpScopes(`{"images":"${scope}"}`), { images: scope });
@@ -36,7 +39,7 @@ test('BYOK hides marked Entra remotes but keeps anonymous, header-auth and third
   const streamable = (url, headers) => ({ type: 'streamable-http', url, headers });
   const metadata = (...urls) => ({ 'net.streaik/entra-protected-remotes': urls });
   t.mock.method(globalThis, 'fetch', async () => Response.json({ servers: [
-    { server: { name: 'test.example.mcp/Google-Images', remotes: [streamable(byok, [{ name: 'x-goog-api-key', isSecret: true }]), streamable(endpoint)],
+    { server: { name: 'test.example.mcp/Google-Images', remotes: [streamable(byok, [{ name: 'x-goog-api-key', isSecret: true }]), streamable(endpoint, bearerForm)],
       _meta: metadata(endpoint, null, 'not a URL') } },
     { server: { name: 'test.example.mcp/Microsoft-OneNote', remotes: [streamable(graph)], _meta: metadata(graph) } },
     { server: { name: 'test.example.mcp/GitHub-RESTCountries', remotes: [streamable(countries)] } },
@@ -45,6 +48,7 @@ test('BYOK hides marked Entra remotes but keeps anonymous, header-auth and third
   const { servers } = await fetchMcpCatalog(new URL('https://registry.example.test/v0.1/servers'), new AbortController().signal);
   assert.equal(servers.length, 4);
   assert.equal(servers[0].remotes[1].requiresEntra, true);
+  assert.equal(resolveMcpHeaders(servers[0].remotes[1].declarations, new Map([['authorization:access_token', 'fixture']]), []).get('Authorization'), 'Bearer fixture');
   assert.equal(preferredMcpRemote(servers[0].remotes, { base }).endpoint, endpoint);
   assert.deepEqual(filterMcpCatalog(servers, byokRegistryRemote).map(server => server.remotes.map(remote => remote.endpoint)), [[byok], [countries], [thirdParty]]);
 });
@@ -233,8 +237,13 @@ test('the web MCP client lists and reads delegated data with the resource-bound 
     }
   });
   const { auth, calls } = mockAuth();
-  const headers = createEntraMcpHeaders(base, auth, 'spa-client-id');
-  const server = { id: 'calendar', title: 'Calendar', endpoint, challengeOnly: true, requestHeaders: signal => headers(endpoint, signal) };
+  const options = withEntraMcpAuth({ base }, auth, 'spa-client-id');
+  const record = parseMcpServer({ ...managedServer, declarations: bearerForm });
+  const adapter = mcpAppAuth(options, record);
+  assert.ok(adapter.ready && adapter.challengeOnly);
+  assert.equal(mcpAppAuth(options, { ...record, declarations: [{ name: 'x-goog-api-key', isSecret: true }] }), undefined);
+  assert.equal(mcpAppAuth(options, { ...record, endpoint: 'https://other.example.test/google-images' }), undefined);
+  const server = { id: record.id, title: record.title, endpoint: record.endpoint, challengeOnly: adapter.challengeOnly, requestHeaders: adapter.headers };
   const signal = new AbortController().signal;
   assert.deepEqual(await discoverMcpServer(server, signal), { tools: [], hasResources: true, hasPrompts: false, hasCompletions: false,
     resources: [], resourceTemplates: [template], prompts: [], promptsFailed: false });

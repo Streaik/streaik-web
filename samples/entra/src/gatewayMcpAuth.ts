@@ -1,5 +1,6 @@
 import type { McpOptions } from '@streaik/chat';
 import type { EntraAuth } from './auth';
+import { acceptsManagedEntraMcpToken } from './mcpAuth.ts';
 
 const gatewayMcpPaths = ['ai-responses', 'ai-chatcompletions', 'ai-messages', 'ai-images'] as const;
 type GatewayAuth = Pick<EntraAuth, 'getAccount' | 'headers' | 'sessionVersion'>;
@@ -14,7 +15,7 @@ export function withEntraGatewayMcpAuth(config: McpOptions | undefined, base: UR
   }));
 
   return { ...config, headersForExactEndpoint: (declarations, endpoint) => {
-    if (!endpoints.has(endpoint) || declarations.length !== 0) return;
+    if (!endpoints.has(endpoint) || !acceptsManagedEntraMcpToken(declarations)) return;
     return { ready: !!auth.getAccount(), challengeOnly: true, headers: async signal => {
       signal?.throwIfAborted();
       const revision = auth.sessionVersion();

@@ -393,6 +393,7 @@ test('manual headers are not persisted, and the disabled toggle has a separate c
 test('registry install renders secret template fields when an app credential is unavailable', async ({ page }) => {
   await page.goto('/model-context');
   await page.getByRole('tab', { name: 'Registry', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Install OpenAI Images' })).toBeEnabled();
   await page.getByRole('button', { name: 'Install OpenAI Images' }).click();
   const editor = page.getByRole('dialog', { name: 'Install MCP server' });
   const key = editor.getByLabel(/openai_api_key/);
@@ -406,6 +407,44 @@ test('registry install renders secret template fields when an app credential is 
   const listed = page.waitForRequest(request => request.url() === `${mcp}/openai-images` && request.method() === 'POST');
   await selectServer(page, 'OpenAI Images', 3);
   expect((await (await listed).allHeaders()).authorization).toBe('Bearer manual-test-key');
+});
+
+test('Model Context links to vault unlock and restores registry install and installed edit', async ({ page }) => {
+  await page.goto('/model-context');
+  await page.getByRole('button', { name: 'Add by URL' }).click();
+  const editor = page.getByRole('dialog', { name: 'Add MCP server' });
+  await editor.getByLabel('Name', { exact: true }).fill('Local MCP');
+  await editor.getByLabel('URL', { exact: true }).fill(`${mcp}/modelcontext-utils`);
+  await editor.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Configure Local MCP' })).toBeEnabled();
+
+  await page.getByRole('button', { name: 'Account menu' }).click();
+  await page.getByRole('menuitem', { name: 'Settings' }).click();
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+  await settings.getByRole('tab', { name: 'API keys', exact: true }).click();
+  await settings.getByRole('button', { name: 'Set up encrypted storage' }).click();
+  const passphrase = 'mcp-fixture-passphrase';
+  await settings.getByLabel('Vault passphrase').fill(passphrase);
+  await settings.getByLabel('Confirm passphrase').fill(passphrase);
+  await settings.getByRole('button', { name: 'Enable encrypted storage' }).click();
+  await expect(settings.getByText('Encrypted storage is on.')).toBeVisible();
+  await page.reload();
+  await expect(page.getByText('Unlock your API key vault to install or edit MCP servers.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Configure Local MCP' })).toBeDisabled();
+  await page.getByRole('tab', { name: 'Registry', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Install OpenAI Images' })).toBeDisabled();
+
+  await page.getByRole('button', { name: 'Open API key settings' }).click();
+  await expect(settings.getByRole('tab', { name: 'API keys', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await settings.getByLabel('Vault passphrase').fill(passphrase);
+  await settings.getByRole('button', { name: 'Unlock vault' }).click();
+  await expect(settings.getByText('Vault unlocked.')).toBeVisible();
+  await settings.getByRole('button', { name: 'Close', exact: true }).click();
+
+  await page.getByRole('tab', { name: 'Installed', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Configure Local MCP' })).toBeEnabled();
+  await page.getByRole('tab', { name: 'Registry', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Install OpenAI Images' })).toBeEnabled();
 });
 
 test('catalog is configured separately, and app credentials are not resolved outside the trusted base', async () => {
