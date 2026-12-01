@@ -2,10 +2,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { primaryAgentModel } from '../packages/chat/src/agentDefinition.ts';
 import { agentIconSources, createAgentDraft, saveAgentDraft } from '../packages/chat/src/agentDraft.ts';
-import { buildAgentCatalog, defaultAgentKey, emptyAgentData, readAgentData, removeAgentChange, roleAssignment,
+import { assignedAgent, buildAgentCatalog, defaultAgentKey, emptyAgentData, readAgentData, removeAgentChange, roleAssignment,
   saveAgentDefinition, serializeAgentData, setRoleAssignment } from '../packages/chat/src/agentCatalog.ts';
 import { agentProviderOptions, agentProviderRequest, patchAgentProviderModels, sharedAgentProviderOptions,
   withAgentProviderOptions } from '../packages/chat/src/agentProviderSettings.ts';
+import { appAgents } from '../samples/shared/appAgents.ts';
 
 const fixture = {
   name: 'ExampleAgent', description: 'An example.', instructions: 'Use the supplied context.',
@@ -226,6 +227,36 @@ test('sample override and reset keep the sample identity and role assignment', (
   assert.equal(restored.definition, fixture);
   assert.equal(roleAssignment(reset, role), restored.key);
   assert.throws(() => saveAgentDefinition(base, entries, { ...fixture, name: 'Renamed' }, entries[0]), /cannot be changed/);
+});
+
+test('saved selector overrides and sample assignments load under the SelectAgent identity', () => {
+  const definition = { ...fixture, name: 'SelectFavoriteAgent', instructions: 'My selector instructions.' };
+  const local = [{ id: 'select-favorite', definition: { ...fixture, name: 'Custom agent' } }];
+  const data = readAgentData(JSON.stringify({ ...emptyAgentData(), local,
+    overrides: [{ id: 'select-favorite', definition }, sample],
+    assignments: { 'select-favorite': 'sample:select-favorite', 'conversation-name': 'sample:select-favorite', chat: 'local:select-favorite' },
+  }));
+  assert.deepEqual(data.local, local);
+  assert.deepEqual(data.overrides, [{ id: 'select-agent', definition }, sample]);
+  assert.deepEqual(data.assignments, { 'select-agent': 'sample:select-agent', 'conversation-name': 'sample:select-agent', chat: 'local:select-favorite' });
+  const entries = buildAgentCatalog(appAgents, data);
+  const selector = assignedAgent({ config: appAgents, data, entries }, 'select-agent');
+  assert.deepEqual(selector, { ...definition, name: 'SelectAgent' });
+  assert.deepEqual(readAgentData(serializeAgentData(data)), data);
+});
+
+test('selector migration preserves explicit Off and custom targets, and existing new IDs take precedence', () => {
+  for (const assignment of [null, 'local:custom']) {
+    const data = readAgentData(JSON.stringify({ ...emptyAgentData(), assignments: { 'select-favorite': assignment } }));
+    assert.deepEqual(data.assignments, { 'select-agent': assignment });
+  }
+  const currentOverride = { id: 'select-agent', definition: { ...fixture, name: 'SelectAgent' } };
+  const data = readAgentData(JSON.stringify({ ...emptyAgentData(),
+    overrides: [{ id: 'select-favorite', definition: fixture }, currentOverride],
+    assignments: { 'select-favorite': 'local:custom', 'select-agent': null },
+  }));
+  assert.deepEqual(data.overrides, [currentOverride]);
+  assert.deepEqual(data.assignments, { 'select-agent': null });
 });
 
 test('renaming preserves local identity; deletion never substitutes a similarly named agent', () => {

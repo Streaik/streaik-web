@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createAgentBackend, gatewayChatEndpoints, pickChatCatalogModels, readModelCatalog } from '../packages/gateway/src/index.ts';
 import { browserAgentModel, browserGatewayAgentModels, resolveAgentChatRoute } from '../packages/chat/src/agentChat.ts';
-import { favoriteDecisionModel, hostedWorkflowSelection } from '../packages/chat/src/agentWorkflows.ts';
+import { hostedWorkflowSelection, selectAgentDecisionModel } from '../packages/chat/src/agentWorkflows.ts';
 import { agentProviderHeaders } from '../samples/byok/src/providerKeys.ts';
 
 const base = new URL('https://agent.example.invalid/tenant/');
@@ -128,10 +128,10 @@ test('hosted native routes send native payloads to the agent backend, without re
   }
 });
 
-test('favorite-agent eligibility requires a decision model entry in the gateway catalog', () => {
+test('SelectAgent eligibility requires a decision model entry in the gateway catalog', () => {
   const catalog = readModelCatalog({ data: [{ id: modelId, type: 'language' }, { id: 'openai/other', type: 'decision' }] });
-  assert.equal(favoriteDecisionModel({ ...definition, model: { id: modelId, type: 'decision' } }, catalog), undefined);
-  assert.equal(favoriteDecisionModel(definition, [...catalog, { id: modelId, type: 'decision' }]), modelId);
+  assert.equal(selectAgentDecisionModel({ ...definition, model: { id: modelId, type: 'decision' } }, catalog), undefined);
+  assert.equal(selectAgentDecisionModel(definition, [...catalog, { id: modelId, type: 'decision' }]), modelId);
 });
 
 test('all hosted workflows keep participant order, use the route contract, and scope credentials', async () => {

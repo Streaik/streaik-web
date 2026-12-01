@@ -69,7 +69,7 @@ async function send(page: Page, text: string) {
   await page.getByRole('button', { name: 'Send', exact: true }).click();
 }
 
-test('favorite routing runs in the browser and sends only the hosted winner, including tool continuations', async ({ page }) => {
+test('SelectAgent routing runs in the browser and sends only the hosted winner, including tool continuations', async ({ page }) => {
   const sequence: string[] = [];
   const remote = { name: 'Hosted Specialist', description: 'Specializes in the request.', instructions: 'Answer as the specialist.', model: { id: model } };
   await page.route('**/test-agents/v1/models', route => route.fulfill({ json: { data: [{ id: 'specialist', name: remote.name }] } }));
@@ -106,10 +106,10 @@ test('favorite routing runs in the browser and sends only the hosted winner, inc
     }
     sequence.push('winner');
     expect(body.tools).toEqual(expect.arrayContaining([expect.objectContaining({ name: toolName })]));
-    const toolCallId = 'favorite-history';
+    const toolCallId = 'winner-history';
     const chunks = [{ type: 'start' }, { type: 'start-step' },
       { type: 'tool-input-available', toolCallId, toolName, input: {}, dynamic: true },
-      { type: 'tool-approval-request', toolCallId, approvalId: 'favorite-approval', signature: 'fixture-signature' },
+      { type: 'tool-approval-request', toolCallId, approvalId: 'winner-approval', signature: 'fixture-signature' },
       { type: 'finish-step' }, { type: 'finish', finishReason: 'tool-calls' }];
     return route.fulfill({ ...stream(''), body: chunks.map(chunk => `data: ${JSON.stringify(chunk)}\n\n`).join('') + 'data: [DONE]\n\n' });
   });
