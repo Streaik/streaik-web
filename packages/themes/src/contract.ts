@@ -67,7 +67,7 @@ export type ThemeAdapter = {
   Select: ComponentType<SelectProps & ThemeEnv>;
   Textarea: ComponentType<TextareaProps & ThemeEnv>;
   icons: IconSet;
-  Settings: ComponentType<ThemeSettingsProps>;
+  Settings?: ComponentType<ThemeSettingsProps>;
   parse: (settings: unknown) => Preferences;
   style?: (env: ThemeEnv) => CSSProperties;
 };

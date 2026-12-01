@@ -1,0 +1,156 @@
+// Bootstrap 5's Sass partials share globals. Import only the components this
+// adapter uses, never Reboot or Bootstrap's document-level :root stylesheet.
+@import 'bootstrap/scss/functions';
+@import 'bootstrap/scss/variables';
+@import 'bootstrap/scss/variables-dark';
+@import 'bootstrap/scss/maps';
+@import 'bootstrap/scss/mixins';
+
+@mixin streaik-bootstrap-mode($ink, $background, $emphasis, $muted, $secondary, $tertiary, $border, $stroke, $link, $link-hover, $active, $danger) {
+  --bs-body-color: #{$ink};
+  --bs-body-color-rgb: #{to-rgb($ink)};
+  --bs-body-bg: #{$background};
+  --bs-body-bg-rgb: #{to-rgb($background)};
+  --bs-emphasis-color: #{$emphasis};
+  --bs-emphasis-color-rgb: #{to-rgb($emphasis)};
+  --bs-secondary-color: #{$muted};
+  --bs-secondary-bg: #{$secondary};
+  --bs-tertiary-bg: #{$tertiary};
+  --bs-border-color: #{$border};
+  --bs-border-color-translucent: #{$stroke};
+  --bs-link-color: #{$link};
+  --bs-link-hover-color: #{$link-hover};
+  --bs-primary-bg-subtle: #{$active};
+  --bs-danger-text-emphasis: #{$danger};
+}
+
+.streaik-theme[data-bs-theme] {
+  @include streaik-bootstrap-mode($body-color, $body-bg, $body-emphasis-color, $body-secondary-color, $body-secondary-bg, $body-tertiary-bg,
+    $border-color, $border-color-translucent, $link-color, $link-hover-color, $primary-bg-subtle, $danger-text-emphasis);
+  --bs-primary: #{$primary};
+  --bs-border-width: #{$border-width};
+  --bs-border-radius: #{$border-radius};
+  --bs-border-radius-sm: #{$border-radius-sm};
+  --bs-border-radius-lg: #{$border-radius-lg};
+  --bs-box-shadow-lg: #{$box-shadow-lg};
+  --bs-font-sans-serif: #{inspect($font-family-sans-serif)};
+  --bs-font-monospace: #{inspect($font-family-monospace)};
+  --bs-body-font-family: var(--bs-font-sans-serif);
+
+  --background: var(--bs-body-bg);
+  --foreground: var(--bs-body-color);
+  --surface: var(--bs-body-bg);
+  --soft: var(--bs-tertiary-bg);
+  --border: var(--bs-border-color);
+  --muted: var(--bs-secondary-color);
+  --action: var(--bs-primary);
+  --on-action: #{$white};
+  --focus: var(--bs-link-color);
+  --danger: var(--bs-danger-text-emphasis);
+  --radius: var(--bs-border-radius);
+  font-family: var(--bs-body-font-family);
+}
+
+.streaik-theme[data-bs-theme='dark'] {
+  @include streaik-bootstrap-mode($body-color-dark, $body-bg-dark, $body-emphasis-color-dark, $body-secondary-color-dark, $body-secondary-bg-dark, $body-tertiary-bg-dark,
+    $border-color-dark, $border-color-translucent-dark, $link-color-dark, $link-hover-color-dark, $primary-bg-subtle-dark, $danger-text-emphasis-dark);
+  --action: var(--bs-link-color);
+  --on-action: #{$body-bg-dark};
+}
+
+// Dark form icons are applied directly from the app root below, rather than
+// emitting Bootstrap's nested [data-bs-theme] selectors inside the scope.
+$enable-dark-mode: false;
+// The adapter only uses primary and outline-secondary buttons, and no table variants.
+$theme-colors: ('primary': $primary, 'secondary': $secondary);
+$table-variants: ();
+:where(.streaik-theme[data-bs-theme]) {
+  @import 'bootstrap/scss/buttons';
+  @import 'bootstrap/scss/forms/form-check';
+  @import 'bootstrap/scss/forms/form-select';
+  @import 'bootstrap/scss/forms/form-control';
+  @import 'bootstrap/scss/nav';
+  @import 'bootstrap/scss/tables';
+  @import 'bootstrap/scss/tooltip';
+
+  .btn-streaik-subtle {
+    --bs-btn-color: var(--bs-body-color);
+    --bs-btn-bg: transparent;
+    --bs-btn-border-color: transparent;
+    --bs-btn-hover-color: var(--bs-body-color);
+    --bs-btn-hover-bg: var(--soft);
+    --bs-btn-hover-border-color: var(--bs-border-color);
+    --bs-btn-active-color: var(--bs-body-color);
+    --bs-btn-active-bg: var(--bs-primary-bg-subtle);
+    --bs-btn-active-border-color: var(--bs-border-color);
+    --bs-btn-disabled-color: var(--bs-secondary-color);
+    --bs-btn-disabled-bg: transparent;
+    --bs-btn-disabled-border-color: transparent;
+  }
+
+  .btn-outline-secondary { --bs-btn-color: var(--bs-secondary-color); }
+  // The upstream pressed rule uses a sibling combinator for check-buttons.
+  // Plain buttons can be the first child and still need the pressed state.
+  .btn:not(:disabled):active {
+    color: var(--bs-btn-active-color);
+    background-color: var(--bs-btn-active-bg);
+    border-color: var(--bs-btn-active-border-color);
+  }
+  .ui-switch > .form-switch { display: flex; padding: 0; min-height: 0; }
+  .ui-switch > .form-switch .form-check-input { margin: 0; cursor: pointer; }
+  select.form-select.ui-select { width: auto; padding-inline-end: $form-select-indicator-padding; }
+  .chat-provider-fields select.form-select { background: $form-select-bg var(--bs-form-select-bg-img) no-repeat $form-select-bg-position / $form-select-bg-size; }
+  :is(.agent-form, .chat-provider-fields) select.form-select.ui-select { width: 100%; }
+  .form-control:focus-visible, .form-select:focus-visible, .form-check-input:focus-visible, .btn:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+
+  .streaik-bootstrap-tabs {
+    --bs-nav-link-font-size: 1rem;
+    flex-wrap: nowrap;
+    gap: .25rem;
+    min-width: 0;
+    overflow: auto;
+    scrollbar-width: thin;
+  }
+  .streaik-bootstrap-tabs .nav-link {
+    display: inline-flex;
+    align-items: center;
+    gap: .4rem;
+    flex: none;
+    margin-bottom: 0;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .streaik-bootstrap-tabs .nav-link:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+  .tooltip { pointer-events: none; --bs-tooltip-max-width: min(22rem, calc(100vw - 1rem)); overflow-wrap: anywhere; }
+  .ui-csv-bootstrap { width: max-content; margin-bottom: 0; }
+  .ui-csv-bootstrap thead th { --bs-table-bg: var(--soft); }
+
+  // Shared surfaces keep their native markup and interaction logic.
+  :is(.chat-settings, .chat-menu, .ui-searchable-popup) { box-shadow: var(--bs-box-shadow-lg); }
+  .chat-settings { border-radius: var(--bs-border-radius-lg); }
+  .chat-settings::backdrop { background: rgb(0 0 0 / .5); }
+  .chat-settings-tabs button[aria-selected='true'] { background: var(--bs-primary-bg-subtle); }
+  :is(.appearance-row select, .ui-input):not(.form-control, .form-select) {
+    background-color: var(--surface);
+    color: var(--foreground);
+    border: var(--bs-border-width) solid var(--border);
+    border-radius: var(--radius);
+    padding-block: .35rem;
+  }
+  .appearance-row select { padding-inline: .5rem; }
+  .ui-searchable-trigger[aria-expanded='true'], .ui-searchable-option:is([aria-selected='true'], [data-active]) {
+    background-color: var(--bs-primary-bg-subtle);
+  }
+  .fallback-json-viewer { font-family: var(--bs-font-monospace); background: var(--soft); }
+  .streaik-chart-table tbody tr:nth-child(odd) { background: var(--soft); }
+}
+
+:where(.streaik-theme[data-bs-theme='dark']) {
+  .form-select { --bs-form-select-bg-img: #{escape-svg($form-select-indicator-dark)}; }
+  .form-switch .form-check-input:not(:checked):not(:focus) {
+    --bs-form-switch-bg: #{escape-svg($form-switch-bg-image-dark)};
+  }
+}

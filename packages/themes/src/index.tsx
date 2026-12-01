@@ -13,6 +13,7 @@ const registry = {
   shadcn: { label: 'shadcn', load: () => import('./shadcn.tsx').then((m) => m.shadcn) },
   html: { label: 'HTML', load: async () => html },
   fluent: { label: 'Fluent', load: () => import('./fluent.tsx').then((m) => m.fluent) },
+  bootstrap: { label: 'Bootstrap', load: () => import('./bootstrap.tsx').then((m) => m.bootstrap) },
 };
 export type ThemeId = keyof typeof registry;
 export type { ColorMode, IconName };
@@ -129,7 +130,8 @@ export function ThemeRoot({ children }: { children: ReactNode }) {
     write(optionsKey(theme), next ? JSON.stringify(parsed) : null);
   };
   return <Appearance.Provider value={{ adapter, env, theme, mode, phase: active === 'error' ? 'error' : active ? 'ready' : 'loading', chooseTheme, chooseMode, changeOptions }}>
-    <div className="streaik-theme" data-theme={theme} data-scheme={scheme} style={adapter.style?.(env)}>
+    <div className="streaik-theme" data-theme={theme} data-scheme={scheme}
+      data-bs-theme={theme === 'bootstrap' && active === adapter ? scheme : undefined} style={adapter.style?.(env)}>
       {children}
     </div>
   </Appearance.Provider>;
@@ -220,7 +222,7 @@ export function ThemeSettings({ translate = (key: string) => key, themeText }: {
         if (next) chooseTheme(next);
       }}>{themes.map((id) => <option key={id} value={id}>{registry[id].label}</option>)}</select>
     </div>
-    {phase === 'ready' ? <fieldset className="appearance-fields">
+    {phase === 'ready' ? Settings && <fieldset className="appearance-fields">
       <legend>{themeText?.(registry[theme].label, 'settings') ?? `${registry[theme].label} settings`}</legend>
       <Settings key={theme} {...env} onChange={changeOptions} translate={translate} />
       <div><Button onClick={() => changeOptions()}>{themeText?.(registry[theme].label, 'reset') ?? `Reset ${registry[theme].label} settings`}</Button></div>
