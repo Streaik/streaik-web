@@ -158,6 +158,10 @@ test('hosted workflows are opt-in; explicit Decisions skips browser routing', as
   await routeGroup(page, 'Agents');
   await page.getByRole('menuitemradio', { name: '/api/chat', exact: true }).click();
   await pickAgents(page, 'ChatAgent', 'WelcomeMessageAgent');
+  await expect(agentPicker(page)).toHaveText('ChatAgent, WelcomeMessageAgent');
+  await page.getByRole('button', { name: 'Clear agent selection', exact: true }).click();
+  await expect(agentPicker(page)).toHaveText('Select agents');
+  await pickAgents(page, 'ChatAgent', 'WelcomeMessageAgent');
   await openSettings();
   const orchestration = settings.locator('section').filter({ has: page.getByRole('heading', { name: 'Orchestration', exact: true }) });
   await expect(orchestration).toBeVisible();
@@ -264,6 +268,13 @@ test('agent picker groups by owner, then each tag, then Central or Local', async
   await expect(search).toHaveAttribute('aria-activedescendant', supportId!);
   await search.press('Enter');
   await expect(agentPicker(page)).toHaveText('Shared Agent');
+  const clear = page.getByRole('button', { name: 'Clear agent selection', exact: true });
+  await agentPicker(page).press('Tab');
+  await expect(clear).toBeFocused();
+  await page.keyboard.press('Space');
+  await expect(agentPicker(page)).toHaveText('Select an agent');
+  await expect(agentPicker(page)).toBeFocused();
+  await expect(clear).toHaveCount(0);
 });
 
 test('agent mode defaults to Gateway API Chat and still offers four hosted routes', async ({ page }) => {

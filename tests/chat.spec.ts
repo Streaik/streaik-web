@@ -1268,14 +1268,28 @@ test('app agent defaults select only available models, and transcription clearin
   await page.goto('/');
   await connect();
   await expect(picker).toHaveText('gpt-6.1-terra, gpt-6.2-sol');
+  const clearModel = page.getByRole('button', { name: 'Clear model selection', exact: true });
+  await page.getByRole('button', { name: 'Images', exact: true }).click();
+  await expect(picker).toHaveText(/gpt-image-2\.6-(flare|sunburst), gpt-image-2\.6-(flare|sunburst)/);
+  await clearModel.click();
+  await expect(picker).toHaveText('Select models');
+  await expect(clearModel).toHaveCount(0);
+  await page.getByRole('button', { name: 'New chat', exact: true }).click();
   await openRoute(page, 'Decisions');
   await page.getByRole('menuitemradio', { name: 'Off', exact: true }).click();
   await expect(picker).toHaveText('gpt-6.1-terra');
+  await picker.press('Tab');
+  await expect(clearModel).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(picker).toHaveText('Select a model');
+  await expect(picker).toBeFocused();
+  await expect(clearModel).toHaveCount(0);
   await chooseChatModel(page);
   await page.getByRole('button', { name: 'New chat', exact: true }).click();
   await expect(picker).toHaveText('gpt-6.1-terra');
   await page.getByRole('button', { name: 'Images', exact: true }).click();
   await expect(picker).toHaveText('gpt-image-2.6-sunburst');
+  await expect(clearModel).toHaveCount(0);
   await page.getByRole('button', { name: 'Videos', exact: true }).click();
   await expect(picker).toHaveText('gemini-omni-1.2-flash');
   await chooseModel(page, 'other-video');
@@ -1640,7 +1654,8 @@ test('local Skills tabs persist versions and chat progressively discloses approv
   const skillsTab = context.getByRole('tab', { name: 'Skills', exact: true });
   await viewContext.click();
   await expect(skillsTab).toHaveCount(0);
-  await expect(context.getByRole('tab', { name: 'Tools (0)', exact: true })).toBeVisible();
+  await expect(context.getByRole('tab', { name: /^Tools \(/ })).toHaveCount(0);
+  await expect(context.locator('[id$="-tools-panel"]')).toHaveCount(0);
   await context.getByRole('button', { name: 'Close', exact: true }).click();
 
   await showChatSkills(page);
@@ -1808,7 +1823,7 @@ test('chat settings list and remember remote skills without downloading until th
   await settings.getByRole('button', { name: 'Close', exact: true }).click();
   await page.getByRole('button', { name: 'View context', exact: true }).click();
   await expect(skillsTab).toHaveCount(0);
-  await expect(context.getByRole('tab', { name: 'Tools (0)', exact: true })).toBeVisible();
+  await expect(context.getByRole('tab', { name: /^Tools \(/ })).toHaveCount(0);
   expect(downloads).toBe(1);
 });
 
@@ -2283,6 +2298,18 @@ test('model picker groups and searches compatible models on a narrow screen, wit
   await expect(search).toBeFocused();
   await expect(search).toHaveValue('openai');
   await expect(nano).toHaveAttribute('aria-selected', 'true');
+  const clear = page.getByRole('button', { name: 'Clear model selection', exact: true });
+  await expect(clear).toBeInViewport();
+  await clear.click();
+  await expect(popup).toBeHidden();
+  await expect(picker).toBeFocused();
+  await expect(picker).toHaveText('Select models');
+  await expect(clear).toHaveCount(0);
+  await picker.click();
+  await expect(search).toHaveValue('');
+  await expect(list.getByRole('option', { selected: true })).toHaveCount(0);
+  await claude.click();
+  await nano.click();
   await search.fill('claude example');
   await expect(claude).toHaveAttribute('aria-selected', 'true');
   await claude.click();
@@ -3367,7 +3394,12 @@ test('global Chat preferences persist and control badges and context independent
   await expect(lastReply.getByRole('img', { name: /^Total tokens:/ })).toHaveCount(0);
   await expect(lastReply.getByRole('img', { name: /^Time to first token:/ })).toHaveText('1.25 s');
   await expect(lastReply.getByRole('img', { name: /^Tokens per second:/ })).toHaveText('25 tok/s');
-  await expect(lastReply.getByRole('img', { name: /^Gateway cost:/ })).toHaveText('0.125');
+  const estimate = lastReply.getByRole('img', { name: 'Estimated cost: 0.125', exact: true });
+  const estimateTooltip = 'Estimated cost. Actual costs may vary.';
+  await expect(estimate).toHaveText('0.125');
+  await expect(estimate).toHaveAccessibleDescription(estimateTooltip);
+  await estimate.hover();
+  await expect(page.getByRole('tooltip', { name: estimateTooltip, exact: true })).toBeVisible();
 
   await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
   await page.getByRole('dialog', { name: 'Settings', exact: true }).getByRole('button', { name: 'Defaults', exact: true }).click();
@@ -3387,6 +3419,13 @@ test('global Chat preferences persist and control badges and context independent
   await expect(localizedPanel.getByRole('heading')).toHaveText(['Invoer', 'Uitvoer', 'Tooluitvoer']);
   for (const name of ['Dicteren', 'Toon contextgrootte', 'Toon tokens per bericht', 'Toon providerlogo', 'Toon metingen',
     'Tekst', 'Links', 'Afbeeldingen', 'Audio', 'Video', 'Documenten']) await expect(localizedPanel.getByRole('switch', { name, exact: true })).toBeVisible();
+  await localized.getByRole('button', { name: 'Sluiten', exact: true }).click();
+  const dutchEstimate = page.getByRole('img', { name: 'Geschatte kosten: 0.125', exact: true });
+  const dutchTooltip = 'Indicatief. Werkelijke kosten kunnen afwijken.';
+  await expect(dutchEstimate).toHaveText('0.125');
+  await expect(dutchEstimate).toHaveAccessibleDescription(dutchTooltip);
+  await dutchEstimate.hover();
+  await expect(page.getByRole('tooltip', { name: dutchTooltip, exact: true })).toBeVisible();
 });
 
 test('MCP Tool output preferences filter approved requests and replay without changing the reviewed result', async ({ page }) => {
@@ -6364,7 +6403,7 @@ test('BYOK can chat and persist Direct performance and cost with every gateway r
   const lastReply = page.getByRole('article', { name: 'Assistant', exact: true }).last();
   const badge = (label: string) => lastReply.getByRole('img', { name: new RegExp(`^${label.replace(/[()]/g, '\\$&')}:`) });
   const total = page.getByRole('img', { name: /^Conversation cost:/ });
-  await expect(badge('Direct cost')).toHaveText('0.0000104');
+  await expect(badge('Estimated cost')).toHaveText('0.0000104');
   await expect(total).toHaveText('0.0000208');
   await enableChatMetrics(page);
   await expect(badge('Time to first token')).toBeVisible();
@@ -6377,7 +6416,7 @@ test('BYOK can chat and persist Direct performance and cost with every gateway r
   await page.reload();
   await expect(page.getByText('Direct reply 1', { exact: true })).toBeVisible();
   await expect(page.getByText('Direct reply 2', { exact: true })).toBeVisible();
-  await expect(badge('Direct cost')).toHaveText('0.0000104');
+  await expect(badge('Estimated cost')).toHaveText('0.0000104');
   await expect(total).toHaveText('0.0000208');
   await expect(badge('Time to first token')).toHaveText(ttft!);
   await expect(badge('Tokens per second')).toHaveText(tps!);
@@ -6434,8 +6473,10 @@ test('conversation cost survives switching between Gateway and Direct and reload
     await expect(page.getByRole('button', { name: 'Stop', exact: true })).toBeHidden();
   };
   const total = page.getByRole('img', { name: /^Conversation cost:/ });
-  const gatewayCost = page.getByRole('img', { name: /^Gateway cost:/ }).first();
-  const directCost = page.getByRole('img', { name: /^Direct cost:/ });
+  const replyCost = (reply: string) => page.getByRole('article', { name: 'Assistant', exact: true })
+    .filter({ hasText: reply }).getByRole('img', { name: /^Estimated cost:/ });
+  const gatewayCost = replyCost('Gateway reply 1');
+  const directCost = replyCost('Direct reply');
 
   await send('Start on Gateway', 'Gateway reply 1');
   await expect(gatewayCost).toHaveText('0.125');
@@ -6774,7 +6815,7 @@ test.describe('Dutch regional settings with English interface', () => {
     const reply = page.getByRole('article', { name: 'Assistant' });
     await expect(reply.getByRole('img', { name: 'Total tokens: 1.234 (1.200 input · 34 output)', exact: true })).toHaveText('1.234');
     await expect(reply.getByRole('img', { name: /^Time to first token:/ })).toHaveText('1,25 s');
-    await expect(reply.getByRole('img', { name: /^Gateway cost:/ })).toHaveText('0,0000104');
+    await expect(reply.getByRole('img', { name: /^Estimated cost:/ })).toHaveText('0,0000104');
   });
 });
 
@@ -6920,7 +6961,7 @@ test('compact badges, logo fallback, copy, pinned history and conversation repla
   await timing.hover();
   await expect(page.getByRole('tooltip', { name: 'Time to first token', exact: true })).toBeVisible();
   await expect(reply.getByRole('img', { name: /^Tokens per second:/ })).toHaveText('20 tok/s');
-  await expect(reply.getByRole('img', { name: /^Gateway cost:/ })).toHaveText('0.00');
+  await expect(reply.getByRole('img', { name: /^Estimated cost:/ })).toHaveText('0.00');
   const copy = reply.getByRole('button', { name: 'Copy assistant message' });
   await expect(copy).toHaveText('');
   await copy.click();
