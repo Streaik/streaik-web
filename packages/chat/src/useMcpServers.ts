@@ -89,7 +89,8 @@ export function useMcpServers(scope: string | undefined, options: McpOptions | u
   }
 
   function manualHeaders(record: McpServerRecord) {
-    const credentials = current.session.get(record.id);
+    // Ephemeral catalog records must never inherit credentials from an installed ID.
+    const credentials = current.records.includes(record) ? current.session.get(record.id) : undefined;
     if ((record.needsSession || record.extraNames.length) && !credentials) return;
     try {
       const { fields, rows } = credentials ?? emptyCredentials;
@@ -165,7 +166,9 @@ export function useMcpSelection(store: McpServers, automatic?: readonly McpServe
   const connected = current.filter(entry => entry.state === 'ready');
   return { entries: current, connected, provider, loading: current.some(entry => entry.state === 'loading') ||
       (!!automatic && readyRecords.some(record => !current.some(entry => entry.record === record))),
-    tools: connected.flatMap(entry => entry.discovery.tools).filter((tool, index, tools) => tools.findIndex(other => other.name === tool.name) === index), set };
+    tools: connected.flatMap(entry => entry.discovery.tools).filter((tool, index, tools) => tools.findIndex(other => other.name === tool.name) === index), set,
+    retry() { for (const entry of current) if (entry.state === 'error') set(entry.record, true); },
+  };
 }
 
 export type McpSelection = ReturnType<typeof useMcpSelection>;

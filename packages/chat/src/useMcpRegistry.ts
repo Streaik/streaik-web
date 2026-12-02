@@ -1,8 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { fetchMcpCatalog, filterMcpCatalog } from './mcp';
 import type { McpCatalogServer, McpOptions } from './mcp';
-import type { McpServerRecord } from './mcpConfiguration';
-
 type RegistryPage = Awaited<ReturnType<typeof fetchMcpCatalog>>;
 type RegistryState = { url?: string; pages: RegistryPage[]; failed: boolean };
 
@@ -10,7 +8,8 @@ function emptyRegistry(url?: string): RegistryState {
   return { url, pages: [], failed: false };
 }
 
-export function useMcpRegistry(options: McpOptions | undefined, opened: boolean, lookingUp?: readonly McpServerRecord[]) {
+export function useMcpRegistry(options: McpOptions | undefined, opened: boolean,
+  lookingUp?: readonly { endpoint: string }[], lookupPageLimit = Infinity) {
   const url = options?.registryUrl?.href;
   const [registry, setRegistry] = useState(() => emptyRegistry(url));
   const [requestedPages, setRequestedPages] = useState(1);
@@ -33,13 +32,16 @@ export function useMcpRegistry(options: McpOptions | undefined, opened: boolean,
   const cursor = pages.at(-1)?.cursor;
   const exhausted = pages.length > 0 && (!cursor || pages.findIndex(page => page.cursor === cursor) < pages.length - 1);
   const needsRegistryPage = opened && requestedPages > pages.length && !exhausted;
-  const needsMatch = lookingUp?.some(record => !byEndpoint.has(record.endpoint));
-  const fetching = !!url && !failed && !exhausted && (needsRegistryPage || !!needsMatch);
+  const needsMatch = pages.length < lookupPageLimit && lookingUp?.some(({ endpoint }) => !byEndpoint.has(endpoint));
+  const canFetch = !!url && !failed && !exhausted;
+  const lookupLoading = canFetch && !!needsMatch;
+  const fetching = canFetch && (needsRegistryPage || lookupLoading);
 
   useEffect(() => {
     if (!fetching || !url) return;
     const controller = new AbortController();
-    void fetchMcpCatalog(new URL(url), controller.signal, cursor).then(page => {
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(8_000)]);
+    void fetchMcpCatalog(new URL(url), signal, cursor).then(page => {
       if (!controller.signal.aborted) setRegistry({ url, pages: [...pages, page], failed: false });
     }, () => {
       if (!controller.signal.aborted) setRegistry({ url, pages, failed: true });
@@ -55,7 +57,7 @@ export function useMcpRegistry(options: McpOptions | undefined, opened: boolean,
   }, [pages, visiblePages, filter]);
 
   return {
-    servers, byEndpoint,
+    servers, byEndpoint, lookupLoading, lookupFailed: failed,
     loading: needsRegistryPage && fetching,
     error: needsRegistryPage && failed,
     hasMore: visiblePages < pages.length || (pages.length > 0 && !exhausted),

@@ -3,7 +3,7 @@ import { defaultMcpPreferences } from './mcpPreferences.ts';
 import type { McpPreferences } from './mcpPreferences.ts';
 import type { RequestElicitation } from './elicitation.ts';
 import { publicWebUrl } from './favicons.ts';
-import { isObject, mcpDeclarations, mcpEndpoint } from './mcpConfiguration.ts';
+import { isObject, mcpDeclarations, mcpEndpoint, resolveMcpHeaders } from './mcpConfiguration.ts';
 import type { McpRemoteHeader, McpServerRecord } from './mcpConfiguration.ts';
 import { maxMcpImagePreviews, mcpImagePreview } from './toolOutputContent.ts';
 export type { McpRemoteHeader } from './mcpConfiguration.ts';
@@ -16,6 +16,8 @@ export type McpAppAuth = {
   ready: boolean;
   headers: RequestHeaders;
   challengeOnly?: boolean;
+  /** This adapter can authenticate a catalog remote without an install or interactive sign-in. */
+  autoConnect?: boolean;
   /** Override descriptor credentials, or opt in for a challenge-only adapter. */
   descriptorHeaders?: RequestHeaders;
 };
@@ -73,6 +75,22 @@ export function mcpAppAuth(options: McpOptions | undefined, server: Pick<McpServ
   if (server.source !== 'registry' || mcpEndpoint(server.endpoint) !== server.endpoint || server.declarations.some(header => header.manualOnly)) return;
   return options?.headersForExactEndpoint?.(server.declarations, server.endpoint) ??
     (isMcpRuntime(server.endpoint, options?.base) ? options?.headersForRemote?.(server.declarations, server.endpoint) : undefined);
+}
+
+export function agentCatalogMcpAuth(options: McpOptions | undefined, item: McpCatalogServer | undefined, endpoint: string) {
+  const remote = item?.remotes.find(remote => remote.endpoint === endpoint);
+  if (!remote || mcpEndpoint(endpoint) !== endpoint) return { state: 'unavailable' } as const;
+  const { requiresEntra, declarations } = remote;
+  if (declarations.some(header => header.manualOnly)) return { state: 'credentials' } as const;
+  if (!requiresEntra) try {
+    // Static and default headers are fine, but no profile secrets or user input are available here.
+    resolveMcpHeaders(declarations, new Map(), []);
+    return { state: 'connect', auth: 'manual', declarations } as const;
+  } catch { /* Try a trusted, silent app adapter before asking for input. */ }
+
+  const app = mcpAppAuth(options, { endpoint, declarations, source: 'registry' });
+  if (app?.autoConnect && app.ready) return { state: 'connect', auth: 'app', declarations } as const;
+  return { state: requiresEntra || app?.autoConnect ? 'unavailable' : 'credentials' } as const;
 }
 
 export class McpDescriptorAuthUnsupported extends Error {}

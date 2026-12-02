@@ -25,7 +25,7 @@ export function withEntraMcpAuth(config: McpOptions | undefined, auth: Auth, cli
   const descriptorHeadersForEndpoint = (endpoint: string, signal?: AbortSignal) =>
     auth.getAccount() ? headersFor(endpoint, signal, true) : undefined;
   return { ...config, headersForRemote: (headers, endpoint) => acceptsManagedEntraMcpToken(headers)
-    ? { ready: !!auth.getAccount(), headers: signal => headersFor(endpoint, signal), challengeOnly: true,
+    ? { ready: !!auth.getAccount(), headers: signal => headersFor(endpoint, signal), challengeOnly: true, autoConnect: true,
         descriptorHeaders: signal => headersFor(endpoint, signal, true) } : undefined,
     descriptorHeadersForEndpoint };
 }

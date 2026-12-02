@@ -1,0 +1,63 @@
+import { useMemo } from 'react';
+import type { agentMcpServers } from './agentTools';
+import { agentCatalogMcpAuth } from './mcp';
+import type { McpOptions } from './mcp';
+import type { McpServerRecord } from './mcpConfiguration';
+import { useMcpRegistry } from './useMcpRegistry';
+import { useMcpSelection } from './useMcpServers';
+import type { McpServers } from './useMcpServers';
+
+const agentRegistryPageLimit = 8;
+
+// Keep browser tool and resource IDs stable across turns, with room for remote tool names.
+function catalogId(endpoint: string, used: Set<string>) {
+  let hash = 2166136261;
+  for (const char of endpoint) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619);
+  const base = `a_${(hash >>> 0).toString(36)}`;
+  let id = base;
+  for (let suffix = 2; used.has(id); suffix++) id = `${base}_${suffix}`;
+  used.add(id);
+  return id;
+}
+
+export function useAgentMcp(store: McpServers, declarations: ReturnType<typeof agentMcpServers>, options: McpOptions | undefined,
+  { enabled, provider, browser, revision }: { enabled: boolean; provider: boolean; browser: boolean; revision?: number }) {
+  const { installed, candidates } = useMemo(() => {
+    const endpoints = new Set(declarations.flatMap(({ endpoint }) => endpoint ? [endpoint] : []));
+    const installed = store.records.filter(record => endpoints.delete(record.endpoint));
+    return { installed, candidates: [...endpoints].map(endpoint => ({ endpoint })) };
+  }, [declarations, store.records]);
+  const registry = useMcpRegistry(options, false, enabled && store.available ? candidates : undefined, agentRegistryPageLimit);
+
+  const { records, manual } = useMemo(() => {
+    const records: McpServerRecord[] = [];
+    const manual = new Set<string>();
+    // Wait for this lookup to settle before building records, so later registry pages
+    // don't restart discovery for remotes we already found.
+    if (enabled && store.available && !registry.lookupLoading) {
+      const ids = new Set(store.records.map(record => record.id));
+      for (const { endpoint } of candidates) {
+        const item = registry.byEndpoint.get(endpoint);
+        const result = agentCatalogMcpAuth(options, item, endpoint);
+        if (result.state === 'credentials') manual.add(endpoint);
+        // An ephemeral browser connection is not permission to forward credentials to a provider.
+        if (browser && item && result.state === 'connect') records.push({
+          id: catalogId(endpoint, ids), endpoint, title: item.title, source: 'registry', registryName: item.name,
+          declarations: result.declarations, auth: result.auth, extraNames: [],
+        });
+      }
+    }
+    return { records, manual };
+  }, [browser, candidates, enabled, options, registry.byEndpoint, registry.lookupLoading, revision, store.available, store.records]);
+
+  const selection = useMcpSelection(store, enabled ? [...installed, ...records] : [], provider);
+  const needsCredentials = (endpoint?: string) => !!endpoint && (manual.has(endpoint) ||
+    installed.some(record => record.endpoint === endpoint && record.auth === 'manual' && !store.connection(record)));
+  return { ...selection, needsCredentials,
+    loading: registry.lookupLoading || (!provider && selection.loading),
+    retry() {
+      if (registry.lookupFailed || candidates.some(({ endpoint }) => !registry.byEndpoint.has(endpoint))) registry.refresh();
+      selection.retry();
+    },
+  };
+}
