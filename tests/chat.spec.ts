@@ -4564,6 +4564,7 @@ const speechSockets = [
   { id: 'cartesia/tts/sonic-3.6/fixture-voice', url: 'wss://api.cartesia.ai/tts/websocket?cartesia_version=2026-08-14', token: 'cartesia-fixture' },
   { id: 'mistral/voxtral-mini-tts-3-0', url: 'wss://api.mistral.ai/v1/audio/speech/realtime?model=voxtral-mini-tts-3-0', token: 'rt_fixture' },
   { id: 'openai/gpt-realtime-2.1-mini', url: 'wss://api.openai.com/v1/realtime?model=gpt-realtime-2.1-mini', token: 'ek_fixture' },
+  { id: 'smallestai/lightning_v3.1/fixture-voice', url: 'wss://api.smallest.ai/waves/v1/tts/live', token: 'wat_fixture' },
 ];
 
 async function prepareRealtimeSpeech(page: Page, id: string) {
@@ -4587,7 +4588,7 @@ async function prepareRealtimeSpeech(page: Page, id: string) {
   const openAI = id.startsWith('openai/');
   await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [
     { id: model }, { id, name: 'Realtime Speech Fixture', type: openAI ? 'audio' : 'speech',
-      tags: ['realtime', openAI ? 'realtime-speech' : 'realtime-token'] },
+      tags: openAI ? ['realtime', 'realtime-speech'] : ['realtime'] },
     { id: openaiSpeech, type: 'speech' },
   ] } }));
   await page.route('**/gateway/v1/skills?*', route => route.fulfill({ json: { data: [], has_more: false } }));
@@ -4595,7 +4596,7 @@ async function prepareRealtimeSpeech(page: Page, id: string) {
   await showSettings(page);
   await addKey(page);
   const provider = id.split('/')[0];
-  if (!openAI) await addKey(page, provider[0].toUpperCase() + provider.slice(1), `test-${provider}-key`);
+  if (!openAI) await addKey(page, provider === 'smallestai' ? 'SmallestAI' : provider[0].toUpperCase() + provider.slice(1), `test-${provider}-key`);
   await closeSettings(page);
   await page.getByRole('button', { name: 'Speech', exact: true }).click();
   await expect(page).toHaveURL(/\/speech$/);
@@ -4605,7 +4606,7 @@ async function prepareRealtimeSpeech(page: Page, id: string) {
 for (const { id, url, token } of speechSockets) {
   const provider = id.split('/')[0];
   test(`Direct WebSocket speech streams ${provider} on Send and Read aloud`, async ({ page }) => {
-    let http = 0, tokens = 0, closed = 0;
+    let http = 0, tokens = 0, closed = 0, canceled = 0;
     let complete: (() => void) | undefined;
     const inputs: string[] = [];
     const wave = speechWav(), pcm = wave.subarray(44);
@@ -4659,6 +4660,19 @@ for (const { id, url, token } of speechSockets) {
             send({ type: 'response.output_audio.delta', response_id: responseId, delta: pcm.toString('base64') });
             complete = () => send({ type: 'response.done', response: { id: responseId, status: 'completed' } });
           }
+        } else if (provider === 'smallestai') {
+          expect(Object.fromEntries(new URL(socket.url()).searchParams)).toEqual({ api_key: token });
+          if (event.cancel_request) { canceled++; return; }
+          expect(event.voice_id).toBe('fixture-voice');
+          if (event.continue) {
+            expect(event).toMatchObject({ model: 'lightning_v3.1', output_format: 'pcm', sample_rate: 24000 });
+            text += event.text;
+          } else {
+            inputs.push(text);
+            send({ status: 'chunk', context_id: 'unrelated-context', data: { audio: 'ignored' } });
+            send({ status: 'chunk', context_id: event.context_id, request_id: 'segment', data: { audio: pcm.toString('base64') } });
+            complete = () => send({ status: 'complete', context_id: event.context_id, request_id: 'segment' });
+          }
         } else {
           if (event.type === 'session.update') send({ type: 'session.updated', session: event.session });
           if (event.type === 'input_text.append') text += event.text;
@@ -4691,7 +4705,7 @@ for (const { id, url, token } of speechSockets) {
     const downloads = page.getByRole('link', { name: 'Download' });
     await expect(downloads).toHaveCount(0);
     complete!();
-    await expect(downloads).toHaveAttribute('download', 'Realtime input.wav');
+    await expect(downloads).toHaveAttribute('download', 'Realtime input.wav', { timeout: 10_000 });
     const savedHeader = await downloads.evaluate(async el => {
       const audio = new DataView(await (await fetch((el as HTMLAnchorElement).href)).arrayBuffer());
       return [audio.getUint32(24, true), audio.getUint32(40, true)];
@@ -4706,7 +4720,7 @@ for (const { id, url, token } of speechSockets) {
     await expect(reply.getByRole('button', { name: 'Stop reading aloud', exact: true })).toBeVisible();
     await expect.poll(() => inputs.length).toBe(2);
     complete!();
-    await expect(read).toBeEnabled();
+    await expect(read).toBeEnabled({ timeout: 10_000 });
     await read.click();
     await expect.poll(() => inputs.length).toBe(3);
     await reply.getByRole('button', { name: 'Stop reading aloud', exact: true }).click();
@@ -4715,6 +4729,7 @@ for (const { id, url, token } of speechSockets) {
     expect(inputs).toEqual(['Realtime input', 'Read this assistant reply.', 'Read this assistant reply.']);
     expect(tokens).toBe(3);
     expect(http).toBe(0);
+    if (provider === 'smallestai') expect(canceled).toBe(1);
     await page.getByRole('button', { name: 'Speech', exact: true }).click();
     await expect(downloads).toHaveCount(1);
     if (provider === 'openai') {

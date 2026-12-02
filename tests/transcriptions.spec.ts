@@ -397,6 +397,95 @@ test('composer dictation can use Deepgram live audio and appends the final resul
   await expect(input).toBeEditable();
 });
 
+for (const fixture of [
+  { provider: 'ElevenLabs', id: 'elevenlabs/scribe_v2_realtime', url: 'wss://api.elevenlabs.io/v1/speech-to-text/realtime?model_id=scribe_v2_realtime', token: 'single-use-fixture', body: {} },
+  { provider: 'Soniox', id: 'soniox/stt-rt-v6', url: 'wss://stt-rt.soniox.com/transcribe-websocket', token: 'temporary-fixture', body: { sessionConfig: { providerOptions: { soniox: { expires_in_seconds: 60 } } } } },
+  { provider: 'Mistral', id: 'mistral/voxtral-mini-transcribe-realtime-3-0', url: 'wss://api.mistral.ai/v1/audio/transcriptions/realtime?model=voxtral-mini-transcribe-realtime-3-0', token: 'rt_fixture', body: { sessionConfig: { providerOptions: { mistral: { ttl_seconds: 60 } } } } },
+]) test(`${fixture.provider} direct WebSocket supplies default-chat dictation`, async ({ page }) => {
+  const { provider, id, url, token, body } = fixture;
+  const key = id.split('/')[0];
+  await mockAudio(page);
+  let leases = 0, closed = 0, stopped = 0, frames = 0;
+  let disconnect: (() => void) | undefined;
+  await page.route(`**/gateway/api/realtime/token/${id}`, async route => {
+    expect(await route.request().headerValue(`x-${key}-key`)).toBe('fixture-provider-key');
+    expect(route.request().postDataJSON()).toEqual(body);
+    const target = ++leases === 2 ? 'wss://invalid.example/' : url;
+    await route.fulfill({ json: { token, url: target, expiresAt: Math.floor(Date.now() / 1000) + 60 } });
+  });
+  await page.route('**/gateway/api/transcriptions/**', () => { throw new Error('Direct dictation must not fall back to file transcription'); });
+  await page.routeWebSocket(u => u.href === url || key === 'elevenlabs' && u.href.startsWith(url + '&'), socket => {
+    const send = (packet: object) => socket.send(JSON.stringify(packet));
+    const tokens = (text: string, is_final: boolean) => [{ text, is_final }];
+    let previewed = false, started = false;
+    disconnect = () => socket.close({ code: 1011 });
+    socket.onClose(() => { closed++; });
+    if (key === 'elevenlabs') {
+      expect(Object.fromEntries(new URL(socket.url()).searchParams)).toEqual({ model_id: 'scribe_v2_realtime', token, audio_format: 'pcm_16000', commit_strategy: 'manual' });
+      send({ message_type: 'session_started' });
+    }
+    if (key === 'mistral') send({ type: 'session.created' });
+    socket.onMessage(raw => {
+      if (key === 'soniox' && typeof raw !== 'string') {
+        expect(started).toBe(true);
+        if (!raw.length) { stopped++; send({ tokens: tokens('Confirmed text.', true), finished: true, final_audio_proc_ms: 400, total_audio_proc_ms: 420 }); }
+        else { frames++; if (!previewed) send({ tokens: tokens('Live preview', false) }); previewed = true; }
+        return;
+      }
+      const event = JSON.parse(String(raw));
+      if (key === 'soniox') {
+        expect(event).toEqual({ api_key: token, model: 'stt-rt-v6', audio_format: 'pcm_s16le', sample_rate: 16000, num_channels: 1, enable_endpoint_detection: true });
+        started = true;
+      } else if (key === 'elevenlabs') {
+        expect(event).toMatchObject({ message_type: 'input_audio_chunk', sample_rate: 16000 });
+        expect(Buffer.from(event.audio_base_64, 'base64').length).toBeGreaterThan(0);
+        if (event.commit) { stopped++; send({ message_type: 'committed_transcript', text: 'Confirmed text.' }); }
+        else { frames++; if (!previewed) send({ message_type: 'partial_transcript', text: 'Live preview' }); previewed = true; }
+      } else if (event.type === 'session.update') {
+        expect(event.session).toEqual({ audio_format: { encoding: 'pcm_s16le', sample_rate: 16000 }, target_streaming_delay_ms: 480 });
+        started = true;
+        send({ type: 'session.updated', session: event.session });
+      } else if (event.type === 'input_audio.append') {
+        expect(started).toBe(true);
+        expect(Buffer.from(event.audio, 'base64').length).toBeGreaterThan(0);
+        frames++;
+        if (!previewed) send({ type: 'transcription.text.delta', text: 'Live preview' });
+        previewed = true;
+      } else if (event.type === 'input_audio.end') {
+        stopped++;
+        send({ type: 'transcription.done', text: 'Confirmed text.' });
+      }
+    });
+  });
+  await connectFixture(page, provider, [...composerCatalog, { id, type: 'transcription', tags: ['realtime'] }]);
+  await page.getByRole('button', { name: 'Agents', exact: true }).click();
+  await page.getByRole('article', { name: 'TranscriptionAgent', exact: true }).getByRole('button', { name: 'Edit', exact: true }).click();
+  const editor = page.getByRole('dialog', { name: 'Agent', exact: true });
+  await editor.getByRole('button', { name: 'Add model', exact: true }).click();
+  await editor.getByRole('option', { name: new RegExp(id.slice(key.length + 1)) }).click();
+  await editor.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.getByRole('button', { name: 'New chat', exact: true }).click();
+  const composer = chatComposer(page), input = composer.getByRole('textbox');
+  await input.fill('Draft');
+  await dictateButton(composer).click();
+  await expect(input).toHaveValue('Draft Live preview');
+  expect(frames).toBeGreaterThan(0);
+  await stopDictate(composer).click();
+  await expect(input).toHaveValue('Draft Confirmed text.');
+  await expect.poll(() => closed).toBe(1);
+  await expect(page.locator('html')).toHaveAttribute('data-track', 'stopped');
+  await dictateButton(composer).click();
+  await expect(composer.getByRole('alert')).toContainText('valid microphone session credential');
+  await expect(page.locator('html')).toHaveAttribute('data-track', 'stopped');
+  await dictateButton(composer).click();
+  await expect(input).toHaveValue('Draft Confirmed text. Live preview');
+  disconnect?.();
+  await expect(composer.getByRole('alert')).toContainText('disconnected or failed');
+  await expect(input).toHaveValue('Draft Confirmed text.');
+  await expect(page.locator('html')).toHaveAttribute('data-track', 'stopped');
+  expect([leases, stopped]).toEqual([3, 1]);
+});
+
 test('Real-time follows the transcription picker and explains tagged models without a live adapter', async ({ page }) => {
   const unsupported = 'assemblyai/unsupported';
   await openTranscriptions(page, 'OpenAI', [
