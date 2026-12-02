@@ -1,16 +1,21 @@
 import { useEffect, useState } from 'react';
+import type { CatalogModel } from '@streaik/gateway';
 import type { launchQuery } from './chatLocation';
+import { resolvePickerSelection } from './modelSelection';
 
 export type ModelLaunch = NonNullable<ReturnType<typeof launchQuery>> & {
   key: string;
   claimPrompt: () => boolean;
 };
 
-export function useLaunchSelection(launch?: ModelLaunch, fallback?: string[]) {
+export function useModelPickerSelection<T extends CatalogModel>(catalog: readonly T[], multiple: boolean, showVoiceModels: boolean,
+  defaultIds?: readonly string[], launch?: ModelLaunch, initialIds?: string[]) {
   const [selection, setSelection] = useState<{ key?: string; ids?: string[] }>({});
   const current = launch?.modelId && launch.key !== selection.key ? { key: launch.key, ids: [launch.modelId] } : selection;
-  if (current !== selection) setSelection(current);
-  return [current.ids ?? fallback, (ids: string[] | undefined) => setSelection(ids === undefined ? {} : { ...current, ids })] as const;
+  const { models, selected, replacementIds } = resolvePickerSelection(catalog, current.ids ?? initialIds, multiple, showVoiceModels, defaultIds);
+  if (replacementIds) setSelection({ ...current, ids: replacementIds });
+  else if (current !== selection) setSelection(current);
+  return { models, selected, setSelectedIds: (ids: string[] | undefined) => setSelection(ids === undefined ? {} : { ...current, ids }) };
 }
 
 export const unavailableLinkedModel = 'The linked model is not available on this page or with this route.';

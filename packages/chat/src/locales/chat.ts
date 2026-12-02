@@ -661,6 +661,7 @@ export const chatMessages = {
   'Reranking': ['Rangschikken', 'Reordenación'],
   'Realtime': ['Realtime', 'Tiempo real'],
   'Speech': ['Spraak', 'Voz'],
+  'Show Voice Models': ['Stemmodellen tonen', 'Mostrar modelos de voz'],
   'Create speech': ['Spraak genereren', 'Generar voz'],
   'Speech composer': ['Spraakinvoer', 'Editor de voz'],
   'Speech text': ['In te spreken tekst', 'Texto para voz'],

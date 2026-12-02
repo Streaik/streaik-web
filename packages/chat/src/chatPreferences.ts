@@ -40,6 +40,7 @@ export type ChatPreferences = {
   showProviderLogo: boolean;
   showMetrics: boolean;
   showDecisions: boolean;
+  showVoiceModels: boolean;
   toolOutput: ToolOutputPreferences;
   mcp: McpPreferences;
   transcriptionSplit: TranscriptionSplitPreferences;
@@ -58,7 +59,7 @@ export const composerToolDefaults: Pick<ChatPreferences, 'delay' | 'plugins' | '
 };
 export const defaultChatPreferences: ChatPreferences = { ...composerToolDefaults, ...toolConfigurationDefaults, convertAttachmentsToText: false, pinnedViews: [],
   shareLocation: false, dictate: true, showContextSize: true, showMessageTokens: true, showProviderLogo: true, showMetrics: false, showDecisions: false,
-  toolOutput: toolOutputDefaults, mcp: defaultMcpPreferences, transcriptionSplit: defaultTranscriptionSplit, providerSettings: {}, reasoning: 'none' };
+  showVoiceModels: true, toolOutput: toolOutputDefaults, mcp: defaultMcpPreferences, transcriptionSplit: defaultTranscriptionSplit, providerSettings: {}, reasoning: 'none' };
 
 type StoredPreferences = Partial<Omit<ChatPreferences, 'toolOutput' | 'mcp' | 'providerSettings'> & {
   toolOutput: Partial<ToolOutputPreferences>; mcp: Partial<McpPreferences>; providerSettings: unknown;
@@ -91,6 +92,7 @@ export function normalizeChatPreferences(value: StoredPreferences | null | undef
     showProviderLogo: booleanPreference(value?.showProviderLogo, defaultChatPreferences.showProviderLogo),
     showMetrics: booleanPreference(value?.showMetrics, defaultChatPreferences.showMetrics),
     showDecisions: booleanPreference(value?.showDecisions, defaultChatPreferences.showDecisions),
+    showVoiceModels: booleanPreference(value?.showVoiceModels, defaultChatPreferences.showVoiceModels),
     toolOutput,
     transcriptionSplit: normalizeTranscriptionSplit(value?.transcriptionSplit),
     providerSettings: persistentProviderChatSettings(value?.providerSettings),

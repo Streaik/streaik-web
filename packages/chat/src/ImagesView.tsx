@@ -14,10 +14,10 @@ import { canEditImage, canMaskImage, imageMaskIssue } from './imageRoute';
 import { ImageBadges, ImagePreview } from './ImagePreview';
 import { ImageSettingsDialog } from './ImageSettingsDialog';
 import { ModelPicker } from './ModelPicker';
-import { defaultAgentModelIds, resolveModelSelection } from './modelSelection';
+import { defaultAgentModelIds } from './modelSelection';
 import type { ModelRouter } from './modelDecisions';
 import { useAppTranslation } from './i18n';
-import { linkedModelMissing, linkedPromptModelIssue, unavailableLinkedModel, useLaunchPrompt, useLaunchSelection } from './useModelLaunch';
+import { linkedModelMissing, linkedPromptModelIssue, unavailableLinkedModel, useLaunchPrompt, useModelPickerSelection } from './useModelLaunch';
 import type { ModelLaunch } from './useModelLaunch';
 import './images.css';
 
@@ -30,14 +30,14 @@ function imageWarningMessage(warning: unknown) {
   return typeof type === 'string' && typeof feature === 'string' ? `${type}: ${feature}. ${detail}`.trim() : detail;
 }
 
-export default function ImagesView({ gateway, scope, route, toolbar, menuContainer, catalog, loading: loadingModels, router, status, dictation, launch }: {
+export default function ImagesView({ gateway, scope, route, toolbar, menuContainer, catalog, loading: loadingModels, router, status, dictation, launch, showVoiceModels }: {
   gateway: Gateway; scope?: string; route: GatewayImageEndpoint; toolbar: HTMLDivElement | null;
   menuContainer: HTMLDivElement | null; catalog?: readonly CatalogModel[]; loading: boolean; router?: ModelRouter; status?: string; dictation: ComposerDictation; launch?: ModelLaunch;
+  showVoiceModels: boolean;
 }) {
   const { t } = useAppTranslation();
   const agent = assignedAgent(useAgents(), 'image');
   const heading = useId();
-  const [selectedIds, setSelectedIds] = useLaunchSelection(launch);
   const [draft, setDraft] = useState<{ prompt: string; attachments: DraftAttachment[] }>({ prompt: '', attachments: [] });
   const [items, setItems] = useState<ImageItem[]>([]);
   const [preview, setPreview] = useState<{ image: string; response: ImageItem['imageResponse'] }>();
@@ -50,8 +50,8 @@ export default function ImagesView({ gateway, scope, route, toolbar, menuContain
   const [error, setError] = useState('');
   const [warnings, setWarnings] = useState<string[]>([]);
   const running = useRef<AbortController>(null);
-  const models = catalog?.filter(({ type }) => type === 'image') ?? [];
-  const { selected } = resolveModelSelection(models, selectedIds, !!router, defaultAgentModelIds(agent));
+  const { models, selected, setSelectedIds } = useModelPickerSelection(catalog?.filter(({ type }) => type === 'image') ?? [],
+    !!router, showVoiceModels, defaultAgentModelIds(agent), launch);
   const references = draft.attachments.length;
   const vercel = route === '/api/images';
   const general = vercel ? settings : settings.native;

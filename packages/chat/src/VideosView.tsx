@@ -9,8 +9,8 @@ import { ChatComposer } from './ChatComposer';
 import type { ComposerDictation } from './composerDictation';
 import { useAppTranslation } from './i18n';
 import { ModelPicker } from './ModelPicker';
-import { defaultAgentModelIds, resolveModelSelection } from './modelSelection';
-import { linkedModelMissing, linkedPromptModelIssue, unavailableLinkedModel, useLaunchPrompt, useLaunchSelection } from './useModelLaunch';
+import { defaultAgentModelIds } from './modelSelection';
+import { linkedModelMissing, linkedPromptModelIssue, unavailableLinkedModel, useLaunchPrompt, useModelPickerSelection } from './useModelLaunch';
 import type { ModelLaunch } from './useModelLaunch';
 import type { useVideoJobs } from './useVideoJobs';
 import { videoMediaBytes } from './videoDraft';
@@ -81,9 +81,10 @@ function VideoPlayer({ video }: { video: VideoAsset }) {
   </>;
 }
 
-export default function VideosView({ gateway, scope, library, toolbar, menuContainer, catalog, loading: loadingModels, ready, status, dictation, launch }: {
+export default function VideosView({ gateway, scope, library, toolbar, menuContainer, catalog, loading: loadingModels, ready, status, dictation, launch, showVoiceModels }: {
   gateway: Gateway; scope?: string; library: ReturnType<typeof useVideoJobs>; toolbar: HTMLDivElement | null; menuContainer: HTMLDivElement | null;
   catalog?: readonly CatalogModel[]; loading: boolean; ready: boolean; status?: string; dictation: ComposerDictation; launch?: ModelLaunch;
+  showVoiceModels: boolean;
 }) {
   const { t } = useAppTranslation();
   const agent = assignedAgent(useAgents(), 'video');
@@ -92,9 +93,8 @@ export default function VideosView({ gateway, scope, library, toolbar, menuConta
   const [frames, setFrames] = useState<VideoFrameFiles>({});
   const [settings, setSettings] = useState(() => readVideoPreferences(scope));
   const [showSettings, setShowSettings] = useState(false);
-  const [selectedIds, setSelectedIds] = useLaunchSelection(launch);
-  const models = catalog?.filter(({ type }) => type === 'video') ?? [];
-  const { selected } = resolveModelSelection(models, selectedIds, false, defaultAgentModelIds(agent));
+  const { models, selected, setSelectedIds } = useModelPickerSelection(catalog?.filter(({ type }) => type === 'video') ?? [],
+    false, showVoiceModels, defaultAgentModelIds(agent), launch);
   const model = selected[0];
   const mediaTooLarge = videoMediaBytes(draft.attachments, frames) > attachmentByteLimit;
   const canSend = ready && !status && !!model && !library.loading && !mediaTooLarge;

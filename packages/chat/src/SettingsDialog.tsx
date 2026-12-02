@@ -120,7 +120,7 @@ export function SettingsDialog({ dialog, selected, onSelect, apiKeySettings, acc
   if (accountSettings) tabs.push({ id: 'account', label: t('Account'), icon: 'user', content: accountSettings });
   tabs.push({ id: 'model-context', label: t('Model Context'), icon: 'tool', content:
     <ModelContextSettings value={preferences.mcp} onChange={mcp => onPreferences({ ...preferences, mcp })} /> });
-  function preference(key: 'dictate' | 'showContextSize' | 'showMessageTokens' | 'showProviderLogo' | 'showMetrics' | 'showDecisions' | 'convertAttachmentsToText', label: string) {
+  function preference(key: 'dictate' | 'showContextSize' | 'showMessageTokens' | 'showProviderLogo' | 'showMetrics' | 'showDecisions' | 'convertAttachmentsToText' | 'showVoiceModels', label: string) {
     return <SettingSwitch label={t(label)} checked={preferences[key]} onChange={value => onPreferences({ ...preferences, [key]: value })} />;
   }
   tabs.push({ id: 'chat', label: t('Chat'), icon: 'agents', content:
@@ -157,6 +157,9 @@ export function SettingsDialog({ dialog, selected, onSelect, apiKeySettings, acc
   });
   tabs.push({ id: 'transcriptions', label: t('Transcriptions'), icon: 'mic', content:
     <TranscriptionSplitSettings value={preferences.transcriptionSplit} onChange={transcriptionSplit => onPreferences({ ...preferences, transcriptionSplit })} />,
+  });
+  tabs.push({ id: 'speech', label: t('Speech'), icon: 'audio', content:
+    <div className="chat-tool-switches">{preference('showVoiceModels', 'Show Voice Models')}</div>,
   });
   const active = tabs.some((tab) => tab.id === selected) ? selected : 'general';
 

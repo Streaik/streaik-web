@@ -43,7 +43,7 @@ function SpeechClip({ item, onDelete, onPlay }: { item: SavedSpeech; onDelete: (
 
 export default function SpeechView({ gateway, scope, routeOverride, toolbar, menuContainer, models, selected, onSelect, loading: loadingModels, router, status, dictation, launch }: {
   gateway: Gateway; scope?: string; routeOverride?: SpeechRoute; toolbar: HTMLDivElement | null;
-  models: CatalogModel[]; selected: CatalogModel[]; onSelect: (ids: string[]) => void;
+  models: readonly CatalogModel[]; selected: CatalogModel[]; onSelect: (ids: string[]) => void;
   menuContainer: HTMLDivElement | null; loading: boolean; router?: ModelRouter; status?: string; dictation: ComposerDictation; launch?: ModelLaunch;
 }) {
   const { t } = useAppTranslation();

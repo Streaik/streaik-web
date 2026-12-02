@@ -22,7 +22,7 @@ import { ChatIcon } from './ChatIcon';
 import { ChatNavigation } from './ChatNavigation';
 import type { ChatAccount, ChatView } from './ChatNavigation';
 import { chatLocation, conversationPath, launchQuery, pagePaths, rootModelPath, withoutLaunchPrompt } from './chatLocation';
-import { linkedPromptNeedsInput, noLinkedPromptModel, unavailableLinkedModel, useLaunchPrompt, useLaunchSelection } from './useModelLaunch';
+import { linkedPromptNeedsInput, noLinkedPromptModel, unavailableLinkedModel, useLaunchPrompt, useModelPickerSelection } from './useModelLaunch';
 import type { ModelLaunch } from './useModelLaunch';
 import { ModelsView, ProvidersView } from './CatalogViews';
 import { ModelPicker } from './ModelPicker';
@@ -616,7 +616,6 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const agentModeEnabled = !!(agents || connection.agentBackend);
   const agentMode = useAgentMode && agentModeEnabled;
   const chatLaunch = view === 'chat' ? launch : undefined;
-  const [selectedIds, setSelectedIds] = useLaunchSelection(chatLaunch, conversation.metadata?.model ? [conversation.metadata.model] : undefined);
   const [linkedDraft, setLinkedDraft] = useState<string>();
   const [pendingModel, setPendingModel] = useState<string>();
   const [deciding, setDeciding] = useState<'agent' | 'model'>();
@@ -663,8 +662,6 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const speechAgent = assignedAgent(agents, 'speech');
   const transcriptionModelIds = dictateView ? defaultAgentModelIds(transcriptionAgent) : [];
   const speechModelIds = defaultAgentModelIds(speechAgent);
-  const [speechSelection, setSpeechSelection] = useLaunchSelection(view === 'speech' ? launch : undefined);
-  useEffect(() => { if (view !== 'speech') setSpeechSelection(undefined); }, [view]);
   const fetchGatewayModels = route.mode === 'direct' && (view === 'agents' ||
     hasGateway && (mediaView || transcriptionModelIds.length > 0 || view === 'chat' && !locationIssue &&
       (agentMode || speechModelIds.length > 0 || !!defaultChatAgent?.transcription || !!transcriptionAgent)));
@@ -945,7 +942,8 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const compatible = route.mode === 'direct' ? catalog.filter(item => direct?.supports(item.provider, route.endpoint))
     : [...textCatalog, ...catalog.filter(isVoiceCatalogModel)];
   const router = !agentMode && gatewayRoute ? modelDecisionRouter(agents, catalog, decisions.selected) : undefined;
-  const { selected } = resolveModelSelection<CatalogModel>(compatible, selectedIds, !!router, defaultAgentModelIds(defaultChatAgent));
+  const { models: pickerModels, selected, setSelectedIds } = useModelPickerSelection(compatible, !!router, preferences.showVoiceModels,
+    defaultAgentModelIds(defaultChatAgent), chatLaunch, conversation.metadata?.model ? [conversation.metadata.model] : undefined);
   const voiceProtocol = !agentMode && route.mode === 'gateway' && selected[0] && isVoiceCatalogModel(selected[0])
     ? voiceProtocolForModel(selected[0].id) : undefined;
   const hostedSkillsSupported = gatewayRoute && !agentMode && !voiceProtocol;
@@ -1346,7 +1344,9 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const mediaStatus = !hasGateway ? t('No gateway is configured.') : !connection.ready ? connection.emptyMessage
     : !mediaModels ? t('Loading models…') : mediaModels.error;
   const speechModels = mediaModels?.catalog.filter(isSpeechCatalogModel) ?? [];
-  const selectedSpeech = view === 'speech' ? resolveModelSelection(speechModels, speechSelection, !!mediaRouter, speechModelIds).selected : [];
+  const { models: speechPickerModels, selected: selectedSpeech, setSelectedIds: setSpeechSelection } = useModelPickerSelection(
+    view === 'speech' ? speechModels : [], !!mediaRouter, preferences.showVoiceModels, speechModelIds, view === 'speech' ? launch : undefined);
+  useEffect(() => { if (view !== 'speech') setSpeechSelection(undefined); }, [view]);
   const inferredSpeechRoute = resolveSpeechRoute(speech.selected, selectedSpeech[0]);
   // A mixed Decisions selection has no effective default until a model wins.
   const menuSpeechRoute = selectedSpeech.every(model => resolveSpeechRoute(speech.selected, model) === inferredSpeechRoute) ? inferredSpeechRoute : undefined;
@@ -1447,7 +1447,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     return sendMessage({ id, role: 'user', parts, metadata: { timestamp: new Date().toISOString() } }, { body: beginTurn(modelId, interactive) });
   }
 
-  const linkedModelUnavailable = !!chatLaunch?.modelId && !compatible.some(model => model.id === chatLaunch.modelId);
+  const linkedModelUnavailable = !!chatLaunch?.modelId && !pickerModels.some(model => model.id === chatLaunch.modelId);
   const launchBlocked = chatLaunch?.modelId && (agentMode || selected.length !== 1 || modelId !== chatLaunch.modelId) ? unavailableLinkedModel
     : voiceProtocol ? linkedPromptNeedsInput
     : !modelId ? noLinkedPromptModel
@@ -1684,7 +1684,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
       : workflowRequest?.issue ? t(workflowRequest.issue)
       : !modelId && !agentSelectionDecision && agentChat.option ? t('No compatible model is available for this agent on the selected route.') : null
     : !result ? t('Loading models…') :
-    result.error ?? (linkedModelUnavailable && !launchNotice ? t(unavailableLinkedModel) : !compatible.length ? route.mode === 'direct' ? t('No models for this Direct route. Check your provider keys or choose another route.')
+    result.error ?? (linkedModelUnavailable && !launchNotice ? t(unavailableLinkedModel) : !pickerModels.length ? route.mode === 'direct' ? t('No models for this Direct route. Check your provider keys or choose another route.')
       : t('No compatible models are available. Check the gateway and its provider credentials.') : null);
 
   return <div ref={setMenuContainer} className="chat-shell" data-nav={nav ? 'expanded' : 'collapsed'} data-view={view}>
@@ -1699,11 +1699,11 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
           {agentModeEnabled && <ChatModeButtons agentMode={agentMode} disabled={routesLocked} onChange={setAgentMode} />}
           {agentMode ? <AgentChatPicker options={agentChat.options} selected={agentChat.selection} multiple={agentChat.multiple} loading={agentChat.checking}
             disabled={routesLocked} onChange={keys => { setWinnerKey(undefined); agentChat.select(keys); }} />
-            : <ModelPicker models={compatible} selected={selected} multiple={!!router}
+            : <ModelPicker models={pickerModels} selected={selected} multiple={!!router}
               loading={connection.ready && !result} disabled={routesLocked} onChange={ids => {
                 setVoiceNotice('');
                 const added = ids.find(id => !selected.some(model => model.id === id));
-                if (added && compatible.some(model => model.id === added && isVoiceCatalogModel(model))) setSelectedIds([added]);
+                if (added && pickerModels.some(model => model.id === added && isVoiceCatalogModel(model))) setSelectedIds([added]);
                 else if (voiceProtocol && added) setSelectedIds([added]);
                 else setSelectedIds(ids);
               }} />}
@@ -1753,8 +1753,8 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
           <ComposerUsage context={contextUsage} cost={totalCost} />
           <ChatComposer busy={busy || (status === 'ready' && toolParts.length > 0)} canSend={canSend} onStop={stopTurn} linkedDraft={linkedDraft}
             menuContainer={menuContainer} active={view === 'chat' && !locationIssue}
-            voice={voiceProtocol ? { phase: voicePhase, start: () => { void startVoice(); }, stop: stopTurn,
-              manualTurn: () => voiceRun.current?.session?.manualTurn() } : modelId && (voiceTranscriber || chatVoiceRun.current)
+            voice={voiceRun.current || (voiceProtocol && !chatVoiceRun.current) ? { phase: voicePhase, start: () => { void startVoice(); }, stop: stopTurn,
+              manualTurn: () => voiceRun.current?.session?.manualTurn() } : chatVoiceRun.current || (modelId && voiceTranscriber)
               ? { emptyOnly: true, phase: voicePhase, preview: voicePreview, start: startChatVoice, stop: stopTurn } : undefined}
             convert={preferences.convertAttachmentsToText} badges={badges} dictation={dictateChat ? dictation : undefined}
             mcp={view === 'chat' && !hostedRoute && mcpServers.available ? { count: new Set([...mcpSelection.entries, ...agentMcp.entries].map(entry => entry.record.id)).size,
@@ -1792,17 +1792,20 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
        <footer className="chat-disclaimer" hidden={view !== 'chat' || !!locationIssue}>{t('{{appName}} can make mistakes. Check important information.', { appName })}</footer>
       {view === 'images' ? <Suspense fallback={<main className="catalog-main"><p role="status">{t('Loading images…')}</p></main>}>
         <ImagesView gateway={gateway} scope={scope} route={images.selected} toolbar={mediaToolbar} menuContainer={menuContainer} catalog={mediaModels?.catalog}
-          loading={hasGateway && connection.ready && !mediaModels} router={mediaRouter} status={mediaStatus} dictation={dictation} launch={launch} />
+          loading={hasGateway && connection.ready && !mediaModels} router={mediaRouter} status={mediaStatus} dictation={dictation} launch={launch}
+          showVoiceModels={preferences.showVoiceModels} />
       </Suspense> : view === 'videos' ? <Suspense fallback={<main className="catalog-main"><p role="status">{t('Loading videos…')}</p></main>}>
         <VideosView gateway={gateway} scope={scope} library={videos} toolbar={mediaToolbar} menuContainer={menuContainer} catalog={mediaModels?.catalog}
-          loading={hasGateway && connection.ready && !mediaModels} ready={hasGateway && connection.ready} status={mediaStatus} dictation={dictation} launch={launch} />
+          loading={hasGateway && connection.ready && !mediaModels} ready={hasGateway && connection.ready} status={mediaStatus} dictation={dictation} launch={launch}
+          showVoiceModels={preferences.showVoiceModels} />
       </Suspense> : view === 'speech' ? <Suspense fallback={<main className="catalog-main"><p role="status">{t('Loading speech…')}</p></main>}>
         <SpeechView key={scope} gateway={gateway} scope={scope} routeOverride={speech.selected} toolbar={mediaToolbar} menuContainer={menuContainer}
-          models={speechModels} selected={selectedSpeech} onSelect={setSpeechSelection}
+          models={speechPickerModels} selected={selectedSpeech} onSelect={setSpeechSelection}
           loading={hasGateway && connection.ready && !mediaModels} router={mediaRouter} status={mediaStatus} dictation={dictation} launch={launch} />
       </Suspense> : view === 'transcriptions' ? <Suspense fallback={<main className="catalog-main"><p role="status">{t('Loading transcriptions…')}</p></main>}>
         <TranscriptionsView gateway={gateway} scope={scope} route={transcriptions.selected} toolbar={mediaToolbar} catalog={mediaModels?.catalog}
-          menuContainer={menuContainer} loading={hasGateway && connection.ready && !mediaModels} status={mediaStatus} splitting={preferences.transcriptionSplit} launch={launch} />
+          menuContainer={menuContainer} loading={hasGateway && connection.ready && !mediaModels} status={mediaStatus} splitting={preferences.transcriptionSplit} launch={launch}
+          showVoiceModels={preferences.showVoiceModels} />
       </Suspense> : view === 'files' ? <FilesView toolbar={catalogToolbar} historyIssue={storageIssue} /> : view !== 'chat' && <main className="catalog-main">
         {view === 'mcp' ? <McpServersView store={mcpServers} options={connection.mcp} locked={routesLocked} onEdit={setMcpEditor} toolbar={catalogToolbar}
           openApiKeySettings={!connection.signIn && connection.apiKeySettings ? () => onSettings('api-keys') : undefined} />

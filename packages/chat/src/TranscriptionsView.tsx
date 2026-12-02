@@ -12,7 +12,7 @@ import { FilePicker } from './FilePicker';
 import { ComposerAttachmentMenu } from './ComposerAttachmentMenu';
 import { isRemoteFile } from './fileLibrary';
 import { ModelPicker } from './ModelPicker';
-import { defaultAgentModelIds, resolveModelSelection } from './modelSelection';
+import { defaultAgentModelIds } from './modelSelection';
 import { browserNumberFormat, useAppTranslation } from './i18n';
 import { runMicrophone } from './liveTranscription';
 import { dictationFormat, recordDictation } from './microphone';
@@ -23,7 +23,7 @@ import { useTranscriptionPreferences } from './transcriptionPreferences';
 import { hasTranscriptionSettings, TranscriptionSettingsDialog } from './TranscriptionSettingsDialog';
 import type { TranscriptionSplitPreferences } from './transcriptionSplitPreferences';
 import { useCatalogSearch } from './useCatalogSearch';
-import { linkedModelMissing, linkedPromptNeedsInput, unavailableLinkedModel, useLaunchPrompt, useLaunchSelection } from './useModelLaunch';
+import { linkedModelMissing, linkedPromptNeedsInput, unavailableLinkedModel, useLaunchPrompt, useModelPickerSelection } from './useModelLaunch';
 import type { ModelLaunch } from './useModelLaunch';
 import './images.css';
 import './transcriptions.css';
@@ -96,9 +96,10 @@ function TranscriptCard({ item, menuContainer, remove, onError }: {
   </article>;
 }
 
-export default function TranscriptionsView({ gateway, scope, route, toolbar, menuContainer, catalog, loading, status, splitting, launch }: {
+export default function TranscriptionsView({ gateway, scope, route, toolbar, menuContainer, catalog, loading, status, splitting, launch, showVoiceModels }: {
   gateway: Gateway; scope?: string; route: GatewayTranscriptionEndpoint; toolbar: HTMLDivElement | null;
   menuContainer: HTMLDivElement | null; catalog?: readonly CatalogModel[]; loading: boolean; status?: string; splitting: TranscriptionSplitPreferences; launch?: ModelLaunch;
+  showVoiceModels: boolean;
 }) {
   const { t } = useAppTranslation();
   const agent = assignedAgent(useAgents(), 'transcription');
@@ -127,9 +128,9 @@ export default function TranscriptionsView({ gateway, scope, route, toolbar, men
   const fileLimit = transcriptionUploadLimit(route);
   const transcriptionModels = (catalog ?? []).filter(model => model.type === 'transcription');
   const fileModels = transcriptionModels.filter(({ id }) => supportsFileTranscription(route, id));
-  const models = transcriptionModels.filter(model => fileModels.includes(model) || model.tags.includes('realtime'));
-  const [selectedIds, setSelectedIds] = useLaunchSelection(launch, settings.model === undefined ? undefined : settings.model ? [settings.model] : []);
-  const { selected } = resolveModelSelection(models, selectedIds, false, defaultAgentModelIds(agent));
+  const available = transcriptionModels.filter(model => fileModels.includes(model) || model.tags.includes('realtime'));
+  const { models, selected, setSelectedIds } = useModelPickerSelection(available, false, showVoiceModels, defaultAgentModelIds(agent), launch,
+    settings.model === undefined ? undefined : settings.model ? [settings.model] : []);
   const selectedModel = selected[0];
   const fileModel = selectedModel && supportsFileTranscription(route, selectedModel.id) ? selectedModel : undefined;
   // Dictation transcribes a finished clip, even when uploaded files are set to stream.
