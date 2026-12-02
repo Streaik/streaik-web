@@ -7498,6 +7498,7 @@ test('Entra sample starts signed out, without a provider-key surface or model re
   const dialog = await showSettings(page);
   await expect(dialog.getByRole('tab', { name: 'API keys', exact: true })).toHaveCount(0);
   await expect(dialog.getByRole('tab', { name: 'Agents', exact: true })).toHaveCount(0);
+  await expect(dialog.getByLabel('Storage', { exact: true })).toHaveCount(0);
   await dialog.getByRole('tab', { name: 'Account', exact: true }).click();
   await expect(page.getByText('Provider credentials are managed by the gateway.')).toBeVisible();
   await expect(page.getByLabel(/API key$/)).toHaveCount(0);
@@ -7531,6 +7532,8 @@ test('signed-in Entra can chat with Mistral on a gateway route, browse live mode
     await route.fulfill({ contentType: 'text/event-stream', body: nativeChatSse('Entra native reply') });
   });
   await page.goto('http://localhost:15174');
+  await expect((await showSettings(page)).getByLabel('Storage', { exact: true })).toHaveCount(0);
+  await closeSettings(page);
   await chooseModel(page, 'mistral-small-latest');
   await modelPicker(page).click();
   await page.getByRole('searchbox', { name: 'Search models', exact: true }).fill('MISTRAL');

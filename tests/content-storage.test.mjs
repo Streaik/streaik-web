@@ -1,0 +1,137 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createCloudContentStorage } from '../packages/chat/src/cloudContentStorage.ts';
+
+const config = { base: new URL('https://content.example.test/prefix'), headers: async () => ({ Authorization: 'Bearer content-test' }) };
+
+function contentApi() {
+  const documents = new Map();
+  let revision = 0;
+  const send = async (url, init) => {
+    assert.equal(url.origin, config.base.origin);
+    assert.equal(init.headers.get('Authorization'), 'Bearer content-test');
+    assert.equal(init.credentials, 'omit');
+    assert.equal(init.redirect, 'error');
+    assert.equal(init.cache, 'no-store');
+    const [, prefix, version, kind, id] = url.pathname.split('/');
+    assert.equal(prefix, 'prefix');
+    assert.equal(version, 'v1');
+    const records = documents.get(kind) ?? new Map();
+    documents.set(kind, records);
+    if (init.method === 'GET') {
+      if (!id) return url.searchParams.get('cursor') === 'opaque +/'
+        ? Response.json({ items: [...records.keys()].map(id => ({ id })), nextCursor: null })
+        : Response.json({ items: [], nextCursor: 'opaque +/' });
+      const record = records.get(id);
+      return record ? Response.json(record.doc, { headers: { ETag: record.tag } }) : new Response(null, { status: 404 });
+    }
+    const doc = init.body && JSON.parse(init.body);
+    if (doc) assert.equal(init.headers.get('Content-Type'), 'application/json');
+    if (init.method === 'POST') {
+      if (records.has(doc.id)) return new Response(null, { status: 409 });
+      const tag = `"${++revision}"`;
+      records.set(doc.id, { doc, tag });
+      return Response.json(doc, { status: 201, headers: { ETag: tag } });
+    }
+    const record = records.get(id);
+    if (!record) return new Response(null, { status: 404 });
+    if (init.headers.get('If-Match') !== record.tag) return new Response(null, { status: 412 });
+    if (init.method === 'DELETE') {
+      records.delete(id);
+      return new Response(null, { status: 204 });
+    }
+    assert.equal(init.method, 'PUT');
+    assert.equal(doc.id, id);
+    const tag = `"${++revision}"`;
+    records.set(id, { doc, tag });
+    return new Response(null, { status: 204, headers: { ETag: tag } });
+  };
+  return { send, documents };
+}
+
+test('cloud conversation writes preserve UI records, page across summaries, and reject stale changes', async () => {
+  const { send } = contentApi();
+  const first = createCloudContentStorage(config, send).conversations;
+  const second = createCloudContentStorage(config, send).conversations;
+  const conversation = { id: 'chat-1', metadata: { pinned: true, custom: ['preserve'] }, messages: [
+    { id: 'message-1', role: 'user', parts: [{ type: 'file', url: 'data:text/plain;base64,SGk=', mediaType: 'text/plain' }] },
+    { id: 'message-2', role: 'assistant', parts: [{ type: 'data-example', data: { extra: true } }] },
+  ] };
+  await first.save(conversation);
+  assert.equal(await second.add(conversation), false);
+  assert.deepEqual(await second.list(), [conversation]);
+  const changed = { ...conversation, metadata: { ...conversation.metadata, pinned: false } };
+  await first.save(changed);
+  await assert.rejects(second.remove(conversation.id), /changed/);
+  await assert.rejects(second.save(conversation), /changed/);
+  assert.deepEqual(await second.list(), [changed]);
+  await second.remove(conversation.id);
+  assert.deepEqual(await first.list(), []);
+});
+
+test('cloud persists image strings and round-trips inline audio, transcripts and video blobs', async t => {
+  t.mock.method(globalThis, 'fetch', fetch); // Only inline data URLs are decoded with the global fetch.
+  const { documents, send } = contentApi();
+  const originalFileReader = globalThis.FileReader;
+  globalThis.FileReader = class {
+    async readAsDataURL(blob) {
+      this.result = `data:${blob.type};base64,${Buffer.from(await blob.arrayBuffer()).toString('base64')}`;
+      this.onload();
+    }
+  };
+  t.after(() => {
+    if (originalFileReader) globalThis.FileReader = originalFileReader;
+    else delete globalThis.FileReader;
+  });
+  const first = createCloudContentStorage(config, send);
+  const second = createCloudContentStorage(config, send);
+  const audio = new Blob([new Uint8Array([0, 255, 1])], { type: 'audio/wav' });
+  const speech = { id: 'speech-1', title: 'Read me', model: 'test', timestamp: 1, audio };
+  const transcript = { id: 'transcript-1', name: 'Meeting', model: 'test', timestamp: 2, transcript: { text: 'Notes' }, audio };
+  const textOnly = { ...transcript, id: 'transcript-2', audio: undefined };
+  const image = { id: 'image-1', imageResponse: { images: ['data:image/png;base64,AA=='], timestamp: 3, model: 'test' } };
+  const pending = { id: 'video-1', model: 'test', prompt: 'Test', startedAt: 4, status: 'pending', operation: 'operation-1' };
+  const videoBlob = new Blob(['video bytes'], { type: 'video/mp4' });
+  const videos = [{ type: 'file', blob: videoBlob }, { type: 'url', url: 'https://media.example.test/video' }];
+  await first.speech.save(speech);
+  await first.transcriptions.save(transcript);
+  await first.transcriptions.save(textOnly);
+  await first.images.save(image);
+  await first.videos.save(pending);
+  assert.deepEqual(await second.videos.list(), [pending]);
+  const { operation: _, ...details } = pending;
+  await second.videos.save({ ...details, status: 'completed', videos });
+
+  assert.equal(documents.get('speech').get(speech.id).doc.audio, 'data:audio/wav;base64,AP8B');
+  assert.equal(documents.get('transcriptions').get(textOnly.id).doc.audio, undefined);
+  assert.match(documents.get('videos').get(pending.id).doc.videos[0].blob, /^data:video\/mp4;base64,/);
+  assert.deepEqual(await second.images.list(), [image]);
+  for (const item of [(await second.speech.list())[0], (await second.transcriptions.list())[0]]) {
+    assert.equal(item.audio.type, 'audio/wav');
+    assert.deepEqual(await item.audio.arrayBuffer(), await audio.arrayBuffer());
+  }
+  assert.equal((await second.transcriptions.list())[1].audio, undefined);
+  const [completed] = await first.videos.list();
+  assert.equal(completed.status, 'completed');
+  assert.equal(completed.videos[0].blob.type, 'video/mp4');
+  assert.equal(await completed.videos[0].blob.text(), 'video bytes');
+  assert.deepEqual(completed.videos[1], videos[1]);
+  await second.speech.remove(speech.id);
+  await second.transcriptions.remove(transcript.id);
+  assert.equal((await first.speech.list()).length, 0);
+  assert.equal((await first.transcriptions.list()).length, 1);
+  for (const [uri] of globalThis.fetch.mock.calls.map(call => call.arguments)) assert.match(uri, /^data:/);
+});
+
+test('cloud failures are surfaced and aborting a read while acquiring headers prevents the request', async () => {
+  const denied = createCloudContentStorage(config, async () => new Response(null, { status: 403 }));
+  await assert.rejects(denied.conversations.list(), /Cloud storage access was denied/);
+  const controller = new AbortController();
+  let release;
+  const headers = () => new Promise(resolve => { release = resolve; });
+  const pending = createCloudContentStorage({ ...config, headers }, () => assert.fail('Unexpected request'));
+  const read = pending.images.list(controller.signal);
+  controller.abort();
+  release({ Authorization: 'Bearer unused' });
+  await assert.rejects(read, { name: 'AbortError' });
+});

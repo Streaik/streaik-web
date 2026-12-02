@@ -1,0 +1,143 @@
+import { expect, test } from '@playwright/test';
+import type { Page } from '@playwright/test';
+
+const entra = 'http://localhost:15174';
+const chatRecord = (id: string, text: string) => ({ id, metadata: { name: text }, messages: [
+  { id: `${id}-message`, role: 'user', parts: [{ type: 'text', text }] },
+] });
+const shared = chatRecord('shared-chat', 'Cloud conversation from another browser');
+const local = chatRecord('local-chat', 'Conversation stored on this browser');
+type Record = ReturnType<typeof chatRecord>;
+
+async function storageSettings(page: Page) {
+  await page.getByRole('button', { name: 'Account menu', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
+  return page.getByRole('dialog', { name: 'Settings' });
+}
+
+async function importChat(page: Page, record: Record) {
+  await page.getByRole('button', { name: 'Toggle navigation' }).click();
+  const panel = page.getByRole('complementary', { name: 'Chat history' });
+  const dataTransfer = await page.evaluateHandle(json => {
+    const data = new DataTransfer();
+    data.items.add(new File([json], 'chat.json', { type: 'application/json' }));
+    return data;
+  }, JSON.stringify(record));
+  try {
+    await panel.dispatchEvent('dragenter', { dataTransfer });
+    await panel.dispatchEvent('drop', { dataTransfer });
+    await expect(panel.getByRole('status')).toHaveText('Conversations imported: 1.');
+  } finally { await dataTransfer.dispose(); }
+}
+
+function cloudFixture() {
+  const records = new Map<string, Map<string, Record>>();
+  let denied = false;
+  let requests = 0;
+  return {
+    records,
+    deny: () => { denied = true; },
+    requests: () => requests,
+    async connect(page: Page, accountId: string) {
+      await page.route((url) => url.port === '15174' && url.pathname === '/src/auth.ts', route => route.fulfill({
+        contentType: 'application/javascript',
+        body: `export const readMcpScopes = () => undefined;
+          export async function createEntraAuth(config) {
+            const id = ${JSON.stringify(accountId)};
+            const account = { homeAccountId: id, environment: 'test', tenantId: 'test', name: id };
+            return {
+              getAccount: () => account, hasContentScopes: config.contentScopes.length > 0,
+              sessionVersion: () => 0,
+              contentHeaders: async () => ({ Authorization: 'Bearer content-' + id }),
+              headers: async () => ({ Authorization: 'Bearer gateway-' + id }),
+            };
+          }`,
+      }));
+      await page.route(url => url.pathname.startsWith('/gateway/'), async route => {
+        expect(await route.request().headerValue('authorization')).toBe(`Bearer gateway-${accountId}`);
+        await route.fulfill({ json: { data: [] } });
+      });
+      await page.route(url => /^\/content-fixture\/v1\/conversations(?:\/|$)/.test(url.pathname), async route => {
+        requests++;
+        const request = route.request();
+        expect(await request.headerValue('authorization')).toBe(`Bearer content-${accountId}`);
+        const accountRecords = records.get(accountId) ?? new Map<string, Record>();
+        records.set(accountId, accountRecords);
+        if (denied) { await route.fulfill({ status: 403, json: {} }); return; }
+        const id = new URL(request.url()).pathname.split('/')[4];
+        const headers = { ETag: '"1"' };
+        if (request.method() === 'POST') {
+          const doc: Record = request.postDataJSON();
+          expect(id).toBeUndefined();
+          accountRecords.set(doc.id, doc);
+          await route.fulfill({ status: 201, headers, json: doc });
+        } else if (id) {
+          const doc = accountRecords.get(id);
+          await route.fulfill(doc ? { headers, json: doc } : { status: 404, json: {} });
+        } else {
+          await route.fulfill({ json: { items: [...accountRecords.keys()].map(id => ({ id })), nextCursor: null } });
+        }
+      });
+    },
+  };
+}
+
+test('Entra defaults to Cloud, isolates Local, and reads cloud history from another browser', async ({ page, browser }) => {
+  const api = cloudFixture();
+  await api.connect(page, 'first');
+  await page.goto(`${entra}/models`);
+  const settings = await storageSettings(page);
+  const storage = settings.getByLabel('Storage', { exact: true });
+  await expect(storage).toHaveValue('cloud');
+  await expect(storage.locator('option')).toHaveText(['Cloud', 'Local']);
+  await settings.getByRole('tab', { name: 'Chat', exact: true }).click();
+  await expect(storage).toHaveCount(0);
+  await settings.getByRole('button', { name: 'Close', exact: true }).click();
+
+  await importChat(page, shared);
+  expect(api.records.get('first')?.get(shared.id)).toEqual(shared);
+  await storageSettings(page);
+  await storage.selectOption('local');
+  await settings.getByRole('button', { name: 'Close', exact: true }).click();
+  const requests = api.requests();
+  await importChat(page, local);
+  await page.goto(`${entra}/c/${local.id}`);
+  await expect(page.getByText(local.metadata.name, { exact: true })).toBeVisible();
+  await storageSettings(page);
+  await expect(storage).toHaveValue('local');
+  expect(api.requests()).toBe(requests);
+
+  const second = await browser.newContext({ locale: 'en-US' });
+  const different = await browser.newContext({ locale: 'en-US' });
+  try {
+    const sameAccount = await second.newPage();
+    await api.connect(sameAccount, 'first');
+    await sameAccount.goto(`${entra}/c/${shared.id}`);
+    await expect(sameAccount.getByText(shared.metadata.name, { exact: true })).toBeVisible();
+    const differentAccount = await different.newPage();
+    await api.connect(differentAccount, 'second');
+    await differentAccount.goto(`${entra}/c/${shared.id}`);
+    await expect(differentAccount.getByText('This conversation is not available in cloud storage for this account.')).toBeVisible();
+  } finally { await Promise.all([second.close(), different.close()]); }
+
+  await storage.selectOption('cloud');
+  await settings.getByRole('button', { name: 'Close', exact: true }).click();
+  await page.getByRole('button', { name: 'Toggle navigation' }).click();
+  const history = page.getByRole('complementary', { name: 'Chat history' });
+  await expect(history.getByRole('button', { name: local.metadata.name, exact: true })).toHaveCount(0);
+  await history.getByRole('button', { name: shared.metadata.name, exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Conversation', exact: true }).getByText(shared.metadata.name, { exact: true })).toBeVisible();
+  await expect(page.getByText(local.metadata.name, { exact: true })).toHaveCount(0);
+  api.deny();
+  await page.reload();
+  await expect(page.getByText('Cloud storage access was denied. Check permissions and sign in again.')).toBeVisible();
+  await expect(page.getByText(local.metadata.name, { exact: true })).toHaveCount(0);
+  await storageSettings(page);
+  await expect(storage).toHaveValue('cloud');
+});
+
+test('BYOK has no Storage selector', async ({ page }) => {
+  await page.goto('/');
+  const settings = await storageSettings(page);
+  await expect(settings.getByLabel('Storage', { exact: true })).toHaveCount(0);
+});
