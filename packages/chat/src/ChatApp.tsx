@@ -21,7 +21,7 @@ import { conversationCost, latestContextUsage, withReplyMetadata } from './messa
 import { AssistantSpeaker } from './AssistantSpeaker';
 import { ChatIcon } from './ChatIcon';
 import { ChatNavigation } from './ChatNavigation';
-import type { ChatAccount, ChatView } from './ChatNavigation';
+import type { ChatAccount, ChatView, ConversationTransferActions } from './ChatNavigation';
 import { chatLocation, conversationPath, launchQuery, pagePaths, rootModelPath, withoutLaunchPrompt } from './chatLocation';
 import { linkedPromptNeedsInput, noLinkedPromptModel, unavailableLinkedModel, useLaunchPrompt, useModelPickerSelection } from './useModelLaunch';
 import type { ModelLaunch } from './useModelLaunch';
@@ -92,8 +92,9 @@ import type { AgentsConfig } from './agentCatalog';
 import { browserChatSkills, hostedChatSkills } from './agentChatSkills';
 import { agentModels as configuredAgentModels } from './agentDefinition';
 import { agentChatProviderSettings, agentProviderOptions, agentProviderRequest } from './agentProviderSettings';
-import { conversationOpeningText, deleteConversation, listConversations, newConversation, newestFirst, saveConversation } from './conversations';
+import { addConversation, conversationOpeningText, deleteConversation, listConversations, newConversation, newestFirst, saveConversation } from './conversations';
 import type { Conversation } from './conversations';
+import { downloadConversation, parseConversation } from './conversationTransfer';
 import type { createConversationSearch, SearchConversationText, SearchHistory } from './conversationSearch';
 import { callMcpTool, McpDescriptorAuthUnsupported, mcpFailure, readMcpResource } from './mcp';
 import type { McpOptions } from './mcp';
@@ -383,6 +384,10 @@ function HistoryChat({ appName, gateway, connection, scope, models, route, onRou
   const [recentId, setRecentId] = useState<string>();
   const [savedIds, setSavedIds] = useState<ReadonlySet<string>>(() => new Set());
   const [storageIssue, setStorageIssue] = useState('');
+  const [importing, setImporting] = useState(false);
+  const importPending = useRef(false);
+  const [importResult, setImportResult] = useState<{ added: number; duplicate: number; invalid: number; failed: number }>();
+  const [exportFailed, setExportFailed] = useState(false);
   // Transcript effects and pin clicks can both enqueue writes before React renders again.
   const latestHistory = useRef<Conversation[]>([]);
   const searchIndex = useRef<Promise<ReturnType<typeof createConversationSearch>>>(undefined);
@@ -495,6 +500,48 @@ function HistoryChat({ appName, gateway, connection, scope, models, route, onRou
     save(updated);
   }
 
+  function exportChat(id: string) {
+    const record = latestHistory.current.find(item => item.id === id);
+    if (!record) return;
+    try {
+      downloadConversation(record);
+      setExportFailed(false);
+    } catch { setExportFailed(true); }
+  }
+
+  async function importChats(files: File[]) {
+    if (!scope || importPending.current || !files.length) return;
+    importPending.current = true;
+    setImporting(true);
+    const result = { added: 0, duplicate: 0, invalid: 0, failed: 0 };
+    try {
+      for (const file of files) {
+        let record: Conversation;
+        try {
+          if (!file.name.toLowerCase().endsWith('.json')) { result.invalid++; continue; }
+          record = parseConversation(await file.text());
+        } catch { result.invalid++; continue; }
+
+        const write = writes.current.then(async () => {
+          if (record.id === draft.id || latestHistory.current.some(item => item.id === record.id)) return false;
+          if (!await addConversation(scope, record)) return false;
+          deletedIds.current.delete(record.id);
+          updateHistory([record, ...latestHistory.current].sort(newestFirst));
+          return true;
+        });
+        writes.current = write.then(() => {}, () => {});
+        try {
+          if (await write) result.added++;
+          else result.duplicate++;
+        } catch { result.failed++; }
+      }
+    } finally {
+      setImportResult(result);
+      importPending.current = false;
+      setImporting(false);
+    }
+  }
+
   async function remove(id: string) {
     const record = latestHistory.current.find(item => item.id === id);
     if (!record) throw new Error('Conversation not found.');
@@ -533,6 +580,12 @@ function HistoryChat({ appName, gateway, connection, scope, models, route, onRou
   if (loading) return <p className="chat-start" role="status">{t('Loading chat history…')}</p>;
   const locationIssue = target.kind === 'conversation' && !requested ? 'This conversation is not available in this browser or profile.'
     : target.kind === 'unavailable' || target.kind === 'page' && view === 'chat' ? 'This page is not available.' : undefined;
+  const transferNotice = [exportFailed && t('Could not export this conversation.'), ...(importing ? [t('Importing conversations…')] : [
+    importResult?.added && t('Conversations imported: {{count}}.', { count: importResult.added }),
+    importResult?.duplicate && t('Duplicates skipped: {{count}}.', { count: importResult.duplicate }),
+    importResult?.invalid && t('Invalid conversation files: {{count}}.', { count: importResult.invalid }),
+    importResult?.failed && t('Conversations that could not be saved: {{count}}.', { count: importResult.failed }),
+  ])].filter(Boolean).join(' ');
   return <FileLibraryProvider key={scope} scope={scope} history={history}><ChatSession key={active.id} appName={appName} gateway={gateway} connection={connection} conversation={active} history={history}
     searchHistory={searchHistory} searchConversationText={scope ? searchConversationText : undefined} storageIssue={storageIssue} locationIssue={locationIssue}
     launch={launch} resolvingLaunch={resolvingLaunch}
@@ -545,6 +598,7 @@ function HistoryChat({ appName, gateway, connection, scope, models, route, onRou
       if (target.kind !== 'conversation' || target.id !== item.id) void navigate(conversationPath(item.id));
       if (window.matchMedia('(max-width: 42rem)').matches) setNav(false);
     }} onPin={togglePin} onDelete={id => { void remove(id).catch(() => {}); }} deleteLocalConversation={scope ? remove : undefined}
+    transfer={{ onExport: exportChat, onImport: scope ? files => { void importChats(files); } : undefined, importing, notice: transferNotice }}
     models={models} route={route} onRoute={onRoute} decisions={decisions} images={images} videos={videos} transcriptions={transcriptions} speech={speech} scope={scope} onSettings={onSettings}
     preferences={preferences} onPreferences={onPreferences} locationSharing={locationSharing}
     localSkills={localSkills} remoteSkills={remoteSkills} mcpServers={mcpServers} readHistory={scope ? () => latestHistory.current : undefined} /></FileLibraryProvider>;
@@ -606,7 +660,7 @@ async function recordNativeMcpSubmission(conversationId: string, ids: string[]) 
   else record();
 }
 
-function ChatSession({ appName, gateway, connection, conversation, history, searchHistory, searchConversationText, storageIssue, locationIssue, launch, resolvingLaunch, nav, view, onView, toggleNav, onPersist, onNew, onSwitch, onPin, onDelete, deleteLocalConversation, models, route, onRoute, decisions, images, videos, transcriptions, speech, scope, onSettings, preferences, onPreferences, locationSharing, localSkills, remoteSkills, mcpServers, readHistory }: {
+function ChatSession({ appName, gateway, connection, conversation, history, searchHistory, searchConversationText, storageIssue, locationIssue, launch, resolvingLaunch, nav, view, onView, toggleNav, onPersist, onNew, onSwitch, onPin, onDelete, deleteLocalConversation, transfer, models, route, onRoute, decisions, images, videos, transcriptions, speech, scope, onSettings, preferences, onPreferences, locationSharing, localSkills, remoteSkills, mcpServers, readHistory }: {
   appName: string; gateway: Gateway; connection: Connection; conversation: Conversation; history: Conversation[]; storageIssue: string;
   searchHistory: SearchHistory;
   searchConversationText?: SearchConversationText;
@@ -616,6 +670,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   nav: boolean; toggleNav: () => void; onPersist: (conversation: Conversation, nameRequest?: TextAppRequest) => void; onNew: () => void;
   view: ChatView; onView: (view: ChatView) => void;
   onSwitch: (conversation: Conversation) => void; onPin: (id: string) => void; onDelete: (id: string) => void;
+  transfer: ConversationTransferActions;
   models: ReturnType<typeof useModels>; onSettings: (tab?: 'api-keys') => void;
   route: ChatRoute; onRoute: (route: ChatRoute) => void;
   decisions: ReturnType<typeof useDecisionRoute>;
@@ -1866,7 +1921,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
         pinnedViews={preferences.pinnedViews} onToggleViewPin={(key) => onPreferences({ ...preferences,
           pinnedViews: preferences.pinnedViews.includes(key) ? preferences.pinnedViews.filter(view => view !== key) : [...preferences.pinnedViews, key] })}
         toggle={toggleNav} onNew={onNew} onOpen={onSwitch}
-        onPin={onPin} onDelete={onDelete} onSettings={onSettings} routes={routeMenu} />
+        onPin={onPin} onDelete={onDelete} transfer={transfer} onSettings={onSettings} routes={routeMenu} />
       <header className="chat-toolbar" hidden={view !== 'chat' && view !== 'agents' && view !== 'skills' && view !== 'mcp' && view !== 'files' && !mediaView && !connection.signIn}>
         {view === 'chat' && !locationIssue && <div className="chat-picker-bar">
           {agentModeEnabled && <ChatModeButtons agentMode={agentMode} disabled={routesLocked} onChange={setAgentMode} />}

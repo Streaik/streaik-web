@@ -53,10 +53,32 @@ export async function saveConversation(scope: string, conversation: Conversation
   await transaction('readwrite', (store) => store.put(conversation, [scope, conversation.id]));
 }
 
+export async function addConversation(scope: string, conversation: Conversation) {
+  try {
+    await transaction('readwrite', (store) => store.add(conversation, [scope, conversation.id]));
+    return true;
+  } catch (error) {
+    // Another tab may have saved the same ID since this profile's history was loaded.
+    if (error instanceof DOMException && error.name === 'ConstraintError') return false;
+    throw error;
+  }
+}
+
 export async function deleteConversation(scope: string, id: string) {
   await transaction('readwrite', (store) => store.delete([scope, id]));
 }
 
+function activityAt(conversation: Conversation) {
+  if (conversation.metadata?.updatedAt) return conversation.metadata.updatedAt;
+  // AI Happey local exports carry timestamps on messages rather than on the conversation.
+  for (let i = conversation.messages.length - 1; i >= 0; i--) {
+    const timestamp = conversation.messages[i].metadata?.timestamp;
+    const time = typeof timestamp === 'string' ? Date.parse(timestamp) : NaN;
+    if (Number.isFinite(time)) return new Date(time).toISOString();
+  }
+  return '';
+}
+
 export function newestFirst(a: Conversation, b: Conversation) {
-  return (b.metadata?.updatedAt ?? '').localeCompare(a.metadata?.updatedAt ?? '');
+  return activityAt(b).localeCompare(activityAt(a));
 }

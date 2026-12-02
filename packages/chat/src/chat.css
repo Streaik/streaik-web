@@ -33,8 +33,11 @@ body { margin: 0; }
   background: var(--surface); border-inline-end: 1px solid var(--border);
 }
 .chat-history-panel[hidden] { display: none; }
+.chat-history-panel[data-drop-active] { outline: 2px dashed currentColor; outline-offset: -3px; }
 .chat-history-header { display: flex; align-items: center; justify-content: space-between; gap: .25rem; padding: .35rem .65rem .35rem .8rem; }
 .chat-history-header h2 { min-width: 0; margin: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 1rem; font-weight: 650; }
+.chat-history-transfer-status { margin: 0; color: var(--muted); font-size: .875rem; }
+.chat-history-transfer-status:not(:empty) { padding: .25rem .8rem; }
 .chat-history-scroll { min-height: 0; overflow: auto; scrollbar-width: thin; padding: .3rem .4rem .6rem; }
 .chat-history-scroll p { margin: .2rem .4rem; color: var(--muted); font-size: .875rem; }
 .chat-history-group + .chat-history-group { margin-top: .9rem; }

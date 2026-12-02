@@ -21,6 +21,13 @@ export type ChatAccount = {
 
 export type ChatView = 'chat' | 'images' | 'videos' | 'transcriptions' | 'speech' | 'agents' | 'skills' | 'mcp' | PinnableView;
 
+export type ConversationTransferActions = {
+  onExport: (id: string) => void;
+  onImport?: (files: File[]) => void;
+  importing: boolean;
+  notice: string;
+};
+
 const pinnablePages = {
   models: { label: 'Models', icon: 'models' },
   providers: { label: 'Providers', icon: 'providers' },
@@ -124,9 +131,9 @@ function AccountMenu({ account, onSettings, container, routes }: {
   </Menu.Root>;
 }
 
-function HistoryRow({ item, active, busy, container, pinButtonId, onOpen, onPin, onDelete }: {
+function HistoryRow({ item, active, busy, container, pinButtonId, onOpen, onPin, onDelete, onExport }: {
   item: Conversation; active: boolean; busy: boolean; container: HTMLDivElement | null; pinButtonId: string;
-  onOpen: () => void; onPin: () => void; onDelete: () => void;
+  onOpen: () => void; onPin: () => void; onDelete: () => void; onExport: () => void;
 }) {
   const { t } = useAppTranslation();
   const title = conversationTitle(item, t('Conversation'));
@@ -146,6 +153,7 @@ function HistoryRow({ item, active, busy, container, pinButtonId, onOpen, onPin,
         </Menu.Trigger></Tooltip>
         {container && <Menu.Portal container={container}>
           <Menu.Content className="chat-menu" align="end" sideOffset={4} collisionPadding={8} hideWhenDetached>
+            <Menu.Item className="chat-menu-item" onSelect={onExport}><ChatIcon name="download" /> {t('Export')}</Menu.Item>
             <Menu.Item className="chat-menu-item" onSelect={onPin}><ChatIcon name={icon} /> {action}</Menu.Item>
             <Menu.Item className="chat-menu-item" data-danger disabled={busy} onSelect={onDelete}><ChatIcon name="trash" /> {t('Delete')}</Menu.Item>
           </Menu.Content>
@@ -155,19 +163,23 @@ function HistoryRow({ item, active, busy, container, pinButtonId, onOpen, onPin,
   </li>;
 }
 
-export function ChatNavigation({ appName, expanded, history, searchHistory, active, busy, account, container, view, onView, pinnedViews, onToggleViewPin, toggle, onNew, onOpen, onPin, onDelete, onSettings, routes }: {
+export function ChatNavigation({ appName, expanded, history, searchHistory, active, busy, account, container, view, onView, pinnedViews, onToggleViewPin, toggle, onNew, onOpen, onPin, onDelete, onSettings, routes, transfer }: {
   appName: string; expanded: boolean; history: Conversation[]; active: string; busy: boolean; account?: ChatAccount; container: HTMLDivElement | null;
   searchHistory: SearchHistory;
   view: ChatView; onView: (view: ChatView) => void;
   pinnedViews: readonly PinnableView[]; onToggleViewPin: (view: PinnableView) => void;
   toggle: () => void; onNew: () => void; onOpen: (item: Conversation) => void; onPin: (id: string) => void;
   onDelete: (id: string) => void; onSettings: () => void; routes?: RouteMenu;
+  transfer: ConversationTransferActions;
 }) {
   const { t } = useAppTranslation();
   const agentsEnabled = !!useAgents();
   const panelId = useId();
   const searchId = useId();
   const [searchOpen, setSearchOpen] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  const dragDepth = useRef(0);
+  const canImport = !!transfer.onImport && !transfer.importing;
   const toggleButton = useRef<HTMLButtonElement>(null);
   const pendingFocus = useRef<string | undefined>(undefined);
   useLayoutEffect(() => {
@@ -186,7 +198,7 @@ export function ChatNavigation({ appName, expanded, history, searchHistory, acti
         {records.map((item) => {
           const pinButtonId = `${panelId}-pin-${item.id}`;
           return <HistoryRow key={item.id} item={item} active={item.id === active} busy={busy} container={container}
-            pinButtonId={pinButtonId} onOpen={() => onOpen(item)} onPin={() => {
+            pinButtonId={pinButtonId} onOpen={() => onOpen(item)} onExport={() => transfer.onExport(item.id)} onPin={() => {
               pendingFocus.current = pinButtonId;
               onPin(item.id);
             }} onDelete={() => { onDelete(item.id); toggleButton.current?.focus(); }} />;
@@ -217,7 +229,27 @@ export function ChatNavigation({ appName, expanded, history, searchHistory, acti
       })}
       <AccountMenu account={account} onSettings={onSettings} container={container} routes={routes} />
     </nav>
-    <aside id={panelId} className="chat-history-panel" aria-label={t('Chat history')} hidden={!expanded}>
+    <aside id={panelId} className="chat-history-panel" aria-label={t('Chat history')} hidden={!expanded}
+      data-drop-active={dragging && canImport || undefined}
+      onDragEnter={event => {
+        if (!canImport || !event.dataTransfer.types.includes('Files')) return;
+        event.preventDefault();
+        dragDepth.current++;
+        setDragging(true);
+      }} onDragOver={event => {
+        if (!event.dataTransfer.types.includes('Files')) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = canImport ? 'copy' : 'none';
+      }} onDragLeave={() => {
+        dragDepth.current = Math.max(0, dragDepth.current - 1);
+        if (!dragDepth.current) setDragging(false);
+      }} onDrop={event => {
+        if (!event.dataTransfer.files.length) return;
+        event.preventDefault();
+        dragDepth.current = 0;
+        setDragging(false);
+        if (canImport) transfer.onImport?.(Array.from(event.dataTransfer.files));
+      }}>
       <header className="chat-history-header">
         <h2>{appName}</h2>
         {expanded && <Tooltip content={searchLabel} side="bottom">
@@ -229,6 +261,7 @@ export function ChatNavigation({ appName, expanded, history, searchHistory, acti
             }}><ChatIcon name="search" /></button>
         </Tooltip>}
       </header>
+      <p className="chat-history-transfer-status" role="status">{transfer.notice}</p>
       <div className="chat-history-scroll" onKeyDown={(event) => {
         if (event.key === 'Escape' && !event.defaultPrevented && !(event.target as HTMLElement).closest('[role=menu]')) {
           toggle();
