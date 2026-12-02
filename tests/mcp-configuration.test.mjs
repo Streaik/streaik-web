@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { callMcpTool, completeMcpArgument, discoverMcpServer, mcpAppAuth } from '../packages/chat/src/mcp.ts';
 import { mcpDeclarations, mcpEndpoint, mcpHeaderFields, parseMcpServer, resolveMcpHeaders } from '../packages/chat/src/mcpConfiguration.ts';
+import { byokMcpProvider } from '../samples/shared/mcpConfig.ts';
 
 test('MCP endpoints accept HTTPS and local HTTP without credentials or ambiguous paths', () => {
   assert.equal(mcpEndpoint(' HTTPS://mcp.example.org:443/tools '), 'https://mcp.example.org/tools');
@@ -43,6 +44,30 @@ test('installed records discard secrets and unsafe auth declarations cannot requ
   assert.equal(mcpAppAuth(options, record), undefined);
   assert.equal(mcpAppAuth(options, { source: 'registry', endpoint: 'https://mcp.example.org/tools-elsewhere/images', declarations: [] }), undefined);
   assert.equal(mcpAppAuth(options, { source: 'manual', endpoint, declarations: [] }), undefined);
+});
+
+test('Rijksoverheid MCPs use manual Omgevingswet keys, not the Anthropic key', async () => {
+  const declarations = mcpDeclarations([{
+    name: 'X-Api-Key', value: '{omgevingswet_api_key}', isRequired: true, isSecret: true,
+    variables: { omgevingswet_api_key: { isRequired: true, isSecret: true } },
+  }]);
+  const plans = mcpDeclarations([...declarations, {
+    name: 'Accept-Crs', value: '{accept_crs}', isRequired: false,
+    variables: { accept_crs: { default: 'epsg:4258', choices: ['epsg:4258', 'epsg:28992'] } },
+  }]);
+  for (const headers of [declarations, plans]) {
+    assert.ok(headers);
+    assert.equal(byokMcpProvider(headers), undefined);
+    assert.throws(() => resolveMcpHeaders(headers, new Map(), []), /required/);
+    assert.equal(resolveMcpHeaders(headers, new Map([['x-api-key:omgevingswet_api_key', 'fixture-dso']]), []).get('x-api-key'), 'fixture-dso');
+  }
+  assert.equal(byokMcpProvider(mcpDeclarations([{ name: 'x-api-key', isSecret: true, isRequired: true }])), 'anthropic');
+  const key = new Map([['x-api-key:omgevingswet_api_key', 'fixture-dso']]);
+  assert.equal(resolveMcpHeaders(plans, key, []).get('Accept-Crs'), 'epsg:4258');
+  assert.equal(resolveMcpHeaders(plans, new Map(key).set('accept-crs:accept_crs', 'epsg:28992'), []).get('Accept-Crs'), 'epsg:28992');
+  assert.throws(() => resolveMcpHeaders(plans, new Map(key).set('accept-crs:accept_crs', 'epsg:4326'), []), /valid value/);
+  for (const name of ['Accept', 'Accept-Language', 'Accept-Encoding', 'Content-Crs'])
+    assert.equal(mcpDeclarations([{ name, value: 'fixture' }]), undefined);
 });
 
 test('installed MCP records round-trip the registry name separately from their display title and local ID', () => {

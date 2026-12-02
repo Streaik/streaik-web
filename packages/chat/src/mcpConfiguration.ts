@@ -40,7 +40,9 @@ export function mcpEndpoint(value: string): string | undefined {
 }
 
 export function validMcpHeaderName(name: string) {
-  return name.length <= 128 && /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(name) && !reservedHeader.test(name);
+  // Accept-Crs selects the coordinate reference system in DSO resources, not the MCP transport media type.
+  return name.toLowerCase() === 'accept-crs' ||
+    (name.length <= 128 && /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(name) && !reservedHeader.test(name));
 }
 
 function headerValue(value: string) {
