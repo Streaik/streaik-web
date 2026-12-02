@@ -9,7 +9,7 @@ Connect compatible AI APIs, agent runtimes and MCP servers directly from the cli
 The chat client supports:
 
 - **Streaming chat** with rich message rendering, charts and interactive UI
-- **Steering and message queues**: steer during runs when supported or queue a follow-up until the route can send it.
+- **Steering and message queues**: steer during runs when supported or queue a follow-up until the route can send it
 - **Provider and model switching** across gateway and direct APIs
 - **Multi-protocol routing** with API Chat, Responses, Messages and Chat Completions
 - **Model discovery** with catalogs, favorites and filters

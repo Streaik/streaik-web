@@ -58,6 +58,37 @@ async function send(transport, model, extras = {}) {
   return Array.fromAsync(await transport.sendMessages({ chatId: 'conversation', messages, body: { model }, trigger: 'submit-message', ...extras }));
 }
 
+test('hosted Responses selection preserves tools, scopes credentials and reports the chosen model', async () => {
+  const first = 'openai/gpt-4.1-mini';
+  const winner = 'anthropic/claude-test';
+  const model = 'decider/selector';
+  const models = [first, winner];
+  const credentials = [];
+  const tool = { name: 'lookup', description: 'Look up a fixture', inputSchema: { type: 'object', properties: {} } };
+  const gateway = createGateway(root, request => {
+    credentials.push(request);
+    if (request.kind === 'decision') return { Authorization: 'Bearer selector-test-token' };
+    return { [`X-${request.provider}-Key`]: `${request.provider}-test-key`, Authorization: 'Bearer not-the-selector', 'X-Unrelated-Key': 'not-forwarded' };
+  }, async (url, init) => {
+    assert.equal(url, new URL('v1/responses', root).href);
+    const headers = new Headers(init.headers);
+    assert.equal(headers.get('authorization'), 'Bearer selector-test-token');
+    assert.equal(headers.get('x-openai-key'), 'openai-test-key');
+    assert.equal(headers.get('x-anthropic-key'), 'anthropic-test-key');
+    assert.equal(headers.get('x-unrelated-key'), null);
+    const body = JSON.parse(init.body);
+    assert.equal(body.model, model);
+    assert.deepEqual(body.tools.filter(tool => tool.type === 'select_model'), [{ type: 'select_model', name: 'select_model', models }]);
+    assert.ok(body.tools.some(tool => tool.type === 'function' && tool.name === 'lookup'));
+    return response(responses, winner);
+  });
+  const parts = await send(gateway.chatTransport(responses), first, {
+    body: { model: first, hostedModelSelection: { model, models }, tools: [tool] },
+  });
+  assert.equal(parts.find(part => part.type === 'finish')?.messageMetadata.model, winner);
+  assert.deepEqual(credentials, [{ kind: 'decision', provider: 'decider' }, { kind: 'chat', provider: 'openai' }, { kind: 'chat', provider: 'anthropic' }]);
+});
+
 for (const endpoint of nativeChatEndpoints) test(`managed handoff and steering reuse ${endpoint}`, async () => {
   const provider = endpoint === messagesApi ? 'anthropic' : 'openai';
   const model = provider === 'anthropic' ? 'anthropic/agent/agent_test/env_test' : 'openai/agent/agent_test';

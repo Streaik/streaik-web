@@ -50,14 +50,14 @@ async function showChatSkills(page: Page) {
   return dialog;
 }
 
-function pluginResponse(round: number, call?: { name: string; input: object }, text?: string) {
+function pluginResponse(round: number, call?: { name: string; input: object; answerModel?: string }, text?: string) {
   const headers = { 'content-type': 'text/event-stream', 'x-vercel-ai-ui-message-stream': 'v1' };
   if (!call) return { headers, body: sse(text!, round) };
   const toolCallId = `plugin-call-${round}`;
   const events = [{ type: 'start', messageId: `plugin-reply-${round}` }, { type: 'start-step' },
     { type: 'tool-input-available', toolCallId, toolName: call.name, input: call.input, dynamic: true, providerExecuted: false },
     { type: 'tool-approval-request', toolCallId, approvalId: `plugin-review-${round}`, signature: `plugin-signature-${round}` },
-    { type: 'finish-step' }, { type: 'finish', finishReason: 'tool-calls' }];
+    { type: 'finish-step' }, { type: 'finish', finishReason: 'tool-calls', ...(call.answerModel && { messageMetadata: { model: call.answerModel } }) }];
   return { headers, body: events.map(event => `data: ${JSON.stringify(event)}\n\n`).join('') + 'data: [DONE]\n\n' };
 }
 
@@ -5457,6 +5457,71 @@ async function selectTwoModels(page: Page) {
   await expect(modelPicker(page)).toHaveText(decisionModelSummary);
 }
 
+test('Hosted Decisions is opt-in and an API Chat continuation uses the selected model', async ({ page }) => {
+  let chatCalls = 0;
+  let decisionCalls = 0;
+  const plugin = 'local_ai_models_search';
+  await page.route('**/gateway/v1/decisions', route => {
+    decisionCalls++;
+    expect(decisionCalls).toBe(1);
+    return route.fulfill({ json: { answers: [{ type: 'choice', name: 'chat_model', choice: candidate }] } });
+  });
+  await page.route('**/gateway/api/chat', async route => {
+    const request = route.request();
+    const body = request.postDataJSON();
+    const selector = body.tools?.filter(({ name }: { name: string }) => name === 'select_model');
+    expect(await request.headerValue('x-anthropic-key')).toBe('test-anthropic-key');
+    if (++chatCalls === 1) {
+      expect(decisionCalls).toBe(1);
+      expect(body.model).toBe(candidate);
+      expect(selector ?? []).toEqual([]);
+      return route.fulfill({ ...pluginResponse(1, undefined, 'Client selection complete.'), body: sse('Client selection complete.', 1, candidate) });
+    }
+    if (chatCalls === 2) {
+      expect(await request.headerValue('x-openai-key')).toBe(fakeKey);
+      expect(body.model).toBe('openai/gpt-6-luna');
+      expect(selector).toEqual([{ name: 'select_model', inputSchema: { type: 'object', select_model: { models: [model, candidate] } } }]);
+      expect(body.tools).toContainEqual(expect.objectContaining({ name: plugin }));
+      return route.fulfill(pluginResponse(2, { name: plugin, input: { query: 'GPT Mini' }, answerModel: candidate }));
+    }
+    expect(body.model).toBe(candidate);
+    expect(selector).toEqual([]);
+    expect(await request.headerValue('x-openai-key')).toBeNull();
+    expect(body.messages.at(-1).parts).toContainEqual(expect.objectContaining({ state: 'output-available', toolCallId: 'plugin-call-2' }));
+    return route.fulfill({ ...pluginResponse(3, undefined, 'Hosted continuation complete.'),
+      body: sse('Hosted continuation complete.', 3, candidate).replace(/^data: [^\n]+\n\n/, '') });
+  });
+  await prepareModelDecisions(page);
+  await selectTwoModels(page);
+  const composer = page.getByRole('textbox', { name: 'Message', exact: true });
+  await composer.fill('Select a model in the client');
+  await composer.press('Enter');
+  await expect(page.getByText('Client selection complete.', { exact: true })).toBeVisible();
+  const settings = await showSettings(page, 'Decisions');
+  expect((await settings.getByRole('tab').allTextContents()).slice(-2)).toEqual(['Speech', 'Decisions']);
+  const execution = settings.getByRole('combobox', { name: 'Execution', exact: true });
+  const value = () => execution.evaluate(el => el instanceof HTMLSelectElement ? el.value : el.textContent);
+  await expect.poll(value).toMatch(/client/i);
+  if (await execution.evaluate(el => el instanceof HTMLSelectElement)) await execution.selectOption('hosted');
+  else await selectOptionByName(page, execution, 'Hosted');
+  await closeSettings(page);
+  await enableLocalPlugins(page, 'Artificial Intelligence');
+  await composer.fill('Use the model search');
+  await composer.press('Enter');
+  await page.getByRole('button', { name: 'Approve and run' }).click();
+  await expect(page.getByText('Hosted continuation complete.', { exact: true })).toBeVisible();
+  expect(chatCalls).toBe(3);
+  expect(decisionCalls).toBe(1);
+  await page.reload();
+  await showSettings(page, 'Decisions');
+  await expect.poll(value).toMatch(/hosted/i);
+  await settings.getByRole('tab', { name: 'General', exact: true }).click();
+  await settings.getByLabel('Language', { exact: true }).selectOption('nl');
+  const translated = page.getByRole('dialog', { name: 'Instellingen', exact: true });
+  await translated.getByRole('tab', { name: 'Beslissen', exact: true }).click();
+  await expect(translated.getByRole('combobox', { name: 'Uitvoering', exact: true })).toBeVisible();
+});
+
 test('long shadcn conversations scroll without moving the composer or the page', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -5573,6 +5638,9 @@ test('BYOK chooses between chat models through the selected Decisions route, or 
   await expect(page.getByRole('menuitemradio', { name: '/v1/decisions', exact: true })).toHaveAttribute('aria-checked', 'true');
   await page.getByRole('menuitemradio', { name: '/v1/decisions', exact: true }).click();
   await chooseModel(page, 'GPT Mini');
+  const reasoning = page.getByRole('combobox', { name: 'Reasoning level', exact: true });
+  if (await reasoning.evaluate(el => el instanceof HTMLSelectElement)) await reasoning.selectOption('medium');
+  else await selectOptionByName(page, reasoning, 'Medium');
   await send('One model only', 0);
   expect(calls).toEqual([]);
   const decisions = page.getByText('Decision', { exact: true });

@@ -53,6 +53,24 @@ test('location sharing requires a boolean opt-in and is isolated per profile', (
   assert.equal(loadChatPreferences('alpha').shareLocation, false);
 });
 
+test('call decision execution defaults to client and persists per profile', (t) => {
+  const storage = new Map();
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  t.after(() => { if (original) Object.defineProperty(globalThis, 'localStorage', original); else delete globalThis.localStorage; });
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
+    getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value),
+  } });
+  for (const decisionExecution of [undefined, 'client', 'server', true]) {
+    assert.equal(normalizeChatPreferences({ decisionExecution }).decisionExecution, 'client');
+  }
+  assert.equal(loadChatPreferences().decisionExecution, 'client');
+  saveChatPreferences('alpha', { ...defaultChatPreferences, decisionExecution: 'hosted' });
+  assert.equal(loadChatPreferences('alpha').decisionExecution, 'hosted');
+  assert.equal(loadChatPreferences('beta').decisionExecution, 'client');
+  saveChatPreferences('alpha', defaultChatPreferences);
+  assert.equal(loadChatPreferences('alpha').decisionExecution, 'client');
+});
+
 test('the reasoning level defaults to Default and all four choices persist per profile', (t) => {
   const storage = new Map();
   const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
