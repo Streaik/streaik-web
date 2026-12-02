@@ -25,6 +25,8 @@ import { localSkillSearchDocument, remoteSkillSearchDocument } from './skillSear
 import { useCatalogSearch } from './useCatalogSearch';
 import type { LocalSkills } from './useLocalSkills';
 import type { RemoteSkills } from './useRemoteSkills';
+import { useProviderFilters } from './ProviderFilters';
+import { isRemoteSkillOff, visibleProviderChoices } from './providerSelection';
 import { activeChatProviders, chatProviders, normalizeProviderChatSettings } from './providerChat/settings';
 import type { ChatProviderId, ProviderChatSettings } from './providerChat/settings';
 import { ProviderChatForm } from './providerChat/forms';
@@ -115,11 +117,14 @@ export function ChatSettingsDialog({ dialog, value, onChange, gateway, hostedSki
   const providerTab = [...providers.keys()].find(provider => provider === tab);
   const providerSettings = draft ?? value.providerSettings;
   const { online, needsLoad, load, cursor, busy, error, skills } = remoteSkills;
+  const { enabled } = useProviderFilters();
+  const remoteSkillOff = (id: string) => isRemoteSkillOff(enabled, id);
   const canBrowseRemote = gateway && online;
   const skillRows = useMemo<SkillRow[]>(() => [
     ...(localSkills.ready ? localSkills.skills.map(skill => ({ source: 'local' as const, skill })) : []),
-    ...(canBrowseRemote ? skills.map(skill => ({ source: 'remote' as const, skill })) : []),
-  ], [localSkills.ready, localSkills.skills, canBrowseRemote, skills]);
+    ...(canBrowseRemote ? visibleProviderChoices(skills, value.remoteSkillIds, ({ id }) => isRemoteSkillOff(enabled, id))
+      .map(skill => ({ source: 'remote' as const, skill })) : []),
+  ], [localSkills.ready, localSkills.skills, canBrowseRemote, skills, value.remoteSkillIds, enabled]);
   const skillSearch = useCatalogSearch(skillRows, tab === 'skills' ? skillQuery : '', skillSearchDocument);
   const remoteLoading = canBrowseRemote && error === undefined && (busy || needsLoad || !!cursor);
   useEffect(() => {
@@ -222,7 +227,7 @@ export function ChatSettingsDialog({ dialog, value, onChange, gateway, hostedSki
       role="tabpanel" aria-labelledby={`${id}-${provider}-tab`} hidden={tab !== provider}>
       {tab === provider && <fieldset className="chat-provider-fields" disabled={locked} aria-label={chatProviders[provider].label}>
         <ProviderChatForm key={resetKey} provider={provider} value={providerSettings[provider] ?? {}} models={models}
-          shellSkills={{ local: localSkills, remote: remoteSkills, onBusyChange: setShellSkillBusy }}
+          shellSkills={{ local: localSkills, remote: remoteSkills, remoteSkillOff, onBusyChange: setShellSkillBusy }}
           onChange={next => {
             if (dialog.current?.open) setDraft(current => ({ ...(current ?? value.providerSettings), [provider]: next }));
           }} />

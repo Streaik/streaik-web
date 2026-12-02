@@ -22,6 +22,9 @@ import { AssistantSpeaker } from './AssistantSpeaker';
 import { ChatIcon } from './ChatIcon';
 import { ChatNavigation } from './ChatNavigation';
 import type { ChatAccount, ChatView, ConversationTransferActions } from './ChatNavigation';
+import { ProviderFilters } from './ProviderFilters';
+import type { ProviderMenuOptions } from './ProviderMenu';
+import type { ProviderDefaults } from './providerSelection';
 import { chatLocation, conversationPath, launchQuery, pagePaths, rootModelPath, withoutLaunchPrompt } from './chatLocation';
 import { linkedPromptNeedsInput, noLinkedPromptModel, unavailableLinkedModel, useLaunchPrompt, useModelPickerSelection } from './useModelLaunch';
 import type { ModelLaunch } from './useModelLaunch';
@@ -123,7 +126,7 @@ import { useAppTranslation } from './i18n';
 import './chat.css';
 import { useImageRoute } from './imageRoute';
 import type { ImageRouteSetting } from './imageRoute';
-import { useTranscriptionRoute } from './transcriptionPreferences';
+import { transcriptionPickerModels, useTranscriptionRoute } from './transcriptionPreferences';
 import type { TranscriptionRouteSetting } from './transcriptionPreferences';
 import { resolveSpeechRoute, useSpeechRoute } from './speechPreferences';
 import type { SpeechRoute, SpeechRouteSetting } from './speechPreferences';
@@ -133,6 +136,8 @@ import { useVideoJobs } from './useVideoJobs';
 export { BrowserRouter as ChatRouter } from 'react-router';
 export { localizationReady, useAppTranslation } from './i18n';
 export { default as providerDirectory } from './provider-directory.json';
+export { parseProviderDefaults } from './providerSelection';
+export type { ProviderDefaults } from './providerSelection';
 export type { AgentsConfig } from './agentCatalog';
 export type { AgentDefinition } from './agentDefinition';
 
@@ -282,7 +287,11 @@ function Transcript({ messages, showMessageTokens, showProviderLogo, showMetrics
 
 type LocationSharing = { consent: RefObject<AbortSignal | undefined>; report: (issue: GeolocationIssue | undefined) => void };
 
-export function ChatApp({ appName = 'Streaik', gateway, connection, agents }: { appName?: string; gateway: Gateway; connection: Connection; agents?: AgentsConfig }) {
+export function ChatApp({ appName = 'Streaik', gateway, connection, agents, providerDefaults }: {
+  appName?: string; gateway: Gateway; connection: Connection; agents?: AgentsConfig;
+  /** Picker defaults by type, using catalog provider IDs. Missing types enable all; empty lists enable none. */
+  providerDefaults?: ProviderDefaults;
+}) {
   const scope = connection.historyProfile ? JSON.stringify([gateway.historyScope, connection.historyProfile]) : undefined;
   const location = useLocation();
   const navigate = useNavigate();
@@ -335,13 +344,15 @@ export function ChatApp({ appName = 'Streaik', gateway, connection, agents }: { 
   }
   return <ThemeRoot>
     <AgentsProvider config={agents} scope={scope}>
-      <McpElicitationProvider key={JSON.stringify([scope, mcpSession])} enabled={preferences.mcp.formElicitation}>
-        <HistoryChat key={JSON.stringify([scope, storageMode, cloud?.base.href, cloud && connection.modelRevision])}
-          appName={appName} gateway={gateway} connection={connection} scope={scope} models={models} mcpSession={mcpSession}
-          contentStorage={contentStorage} storageMode={storageMode}
-          route={route} onRoute={setRoute} decisions={decisions} images={images} transcriptions={transcriptions} speech={speech} onSettings={openSettings}
-          preferences={preferences} onPreferences={updatePreferences} locationSharing={locationSharing} />
-      </McpElicitationProvider>
+      <ProviderFilters key={scope} scope={scope} defaults={providerDefaults}>
+        <McpElicitationProvider key={JSON.stringify([scope, mcpSession])} enabled={preferences.mcp.formElicitation}>
+          <HistoryChat key={JSON.stringify([scope, storageMode, cloud?.base.href, cloud && connection.modelRevision])}
+            appName={appName} gateway={gateway} connection={connection} scope={scope} models={models} mcpSession={mcpSession}
+            contentStorage={contentStorage} storageMode={storageMode}
+            route={route} onRoute={setRoute} decisions={decisions} images={images} transcriptions={transcriptions} speech={speech} onSettings={openSettings}
+            preferences={preferences} onPreferences={updatePreferences} locationSharing={locationSharing} />
+        </McpElicitationProvider>
+      </ProviderFilters>
       <SettingsDialog dialog={settings} selected={settingsTab} onSelect={setSettingsTab} apiKeySettings={connection.apiKeySettings} accountSettings={connection.settings}
         preferences={preferences} onPreferences={updatePreferences} geolocationIssue={geolocationIssue}
         storage={canUseCloud ? { mode: storageMode, onChange: changeStorage } : undefined} />
@@ -1540,6 +1551,20 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const mediaStatus = !hasGateway ? t('No gateway is configured.') : !connection.ready ? connection.emptyMessage
     : !mediaModels ? t('Loading models…') : mediaModels.error;
   const speechModels = mediaModels?.catalog.filter(isSpeechCatalogModel) ?? [];
+  const providerMenu = ((): ProviderMenuOptions | undefined => {
+    if (!connection.ready) return;
+    if (view === 'chat') return {
+      language: { ids: compatible.filter(model => !isVoiceCatalogModel(model)).map(model => model.provider), loading: !result },
+      realtime: { ids: compatible.filter(isVoiceCatalogModel).map(model => model.provider), loading: !result },
+      skills: remoteSkills,
+    };
+    if (!mediaView) return;
+    const type = view === 'images' ? 'image' : view === 'videos' ? 'video' : view === 'transcriptions' ? 'transcription' : 'speech';
+    const mediaCatalog = mediaModels?.catalog ?? [];
+    const models = type === 'speech' ? speechModels : type === 'transcription' ? transcriptionPickerModels(mediaCatalog, transcriptions.selected)
+      : mediaCatalog.filter(model => model.type === type);
+    return { type, models: { ids: models.map(model => model.provider), loading: hasGateway && !mediaModels } };
+  })();
   const { models: speechPickerModels, selected: selectedSpeech, setSelectedIds: setSpeechSelection } = useModelPickerSelection(
     view === 'speech' ? speechModels : [], !!mediaRouter, preferences.showVoiceModels, speechModelIds, view === 'speech' ? launch : undefined);
   useEffect(() => { if (view !== 'speech') setSpeechSelection(undefined); }, [view]);
@@ -1966,13 +1991,13 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
         pinnedViews={preferences.pinnedViews} onToggleViewPin={(key) => onPreferences({ ...preferences,
           pinnedViews: preferences.pinnedViews.includes(key) ? preferences.pinnedViews.filter(view => view !== key) : [...preferences.pinnedViews, key] })}
         toggle={toggleNav} onNew={onNew} onOpen={onSwitch}
-        onPin={onPin} onDelete={onDelete} transfer={transfer} onSettings={onSettings} routes={routeMenu} />
+        onPin={onPin} onDelete={onDelete} transfer={transfer} onSettings={onSettings} routes={routeMenu} providers={providerMenu} />
       <header className="chat-toolbar" hidden={view !== 'chat' && view !== 'agents' && view !== 'skills' && view !== 'mcp' && view !== 'files' && !mediaView && !connection.signIn}>
         {view === 'chat' && !locationIssue && <div className="chat-picker-bar">
           {agentModeEnabled && <ChatModeButtons agentMode={agentMode} disabled={routesLocked} onChange={setAgentMode} />}
           {agentMode ? <AgentChatPicker options={agentChat.options} selected={agentChat.selection} multiple={agentChat.multiple} loading={agentChat.checking}
             disabled={routesLocked} onChange={keys => { setWinnerKey(undefined); agentChat.select(keys); }} />
-            : <ModelPicker models={pickerModels} selected={selected} multiple={!!router} clearable
+            : <ModelPicker providerType="chat" models={pickerModels} selected={selected} multiple={!!router} clearable
               loading={connection.ready && !result} disabled={routesLocked} onChange={ids => {
                 setVoiceNotice('');
                 const added = ids.find(id => !selected.some(model => model.id === id));

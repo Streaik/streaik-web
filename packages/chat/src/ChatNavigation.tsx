@@ -8,6 +8,8 @@ import { ChatIcon } from './ChatIcon';
 import { pinnableViews } from './chatPreferences';
 import type { PinnableView } from './chatPreferences';
 import { useAppTranslation } from './i18n';
+import { ProviderMenu } from './ProviderMenu';
+import type { ProviderMenuOptions } from './ProviderMenu';
 import type { RouteMenu } from './routeMenu';
 import { conversationTitle, newestFirst } from './conversations';
 import type { Conversation } from './conversations';
@@ -98,8 +100,8 @@ function RouteSubmenu({ routes, container }: { routes: RouteMenu; container: HTM
   </Menu.Sub>;
 }
 
-function AccountMenu({ account, onSettings, container, routes }: {
-  account?: ChatAccount; onSettings: () => void; container: HTMLDivElement | null; routes?: RouteMenu;
+function AccountMenu({ account, onSettings, container, routes, providers }: {
+  account?: ChatAccount; onSettings: () => void; container: HTMLDivElement | null; routes?: RouteMenu; providers?: ProviderMenuOptions;
 }) {
   const { t } = useAppTranslation();
   const trigger = useRef<HTMLButtonElement>(null);
@@ -123,6 +125,7 @@ function AccountMenu({ account, onSettings, container, routes }: {
           <ChatIcon name="settings" /> {t('Settings')}
         </Menu.Item>
         {routes && <RouteSubmenu routes={routes} container={container} />}
+        {providers && <ProviderMenu options={providers} container={container} />}
         {account?.onLogout && <Menu.Item className="chat-menu-item" disabled={account.busy} onSelect={account.onLogout}>
           <ChatIcon name="logout" /> {t('Log out')}
         </Menu.Item>}
@@ -163,13 +166,13 @@ function HistoryRow({ item, active, busy, container, pinButtonId, onOpen, onPin,
   </li>;
 }
 
-export function ChatNavigation({ appName, expanded, history, searchHistory, active, busy, account, container, view, onView, pinnedViews, onToggleViewPin, toggle, onNew, onOpen, onPin, onDelete, onSettings, routes, transfer }: {
+export function ChatNavigation({ appName, expanded, history, searchHistory, active, busy, account, container, view, onView, pinnedViews, onToggleViewPin, toggle, onNew, onOpen, onPin, onDelete, onSettings, routes, providers, transfer }: {
   appName: string; expanded: boolean; history: Conversation[]; active: string; busy: boolean; account?: ChatAccount; container: HTMLDivElement | null;
   searchHistory: SearchHistory;
   view: ChatView; onView: (view: ChatView) => void;
   pinnedViews: readonly PinnableView[]; onToggleViewPin: (view: PinnableView) => void;
   toggle: () => void; onNew: () => void; onOpen: (item: Conversation) => void; onPin: (id: string) => void;
-  onDelete: (id: string) => void; onSettings: () => void; routes?: RouteMenu;
+  onDelete: (id: string) => void; onSettings: () => void; routes?: RouteMenu; providers?: ProviderMenuOptions;
   transfer: ConversationTransferActions;
 }) {
   const { t } = useAppTranslation();
@@ -227,7 +230,7 @@ export function ChatNavigation({ appName, expanded, history, searchHistory, acti
         return <Tooltip key={key} content={t(label)}><button type="button" className="chat-rail-button" aria-label={t(label)}
           aria-current={view === key ? 'page' : undefined} onClick={() => onView(key)}><ChatIcon name={icon} /></button></Tooltip>;
       })}
-      <AccountMenu account={account} onSettings={onSettings} container={container} routes={routes} />
+      <AccountMenu account={account} onSettings={onSettings} container={container} routes={routes} providers={providers} />
     </nav>
     <aside id={panelId} className="chat-history-panel" aria-label={t('Chat history')} hidden={!expanded}
       data-drop-active={dragging && canImport || undefined}

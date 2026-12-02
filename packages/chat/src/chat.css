@@ -82,6 +82,12 @@ body { margin: 0; }
 }
 .chat-menu-arrow { margin-inline-start: auto; }
 .chat-route-check { width: 1em; flex: none; }
+.chat-provider-menu {
+  max-height: min(24rem, var(--radix-dropdown-menu-content-available-height, calc(100dvh - 1rem)));
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+.chat-provider-menu-note { padding: .35rem .55rem; font-size: .875rem; }
 .chat-toolbar { grid-area: header; display: flex; justify-content: space-between; align-items: center; gap: .5rem; padding: .35rem .65rem .35rem .2rem; }
 .chat-picker-bar, .chat-mode-buttons { display: flex; align-items: center; gap: .35rem; }
 .chat-mode-buttons { flex: none; }

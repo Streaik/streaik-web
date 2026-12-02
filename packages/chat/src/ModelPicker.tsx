@@ -1,7 +1,11 @@
-import type { ChatModel } from '@streaik/gateway';
+import { isVoiceCatalogModel } from '@streaik/gateway';
+import type { CatalogModel, ChatModel } from '@streaik/gateway';
 import { Select } from '@streaik/themes';
 import { providerName } from './aiCatalog';
 import { useAppTranslation } from './i18n';
+import { useProviderFilters } from './ProviderFilters';
+import { visibleProviderChoices } from './providerSelection';
+import type { MediaProviderType } from './providerSelection';
 
 function modelOptions(models: readonly ChatModel[]) {
   const providers = new Map<string, ChatModel[]>();
@@ -33,18 +37,21 @@ function modelSummary(selected: readonly string[], models: readonly ChatModel[])
   }).join(', ');
 }
 
-export function ModelPicker({ models, selected, multiple, clearable = multiple, loading, disabled, onChange }: {
-  models: readonly ChatModel[]; selected: readonly ChatModel[]; multiple: boolean;
+export function ModelPicker({ models, selected, providerType, multiple, clearable = multiple, loading, disabled, onChange }: {
+  models: readonly CatalogModel[]; selected: readonly ChatModel[]; providerType: 'chat' | MediaProviderType; multiple: boolean;
   clearable?: boolean; loading?: boolean; disabled?: boolean; onChange: (ids: string[]) => void;
 }) {
   const { t } = useAppTranslation();
+  const { enabled } = useProviderFilters();
   const values = selected.map(({ id }) => id);
+  const choices = visibleProviderChoices(models, values, model =>
+    !enabled(providerType === 'chat' ? isVoiceCatalogModel(model) ? 'realtime' : 'language' : providerType, model.provider));
   const picker = {
-    label: t('Model'), disabled: disabled || !models.length,
-    placeholder: t(models.length ? multiple ? 'Select models' : 'Select a model' : loading ? 'Loading models…' : 'No model available'),
+    label: t('Model'), disabled: disabled || !choices.length,
+    placeholder: t(choices.length ? multiple ? 'Select models' : 'Select a model' : loading ? 'Loading models…' : 'No model available'),
     search: { label: t('Search models'), placeholder: t('Search models…'), emptyMessage: t('No matching models.'), allowDeselect: true,
       clearLabel: clearable ? t('Clear model selection') : undefined },
-    options: modelOptions(models),
+    options: modelOptions(choices),
   };
   return multiple ? <Select {...picker} multiple value={values} onValueChange={onChange}
     className={values.length > 1 ? 'chat-model-summary' : undefined} selectionSummary={modelSummary(values, models)} />

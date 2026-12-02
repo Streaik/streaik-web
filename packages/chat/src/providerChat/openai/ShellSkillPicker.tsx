@@ -8,9 +8,11 @@ import type { OptionsEditor } from '../fields';
 import { list, object } from './options';
 import { prepareShellSkill, shellSkillKey, shellSkillOptionKey, shellSkillOptions } from './shellSkills';
 
-export type ShellSkillCatalog = { local: LocalSkills; remote: RemoteSkills; onBusyChange: (busy: boolean) => void };
+export type ShellSkillCatalog = {
+  local: LocalSkills; remote: RemoteSkills; remoteSkillOff?: (id: string) => boolean; onBusyChange: (busy: boolean) => void;
+};
 
-export function ShellSkillPicker({ value, onChange, catalog: { local, remote, onBusyChange } }: OptionsEditor & { catalog: ShellSkillCatalog }) {
+export function ShellSkillPicker({ value, onChange, catalog: { local, remote, remoteSkillOff, onBusyChange } }: OptionsEditor & { catalog: ShellSkillCatalog }) {
   const { t } = useAppTranslation();
   const id = useId();
   const [adding, setAdding] = useState(false);
@@ -23,7 +25,8 @@ export function ShellSkillPicker({ value, onChange, catalog: { local, remote, on
     [local.ready, local.skills, online, remoteSkills]);
   const skills = list(value.skills);
   const selected = new Set(skills.map(shellSkillKey));
-  const available = options.filter(option => !selected.has(shellSkillOptionKey(option)));
+  const available = options.filter(option => !selected.has(shellSkillOptionKey(option)) &&
+    ('bundle' in option || !remoteSkillOff?.(option.id)));
 
   useEffect(() => {
     if (loading && !busy) load(cursor);

@@ -4305,6 +4305,140 @@ async function openRoute(page: Page, group?: 'Gateway' | 'Direct' | 'Decisions')
   if (group) await page.getByRole('menuitem', { name: group, exact: true }).press('ArrowRight');
 }
 
+async function openProviderOptions(page: Page, group?: 'Language' | 'Realtime' | 'Skills') {
+  await page.getByRole('button', { name: 'Account menu', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Providers', exact: true }).press('ArrowRight');
+  if (group) await page.getByRole('menuitem', { name: new RegExp(`^${group}( |$)`) }).press('ArrowRight');
+}
+
+const providerCheckbox = (page: Page, name: string) => page.getByRole('menuitemcheckbox', { name, exact: true });
+
+test('active providers filter new chat models by type and default to enabled for a newly added BYOK provider', async ({ page }) => {
+  await page.route('**/gateway/v1/models', async route => route.fulfill({ json: { data: [
+    { id: model, type: 'language', name: 'Current Input Model' },
+    { id: 'openai/gpt-5-nano', type: 'language', name: 'Another Input Model' },
+    { id: 'openai/gpt-realtime-mini', type: 'audio', name: 'Voice Input Model', tags: ['realtime'] },
+    ...(await route.request().headerValue('x-anthropic-key') ? [{ id: 'anthropic/claude-example', type: 'language', name: 'New Input Model' }] : []),
+  ] } }));
+  await page.goto('/');
+  await showSettings(page); await addKey(page); await closeSettings(page);
+  await modelPicker(page).click();
+  await page.getByRole('option', { name: 'Current Input Model', exact: true }).click();
+  await page.keyboard.press('Escape');
+
+  await openProviderOptions(page, 'Language');
+  const openai = providerCheckbox(page, 'OpenAI');
+  await expect(openai).toHaveAttribute('aria-checked', 'true');
+  await openai.press('Space');
+  await expect(openai).toHaveAttribute('aria-checked', 'false');
+  await expect(page.getByRole('menuitem', { name: 'Language (0/1)', exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  await openProviderOptions(page, 'Realtime');
+  await expect(openai).toHaveAttribute('aria-checked', 'true');
+  await page.keyboard.press('Escape');
+  await expect(modelPicker(page)).toHaveText('Current Input Model');
+  await modelPicker(page).click();
+  await expect(page.getByRole('option', { name: 'Current Input Model', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('option', { name: 'Another Input Model', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('option', { name: 'Voice Input Model', exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  await showSettings(page); await addKey(page, 'Anthropic', 'test-anthropic-key'); await closeSettings(page);
+  await openProviderOptions(page, 'Language');
+  await expect(providerCheckbox(page, 'Anthropic')).toHaveAttribute('aria-checked', 'true');
+  await expect(openai).toHaveAttribute('aria-checked', 'false');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Clear model selection' }).click();
+  await modelPicker(page).click();
+  await expect(page.getByRole('option', { name: 'Current Input Model', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('option', { name: 'New Input Model', exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  await page.reload();
+  // Without a vault passphrase, BYOK keys are in-memory; provider preferences are not.
+  await showSettings(page); await addKey(page); await closeSettings(page);
+  await openProviderOptions(page, 'Language');
+  await expect(openai).toHaveAttribute('aria-checked', 'false');
+  await page.keyboard.press('Escape');
+  await openCatalog(page, 'Models');
+  await expect(page.getByRole('heading', { name: 'Another Input Model', exact: true })).toBeVisible();
+});
+
+test('active providers show a flat type-specific checklist on media pages', async ({ page }) => {
+  const media = [
+    { heading: 'Images', id: 'openai/gpt-image-1', type: 'image', name: 'Provider Image Fixture' },
+    { heading: 'Videos', id: 'openai/sora-2', type: 'video', name: 'Provider Video Fixture' },
+    { heading: 'Speech', id: 'openai/gpt-4o-mini-tts', type: 'speech', name: 'Provider Speech Fixture' },
+    { heading: 'Transcriptions', id: 'openai/whisper-1', type: 'transcription', name: 'Provider Transcription Fixture' },
+  ];
+  await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [{ id: model }, ...media] } }));
+  await page.goto('/');
+  await showSettings(page); await addKey(page); await closeSettings(page);
+  for (const { heading, name } of media) await test.step(heading, async () => {
+    await page.getByRole('button', { name: heading, exact: true }).click();
+    await expect(page.getByRole('heading', { name: heading, level: 1, exact: true })).toBeVisible();
+    await expect(modelPicker(page)).toBeEnabled();
+    await openProviderOptions(page);
+    await expect(page.getByRole('menuitem', { name: /^Language/ })).toHaveCount(0);
+    const openai = providerCheckbox(page, 'OpenAI');
+    await expect(openai).toHaveAttribute('aria-checked', 'true');
+    await openai.click();
+    await expect(openai).toHaveAttribute('aria-checked', 'false');
+    await page.keyboard.press('Escape');
+    await expect(modelPicker(page)).toHaveText('No model available');
+    await openProviderOptions(page);
+    await expect(openai).toHaveAttribute('aria-checked', 'false');
+    await openai.press('Enter');
+    await expect(openai).toHaveAttribute('aria-checked', 'true');
+    await page.keyboard.press('Escape');
+    await modelPicker(page).click();
+    await expect(page.getByRole('option', { name, exact: true })).toBeVisible();
+    await page.keyboard.press('Escape');
+  });
+});
+
+test('active providers find skills across pages and hide only unselected remote skills in Chat Settings', async ({ page }) => {
+  const selected = { id: 'openai/skill_first', name: 'Keep selected skill', description: 'First skill.' };
+  const hidden = { id: 'openai/skill_second', name: 'Hide unselected skill', description: 'Second skill.' };
+  const unrelated = { id: 'anthropic/skill_third', name: 'Another provider skill', description: 'Later page.' };
+  const cursors: (string | null)[] = [];
+  await mockModels(page);
+  await page.route('**/gateway/v1/skills?*', route => {
+    const cursor = new URL(route.request().url()).searchParams.get('after');
+    cursors.push(cursor);
+    return route.fulfill({ json: cursor ? { data: [unrelated], has_more: false }
+      : { data: [selected, hidden], has_more: true, last_id: hidden.id } });
+  });
+  await page.goto('/');
+  await showSettings(page); await addKey(page); await closeSettings(page);
+  await openProviderOptions(page, 'Skills');
+  await expect(providerCheckbox(page, 'Anthropic')).toHaveAttribute('aria-checked', 'true');
+  expect(cursors).toEqual([null, hidden.id]);
+  await page.keyboard.press('Escape');
+
+  const settings = await showChatSkills(page);
+  const selectedSwitch = settings.getByRole('switch', { name: selected.name, exact: true });
+  await selectedSwitch.check();
+  await closeSettings(page);
+  await openProviderOptions(page, 'Skills');
+  await providerCheckbox(page, 'OpenAI').press('Space');
+  await page.keyboard.press('Escape');
+  await showChatSkills(page);
+  await expect(selectedSwitch).toBeChecked();
+  await expect(settings.getByRole('switch', { name: hidden.name, exact: true })).toHaveCount(0);
+  await expect(settings.getByRole('switch', { name: unrelated.name, exact: true })).toBeVisible();
+  await selectedSwitch.click();
+  await expect(selectedSwitch).toHaveCount(0);
+  await closeSettings(page);
+
+  await page.getByRole('button', { name: 'Skills', exact: true }).click();
+  await page.getByRole('tab', { name: 'Central', exact: true }).click();
+  for (const skill of [selected, hidden, unrelated]) {
+    await expect(page.getByRole('heading', { name: skill.name, exact: true })).toBeVisible();
+  }
+});
+
 test('Images uses explicit routes and persists compatible records only for the current profile', async ({ page }) => {
   const modelId = 'openai/gpt-image-1';
   const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a/l8AAAAASUVORK5CYII=';

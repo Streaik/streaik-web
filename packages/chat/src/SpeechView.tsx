@@ -171,7 +171,7 @@ export default function SpeechView({ gateway, scope, library, routeOverride, too
   }
 
   return <main className="catalog-main" aria-labelledby={id}>
-    {toolbar && createPortal(<ModelPicker models={models} selected={selected} multiple={!!router} loading={loadingModels}
+    {toolbar && createPortal(<ModelPicker providerType="speech" models={models} selected={selected} multiple={!!router} loading={loadingModels}
       disabled={!!phase} onChange={onSelect} />, toolbar)}
     <div className="images-content speech-content">
       <h1 id={id}>{t('Speech')}</h1>

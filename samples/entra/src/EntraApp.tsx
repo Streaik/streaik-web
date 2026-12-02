@@ -1,5 +1,5 @@
 import { ChatApp, useAppTranslation } from '@streaik/chat';
-import type { McpOptions } from '@streaik/chat';
+import type { McpOptions, ProviderDefaults } from '@streaik/chat';
 import { createAgentBackend, createGateway, GatewayError } from '@streaik/gateway';
 import { Button } from '@streaik/themes';
 import { useMemo, useRef, useState } from 'react';
@@ -9,7 +9,9 @@ import type { EntraAuth } from './auth';
 import { withEntraGatewayMcpAuth } from './gatewayMcpAuth';
 import { withEntraMcpAuth } from './mcpAuth';
 
-export function EntraApp({ appName, base, agentBase, contentBase, auth, mcpConfig }: { appName: string; base: URL; agentBase?: URL; contentBase?: URL; auth: EntraAuth; mcpConfig?: McpConfig }) {
+export function EntraApp({ appName, base, agentBase, contentBase, auth, mcpConfig, providerDefaults }: {
+  appName: string; base: URL; agentBase?: URL; contentBase?: URL; auth: EntraAuth; mcpConfig?: McpConfig; providerDefaults?: ProviderDefaults;
+}) {
   const { t } = useAppTranslation();
   const [account, setAccount] = useState(auth.getAccount);
   const [revision, setRevision] = useState(0);
@@ -42,7 +44,7 @@ export function EntraApp({ appName, base, agentBase, contentBase, auth, mcpConfi
     } finally { working.current = false; setBusy(false); }
   }
 
-  return <ChatApp key={account?.homeAccountId ?? 'signed-out'} appName={appName} gateway={gateway} agents={account ? appAgents : undefined} connection={{
+  return <ChatApp key={account?.homeAccountId ?? 'signed-out'} appName={appName} gateway={gateway} agents={account ? appAgents : undefined} providerDefaults={providerDefaults} connection={{
     ready: !!account, modelRevision: revision, mcp, mcpSession: !!account, agentBackend: account ? agentBackend : undefined, cloudContent,
     historyProfile: account && `entra:${account.environment}:${account.tenantId}:${account.homeAccountId}` || undefined,
     emptyMessage: t(issue || 'Sign in with Microsoft to start chatting.'),

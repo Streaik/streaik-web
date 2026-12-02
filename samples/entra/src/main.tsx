@@ -1,5 +1,5 @@
 import { normalizeGatewayBase } from '@streaik/gateway';
-import { ChatRouter, localizationReady, useAppTranslation } from '@streaik/chat';
+import { ChatRouter, localizationReady, parseProviderDefaults, useAppTranslation } from '@streaik/chat';
 import { createRoot } from 'react-dom/client';
 import { readMcpConfig } from '../../shared/mcpConfig';
 import { EntraApp } from './EntraApp';
@@ -31,6 +31,7 @@ async function start() {
   }
   const mcpScope = import.meta.env.VITE_ENTRA_MCP_SCOPE?.trim();
   const mcpConfig = readMcpConfig(site, import.meta.env.VITE_MCP_BASE, import.meta.env.VITE_MCP_REGISTRY_URL);
+  const providerDefaults = parseProviderDefaults(import.meta.env.VITE_DEFAULT_ENABLED_PROVIDERS);
   const { createEntraAuth, readMcpScopes } = await import('./auth');
   const auth = await createEntraAuth({
     tenantId: import.meta.env.VITE_ENTRA_TENANT_ID ?? '',
@@ -42,7 +43,8 @@ async function start() {
     mcpScopes: mcpConfig ? readMcpScopes(import.meta.env.VITE_ENTRA_MCP_SCOPES) : undefined,
   }, site);
   root.render(<ChatRouter basename={site.pathname}>
-    <EntraApp appName={appName} base={base} agentBase={agentBase} contentBase={contentBase} auth={auth} mcpConfig={mcpConfig} />
+    <EntraApp appName={appName} base={base} agentBase={agentBase} contentBase={contentBase} auth={auth} mcpConfig={mcpConfig}
+      providerDefaults={providerDefaults} />
   </ChatRouter>);
 }
 

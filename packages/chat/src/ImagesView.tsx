@@ -146,7 +146,7 @@ export default function ImagesView({ gateway, scope, library, route, toolbar, me
 
   const entries = [...items].sort((a, b) => Date.parse(b.imageResponse.response.timestamp) - Date.parse(a.imageResponse.response.timestamp));
   return <main className="catalog-main images-main" aria-labelledby={heading}>
-    {toolbar && createPortal(<ModelPicker models={models} selected={selected} multiple={!!router} loading={loadingModels}
+    {toolbar && createPortal(<ModelPicker providerType="image" models={models} selected={selected} multiple={!!router} loading={loadingModels}
       disabled={busy} onChange={setSelectedIds} />, toolbar)}
     <div className="images-content">
       <h1 id={heading}>{t('Images')}</h1>

@@ -20,7 +20,7 @@ import { maxSplittableFileBytes, mergeTranscriptionChunks, splitTranscription } 
 import { contentStorageMessage } from './contentStorage';
 import type { ContentStorage, StorageMode } from './contentStorage';
 import type { SavedTranscript } from './transcriptionLibrary';
-import { useTranscriptionPreferences } from './transcriptionPreferences';
+import { transcriptionPickerModels, useTranscriptionPreferences } from './transcriptionPreferences';
 import { hasTranscriptionSettings, TranscriptionSettingsDialog } from './TranscriptionSettingsDialog';
 import type { TranscriptionSplitPreferences } from './transcriptionSplitPreferences';
 import { useCatalogSearch } from './useCatalogSearch';
@@ -127,9 +127,7 @@ export default function TranscriptionsView({ gateway, scope, library, storageMod
   const operation = useRef<{ abort: AbortController; stop?: AbortController; mode: 'upload' | 'live' | 'dictate' }>(null);
   const enabled = !status && !loading;
   const fileLimit = transcriptionUploadLimit(route);
-  const transcriptionModels = (catalog ?? []).filter(model => model.type === 'transcription');
-  const fileModels = transcriptionModels.filter(({ id }) => supportsFileTranscription(route, id));
-  const available = transcriptionModels.filter(model => fileModels.includes(model) || model.tags.includes('realtime'));
+  const available = transcriptionPickerModels(catalog ?? [], route);
   const { models, selected, setSelectedIds } = useModelPickerSelection(available, false, showVoiceModels, defaultAgentModelIds(agent), launch,
     settings.model === undefined ? undefined : settings.model ? [settings.model] : []);
   const selectedModel = selected[0];
@@ -335,7 +333,7 @@ export default function TranscriptionsView({ gateway, scope, library, storageMod
   </Button>;
   const options = ['finished', 'streaming'] as const;
   return <main className="catalog-main images-main" aria-labelledby={`${id}-heading`}>
-    {toolbar && createPortal(<ModelPicker models={models} selected={selected} multiple={false} loading={loading}
+    {toolbar && createPortal(<ModelPicker providerType="transcription" models={models} selected={selected} multiple={false} loading={loading}
       disabled={busy} onChange={ids => { setSelectedIds(ids); change({ model: ids[0] ?? null }); }} />, toolbar)}
     <div className="images-content">
       {enabled && (launchNotice || modelIssue) && <p className="chat-attachment-notice" role="status">{t(launchNotice || modelIssue)}</p>}

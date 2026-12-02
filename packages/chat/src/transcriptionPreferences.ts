@@ -1,9 +1,11 @@
-import { gatewayTranscriptionEndpoints, isTranscriptionEndpoint } from '@streaik/gateway';
-import type { GatewayTranscriptionEndpoint, GoogleLiveTranscriptionConfig, TranscriptionConfig } from '@streaik/gateway';
+import { gatewayTranscriptionEndpoints, isTranscriptionEndpoint, supportsFileTranscription } from '@streaik/gateway';
+import type { CatalogModel, GatewayTranscriptionEndpoint, GoogleLiveTranscriptionConfig, TranscriptionConfig } from '@streaik/gateway';
 import { useState } from 'react';
 import { transcriptionSettingsKey } from './transcriptionSplitPreferences.ts';
 
 export type TranscriptionRouteSetting = { selected: GatewayTranscriptionEndpoint; onSelect: (route: GatewayTranscriptionEndpoint) => void };
+export const transcriptionPickerModels = (catalog: readonly CatalogModel[], route: GatewayTranscriptionEndpoint) =>
+  catalog.filter(model => model.type === 'transcription' && (supportsFileTranscription(route, model.id) || model.tags.includes('realtime')));
 export type TranscriptionProviderPreferences = {
   providerOptions: Record<string, TranscriptionConfig>;
   googleLive: GoogleLiveTranscriptionConfig;
