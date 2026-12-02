@@ -291,6 +291,7 @@ for (const mode of ['queue', 'steer', 'late'] as const) test(`text chat ${mode =
   await connectLaunchFixture(page);
   await chooseModel(page, managed ? 'Queue agent' : 'gpt-4.1-mini');
   const composer = page.getByRole('textbox', { name: 'Message', exact: true });
+  const queuedIndicators = page.getByRole('button', { name: 'Queued', exact: true });
   const send = async (text: string) => {
     await composer.fill(text);
     await page.getByRole('button', { name: 'Send', exact: true }).click();
@@ -304,7 +305,7 @@ for (const mode of ['queue', 'steer', 'late'] as const) test(`text chat ${mode =
     const [, steer] = await bodies();
     expect(steer.messages).toEqual([]);
     expect(steer.providerMetadata.openai.managed_agents).toMatchObject({ session_reference: 'protected-ref', session_input: { text: 'First follow-up' } });
-    await expect(page.getByText('Queued', { exact: true })).toHaveCount(mode === 'steer' ? 0 : 1);
+    await expect(queuedIndicators).toHaveCount(mode === 'steer' ? 0 : 1);
     await expect(page.getByRole('button', { name: 'Stop', exact: true })).toBeVisible();
     await page.evaluate(() => (window as unknown as { finishReply(): void }).finishReply());
     if (mode === 'steer') {
@@ -320,19 +321,31 @@ for (const mode of ['queue', 'steer', 'late'] as const) test(`text chat ${mode =
     }
   } else {
     await send('Second follow-up');
-    await expect(page.getByText('Queued', { exact: true })).toHaveCount(2);
+    await expect(queuedIndicators).toHaveCount(2);
+    const firstFollowUp = page.getByRole('article', { name: 'You', exact: true }).filter({
+      has: page.getByText('First follow-up', { exact: true }),
+    });
+    const actions = firstFollowUp.locator('.chat-message-actions');
+    const copy = actions.getByRole('button', { name: 'Copy user message', exact: true });
+    const queued = actions.getByRole('button', { name: 'Queued', exact: true });
+    await expect(queued).toBeVisible();
+    await expect(queued).toBeDisabled();
+    await expect(queued).toHaveText('');
+    await expect(copy.or(queued).first()).toHaveAccessibleName('Copy user message');
+    await expect(queued).toHaveCSS('width', await copy.evaluate(button => getComputedStyle(button).width));
+    await expect(firstFollowUp.locator('.chat-badge')).toHaveCount(0);
     expect(await bodies()).toHaveLength(1);
     await page.getByRole('button', { name: 'Stop', exact: true }).click();
     const resume = page.getByRole('button', { name: 'Resume', exact: true });
     await expect(resume).toBeVisible();
-    await expect(page.getByText('Queued', { exact: true })).toHaveCount(2);
+    await expect(queuedIndicators).toHaveCount(2);
     expect(await bodies()).toHaveLength(1);
     await resume.click();
     await expect.poll(bodies).toHaveLength(3);
     const [, first, second] = await bodies();
     expect(first.messages.at(-1).parts.at(-1).text).toBe('First follow-up');
     expect(second.messages.at(-1).parts.at(-1).text).toBe('Second follow-up');
-    await expect(page.getByText('Queued', { exact: true })).toHaveCount(0);
+    await expect(queuedIndicators).toHaveCount(0);
   }
 });
 
@@ -1097,7 +1110,7 @@ for (const policy of ['unlimited', 'maximum', 'stop tool'] as const) {
       try {
         await expect.poll(() => requests.length).toBe(1);
         await composer.fill('Filter those results.'); await composer.press('Enter');
-        await expect(page.getByText('Queued', { exact: true })).toBeVisible();
+        await expect(page.getByRole('button', { name: 'Queued', exact: true })).toBeVisible();
         expect(requests).toHaveLength(1);
       } finally { releaseTools.resolve(); }
     }
