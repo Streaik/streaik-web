@@ -1,4 +1,4 @@
-import { Button, Select } from '@streaik/themes';
+import { Button, Icon, Select, Tooltip } from '@streaik/themes';
 import { providerDirectory, useAppTranslation } from '@streaik/chat';
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
@@ -74,15 +74,23 @@ export function ProviderKeySettings({ gatewayConfigured, configured, vault, busy
     <h3 ref={heading} tabIndex={-1} id={`${id}-title`}>{t('API keys')}</h3>
     {vault !== 'locked' && <>
       {configured.length ? <ul className="byok-providers" aria-label={t('Configured providers')}>
-        {sorted(configured).map(({ value: provider, label }) => <li className="byok-provider" key={provider}>
-          <strong>{label}</strong>
-          <div className="byok-actions">
-            <Button variant="subtle" aria-label={t('Replace {{provider}} key', { provider: label })} disabled={busy}
-              onClick={(event) => edit({ mode: 'replace', id: provider }, event.currentTarget)}>{t('Replace')}</Button>
-            <Button variant="subtle" aria-label={t('Remove {{provider}} key', { provider: label })} disabled={busy || selectedId === provider}
-              onClick={() => { void onChangeKey(provider); }}>{t('Remove')}</Button>
-          </div>
-        </li>)}
+        {sorted(configured).map(({ value: provider, label }) => {
+          const replaceLabel = t('Replace {{provider}} key', { provider: label });
+          const removeLabel = t('Remove {{provider}} key', { provider: label });
+          return <li className="byok-provider" key={provider}>
+            <strong>{label}</strong>
+            <div className="byok-actions">
+              <Tooltip content={replaceLabel} visualOnly>
+                <Button variant="subtle" aria-label={replaceLabel} disabled={busy}
+                  onClick={(event) => edit({ mode: 'replace', id: provider }, event.currentTarget)}><Icon name="edit" /></Button>
+              </Tooltip>
+              <Tooltip content={removeLabel} visualOnly>
+                <Button variant="subtle" aria-label={removeLabel} disabled={busy || selectedId === provider}
+                  onClick={() => { void onChangeKey(provider); }}><Icon name="trash" /></Button>
+              </Tooltip>
+            </div>
+          </li>;
+        })}
       </ul> : <p className="byok-empty">{t('No API keys added yet. Add a key to use models from that provider.')}</p>}
       {available.length > 0 && <div><Button variant="primary" disabled={busy} aria-expanded={editor?.mode === 'add'}
         onClick={(event) => {
@@ -97,11 +105,11 @@ export function ProviderKeySettings({ gatewayConfigured, configured, vault, busy
             onValueChange={(provider) => setEditor({ mode: 'add', id: provider })} />
         </div>}
         {selectedId ? <form className="byok-key-form" onSubmit={submitKey} key={selectedId}>
-          <label htmlFor={`${id}-key`}>{t('{{provider}} API key', { provider: providerName(selectedId) })}</label>
+          <label htmlFor={`${id}-key`}>{editor.mode === 'replace' ? t('{{provider}} API key', { provider: providerName(selectedId) }) : t('API key')}</label>
           <input ref={keyInput} className="ui-input" id={`${id}-key`} name="key" type="password" autoComplete="off"
             maxLength={4096} required disabled={busy} />
           <div className="byok-actions">
-            <Button type="submit" variant="primary" disabled={busy}>{t('Save {{provider}} key', { provider: providerName(selectedId) })}</Button>
+            <Button type="submit" variant="primary" disabled={busy}>{t('Save')}</Button>
             <Button disabled={busy} onClick={() => setEditor(undefined)}>{t('Cancel')}</Button>
           </div>
         </form> : <div><Button disabled={busy} onClick={() => setEditor(undefined)}>{t('Cancel')}</Button></div>}
