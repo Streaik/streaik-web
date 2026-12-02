@@ -1,6 +1,7 @@
 import type { ToolDefinition } from './localPlugins';
 import { defaultSkillVersion, importSkillZip, skillRelativePath } from './skillBundles.ts';
 import type { LocalSkill, SkillBundle } from './skillBundles.ts';
+import type { TurnSkillDiscovery } from './skillDiscovery.ts';
 
 export const activateSkill = 'activate_skill';
 export const readSkillResource = 'read_skill_resource';
@@ -9,7 +10,7 @@ export const skillTools: readonly ToolDefinition[] = [{
   name: activateSkill,
   description: 'Loads the body instructions for an enabled agent skill. Use this when one of the available skills matches the current task. After activation, use read_skill_resource to load referenced bundled files by relative path.',
   inputSchema: { type: 'object', properties: {
-    skill_id: { type: 'string', description: 'Exact enabled skill ID to activate, as listed in the system context.' },
+    skill_id: { type: 'string', description: 'Exact skill ID from the system context or search_skills.' },
   }, required: ['skill_id'] },
 }, {
   name: readSkillResource,
@@ -67,14 +68,16 @@ async function loadArchivedSkill(archives: TurnSkillArchives | undefined, id: st
   }
 }
 
-export async function resolveSkillTool(name: string, input: unknown, skills: readonly LocalSkill[], archives?: TurnSkillArchives, signal?: AbortSignal) {
+export async function resolveSkillTool(name: string, input: unknown, skills: readonly LocalSkill[], archives?: TurnSkillArchives, signal?: AbortSignal,
+  discovery?: TurnSkillDiscovery) {
   try {
     signal?.throwIfAborted();
     const args = input && typeof input === 'object' ? input as { skill_id?: unknown; path?: unknown } : {};
     if (typeof args.skill_id !== 'string' || !args.skill_id.trim()) throw new Error('Missing skill_id. Pass the exact enabled skill ID.');
     const id = args.skill_id;
     const record = skills.find(skill => skill.enabled && skill.id === id);
-    const skill = record ? defaultSkillVersion(record) : await loadArchivedSkill(archives, id, name, signal);
+    const skill = record ? defaultSkillVersion(record) : await loadArchivedSkill(archives, id, name, signal) ??
+      (discovery && signal ? await discovery.resolve(id, name === activateSkill, signal) : undefined);
     if (!skill) throw new Error(`Skill "${id.slice(0, 256)}" is not enabled.`);
     const { name: skillName, description } = skill.metadata;
     if (name === activateSkill) {

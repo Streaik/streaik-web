@@ -3,29 +3,19 @@ import { clientToolSearchName } from '@streaik/gateway';
 import { chartInstructions } from '@streaik/themes/chart-spec';
 import type { McpTool } from './mcp.ts';
 import { conversationTitle, newestFirst } from './conversations.ts';
-import type { Conversation } from './conversations.ts';
-import type { SearchConversationText } from './conversationSearch.ts';
 import { convertedAttachmentName } from './chatAttachments.ts';
 import { modelSearchDocument, providersForCatalog, providerSearchDocument } from './aiCatalog.ts';
 import { searchCatalog } from './catalogLookup.ts';
 import { csvInstructions } from './csvReply.ts';
+import { define, string } from './localToolSpec.ts';
+import type { LocalToolSpec, PluginContext, Property, ToolDefinition } from './localToolSpec.ts';
+import { skillEditorTools } from './skillEditorTools.ts';
+import { activateSkill, readSkillResource, skillTools } from './skillTools.ts';
+import { readResourceTool } from './mcpChatContext.ts';
 
-type Property = { type: 'string' | 'integer' | 'number'; description: string; enum?: string[] };
-export type ToolDefinition = Pick<McpTool, 'name' | 'description' | 'inputSchema'>;
+export type { ToolDefinition } from './localToolSpec.ts';
 type LocalResult = { content: { type: 'text'; text: string }[]; structuredContent?: Record<string, unknown>; isError?: boolean };
-type PluginContext = { catalog: readonly CatalogModel[]; history: readonly Conversation[]; searchConversationText?: SearchConversationText;
-  searchTools?: (goal: unknown) => Promise<ToolDefinition[]>; searchResources?: (serverId: unknown, query: unknown) => Promise<Record<string, unknown>> };
-type LocalToolSpec = {
-  definition: ToolDefinition;
-  run: (input: Record<string, unknown>, context: PluginContext) => Record<string, unknown> | Promise<Record<string, unknown>>;
-};
 
-function define(name: string, description: string, properties: Record<string, Property>, required: string[] | undefined,
-  run: LocalToolSpec['run']): LocalToolSpec {
-  return { definition: { name, description, inputSchema: { type: 'object', properties, ...(required && { required }) } }, run };
-}
-
-const string = (description: string): Property => ({ type: 'string', description });
 const integer = (description: string): Property => ({ type: 'integer', description });
 const keyword = (value: unknown) => typeof value === 'string' ? value.trim().toLowerCase() : '';
 const order = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true });
@@ -86,7 +76,7 @@ const aiTools = [
     query: string('Words or prefixes from provider names, keys, descriptions, categories, countries, or regions.'), ...providerFilters,
   }, ['query'], (input, { catalog }) => providerResults(catalog, input)),
   define('local_ai_models_search', 'Search models and capabilities in the Gateway catalog.', {
-    query: string('Words or prefixes from model names, IDs, descriptions, providers, types, or tags.'),
+    query: string('Words or prefixes from model names, IDs, descriptions, providers, types, or tags.', { minLength: 0 }),
     provider: string('Optional provider filter by provider key or display name.'),
     type: modelType, limit: integer('Max number of models to return.'),
   }, ['query', 'limit'], async (input, { catalog }) => ({ data: (await modelResults(catalog, input)).slice(0, limit(input.limit)) })),
@@ -126,11 +116,22 @@ const historyTools = [
         return text.length ? [{ id, role, parts: text }] : [];
       }) };
   }),
+  define('local_conversations_delete_conversation', 'Delete a local conversation by ID.', {
+    conversationId: string('Id of the conversation'),
+  }, ['conversationId'], async ({ conversationId }, { history, deleteConversation }) => {
+    if (!deleteConversation) throw new Error('Local chat history deletion is not available.');
+    if (!history.some(item => item.id === conversationId)) throw new Error('Conversation not found.');
+    await deleteConversation(conversationId as string);
+    return { deletedId: conversationId, status: 'deleted' };
+  }),
 ];
 
 export const localToolSearchPluginId = 'local-tool-search';
 export const localResourceSearchPluginId = 'local-resource-search';
 export const clientResourceSearchName = 'client_resource_search';
+export const skillSearchPluginId = 'skill-search';
+export const skillEditorPluginId = 'local-skill-editor';
+export const searchSkillsName = 'search_skills';
 
 export const localPlugins = [
   { id: 'local-artificial-intelligence', label: 'Artificial Intelligence', requiresHistory: false, tools: aiTools },
@@ -158,6 +159,16 @@ export const localPlugins = [
         return searchResources(serverId, query);
       }),
   ] },
+  { id: skillSearchPluginId, label: 'Skill search', requiresHistory: false, tools: [
+    define(searchSkillsName, 'Find available Agent Skills by keyword, or browse without a query. Use activate_skill with a returned skill_id before using its instructions.', {
+      query: string('Optional keywords for the needed capability, separated by spaces.', { minLength: 0 }),
+      limit: { type: 'number', description: 'Maximum number of skills to return (default 10, max 50).' },
+    }, undefined, ({ query, limit: max }, { searchSkills }) => {
+      if (!searchSkills) throw new Error('The skill catalog is unavailable.');
+      return searchSkills((query as string | undefined)?.trim() ?? '', limit(max, 10, 50));
+    }),
+  ] },
+  { id: skillEditorPluginId, label: 'Skill editor', requiresHistory: false, tools: skillEditorTools },
 ] as const;
 export type LocalPluginId = (typeof localPlugins)[number]['id'];
 export type ChatTool = { source: 'local'; plugin: (typeof localPlugins)[number]; spec: LocalToolSpec; definition: ToolDefinition }
@@ -169,19 +180,19 @@ const registeredNames = new Set(localPlugins.flatMap(plugin => plugin.tools.map(
 if (registeredNames.size !== localPlugins.reduce((total, plugin) => total + plugin.tools.length, 0)) {
   throw new Error('Duplicate local tool name.');
 }
-import { activateSkill, readSkillResource, skillTools } from './skillTools.ts';
-import { readResourceTool } from './mcpChatContext.ts';
 for (const skill of skillTools) registeredNames.add(skill.name);
 registeredNames.add(readResourceTool.name);
 
 export function activeChatTools(route: ChatRoute, enabled: readonly LocalPluginId[], historyAvailable: boolean, mcpTools: readonly McpTool[], hasSkills = false,
-  resourceTool?: ToolDefinition): ChatTool[] {
+  resourceTool?: ToolDefinition, skillSearchSupported = true): ChatTool[] {
   const tools: ChatTool[] = [];
-  if (hasSkills && (route.mode === 'gateway' || route.mode === 'direct')) {
+  const hasSkillSearch = skillSearchSupported && enabled.includes(skillSearchPluginId);
+  if ((hasSkills || hasSkillSearch) && (route.mode === 'gateway' || route.mode === 'direct')) {
     for (const definition of skillTools) tools.push({ source: 'skill', definition });
   }
   for (const plugin of localPlugins) {
-    if (enabled.includes(plugin.id) && (!plugin.requiresHistory || historyAvailable) && (plugin.id !== localResourceSearchPluginId || resourceTool)) {
+    if (enabled.includes(plugin.id) && (!plugin.requiresHistory || historyAvailable) &&
+        (plugin.id !== localResourceSearchPluginId || resourceTool) && (plugin.id !== skillSearchPluginId || hasSkillSearch)) {
       for (const spec of plugin.tools) tools.push({ source: 'local', plugin, spec, definition: spec.definition });
     }
   }
@@ -202,9 +213,11 @@ export async function runLocalTool(tool: Extract<ChatTool, { source: 'local' }>,
     }
     for (const [key, value] of Object.entries(values)) {
       const property = schema.properties?.[key] as Property;
-      if (property.type === 'string' ? typeof value !== 'string' || value.length > 4096 ||
-          (!value.trim() && !(key === 'query' && tool.definition.name === 'local_ai_models_search')) ||
+      if (property.type === 'string' ? typeof value !== 'string' || value.length > (property.maxLength ?? 4096) ||
+          (!value.trim() && property.minLength !== 0) ||
           (property.enum && !property.enum.some(item => keyword(item) === keyword(value)))
+        : property.type === 'object' ? !value || typeof value !== 'object' || Array.isArray(value) ||
+          Object.values(value).some(item => typeof item !== 'string')
         : typeof value !== 'number' || !Number.isFinite(value) || value <= 0 ||
           (property.type === 'integer' && !Number.isSafeInteger(value))) throw new Error(`Invalid argument: ${key}.`);
     }
@@ -223,7 +236,7 @@ export function toolPartName(part: ChatMessage['parts'][number]) {
 // Never replay unfinished calls or results from local plugins that are no longer enabled.
 // Native routes use ordinary tool results, not signed API-chat approval records.
 export function filterLocalToolReplay(messages: ChatMessage[], definitions: readonly ToolDefinition[], apiChat = true, enabledSkillIds?: ReadonlySet<string>,
-  enabledMcpResourceServers?: ReadonlySet<string>, nativeMcp = false): ChatMessage[] {
+  enabledMcpResourceServers?: ReadonlySet<string>, nativeMcp = false, skillDiscoveryCalls?: ReadonlySet<string>): ChatMessage[] {
   const allowed = new Set(definitions.map(({ name }) => name));
   return messages.flatMap(message => {
     let changed = false;
@@ -261,7 +274,9 @@ export function filterLocalToolReplay(messages: ChatMessage[], definitions: read
       const isResource = name === readResourceTool.name || name === clientResourceSearchName;
       const sourceId = isResource && part.input && typeof part.input === 'object' && 'serverId' in part.input ? part.input.serverId : undefined;
       const disconnectedResource = isResource && typeof sourceId === 'string' && !enabledMcpResourceServers?.has(sourceId);
-      if ((sharesSkill && (typeof skillId !== 'string' || !enabledSkillIds?.has(skillId))) || disconnectedResource || unapproved || (!complete && !part.providerExecuted) || part.state === 'approval-requested' ||
+      const outsideSkillScope = (name === searchSkillsName || sharesSkill && (typeof skillId !== 'string' || !enabledSkillIds?.has(skillId))) &&
+        !skillDiscoveryCalls?.has(part.toolCallId);
+      if (outsideSkillScope || disconnectedResource || unapproved || (!complete && !part.providerExecuted) || part.state === 'approval-requested' ||
         (part.providerExecuted && part.approval) || (registeredNames.has(name) && !allowed.has(name))) {
         changed = true;
         return [];

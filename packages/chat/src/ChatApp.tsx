@@ -62,7 +62,7 @@ import { buildRequestContext, requestContextText, snapshotRequestContext, withRe
 import type { RequestContext } from './chatContext';
 import { readChatGeolocation } from './chatGeolocation';
 import type { ChatCoordinates, GeolocationIssue } from './chatGeolocation';
-import { activeChatTools, clientResourceSearchName, filterLocalToolReplay, localPlugins, localResourceSearchPluginId, localToolSearchPluginId, runLocalTool, toolPartName } from './localPlugins';
+import { activeChatTools, clientResourceSearchName, filterLocalToolReplay, localPlugins, localResourceSearchPluginId, localToolSearchPluginId, runLocalTool, searchSkillsName, skillEditorPluginId, toolPartName } from './localPlugins';
 import type { ChatTool } from './localPlugins';
 import { agentMcpAllows, agentMcpServers, agentSkillsTool } from './agentTools';
 import { apiChatTools, chatRequestTools, chatToolCapabilities, configureChatTools } from './chatToolRequest';
@@ -75,10 +75,13 @@ import { continueToolPolicy, toolComplete, toolPolicyForTurn } from './chatToolP
 import type { ChatToolPolicy, ToolProgress } from './chatToolPolicy';
 import { resolveSkillTool } from './skillTools';
 import type { TurnSkillArchives } from './skillTools';
+import { createSkillDiscovery } from './skillDiscovery';
+import type { TurnSkillDiscovery } from './skillDiscovery';
 import type { LocalSkill } from './skillBundles';
 import { defaultSkillVersion } from './skillBundles';
 import { SkillsView } from './SkillsView';
-import { FileLibraryProvider } from './FileLibraryProvider';
+import { FileLibraryProvider, useFileLibrary, useLibraryFiles } from './FileLibraryProvider';
+import { isRemoteFile, pickLibraryFile } from './fileLibrary';
 import { FilesView } from './FilesView';
 import { useLocalSkills } from './useLocalSkills';
 import type { LocalSkills } from './useLocalSkills';
@@ -386,6 +389,7 @@ function HistoryChat({ appName, gateway, connection, scope, models, route, onRou
   const searchHistoryActive = useRef(false);
   const writes = useRef(Promise.resolve());
   const pendingNames = useRef(new Map<string, AbortController>());
+  const deletedIds = useRef(new Set<string>());
   const getSearchIndex = useCallback(() => {
     // HistoryChat is keyed by scope; neither stored history nor the index is shared with another profile.
     return searchIndex.current ??= import('./conversationSearch').then(({ createConversationSearch }) => createConversationSearch())
@@ -453,6 +457,8 @@ function HistoryChat({ appName, gateway, connection, scope, models, route, onRou
   }
 
   function persist(conversation: Conversation, nameRequest?: TextAppRequest) {
+    // A closing stream may still call onFinish after this conversation was deleted.
+    if (deletedIds.current.has(conversation.id)) return;
     const records = latestHistory.current;
     const previous = records.find((item) => item.id === conversation.id);
     const merged = { ...conversation, metadata: { ...conversation.metadata,
@@ -489,7 +495,10 @@ function HistoryChat({ appName, gateway, connection, scope, models, route, onRou
     save(updated);
   }
 
-  function remove(id: string) {
+  async function remove(id: string) {
+    const record = latestHistory.current.find(item => item.id === id);
+    if (!record) throw new Error('Conversation not found.');
+    deletedIds.current.add(id);
     pendingNames.current.get(id)?.abort();
     pendingNames.current.delete(id);
     updateHistory(latestHistory.current.filter((item) => item.id !== id));
@@ -502,8 +511,18 @@ function HistoryChat({ appName, gateway, connection, scope, models, route, onRou
       next.delete(id);
       return next;
     });
-    if (scope) writes.current = writes.current.then(() => deleteConversation(scope, id))
-      .catch(() => setStorageIssue('Could not delete this conversation from this browser.'));
+    if (scope) {
+      const removed = writes.current.then(() => deleteConversation(scope, id));
+      writes.current = removed.catch(() => {});
+      try { await removed; }
+      catch {
+        deletedIds.current.delete(id);
+        updateHistory([...latestHistory.current, record].sort(newestFirst));
+        const message = 'Could not delete this conversation from this browser.';
+        setStorageIssue(message);
+        throw new Error(message);
+      }
+    }
   }
 
   function startDraft(replace = false) {
@@ -525,7 +544,7 @@ function HistoryChat({ appName, gateway, connection, scope, models, route, onRou
     onSwitch={(item) => {
       if (target.kind !== 'conversation' || target.id !== item.id) void navigate(conversationPath(item.id));
       if (window.matchMedia('(max-width: 42rem)').matches) setNav(false);
-    }} onPin={togglePin} onDelete={remove}
+    }} onPin={togglePin} onDelete={id => { void remove(id).catch(() => {}); }} deleteLocalConversation={scope ? remove : undefined}
     models={models} route={route} onRoute={onRoute} decisions={decisions} images={images} videos={videos} transcriptions={transcriptions} speech={speech} scope={scope} onSettings={onSettings}
     preferences={preferences} onPreferences={onPreferences} locationSharing={locationSharing}
     localSkills={localSkills} remoteSkills={remoteSkills} mcpServers={mcpServers} readHistory={scope ? () => latestHistory.current : undefined} /></FileLibraryProvider>;
@@ -543,7 +562,7 @@ type AgentSelectionPreparation = { key: string; interactive: boolean; complete: 
 type Turn = { model: string; route: ChatRoute; tools: ChatTool[]; context?: RequestContext; hosted?: HostedTurn;
   requestTools: ChatRequestTool[];
   voiceMessage?: string; liveClient?: { id: string; lastId?: string; finished: boolean };
-  catalog: readonly CatalogModel[]; skills: readonly LocalSkill[]; skillArchives?: TurnSkillArchives;
+  catalog: readonly CatalogModel[]; skills: readonly LocalSkill[]; skillArchives?: TurnSkillArchives; skillDiscovery?: TurnSkillDiscovery;
   loadHostedSkills?: ReturnType<typeof hostedChatSkills>;
   hostedMcp: HostedMcpTool[];
   agentMcpCredentials: Readonly<Record<string, boolean>>;
@@ -587,7 +606,7 @@ async function recordNativeMcpSubmission(conversationId: string, ids: string[]) 
   else record();
 }
 
-function ChatSession({ appName, gateway, connection, conversation, history, searchHistory, searchConversationText, storageIssue, locationIssue, launch, resolvingLaunch, nav, view, onView, toggleNav, onPersist, onNew, onSwitch, onPin, onDelete, models, route, onRoute, decisions, images, videos, transcriptions, speech, scope, onSettings, preferences, onPreferences, locationSharing, localSkills, remoteSkills, mcpServers, readHistory }: {
+function ChatSession({ appName, gateway, connection, conversation, history, searchHistory, searchConversationText, storageIssue, locationIssue, launch, resolvingLaunch, nav, view, onView, toggleNav, onPersist, onNew, onSwitch, onPin, onDelete, deleteLocalConversation, models, route, onRoute, decisions, images, videos, transcriptions, speech, scope, onSettings, preferences, onPreferences, locationSharing, localSkills, remoteSkills, mcpServers, readHistory }: {
   appName: string; gateway: Gateway; connection: Connection; conversation: Conversation; history: Conversation[]; storageIssue: string;
   searchHistory: SearchHistory;
   searchConversationText?: SearchConversationText;
@@ -611,8 +630,11 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   remoteSkills: RemoteSkills;
   mcpServers: McpServers;
   readHistory?: () => readonly Conversation[];
+  deleteLocalConversation?: (id: string) => Promise<void>;
 }) {
   const { t, i18n } = useAppTranslation();
+  const fileLibrary = useFileLibrary();
+  const libraryFiles = useLibraryFiles(preferences.plugins.includes(skillEditorPluginId) ? fileLibrary : undefined);
   const darkMode = useColorScheme() === 'dark';
   const agents = useAgents();
   const defaultChatAgent = assignedAgent(agents, 'chat');
@@ -727,13 +749,13 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
             return withDecisionActivity({ error }, activity ?? decisionActivity(agentSelection.choice, undefined, undefined, 'agent'));
           } finally { setDeciding(undefined); }
         }
-        const { route, decision, context: baseContext, locationSignal, resourceServerIds, providerSettings: initialSettings, clientToolSearch, hosted, loadHostedSkills, ...body } = (request.body ?? {}) as {
+        const { route, decision, context: baseContext, locationSignal, resourceServerIds, skillDiscoveryCalls, providerSettings: initialSettings, clientToolSearch, hosted, loadHostedSkills, ...body } = (request.body ?? {}) as {
           model?: string; route?: ChatRoute; decision?: TurnDecision; context?: RequestContext; tools?: ChatRequestTool[];
           locationSignal?: AbortSignal;
           providerSettings?: ProviderChatSettings; hosted?: HostedTurn; reasoning?: ChatReasoning; toolChoice?: ChatToolChoice;
           clientToolSearch?: boolean; loadHostedSkills?: Turn['loadHostedSkills']; hostedMcp?: HostedMcpTool[];
           agentMcpCredentials?: Turn['agentMcpCredentials'];
-          resourceServerIds?: string[];
+          resourceServerIds?: string[]; skillDiscoveryCalls?: ReadonlySet<string>;
         };
         const endpoint = hosted?.endpoint ?? route?.endpoint;
         const apiRoute = hosted ? endpoint === '/api/chat' : isApiChat(route);
@@ -826,7 +848,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
           }),
         })).filter(message => message.parts.some(part => part.type !== 'step-start'));
         const replay = filterLocalToolReplay(history, body.tools ?? [], isApiChat(route), enabledSkillIds, resourceServers,
-          route?.endpoint === '/v1/responses');
+          route?.endpoint === '/v1/responses', skillDiscoveryCalls);
         request = { ...request, body, messages: filterToolOutputContent(replay, preferences.toolOutput) };
         if (route?.mode === 'gateway' && decision) {
           const { endpoint, ...choice } = decision.choice;
@@ -1014,10 +1036,11 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     const declaration = declaredMcp.find(entry => entry.endpoint === record.endpoint);
     return discovery.tools.filter(tool => (!declaration || agentMcpAllows(declaration.server, tool.remoteName)) && browserMcpAllows(tool, preferences.modelContext));
   }).filter((tool, index, all) => all.findIndex(other => other.name === tool.name) === index);
+  const skillSearchSupported = !hostedRoute && !useHostedSkills;
   const enabledTools = hostedRoute ? hostedRoute.endpoint === '/api/chat' && !activeWorkflow
-    ? activeChatTools({ mode: 'gateway', endpoint: '/api/chat' }, preferences.plugins, hasHistory, []).filter(tool => tool.source === 'local') : []
+    ? activeChatTools({ mode: 'gateway', endpoint: '/api/chat' }, preferences.plugins, hasHistory, [], false, undefined, false).filter(tool => tool.source === 'local') : []
     : activeChatTools(runRoute, preferences.plugins, hasHistory, mcpTools, hasSkills,
-      deferredResources ? deferredReadResourceTool : mcpCatalog ? readResourceTool : undefined);
+      deferredResources ? deferredReadResourceTool : mcpCatalog ? readResourceTool : undefined, skillSearchSupported);
   const configuredTools = configureChatTools(enabledTools, preferences.toolRequestConfig, preferences.useToolNamespaces, chatAgent, hostedToolSearch);
   const baseContext = useMemo(() => gatewayRoute || hasSkills ? buildRequestContext(appName, language, darkMode, chatSkills.local, chatSkills.archives) : undefined,
     [gatewayRoute, hasSkills, appName, language, darkMode, chatSkills]);
@@ -1063,6 +1086,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   function requestBody(turn: Turn) {
     return { model: turn.model, route: turn.route, context: turn.context, providerSettings: turn.providerSettings, hosted: turn.hosted,
       resourceServerIds: [...turn.resourceServers.keys()],
+      skillDiscoveryCalls: turn.skillDiscovery?.calls,
       loadHostedSkills: turn.loadHostedSkills, ...(turn.hostedMcp.length > 0 && { hostedMcp: turn.hostedMcp, agentMcpCredentials: turn.agentMcpCredentials }),
       tools: turn.requestTools, toolChoice: turn.toolChoice, clientToolSearch: !!turn.toolSearchAgent, ...(turn.reasoning && { reasoning: turn.reasoning }) };
   }
@@ -1171,8 +1195,23 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     try {
       let output: unknown;
       if (tool.source === 'local') {
+        const discovery = turn.skillDiscovery;
+        if (discovery && tool.definition.name === searchSkillsName) discovery.calls.add(part.toolCallId);
         output = await runLocalTool(tool, part.input, { catalog: turn.catalog, history: tool.plugin.requiresHistory ? readHistory?.() ?? [] : [],
             searchConversationText: tool.plugin.requiresHistory ? searchConversationText : undefined,
+            deleteConversation: tool.plugin.requiresHistory ? deleteLocalConversation : undefined,
+            searchSkills: discovery && ((query, limit) => discovery.search(query, limit, controller.signal)),
+            skillEditor: localSkills.ready && tool.plugin.id === skillEditorPluginId ? {
+              read: localSkills.read, update: localSkills.update, async readFile(name) {
+                if (fileLibrary?.loading) throw new Error('The local file library is still loading.');
+                const file = libraryFiles.find(item => item.name === name && !isRemoteFile(item));
+                if (!file) throw new Error('Local file not found.');
+                const picked = await pickLibraryFile(file, controller.signal);
+                controller.signal.throwIfAborted();
+                if (!(picked instanceof Blob)) throw new Error('Local file not found.');
+                return picked;
+              },
+            } : undefined,
             searchTools: goal => searchLocalToolCatalog(turn.toolSearchAgent, goal, turn.requestTools,
               turn.model.startsWith('anthropic/') && (isApiChat(turn.route) || turn.route.endpoint === '/v1/messages'), controller.signal),
             searchResources: (serverId, query) => {
@@ -1182,7 +1221,8 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
               return searchClientResources(turn.resourceSearchAgent, server, query, controller.signal);
             } });
       } else if (tool.source === 'skill') {
-        output = await resolveSkillTool(tool.definition.name, part.input, turn.skills, turn.skillArchives, controller.signal);
+        output = await resolveSkillTool(tool.definition.name, part.input, turn.skills, turn.skillArchives, controller.signal, turn.skillDiscovery);
+        turn.skillDiscovery?.calls.add(part.toolCallId);
       } else if (tool.source === 'mcp-resource') {
         const target = resolveResourceRead(connectedMcp, part.input);
         const enabled = target && turn.resourceServers.get(target.record.id) === target.record.endpoint;
@@ -1268,6 +1308,8 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
       return (decision ?? language)?.id;
     };
     return { model, route: runRoute, tools: enabledTools, context: context && snapshotRequestContext(context), catalog: runCatalog, skills: chatSkills.local,
+      skillDiscovery: enabledTools.some(tool => tool.definition.name === searchSkillsName)
+        ? createSkillDiscovery(localSkills.read(), skillMode === 'gateway' && skillsOnline ? remoteSkills : undefined) : undefined,
       loadHostedSkills: useHostedSkills ? hostedChatSkills(localSkills.skills, chatSkills.preferenceSkills) : undefined,
       agentMcpCredentials: Object.fromEntries(hostedDeclarations.flatMap(({ endpoint, server }) => endpoint
         ? [[endpoint, server.authorization != null || (typeof server.headers === 'object' && server.headers !== null && Object.keys(server.headers).length > 0)]] : [])),
@@ -1898,7 +1940,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
           descriptions: new Map(declaredMcp.flatMap(({ endpoint, server }) => endpoint && typeof server.server_description === 'string'
             ? [[endpoint, server.server_description]] : [])) }}
         voice={voiceProtocol ? { protocol: voiceProtocol, models: textCatalog, agents: voiceAgents.map(({ key, definition }) => ({ id: key, name: definition.name })) } : undefined}
-        browserToolsSupported={!hostedRoute} hasHistory={hasHistory} locked={routesLocked} localSkills={localSkills} remoteSkills={remoteSkills}
+        browserToolsSupported={!hostedRoute} skillSearchSupported={skillSearchSupported} hasHistory={hasHistory} locked={routesLocked} localSkills={localSkills} remoteSkills={remoteSkills}
         providerModels={agentMode ? [] : selected.filter(model => !isVoiceCatalogModel(model) &&
           (isApiChat(route) || route.endpoint === '/v1/responses' && model.provider === 'openai' ||
             route.endpoint === '/v1/messages' && model.provider === 'anthropic'))} namespaceSupported={toolCapabilities.namespaces} toolOptionsSupported={toolCapabilities.options}

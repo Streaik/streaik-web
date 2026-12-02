@@ -1,6 +1,7 @@
 import type { Gateway, RemoteSkill } from '@streaik/gateway';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { skillError } from './SkillDialogs';
+import { readSkillCatalog } from './skillDiscovery';
 
 type Connection = { gateway: Gateway; online: boolean; revision: number };
 type Catalog = {
@@ -45,7 +46,8 @@ export function useRemoteSkills(gateway: Gateway, online: boolean, revision: num
   }
 
   return { online, skills: current.skills, cursor: current.cursor, busy: !!request, error: current.error, download,
-    needsLoad: online && !request && !current.loaded && current.error === undefined, load, upsert };
+    needsLoad: online && !request && !current.loaded && current.error === undefined, load, upsert,
+    readCatalog: (signal: AbortSignal) => readSkillCatalog(gateway.listSkills, current.skills, current.cursor, !!current.loaded, signal) };
 }
 
 export type RemoteSkills = ReturnType<typeof useRemoteSkills>;

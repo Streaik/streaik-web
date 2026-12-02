@@ -16,7 +16,7 @@ import type { ChatPreferences } from './chatPreferences';
 import { normalizeToolPolicy, toolPolicyForTurn } from './chatToolPolicy';
 import type { ChatToolPolicy } from './chatToolPolicy';
 import type { RequestContext } from './chatContext';
-import { localPlugins, localToolSearchPluginId } from './localPlugins';
+import { localPlugins, localToolSearchPluginId, skillSearchPluginId } from './localPlugins';
 import type { ChatTool } from './localPlugins';
 import { useAppTranslation } from './i18n';
 import { defaultSkillVersion } from './skillBundles';
@@ -81,9 +81,9 @@ function ToolPolicyFields({ value, onChange, rows, disabled }: {
   </section>;
 }
 
-export function ChatSettingsDialog({ dialog, value, onChange, gateway, hostedSkillsSupported, browserToolsSupported, hasHistory, locked, localSkills, remoteSkills, providerModels, toolRows, namespaceSupported, toolOptionsSupported, voice, modelContext, hostedToolSearch, localToolSearch, workflow }: {
+export function ChatSettingsDialog({ dialog, value, onChange, gateway, hostedSkillsSupported, browserToolsSupported, skillSearchSupported, hasHistory, locked, localSkills, remoteSkills, providerModels, toolRows, namespaceSupported, toolOptionsSupported, voice, modelContext, hostedToolSearch, localToolSearch, workflow }: {
   dialog: DialogRef; value: ChatPreferences; onChange: (preferences: ChatPreferences) => void;
-  hostedSkillsSupported: boolean;
+  hostedSkillsSupported: boolean; skillSearchSupported: boolean;
   gateway: boolean; browserToolsSupported: boolean; hasHistory: boolean; locked: boolean; localSkills: LocalSkills; remoteSkills: RemoteSkills;
   providerModels: readonly ChatModel[];
   voice?: { protocol: VoiceProtocol; models: readonly ChatModel[]; agents: readonly LiveClientAgent[] };
@@ -156,7 +156,8 @@ export function ChatSettingsDialog({ dialog, value, onChange, gateway, hostedSki
         <h3>{t('Local')}</h3>
         <div className="chat-tool-switches">
           {localPlugins.map(plugin => <Switch key={plugin.id} label={t(plugin.label)} checked={value.plugins.includes(plugin.id)}
-            disabled={locked || !browserToolsSupported || (plugin.requiresHistory && !hasHistory) || (hostedToolSearch && plugin.id === localToolSearchPluginId)}
+            disabled={locked || !browserToolsSupported || (plugin.requiresHistory && !hasHistory) ||
+              (hostedToolSearch && plugin.id === localToolSearchPluginId) || (!skillSearchSupported && plugin.id === skillSearchPluginId)}
             onCheckedChange={checked => onChange({ ...value, plugins: checked ? [...value.plugins, plugin.id]
               : value.plugins.filter(id => id !== plugin.id) })} />)}
         </div>

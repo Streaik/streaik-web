@@ -55,12 +55,14 @@ export function useLocalSkills(scope?: string) {
     if (!ready) throw new Error('The local skills library is still loading.');
     const next = change(current.current);
     current.current = next; setSkills(next);
-    if (scope) writes.current = writes.current.then(() => storeSkills(scope, next)).catch(() => {
+    const saved = scope ? writes.current.then(() => storeSkills(scope, next)) : Promise.resolve();
+    writes.current = saved.catch(() => {
       setNotice('Could not save skills to browser storage. Changes may be lost when you leave.');
     });
+    return saved;
   }
 
-  return { skills, ready, notice, update };
+  return { skills, ready, notice, update, read: () => current.current };
 }
 
 export type LocalSkills = ReturnType<typeof useLocalSkills>;

@@ -81,6 +81,8 @@ export const agentMessages = {
   'Explain a tool call': ['Toolaanroep uitleggen', 'Explicar una llamada a una herramienta'],
   'Tool search': ['Tools zoeken', 'Buscar herramientas'],
   'Resource search': ['Bronnen zoeken', 'Buscar recursos'],
+  'Skill search': ['Skills zoeken', 'Buscar habilidades'],
+  'Skill editor': ['Skillbewerker', 'Editor de habilidades'],
   'Blueprint': ['Blueprint', 'Plantilla'],
   'MCP URL': ['MCP-URL', 'URL de MCP'],
   'Restrict allowed tools': ['Toegestane tools beperken', 'Restringir las herramientas permitidas'],
