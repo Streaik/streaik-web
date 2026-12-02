@@ -1850,7 +1850,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
           {toolNotice && <p className="chat-notice" role="status">{t(toolNotice)}</p>}
           {queueNotice && <p className="chat-notice" role="status">{t(queueNotice)}</p>}
           {queue.length > 0 && queuePaused && <div className="chat-notice" role="status">
-            {t('Queue paused')} <Button type="button" disabled={cancelPending} onClick={() => setQueuePaused(false)}>{t('Resume')}</Button>
+            {t('Queue paused')} <Button type="button" disabled={cancelPending} onClick={() => { setQueueNotice(''); setQueuePaused(false); }}>{t('Resume')}</Button>
           </div>}
            {voiceNotice && <p className="chat-notice chat-error" role="alert">{t(voiceNotice)}</p>}
           {voiceProtocol && !canUseVoice && <p className="chat-notice" role="status">{t(socketVoice
@@ -1880,6 +1880,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
               if (!textChatActive || (!canSend && !canSendWhileBusy)) return;
               setVoiceNotice('');
               if (canSend && !queue.length && !steered.length && !steering.current && !dispatching.current) {
+                setQueueNotice('');
                 setQueuePaused(false);
                 void submitChat(parts, true);
               } else {

@@ -67,11 +67,13 @@ async function chooseModel(page: Page, name: string) {
 }
 const chooseChatModel = (page: Page) => chooseModel(page, 'gpt-4.1-mini');
 
-for (const managed of [false, true]) test(`text chat ${managed ? 'steers over the same route' : 'pauses and resumes its local FIFO'}`, async ({ page }) => {
+for (const mode of ['queue', 'steer', 'late'] as const) test(`text chat ${mode === 'queue' ? 'pauses and resumes its local FIFO' :
+  mode === 'steer' ? 'steers over the same route' : 'queues a steer the gateway did not submit'}`, async ({ page }) => {
+  const managed = mode !== 'queue';
   const modelId = managed ? 'openai/agent/agent_queue' : model;
   await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [{ id: modelId,
     ...(managed && { name: 'Queue agent', type: 'language', tags: ['agent', 'steering'] }) }] } }));
-  await page.addInitScript(({ managed }) => {
+  await page.addInitScript(({ managed, accept }) => {
     const state = window as unknown as { chatBodies: any[]; finishReply: () => void };
     const fetcher = window.fetch.bind(window);
     const encoder = new TextEncoder();
@@ -81,7 +83,7 @@ for (const managed of [false, true]) test(`text chat ${managed ? 'steers over th
       const body = JSON.parse(init.body);
       state.chatBodies.push(body);
       if (body.providerMetadata?.openai?.managed_agents?.session_input) {
-        return Promise.resolve(Response.json({ accepted: true }));
+        return Promise.resolve(Response.json({ accepted: accept }));
       }
       const round = state.chatBodies.length;
       return Promise.resolve(new Response(new ReadableStream<Uint8Array>({ start(controller) {
@@ -103,7 +105,7 @@ for (const managed of [false, true]) test(`text chat ${managed ? 'steers over th
         else finish();
       } }), { headers: { 'content-type': 'text/event-stream', 'x-vercel-ai-ui-message-stream': 'v1' } }));
     };
-  }, { managed });
+  }, { managed, accept: mode === 'steer' });
   const bodies = () => page.evaluate(() => (window as unknown as { chatBodies: any[] }).chatBodies);
   await page.goto('/');
   await connectLaunchFixture(page);
@@ -122,13 +124,20 @@ for (const managed of [false, true]) test(`text chat ${managed ? 'steers over th
     const [, steer] = await bodies();
     expect(steer.messages).toEqual([]);
     expect(steer.providerMetadata.openai.managed_agents).toMatchObject({ session_reference: 'protected-ref', session_input: { text: 'First follow-up' } });
-    await expect(page.getByText('Queued', { exact: true })).toHaveCount(0);
+    await expect(page.getByText('Queued', { exact: true })).toHaveCount(mode === 'steer' ? 0 : 1);
     await expect(page.getByRole('button', { name: 'Stop', exact: true })).toBeVisible();
     await page.evaluate(() => (window as unknown as { finishReply(): void }).finishReply());
-    await expect(page.getByRole('button', { name: 'Stop', exact: true })).toHaveCount(0);
-    await send('Next normal turn');
+    if (mode === 'steer') {
+      await expect(page.getByRole('button', { name: 'Stop', exact: true })).toHaveCount(0);
+      await send('Next normal turn');
+    }
     await expect.poll(bodies).toHaveLength(3);
-    expect(JSON.stringify((await bodies())[2])).not.toContain('First follow-up');
+    const final = (await bodies())[2];
+    if (mode === 'steer') expect(JSON.stringify(final)).not.toContain('First follow-up');
+    else {
+      expect(final.providerMetadata?.openai?.managed_agents?.session_input).toBeUndefined();
+      expect(final.messages.at(-1).parts.at(-1).text).toBe('First follow-up');
+    }
   } else {
     await send('Second follow-up');
     await expect(page.getByText('Queued', { exact: true })).toHaveCount(2);
