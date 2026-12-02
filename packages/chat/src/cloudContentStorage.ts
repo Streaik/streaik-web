@@ -25,6 +25,7 @@ type VideoDocument = Exclude<VideoJob, CompletedVideo> | (Omit<CompletedVideo, '
 
 const identity = <T extends RecordId>(): Codec<T, T> => ({ encode: item => item, decode: item => item });
 const encodeBlob = (blob: Blob) => asDataUrl(blob, blob.type || 'application/octet-stream');
+const maxPagesWithoutNewIds = 10;
 
 async function decodeBlob(value: string) {
   if (typeof value !== 'string' || !/^data:[^,]*;base64,/i.test(value)) throw new Error('Expected inline media.');
@@ -108,6 +109,8 @@ export function createCloudContentStorage(config: CloudContentConfig, send: type
       async list(signal?: AbortSignal) {
         const records: T[] = [];
         const seen = new Set<string>();
+        const seenCursors = new Set<string>();
+        let pagesWithoutNewIds = 0;
         let cursor: string | null | undefined;
         do {
           const url = new URL(collection);
@@ -115,8 +118,16 @@ export function createCloudContentStorage(config: CloudContentConfig, send: type
           const response = await request(url, 'GET', { signal });
           requireSuccess(response);
           const page: Page = await response.json();
-          // Lists contain only summaries. Hydrate in small batches for existing history/search and library views.
           const items = page.items.filter(({ id }) => !seen.has(id) && seen.add(id));
+          pagesWithoutNewIds = items.length ? 0 : pagesWithoutNewIds + 1;
+          if (page.nextCursor) {
+            // Empty pages can be valid, and opaque cursors can change even when the server position doesn't.
+            if (seenCursors.has(page.nextCursor) || pagesWithoutNewIds >= maxPagesWithoutNewIds) {
+              throw new Error('Content API pagination did not advance.');
+            }
+            seenCursors.add(page.nextCursor);
+          }
+          // Lists contain only summaries. Hydrate in small batches for existing history/search and library views.
           for (let i = 0; i < items.length; i += 4) {
             const batch = await Promise.all(items.slice(i, i + 4).map(async ({ id }) => {
               const full = await request(recordUrl(id), 'GET', { signal });

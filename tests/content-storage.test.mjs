@@ -69,6 +69,67 @@ test('cloud conversation writes preserve UI records, page across summaries, and 
   assert.deepEqual(await first.list(), []);
 });
 
+test('cloud history follows advancing cursors through empty and overlapping pages', async () => {
+  const pages = new Map([
+    [null, { items: [{ id: 'a' }], nextCursor: 'page-2' }],
+    ['page-2', { items: [], nextCursor: 'page-3' }],
+    ['page-3', { items: [{ id: 'a' }, { id: 'b' }], nextCursor: null }],
+  ]);
+  const details = [];
+  const { conversations } = createCloudContentStorage(config, async url => {
+    const id = /\/conversations\/([^/]+)$/.exec(url.pathname)?.[1];
+    if (id) {
+      details.push(id);
+      return Response.json({ id, messages: [] });
+    }
+    const cursor = url.searchParams.get('cursor');
+    assert.ok(pages.has(cursor), `Unexpected listing request for ${cursor}`);
+    const page = pages.get(cursor);
+    pages.delete(cursor);
+    return Response.json(page);
+  });
+
+  assert.deepEqual((await conversations.list()).map(({ id }) => id), ['a', 'b']);
+  assert.deepEqual(details, ['a', 'b']);
+  assert.equal(pages.size, 0);
+});
+
+test('cloud listing rejects a cursor cycle before requesting the same page again', async () => {
+  const cursors = new Map([[null, 'a'], ['a', 'b'], ['b', 'a']]);
+  const { conversations } = createCloudContentStorage(config, async url => {
+    const cursor = url.searchParams.get('cursor');
+    assert.ok(cursors.has(cursor), `Repeated listing request for ${cursor}`);
+    const nextCursor = cursors.get(cursor);
+    cursors.delete(cursor);
+    return Response.json({ items: [], nextCursor });
+  });
+
+  await assert.rejects(conversations.list(), /pagination did not advance/);
+  assert.equal(cursors.size, 0);
+});
+
+for (const empty of [false, true]) {
+  test(`cloud listing stops on ${empty ? 'empty' : 'duplicate-only'} pages even when every cursor changes`, async () => {
+    let listRequests = 0;
+    let detailRequests = 0;
+    const record = { id: 'same', messages: [] };
+    const { conversations } = createCloudContentStorage(config, async url => {
+      if (url.pathname.endsWith('/same')) {
+        detailRequests++;
+        return Response.json(record);
+      }
+      assert.ok(++listRequests <= 12, 'Listing should stop without fetching more pages');
+      return Response.json({
+        items: empty && listRequests > 1 ? [] : [{ id: record.id }],
+        nextCursor: `new-opaque-cursor-${listRequests}`,
+      });
+    });
+
+    await assert.rejects(conversations.list(), /pagination did not advance/);
+    assert.equal(detailRequests, 1);
+  });
+}
+
 test('cloud persists image strings and round-trips inline audio, transcripts and video blobs', async t => {
   t.mock.method(globalThis, 'fetch', fetch); // Only inline data URLs are decoded with the global fetch.
   const { documents, send } = contentApi();

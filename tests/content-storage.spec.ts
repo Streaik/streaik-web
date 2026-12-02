@@ -30,7 +30,7 @@ async function importChat(page: Page, record: Record) {
   } finally { await dataTransfer.dispose(); }
 }
 
-function cloudFixture() {
+function cloudFixture({ repeatPages = false } = {}) {
   const records = new Map<string, Map<string, Record>>();
   let denied = false;
   let requests = 0;
@@ -75,7 +75,10 @@ function cloudFixture() {
           const doc = accountRecords.get(id);
           await route.fulfill(doc ? { headers, json: doc } : { status: 404, json: {} });
         } else {
-          await route.fulfill({ json: { items: [...accountRecords.keys()].map(id => ({ id })), nextCursor: null } });
+          await route.fulfill({ json: {
+            items: [...accountRecords.keys()].map(id => ({ id })),
+            nextCursor: repeatPages ? `cursor-${requests}` : null,
+          } });
         }
       });
     },
@@ -134,6 +137,17 @@ test('Entra defaults to Cloud, isolates Local, and reads cloud history from anot
   await expect(page.getByText(local.metadata.name, { exact: true })).toHaveCount(0);
   await storageSettings(page);
   await expect(storage).toHaveValue('cloud');
+});
+
+test('cloud history leaves the loading screen when pages repeat with fresh cursors', async ({ page }) => {
+  const api = cloudFixture({ repeatPages: true });
+  api.records.set('first', new Map([[shared.id, shared]]));
+  await api.connect(page, 'first');
+  await page.goto(`${entra}/c/${shared.id}`);
+
+  await expect(page.getByText('Could not open cloud chat history.', { exact: true })).toBeVisible();
+  await expect(page.getByText(/^Loading chat history/)).toHaveCount(0);
+  expect(api.requests()).toBeGreaterThan(2);
 });
 
 test('BYOK has no Storage selector', async ({ page }) => {
