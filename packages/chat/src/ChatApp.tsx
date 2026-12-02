@@ -1516,9 +1516,10 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     settings: new Map(gatewayAgent.answers.map(({ model, configuration }) => [model.id, agentChatProviderSettings(configuration)])) } }
     : modelChoice && { choice: modelChoice };
   // The hosted contract routes catalog models, not agents with per-candidate settings or managed sessions.
+  // A model listed for both Decisions and chat can be the selector and an answer candidate.
   const hostedModelSelection: HostedModelSelection | undefined = preferences.decisionExecution === 'hosted' && modelChoice &&
     runRoute.mode === 'gateway' && (runRoute.endpoint === '/api/chat' || runRoute.endpoint === '/v1/responses') &&
-    selected.every(({ id }) => !managedAgentProvider(id) && id !== echoInputModel && id !== modelChoice.model)
+    selected.every(({ id }) => !managedAgentProvider(id) && id !== echoInputModel)
     ? { model: modelChoice.model, models: modelChoice.choices.map(({ value }) => value) } : undefined;
   const routesLocked = busy || !!voicePhase || toolBusy || cancelPending || (status === 'ready' && toolParts.length > 0);
   const toolCapabilities = chatToolCapabilities(runRoute, modelId);

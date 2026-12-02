@@ -89,6 +89,34 @@ test('hosted Responses selection preserves tools, scopes credentials and reports
   assert.deepEqual(credentials, [{ kind: 'decision', provider: 'decider' }, { kind: 'chat', provider: 'openai' }, { kind: 'chat', provider: 'anthropic' }]);
 });
 
+test('a fresh hosted Responses selection does not replay state from a matching selector model', async () => {
+  const model = 'openai/gpt-6-luna';
+  const winner = 'openai/gpt-6.1-terra';
+  const url = new URL('v1/responses', root).href;
+  const receipt = { type: 'mcp_call', id: 'mcp_streaik_fixture', name: 'lookup', server_label: 'inventory', arguments: '{}', output: 'Fixture result' };
+  const history = [messages[0], { ...messages[1], metadata: { model, responsesMcp: {
+    url, model, completed: [receipt], receipts: { [receipt.id]: 'fixture-receipt' },
+  } }, parts: [...messages[1].parts, { type: 'reasoning', text: 'Earlier reasoning', state: 'done',
+    providerMetadata: { openai: { itemId: 'rs_fixture', reasoningEncryptedContent: 'fixture-encrypted-reasoning' } },
+  }] }, messages[2]];
+  const posted = [];
+  const gateway = createGateway(root, () => ({}), async (_url, init) => {
+    posted.push(JSON.parse(init.body));
+    return response(responses, posted.length === 1 ? model : winner);
+  });
+  const transport = gateway.chatTransport(responses);
+  await send(transport, model, { messages: history });
+  assert.ok(posted[0].input.some(item => item.type === 'reasoning'));
+  assert.ok(posted[0].input.some(item => item.type === 'mcp_call'));
+  const parts = await send(transport, model, {
+    messages: history, body: { model, hostedModelSelection: { model, models: [model, winner] } },
+  });
+  assert.equal(parts.find(part => part.type === 'finish')?.messageMetadata.model, winner);
+  assert.ok(JSON.stringify(posted[1].input).includes('Earlier reply'));
+  assert.ok(!posted[1].input.some(item => item.type === 'mcp_call' || item.type === 'reasoning'));
+  assert.equal(posted[1].streaik_mcp_history, undefined);
+});
+
 for (const endpoint of nativeChatEndpoints) test(`managed handoff and steering reuse ${endpoint}`, async () => {
   const provider = endpoint === messagesApi ? 'anthropic' : 'openai';
   const model = provider === 'anthropic' ? 'anthropic/agent/agent_test/env_test' : 'openai/agent/agent_test';

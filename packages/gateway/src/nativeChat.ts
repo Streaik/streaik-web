@@ -70,10 +70,10 @@ function withNativeReasoning(body: RequestInit['body'], endpoint: NativeChatEndp
   return JSON.stringify(request);
 }
 
-function reasoningHistory(messages: ChatMessage[], endpoint: NativeChatEndpoint, model: string) {
+function reasoningHistory(messages: ChatMessage[], endpoint: NativeChatEndpoint, model: string | undefined) {
   return messages.map(message => ({ ...message, parts: message.parts.filter(part => {
     if (part.type !== 'reasoning') return true;
-    if (model !== message.metadata?.model) return false;
+    if (model === undefined || model !== message.metadata?.model) return false;
     const anthropic = part.providerMetadata?.anthropic;
     return endpoint === '/v1/messages' && (!!anthropic?.signature || !!anthropic?.redactedData)
       || endpoint === '/v1/responses' && !!part.providerMetadata?.openai?.reasoningEncryptedContent;
@@ -150,11 +150,11 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
       const sessionReference = managed && managedSessionReference(messages, model);
       const cleanHistory = scopeManagedHistory(messages, model, false);
       const rawMcp = endpoint === '/v1/responses' && !target.requestBody && !managed;
-      // A fresh routing decision cannot bring along a previous provider's native approval or reasoning state.
-      const historyModel = selection?.model ?? model;
+      // A selector is not a known inference model, even if it is also a candidate.
+      const historyModel = selection ? undefined : model;
       const mcpReplay = rawMcp ? responsesMcpReplay(cleanHistory, target.url, historyModel, !!target.gateway) : undefined;
-      const previous = messages.at(-1);
-      const mcpOutput = rawMcp ? responsesMcpOutput(target.url, historyModel, previous?.role === 'assistant' ? previous : undefined) : undefined;
+      const previous = selection ? undefined : messages.at(-1);
+      const mcpOutput = rawMcp ? responsesMcpOutput(target.url, model, previous?.role === 'assistant' ? previous : undefined) : undefined;
       const mcp = target.gateway ? hosted : [];
       const hostedActivity = target.gateway && !managed && endpoint === '/v1/responses' && (mcp.length || skills.length)
         ? hostedActivityRelay() : undefined;
@@ -171,7 +171,7 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
       const beta = openAIResponses ? new Headers(headers).get('openai-beta') : null;
       const multiAgent = openAIResponses && !managed && isOpenAIMultiAgent(providerMetadata);
       const agentOutput = multiAgent ? openAIResponsesCapture(model) : undefined;
-      const nativeHistory = prepareOpenAIResponsesHistory(reasoningHistory(mcpReplay?.messages ?? cleanHistory, endpoint, historyModel), historyModel, multiAgent);
+      const nativeHistory = prepareOpenAIResponsesHistory(reasoningHistory(mcpReplay?.messages ?? cleanHistory, endpoint, historyModel), model, multiAgent && !selection);
       const definitionsList = Array.isArray(definitions) ? definitions : [];
       const anthropicSearch = anthropic && endpoint === '/v1/messages' &&
         definitionsList.some(definition => asRecord(definition)?.name === clientToolSearchName);

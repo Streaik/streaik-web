@@ -5457,6 +5457,67 @@ async function selectTwoModels(page: Page) {
   await expect(modelPicker(page)).toHaveText(decisionModelSummary);
 }
 
+for (const endpoint of ['/api/chat', '/v1/responses'] as const) test(`Hosted Decisions can route to its own language model on ${endpoint}`, async ({ page }) => {
+  const models = ['openai/gpt-6-luna', 'openai/gpt-6.1-terra', 'openai/gpt-6.2-sol'];
+  const [luna, terra] = models;
+  const api = endpoint === '/api/chat';
+  const decisionRequests: { model: string; questions: { choices: { value: string }[] }[] }[] = [];
+  const chatRequests: { model: string; tools?: object[] }[] = [];
+  // Keep background welcome and title requests out of this routing test.
+  await page.addInitScript(() => {
+    const scope = JSON.stringify([new URL('/gateway/api/chat', location.href).href, 'byok']);
+    localStorage.setItem(`streaik.agents.v1:${scope}`, JSON.stringify({ version: 1, local: [], overrides: [],
+      assignments: { 'welcome-message': null, 'conversation-name': null } }));
+  });
+  await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [
+    ...models.map(id => ({ id, type: 'language' })), { id: luna, type: 'decision', name: 'Luna Decisions' },
+  ] } }));
+  await page.route('**/gateway/v1/decisions', route => {
+    decisionRequests.push(route.request().postDataJSON());
+    return route.fulfill({ json: { answers: [{ type: 'choice', name: 'chat_model', choice: terra }] } });
+  });
+  await page.route(`**/gateway${endpoint}`, route => {
+    const turn = chatRequests.push(route.request().postDataJSON());
+    const [reply, winner] = turn === 1 ? ['Client chose Terra.', terra] : ['Hosted chose Luna.', luna];
+    return route.fulfill({ contentType: 'text/event-stream', ...(api && { headers: { 'x-vercel-ai-ui-message-stream': 'v1' } }),
+      body: api ? sse(reply, turn, winner) : nativeToolSse(endpoint, winner, [], reply) });
+  });
+  await page.goto('/');
+  await showSettings(page); await addKey(page); await closeSettings(page);
+  if (!api) {
+    await openRoute(page, 'Gateway');
+    await page.getByRole('menuitemradio', { name: endpoint, exact: true }).click();
+  }
+  await expect(modelPicker(page)).toHaveText('gpt-6-luna, gpt-6.1-terra, gpt-6.2-sol');
+  await modelPicker(page).click();
+  await expect(page.getByRole('option', { name: 'Luna Decisions', exact: true })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  const composer = page.getByRole('textbox', { name: 'Message', exact: true });
+  await composer.fill('Route in the client'); await composer.press('Enter');
+  await expect(page.getByText('Client chose Terra.', { exact: true })).toBeVisible();
+  expect(decisionRequests).toHaveLength(1);
+  expect(decisionRequests[0].model).toBe(luna);
+  expect(decisionRequests[0].questions[0].choices.map(({ value }) => value)).toEqual(models);
+  expect(chatRequests[0].model).toBe(terra);
+  expect(chatRequests[0].tools ?? []).not.toContainEqual(expect.objectContaining({ name: 'select_model' }));
+
+  const settings = await showSettings(page, 'Decisions');
+  const execution = settings.getByRole('combobox', { name: 'Execution', exact: true });
+  if (await execution.evaluate(el => el instanceof HTMLSelectElement)) await execution.selectOption('hosted');
+  else await selectOptionByName(page, execution, 'Hosted');
+  await closeSettings(page);
+  await composer.fill('Route on the gateway'); await composer.press('Enter');
+  await expect(page.getByText('Hosted chose Luna.', { exact: true })).toBeVisible();
+  expect(decisionRequests).toHaveLength(1);
+  expect(chatRequests).toHaveLength(2);
+  expect(chatRequests[1].model).toBe(luna);
+  expect(chatRequests[1].tools).toContainEqual(api
+    ? { name: 'select_model', inputSchema: { type: 'object', select_model: { models } } }
+    : { type: 'select_model', name: 'select_model', models });
+  const reply = page.getByRole('article').filter({ hasText: 'Hosted chose Luna.' });
+  await expect(reply.getByText('gpt-6-luna', { exact: true })).toBeVisible();
+});
+
 test('Hosted Decisions is opt-in and an API Chat continuation uses the selected model', async ({ page }) => {
   let chatCalls = 0;
   let decisionCalls = 0;

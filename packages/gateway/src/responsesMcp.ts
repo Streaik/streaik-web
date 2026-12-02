@@ -12,7 +12,7 @@ export function isResponsesMcpApproval(part: Invocation) {
     (part.type === 'dynamic-tool' ? part.toolName : part.type.slice(5)).startsWith('mcp.');
 }
 
-export function responsesMcpReplay(messages: ChatMessage[], url: string, model: string, gateway: boolean) {
+export function responsesMcpReplay(messages: ChatMessage[], url: string, model: string | undefined, gateway: boolean) {
   const records = new Map<string, { item: Record<string, unknown>; beforeUser: number }>();
   const decisions: Record<string, unknown>[] = [];
   const proofs: Record<string, string> = Object.create(null);
@@ -22,7 +22,7 @@ export function responsesMcpReplay(messages: ChatMessage[], url: string, model: 
   for (const message of messages) {
     if (message.role === 'user') beforeUser++;
     if (message.role !== 'assistant') continue;
-    const replay = asRecord(message.metadata?.responsesMcp);
+    const replay = model === undefined ? undefined : asRecord(message.metadata?.responsesMcp);
     if (replay?.url === url && replay.model === model && Array.isArray(replay.completed)) {
       const receipts = asRecord(replay.receipts);
       for (const value of replay.completed) {
