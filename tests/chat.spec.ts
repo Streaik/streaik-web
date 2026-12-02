@@ -66,6 +66,87 @@ async function chooseModel(page: Page, name: string) {
   await expect(picker).toHaveText(name);
 }
 const chooseChatModel = (page: Page) => chooseModel(page, 'gpt-4.1-mini');
+
+for (const managed of [false, true]) test(`text chat ${managed ? 'steers over the same route' : 'pauses and resumes its local FIFO'}`, async ({ page }) => {
+  const modelId = managed ? 'openai/agent/agent_queue' : model;
+  await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [{ id: modelId,
+    ...(managed && { name: 'Queue agent', type: 'language', tags: ['agent', 'steering'] }) }] } }));
+  await page.addInitScript(({ managed }) => {
+    const state = window as unknown as { chatBodies: any[]; finishReply: () => void };
+    const fetcher = window.fetch.bind(window);
+    const encoder = new TextEncoder();
+    state.chatBodies = [];
+    window.fetch = (input, init) => {
+      if (typeof input !== 'string' || !input.endsWith('/gateway/api/chat') || typeof init?.body !== 'string') return fetcher(input, init);
+      const body = JSON.parse(init.body);
+      state.chatBodies.push(body);
+      if (body.providerMetadata?.openai?.managed_agents?.session_input) {
+        return Promise.resolve(Response.json({ accepted: true }));
+      }
+      const round = state.chatBodies.length;
+      return Promise.resolve(new Response(new ReadableStream<Uint8Array>({ start(controller) {
+        const emit = (value: object) => controller.enqueue(encoder.encode(`data: ${JSON.stringify(value)}\n\n`));
+        const id = `reply-${round}`;
+        emit({ type: 'start', messageId: id });
+        if (managed && round === 1) {
+          emit({ type: 'tool-input-available', toolCallId: 'session', toolName: 'create_openai_agent_session', input: {}, dynamic: true, providerExecuted: true });
+          emit({ type: 'tool-output-available', toolCallId: 'session', output: { session_reference: 'protected-ref' }, dynamic: true, providerExecuted: true });
+        }
+        emit({ type: 'text-start', id });
+        emit({ type: 'text-delta', id, delta: `Reply ${round}` });
+        const finish = () => {
+          emit({ type: 'text-end', id });
+          emit({ type: 'finish', finishReason: 'stop' });
+          controller.close();
+        };
+        if (round === 1) state.finishReply = finish;
+        else finish();
+      } }), { headers: { 'content-type': 'text/event-stream', 'x-vercel-ai-ui-message-stream': 'v1' } }));
+    };
+  }, { managed });
+  const bodies = () => page.evaluate(() => (window as unknown as { chatBodies: any[] }).chatBodies);
+  await page.goto('/');
+  await connectLaunchFixture(page);
+  await chooseModel(page, managed ? 'Queue agent' : 'gpt-4.1-mini');
+  const composer = page.getByRole('textbox', { name: 'Message', exact: true });
+  const send = async (text: string) => {
+    await composer.fill(text);
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
+  };
+  await send('Start the reply');
+  await expect(page.getByText('Reply 1', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Stop', exact: true })).toBeVisible();
+  await send('First follow-up');
+  if (managed) {
+    await expect.poll(bodies).toHaveLength(2);
+    const [, steer] = await bodies();
+    expect(steer.messages).toEqual([]);
+    expect(steer.providerMetadata.openai.managed_agents).toMatchObject({ session_reference: 'protected-ref', session_input: { text: 'First follow-up' } });
+    await expect(page.getByText('Queued', { exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Stop', exact: true })).toBeVisible();
+    await page.evaluate(() => (window as unknown as { finishReply(): void }).finishReply());
+    await expect(page.getByRole('button', { name: 'Stop', exact: true })).toHaveCount(0);
+    await send('Next normal turn');
+    await expect.poll(bodies).toHaveLength(3);
+    expect(JSON.stringify((await bodies())[2])).not.toContain('First follow-up');
+  } else {
+    await send('Second follow-up');
+    await expect(page.getByText('Queued', { exact: true })).toHaveCount(2);
+    expect(await bodies()).toHaveLength(1);
+    await page.getByRole('button', { name: 'Stop', exact: true }).click();
+    const resume = page.getByRole('button', { name: 'Resume', exact: true });
+    await expect(resume).toBeVisible();
+    await expect(page.getByText('Queued', { exact: true })).toHaveCount(2);
+    expect(await bodies()).toHaveLength(1);
+    await resume.click();
+    await expect.poll(bodies).toHaveLength(3);
+    const [, first, second] = await bodies();
+    expect(first.messages.at(-1).parts.at(-1).text).toBe('First follow-up');
+    expect(second.messages.at(-1).parts.at(-1).text).toBe('Second follow-up');
+    await expect(page.getByText('Queued', { exact: true })).toHaveCount(0);
+  }
+});
+
 async function addKey(page: Page, provider = 'OpenAI', key = fakeKey) {
   await page.getByRole('tab', { name: 'API keys', exact: true }).click();
   const panel = page.getByRole('tabpanel', { name: 'API keys', exact: true });
@@ -776,9 +857,12 @@ for (const policy of ['unlimited', 'maximum', 'stop tool'] as const) {
     await mockModels(page);
     const toolName = 'local_ai_models_search';
     const callCount = policy === 'unlimited' ? 9 : 2;
+    const queued = policy === 'unlimited';
+    const releaseTools = Promise.withResolvers<void>();
     const requests: { toolChoice?: string; messages: { parts: Record<string, unknown>[] }[] }[] = [];
-    await page.route('**/gateway/api/chat', route => {
+    await page.route('**/gateway/api/chat', async route => {
       requests.push(route.request().postDataJSON());
+      if (queued && requests.length === 1) await releaseTools.promise;
       const events = [
         { type: 'start', messageId: 'tool-policy-reply' }, { type: 'start-step' },
         ...Array.from({ length: callCount }, (_, index) => [
@@ -820,12 +904,21 @@ for (const policy of ['unlimited', 'maximum', 'stop tool'] as const) {
     await settings.getByRole('button', { name: 'Close', exact: true }).click();
     const composer = page.getByRole('textbox', { name: 'Message', exact: true });
     await composer.fill('Look up the model catalog.'); await composer.press('Enter');
+    if (queued) {
+      try {
+        await expect.poll(() => requests.length).toBe(1);
+        await composer.fill('Filter those results.'); await composer.press('Enter');
+        await expect(page.getByText('Queued', { exact: true })).toBeVisible();
+        expect(requests).toHaveLength(1);
+      } finally { releaseTools.resolve(); }
+    }
     const approval = page.getByRole('dialog', { name: 'Approve tool execution', exact: true })
       .getByRole('button', { name: 'Approve and run', exact: true });
     for (let index = 0; index < callCount; index++) await approval.click();
     await expect(page.getByText('Tool batch complete.', { exact: true })).toBeVisible();
     expect(requests.map(request => request.toolChoice)).toEqual(policy === 'unlimited' ? [undefined, undefined] : ['required', 'none']);
-    const results = requests[1].messages.at(-1)?.parts.filter(part => part.type === 'dynamic-tool');
+    const results = requests[1].messages.at(queued ? -2 : -1)?.parts.filter(part => part.type === 'dynamic-tool');
+    if (queued) expect(requests[1].messages.at(-1)?.parts).toContainEqual({ type: 'text', text: 'Filter those results.' });
     expect(results).toHaveLength(callCount);
     for (let index = 0; index < callCount; index++) {
       expect(results).toContainEqual(expect.objectContaining({ toolCallId: `call-${index}`, state: 'output-available',

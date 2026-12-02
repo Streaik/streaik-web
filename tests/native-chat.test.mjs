@@ -58,6 +58,52 @@ async function send(transport, model, extras = {}) {
   return Array.fromAsync(await transport.sendMessages({ chatId: 'conversation', messages, body: { model }, trigger: 'submit-message', ...extras }));
 }
 
+for (const endpoint of nativeChatEndpoints) test(`managed handoff and steering reuse ${endpoint}`, async () => {
+  const provider = endpoint === messagesApi ? 'anthropic' : 'openai';
+  const model = provider === 'anthropic' ? 'anthropic/agent/agent_test/env_test' : 'openai/agent/agent_test';
+  const name = provider === 'anthropic' ? 'create_managed_agent_session' : 'create_openai_agent_session';
+  const activity = { id: 'managed_session', type: provider === 'anthropic' ? 'streaik_anthropic_tool' : 'streaik_openai_agent_tool',
+    call_id: 'managed_session', name, input: {}, output: { session_reference: 'protected-test-token' }, provider_executed: true };
+  const posted = [];
+  const optionKey = `streaik_${provider}_managed_agents`;
+  const gateway = createGateway(root, ({ provider }) => ({ [`X-${provider}-Key`]: keys[provider] }), async (url, init) => {
+    assert.equal(url, new URL(endpoint.slice(1), root).href);
+    assert.equal(new Headers(init.headers).get(`x-${provider}-key`), keys[provider]);
+    const body = JSON.parse(init.body);
+    posted.push(body);
+    if (body[optionKey]?.session_input) return Response.json({ accepted: true });
+    if (posted.length > 1) return response(endpoint, model);
+    const frames = (await response(endpoint, model).text()).split('\n').filter(line => line.startsWith('data: '))
+      .map(line => line.slice(6)).map(line => line === '[DONE]' ? line : JSON.parse(line));
+    if (endpoint === chat) frames.unshift({ id: 'c1', object: 'chat.completion.chunk', created: 1, model,
+      choices: [{ index: 0, delta: { streaik_openai_agent_tools: [activity] } }] });
+    else if (endpoint === responses) frames.splice(1, 0,
+      { type: 'response.output_item.added', output_index: 10, item: activity },
+      { type: 'response.output_item.done', output_index: 10, item: activity });
+    else frames.splice(1, 0,
+      { type: 'content_block_start', index: 10, content_block: { type: 'server_tool_use', id: activity.id, name, input: {} } },
+      { type: 'content_block_stop', index: 10 },
+      { type: 'content_block_start', index: 11, content_block: activity }, { type: 'content_block_stop', index: 11 });
+    return sse(frames);
+  });
+  const transport = gateway.chatTransport(endpoint);
+  const parts = await send(transport, model);
+  assert.equal(parts.find(part => part.type === 'tool-input-available')?.toolName, name);
+  assert.equal(parts.find(part => part.type === 'tool-output-available')?.output.session_reference, 'protected-test-token');
+  assert.equal(parts.find(part => part.type === 'text-delta')?.delta, 'native reply');
+  assert.ok(!parts.some(part => part.type === 'error'));
+  const history = [...messages.slice(0, 1), { id: 'initial', role: 'assistant', metadata: { model }, parts: [
+    { type: 'dynamic-tool', toolName: name, toolCallId: activity.id, providerExecuted: true, state: 'output-available', input: {}, output: activity.output },
+    { type: 'text', text: 'native reply' },
+  ] }, ...messages.slice(-1)];
+  await send(transport, model, { messages: history });
+  assert.equal(posted[1][optionKey].session_reference, 'protected-test-token');
+  assert.ok(!JSON.stringify(posted[1].messages ?? posted[1].input).includes('managed_session'));
+  const id = crypto.randomUUID();
+  assert.equal(await gateway.steerManagedAgent(endpoint, model, 'protected-test-token', id, 'Steer this', new AbortController().signal), true);
+  assert.deepEqual(posted[2][optionKey], { session_reference: 'protected-test-token', session_input: { submission_id: id, text: 'Steer this' } });
+});
+
 for (const direct of [false, true]) test(`${direct ? 'Direct' : 'Gateway'} native routes serialize only their own reasoning fields`, async () => {
   const expectations = {
     [responses]: effort => ({ reasoning: { effort } }),
