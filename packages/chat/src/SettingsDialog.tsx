@@ -8,6 +8,7 @@ import { AgentSelectField } from './AgentToolControls';
 import { ChatIcon } from './ChatIcon';
 import { DialogTabs } from './DialogTabs';
 import type { GeolocationIssue } from './chatGeolocation';
+import type { StorageMode } from './contentStorage';
 import { mcpTimeoutRange } from './mcpPreferences';
 import type { McpPreferences } from './mcpPreferences';
 import type { ChatPreferences, ToolOutputPreferences } from './chatPreferences';
@@ -85,7 +86,7 @@ function TranscriptionSplitSettings({ value, onChange }: { value: TranscriptionS
   </section>;
 }
 
-export function SettingsDialog({ dialog, selected, onSelect, apiKeySettings, accountSettings, preferences, onPreferences, geolocationIssue }: {
+export function SettingsDialog({ dialog, selected, onSelect, apiKeySettings, accountSettings, preferences, onPreferences, geolocationIssue, storage }: {
   dialog: RefObject<HTMLDialogElement | null>;
   selected: string;
   onSelect: (tab: string) => void;
@@ -94,6 +95,7 @@ export function SettingsDialog({ dialog, selected, onSelect, apiKeySettings, acc
   preferences: ChatPreferences;
   onPreferences: (value: ChatPreferences) => void;
   geolocationIssue?: GeolocationIssue;
+  storage?: { mode: StorageMode; onChange: (mode: StorageMode) => void };
 }) {
   const { t, i18n } = useAppTranslation();
   const id = useId();
@@ -107,6 +109,12 @@ export function SettingsDialog({ dialog, selected, onSelect, apiKeySettings, acc
         </select>
       </div>
       <ColorModeSettings translate={t} />
+      {storage && <div className="appearance-row"><label htmlFor={`${id}-storage`}>{t('Storage')}</label>
+        <select id={`${id}-storage`} value={storage.mode} onChange={(event) => storage.onChange(event.currentTarget.value === 'local' ? 'local' : 'cloud')}>
+          <option value="cloud">{t('Cloud')}</option>
+          <option value="local">{t('Local')}</option>
+        </select>
+      </div>}
       <div className="chat-tool-switches"><Switch label={t('Share location')} checked={preferences.shareLocation}
         onCheckedChange={shareLocation => onPreferences({ ...preferences, shareLocation })} /></div>
       {preferences.shareLocation && geolocationIssue && <p role="status">{t(locationIssueLabels[geolocationIssue])}</p>}

@@ -2,14 +2,14 @@ import { ChatApp, useAppTranslation } from '@streaik/chat';
 import type { McpOptions } from '@streaik/chat';
 import { createAgentBackend, createGateway, GatewayError } from '@streaik/gateway';
 import { Button } from '@streaik/themes';
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { appAgents } from '../../shared/appAgents';
 import type { McpConfig } from '../../shared/mcpConfig';
 import type { EntraAuth } from './auth';
 import { withEntraGatewayMcpAuth } from './gatewayMcpAuth';
 import { withEntraMcpAuth } from './mcpAuth';
 
-export function EntraApp({ appName, base, agentBase, auth, mcpConfig }: { appName: string; base: URL; agentBase?: URL; auth: EntraAuth; mcpConfig?: McpConfig }) {
+export function EntraApp({ appName, base, agentBase, contentBase, auth, mcpConfig }: { appName: string; base: URL; agentBase?: URL; contentBase?: URL; auth: EntraAuth; mcpConfig?: McpConfig }) {
   const { t } = useAppTranslation();
   const [account, setAccount] = useState(auth.getAccount);
   const [revision, setRevision] = useState(0);
@@ -20,6 +20,11 @@ export function EntraApp({ appName, base, agentBase, auth, mcpConfig }: { appNam
   const [agentBackend] = useState(() => agentBase && auth.hasAgentScope ? createAgentBackend(agentBase, auth.agentHeaders) : undefined);
   const [mcp] = useState<McpOptions | undefined>(() => withEntraGatewayMcpAuth(
     auth.hasMcpScope ? withEntraMcpAuth(mcpConfig, auth, auth.clientId) : mcpConfig, base, auth));
+  const cloudContent = useMemo(() => {
+    if (!account || !contentBase || !auth.hasContentScopes) return;
+    const session = auth.sessionVersion();
+    return { base: contentBase, headers: () => auth.contentHeaders(session) };
+  }, [account, contentBase, auth, revision]);
 
   async function authenticate(signOut = false) {
     if (working.current) return;
@@ -38,7 +43,7 @@ export function EntraApp({ appName, base, agentBase, auth, mcpConfig }: { appNam
   }
 
   return <ChatApp key={account?.homeAccountId ?? 'signed-out'} appName={appName} gateway={gateway} agents={account ? appAgents : undefined} connection={{
-    ready: !!account, modelRevision: revision, mcp, mcpSession: !!account, agentBackend: account ? agentBackend : undefined,
+    ready: !!account, modelRevision: revision, mcp, mcpSession: !!account, agentBackend: account ? agentBackend : undefined, cloudContent,
     historyProfile: account && `entra:${account.environment}:${account.tenantId}:${account.homeAccountId}` || undefined,
     emptyMessage: t(issue || 'Sign in with Microsoft to start chatting.'),
     account: account ? { name: account.name || account.username, busy, onLogout: () => { void authenticate(true); } } : undefined,

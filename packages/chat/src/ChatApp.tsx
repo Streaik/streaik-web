@@ -92,8 +92,12 @@ import type { AgentsConfig } from './agentCatalog';
 import { browserChatSkills, hostedChatSkills } from './agentChatSkills';
 import { agentModels as configuredAgentModels } from './agentDefinition';
 import { agentChatProviderSettings, agentProviderOptions, agentProviderRequest } from './agentProviderSettings';
-import { addConversation, conversationOpeningText, deleteConversation, listConversations, newConversation, newestFirst, saveConversation } from './conversations';
+import { conversationOpeningText, newConversation, newestFirst } from './conversations';
 import type { Conversation } from './conversations';
+import { createCloudContentStorage } from './cloudContentStorage';
+import type { CloudContentConfig } from './cloudContentStorage';
+import { contentStorageMessage, createLocalContentStorage, readStorageMode, saveStorageMode } from './contentStorage';
+import type { ContentStorage, StorageMode } from './contentStorage';
 import { downloadConversation, parseConversation } from './conversationTransfer';
 import type { createConversationSearch, SearchConversationText, SearchHistory } from './conversationSearch';
 import { callMcpTool, McpDescriptorAuthUnsupported, mcpFailure, readMcpResource } from './mcp';
@@ -153,6 +157,7 @@ type Connection = {
   mcpSession?: boolean;
   direct?: DirectChat;
   agentBackend?: AgentBackend;
+  cloudContent?: CloudContentConfig;
 };
 
 function errorMessage(error: unknown, fallback: string) {
@@ -279,6 +284,21 @@ type LocationSharing = { consent: RefObject<AbortSignal | undefined>; report: (i
 
 export function ChatApp({ appName = 'Streaik', gateway, connection, agents }: { appName?: string; gateway: Gateway; connection: Connection; agents?: AgentsConfig }) {
   const scope = connection.historyProfile ? JSON.stringify([gateway.historyScope, connection.historyProfile]) : undefined;
+  const location = useLocation();
+  const navigate = useNavigate();
+  const cloudContent = connection.ready && scope ? connection.cloudContent : undefined;
+  const canUseCloud = !!cloudContent;
+  const [storageChoice, setStorageChoice] = useState<{ scope: string; mode: StorageMode }>();
+  const defaultStorage = useMemo(() => canUseCloud && scope ? readStorageMode(scope) : 'local', [canUseCloud, scope]);
+  const storageMode = canUseCloud && storageChoice?.scope === scope ? storageChoice?.mode ?? defaultStorage : defaultStorage;
+  const cloud = storageMode === 'cloud' ? cloudContent : undefined;
+  const contentStorage = useMemo(() => cloud ? createCloudContentStorage(cloud) : scope ? createLocalContentStorage(scope) : undefined, [cloud, scope]);
+  function changeStorage(mode: StorageMode) {
+    if (!scope || !canUseCloud || mode === storageMode) return;
+    saveStorageMode(scope, mode);
+    setStorageChoice({ scope, mode });
+    if (chatLocation(location.pathname).kind === 'conversation') void navigate('/', { replace: true });
+  }
   const mcpSession = connection.mcpSession ?? (!connection.signIn || connection.ready);
   const settings = useRef<HTMLDialogElement>(null);
   const [settingsTab, setSettingsTab] = useState('general');
@@ -316,18 +336,22 @@ export function ChatApp({ appName = 'Streaik', gateway, connection, agents }: { 
   return <ThemeRoot>
     <AgentsProvider config={agents} scope={scope}>
       <McpElicitationProvider key={JSON.stringify([scope, mcpSession])} enabled={preferences.mcp.formElicitation}>
-        <HistoryChat appName={appName} gateway={gateway} connection={connection} scope={scope} models={models} mcpSession={mcpSession}
+        <HistoryChat key={JSON.stringify([scope, storageMode, cloud?.base.href, cloud && connection.modelRevision])}
+          appName={appName} gateway={gateway} connection={connection} scope={scope} models={models} mcpSession={mcpSession}
+          contentStorage={contentStorage} storageMode={storageMode}
           route={route} onRoute={setRoute} decisions={decisions} images={images} transcriptions={transcriptions} speech={speech} onSettings={openSettings}
           preferences={preferences} onPreferences={updatePreferences} locationSharing={locationSharing} />
       </McpElicitationProvider>
       <SettingsDialog dialog={settings} selected={settingsTab} onSelect={setSettingsTab} apiKeySettings={connection.apiKeySettings} accountSettings={connection.settings}
-        preferences={preferences} onPreferences={updatePreferences} geolocationIssue={geolocationIssue} />
+        preferences={preferences} onPreferences={updatePreferences} geolocationIssue={geolocationIssue}
+        storage={canUseCloud ? { mode: storageMode, onChange: changeStorage } : undefined} />
     </AgentsProvider>
   </ThemeRoot>;
 }
 
-function HistoryChat({ appName, gateway, connection, scope, models, route, onRoute, decisions, images, transcriptions, speech, onSettings, preferences, onPreferences, mcpSession, locationSharing }: {
+function HistoryChat({ appName, gateway, connection, scope, contentStorage, storageMode, models, route, onRoute, decisions, images, transcriptions, speech, onSettings, preferences, onPreferences, mcpSession, locationSharing }: {
   appName: string; gateway: Gateway; connection: Connection; scope?: string; models: ReturnType<typeof useModels>; onSettings: (tab?: 'api-keys') => void;
+  contentStorage?: ContentStorage; storageMode: StorageMode;
   mcpSession: boolean;
   route: ChatRoute; onRoute: (route: ChatRoute) => void;
   decisions: ReturnType<typeof useDecisionRoute>;
@@ -371,7 +395,9 @@ function HistoryChat({ appName, gateway, connection, scope, models, route, onRou
   const mcpServers = useMcpServers(scope, connection.mcp, mcpSession);
   const remoteSkills = useRemoteSkills(gateway, connection.ready && gateway.historyScope !== 'direct', connection.modelRevision ?? 0);
   const view = target.kind === 'page' && (target.view !== 'agents' || agentsEnabled) ? target.view : 'chat';
-  const videos = useVideoJobs(gateway, scope, view === 'videos');
+  const videos = useVideoJobs(gateway, contentStorage?.videos, view === 'videos');
+  const conversations = contentStorage?.conversations;
+  const cloud = storageMode === 'cloud';
   const [draft, setDraft] = useState(newConversation);
   const [draftLaunchKey, setDraftLaunchKey] = useState<string>();
   const startingLaunch = target.kind === 'home' && !!launch;
@@ -381,7 +407,7 @@ function HistoryChat({ appName, gateway, connection, scope, models, route, onRou
   }
   const [retained, setRetained] = useState(draft);
   const [history, setHistory] = useState<Conversation[]>([]);
-  const [loading, setLoading] = useState(!!scope);
+  const [loading, setLoading] = useState(!!conversations);
   const [recentId, setRecentId] = useState<string>();
   const [savedIds, setSavedIds] = useState<ReadonlySet<string>>(() => new Set());
   const [storageIssue, setStorageIssue] = useState('');
@@ -441,25 +467,29 @@ function HistoryChat({ appName, gateway, connection, scope, models, route, onRou
   }
 
   useEffect(() => {
-    if (!scope) return;
+    if (!conversations) return;
     let live = true;
-    void listConversations(scope).then((records) => {
+    const controller = new AbortController();
+    void conversations.list(controller.signal).then((records) => {
       if (!live) return;
       records.sort(newestFirst);
       updateHistory(records);
       setRecentId(records[0]?.id);
-    }).catch(() => { if (live) setStorageIssue('Could not open local chat history.'); })
+    }).catch((error: unknown) => {
+      if (live) setStorageIssue(contentStorageMessage(error, cloud ? 'Could not open cloud chat history.' : 'Could not open local chat history.'));
+    })
       .finally(() => { if (live) setLoading(false); });
-    return () => { live = false; };
-  }, [scope]);
+    return () => { live = false; controller.abort(); };
+  }, [conversations, cloud]);
 
   function save(conversation: Conversation) {
-    if (scope) writes.current = writes.current.then(async () => {
-      await saveConversation(scope, conversation);
+    if (conversations) writes.current = writes.current.then(async () => {
+      await conversations.save(conversation);
       if (latestHistory.current.some(item => item.id === conversation.id)) {
         setSavedIds(ids => ids.has(conversation.id) ? ids : new Set(ids).add(conversation.id));
       }
-    }).catch(() => setStorageIssue('Could not save this conversation to this browser.'));
+    }).catch((error: unknown) => setStorageIssue(contentStorageMessage(error, cloud
+      ? 'Could not save this conversation to cloud storage.' : 'Could not save this conversation to this browser.')));
   }
 
   function persist(conversation: Conversation, nameRequest?: TextAppRequest) {
@@ -511,7 +541,7 @@ function HistoryChat({ appName, gateway, connection, scope, models, route, onRou
   }
 
   async function importChats(files: File[]) {
-    if (!scope || importPending.current || !files.length) return;
+    if (!conversations || importPending.current || !files.length) return;
     importPending.current = true;
     setImporting(true);
     const result = { added: 0, duplicate: 0, invalid: 0, failed: 0 };
@@ -525,7 +555,7 @@ function HistoryChat({ appName, gateway, connection, scope, models, route, onRou
 
         const write = writes.current.then(async () => {
           if (record.id === draft.id || latestHistory.current.some(item => item.id === record.id)) return false;
-          if (!await addConversation(scope, record)) return false;
+          if (!await conversations.add(record)) return false;
           deletedIds.current.delete(record.id);
           updateHistory([record, ...latestHistory.current].sort(newestFirst));
           return true;
@@ -559,14 +589,14 @@ function HistoryChat({ appName, gateway, connection, scope, models, route, onRou
       next.delete(id);
       return next;
     });
-    if (scope) {
-      const removed = writes.current.then(() => deleteConversation(scope, id));
+    if (conversations) {
+      const removed = writes.current.then(() => conversations.remove(id));
       writes.current = removed.catch(() => {});
       try { await removed; }
-      catch {
+      catch (error) {
         deletedIds.current.delete(id);
         updateHistory([...latestHistory.current, record].sort(newestFirst));
-        const message = 'Could not delete this conversation from this browser.';
+        const message = contentStorageMessage(error, cloud ? 'Could not delete this conversation from cloud storage.' : 'Could not delete this conversation from this browser.');
         setStorageIssue(message);
         throw new Error(message);
       }
@@ -579,7 +609,8 @@ function HistoryChat({ appName, gateway, connection, scope, models, route, onRou
   }
 
   if (loading) return <p className="chat-start" role="status">{t('Loading chat history…')}</p>;
-  const locationIssue = target.kind === 'conversation' && !requested ? 'This conversation is not available in this browser or profile.'
+  const locationIssue = target.kind === 'conversation' && !requested && !(cloud && storageIssue) ? (cloud
+    ? 'This conversation is not available in cloud storage for this account.' : 'This conversation is not available in this browser or profile.')
     : target.kind === 'unavailable' || target.kind === 'page' && view === 'chat' ? 'This page is not available.' : undefined;
   const transferNotice = [exportFailed && t('Could not export this conversation.'), ...(importing ? [t('Importing conversations…')] : [
     importResult?.added && t('Conversations imported: {{count}}.', { count: importResult.added }),
@@ -601,6 +632,7 @@ function HistoryChat({ appName, gateway, connection, scope, models, route, onRou
     }} onPin={togglePin} onDelete={id => { void remove(id).catch(() => {}); }} deleteLocalConversation={scope ? remove : undefined}
     transfer={{ onExport: exportChat, onImport: scope ? files => { void importChats(files); } : undefined, importing, notice: transferNotice }}
     models={models} route={route} onRoute={onRoute} decisions={decisions} images={images} videos={videos} transcriptions={transcriptions} speech={speech} scope={scope} onSettings={onSettings}
+    contentStorage={contentStorage} storageMode={storageMode}
     preferences={preferences} onPreferences={onPreferences} locationSharing={locationSharing}
     localSkills={localSkills} remoteSkills={remoteSkills} mcpServers={mcpServers} readHistory={scope ? () => latestHistory.current : undefined} /></FileLibraryProvider>;
 }
@@ -661,7 +693,7 @@ async function recordNativeMcpSubmission(conversationId: string, ids: string[]) 
   else record();
 }
 
-function ChatSession({ appName, gateway, connection, conversation, history, searchHistory, searchConversationText, storageIssue, locationIssue, launch, resolvingLaunch, nav, view, onView, toggleNav, onPersist, onNew, onSwitch, onPin, onDelete, deleteLocalConversation, transfer, models, route, onRoute, decisions, images, videos, transcriptions, speech, scope, onSettings, preferences, onPreferences, locationSharing, localSkills, remoteSkills, mcpServers, readHistory }: {
+function ChatSession({ appName, gateway, connection, conversation, history, searchHistory, searchConversationText, storageIssue, locationIssue, launch, resolvingLaunch, nav, view, onView, toggleNav, onPersist, onNew, onSwitch, onPin, onDelete, deleteLocalConversation, transfer, models, route, onRoute, decisions, images, videos, transcriptions, speech, scope, contentStorage, storageMode, onSettings, preferences, onPreferences, locationSharing, localSkills, remoteSkills, mcpServers, readHistory }: {
   appName: string; gateway: Gateway; connection: Connection; conversation: Conversation; history: Conversation[]; storageIssue: string;
   searchHistory: SearchHistory;
   searchConversationText?: SearchConversationText;
@@ -680,6 +712,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   transcriptions: TranscriptionRouteSetting;
   speech: SpeechRouteSetting;
   scope?: string;
+  contentStorage?: ContentStorage; storageMode: StorageMode;
   preferences: ChatPreferences; onPreferences: (preferences: ChatPreferences) => void;
   locationSharing: LocationSharing;
   localSkills: LocalSkills;
@@ -2048,7 +2081,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
       {mcpServers.available && mcpEditor && <McpServerEditor target={mcpEditor} options={connection.mcp} store={mcpServers} close={() => setMcpEditor(undefined)} />}
        <footer className="chat-disclaimer" hidden={view !== 'chat' || !!locationIssue}>{t('{{appName}} can make mistakes. Check important information.', { appName })}</footer>
       {view === 'images' ? <Suspense fallback={<main className="catalog-main"><p role="status">{t('Loading images…')}</p></main>}>
-        <ImagesView gateway={gateway} scope={scope} route={images.selected} toolbar={mediaToolbar} menuContainer={menuContainer} catalog={mediaModels?.catalog}
+        <ImagesView gateway={gateway} scope={scope} library={contentStorage?.images} route={images.selected} toolbar={mediaToolbar} menuContainer={menuContainer} catalog={mediaModels?.catalog}
           loading={hasGateway && connection.ready && !mediaModels} router={mediaRouter} status={mediaStatus} dictation={dictation} launch={launch}
           showVoiceModels={preferences.showVoiceModels} />
       </Suspense> : view === 'videos' ? <Suspense fallback={<main className="catalog-main"><p role="status">{t('Loading videos…')}</p></main>}>
@@ -2056,11 +2089,11 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
           loading={hasGateway && connection.ready && !mediaModels} ready={hasGateway && connection.ready} status={mediaStatus} dictation={dictation} launch={launch}
           showVoiceModels={preferences.showVoiceModels} />
       </Suspense> : view === 'speech' ? <Suspense fallback={<main className="catalog-main"><p role="status">{t('Loading speech…')}</p></main>}>
-        <SpeechView key={scope} gateway={gateway} scope={scope} routeOverride={speech.selected} toolbar={mediaToolbar} menuContainer={menuContainer}
+        <SpeechView key={scope} gateway={gateway} scope={scope} library={contentStorage?.speech} routeOverride={speech.selected} toolbar={mediaToolbar} menuContainer={menuContainer}
           models={speechPickerModels} selected={selectedSpeech} onSelect={setSpeechSelection}
           loading={hasGateway && connection.ready && !mediaModels} router={mediaRouter} status={mediaStatus} dictation={dictation} launch={launch} />
       </Suspense> : view === 'transcriptions' ? <Suspense fallback={<main className="catalog-main"><p role="status">{t('Loading transcriptions…')}</p></main>}>
-        <TranscriptionsView gateway={gateway} scope={scope} route={transcriptions.selected} toolbar={mediaToolbar} catalog={mediaModels?.catalog}
+        <TranscriptionsView gateway={gateway} scope={scope} library={contentStorage?.transcriptions} storageMode={storageMode} route={transcriptions.selected} toolbar={mediaToolbar} catalog={mediaModels?.catalog}
           menuContainer={menuContainer} loading={hasGateway && connection.ready && !mediaModels} status={mediaStatus} splitting={preferences.transcriptionSplit} launch={launch}
           showVoiceModels={preferences.showVoiceModels} />
       </Suspense> : view === 'files' ? <FilesView toolbar={catalogToolbar} historyIssue={storageIssue} /> : view !== 'chat' && <main className="catalog-main">

@@ -7,7 +7,8 @@ import { useAgents } from './AgentsProvider';
 import { ChatComposer } from './ChatComposer';
 import type { DraftAttachment } from './chatAttachments';
 import type { ComposerDictation } from './composerDictation';
-import { listImages, saveImage } from './imageLibrary';
+import { contentStorageMessage } from './contentStorage';
+import type { ContentStorage } from './contentStorage';
 import type { ImageItem } from './imageLibrary';
 import { imageOptionsForModel, readImagePreferences, writeImagePreferences } from './imagePreferences';
 import { canEditImage, canMaskImage, imageMaskIssue } from './imageRoute';
@@ -30,8 +31,8 @@ function imageWarningMessage(warning: unknown) {
   return typeof type === 'string' && typeof feature === 'string' ? `${type}: ${feature}. ${detail}`.trim() : detail;
 }
 
-export default function ImagesView({ gateway, scope, route, toolbar, menuContainer, catalog, loading: loadingModels, router, status, dictation, launch, showVoiceModels }: {
-  gateway: Gateway; scope?: string; route: GatewayImageEndpoint; toolbar: HTMLDivElement | null;
+export default function ImagesView({ gateway, scope, library, route, toolbar, menuContainer, catalog, loading: loadingModels, router, status, dictation, launch, showVoiceModels }: {
+  gateway: Gateway; scope?: string; library?: ContentStorage['images']; route: GatewayImageEndpoint; toolbar: HTMLDivElement | null;
   menuContainer: HTMLDivElement | null; catalog?: readonly CatalogModel[]; loading: boolean; router?: ModelRouter; status?: string; dictation: ComposerDictation; launch?: ModelLaunch;
   showVoiceModels: boolean;
 }) {
@@ -45,8 +46,8 @@ export default function ImagesView({ gateway, scope, route, toolbar, menuContain
   const [pendingImages, setPendingImages] = useState(0);
   const [settings, setSettings] = useState(() => readImagePreferences(scope));
   const [showSettings, setShowSettings] = useState(false);
-  const [loading, setLoading] = useState(!!scope);
-  const [historyError, setHistoryError] = useState(false);
+  const [loading, setLoading] = useState(!!library);
+  const [historyError, setHistoryError] = useState('');
   const [error, setError] = useState('');
   const [warnings, setWarnings] = useState<string[]>([]);
   const running = useRef<AbortController>(null);
@@ -68,17 +69,18 @@ export default function ImagesView({ gateway, scope, route, toolbar, menuContain
 
   useEffect(() => {
     let live = true;
-    if (scope) void listImages(scope).then(records => {
+    const controller = new AbortController();
+    if (library) void library.list(controller.signal).then(records => {
       if (!live) return;
       setItems(current => [...current, ...records.filter(item => !current.some(existing => existing.id === item.id))]);
       setLoading(false);
-    }, () => {
+    }, (error: unknown) => {
       if (!live) return;
-      setHistoryError(true);
+      setHistoryError(contentStorageMessage(error, 'Could not load saved images.'));
       setLoading(false);
     });
-    return () => { live = false; running.current?.abort(); };
-  }, [scope]);
+    return () => { live = false; controller.abort(); running.current?.abort(); };
+  }, [library]);
 
   async function generate(text = draft.prompt) {
     const prompt = text.trim();
@@ -119,8 +121,8 @@ export default function ImagesView({ gateway, scope, route, toolbar, menuContain
         const item = { id: crypto.randomUUID(), imageResponse };
         setItems(current => [item, ...current]);
         setPendingImages(pending => pending - n);
-        if (scope) try { await saveImage(scope, item); } catch {
-          if (!controller.signal.aborted) setError('Could not save the generated images.');
+        if (library) try { await library.save(item); } catch (error) {
+          if (!controller.signal.aborted) setError(contentStorageMessage(error, 'Could not save the generated images.'));
         }
       }
       controller.signal.throwIfAborted();
@@ -159,7 +161,7 @@ export default function ImagesView({ gateway, scope, route, toolbar, menuContain
       <section className="images-library" aria-labelledby={`${heading}-library`}>
         <h2 id={`${heading}-library`}>{t('My images')}</h2>
         {loading && <p className="chat-attachment-notice" role="status">{t('Loading images…')}</p>}
-        {historyError && <p className="chat-attachment-notice" role="alert">{t('Could not load saved images.')}</p>}
+        {historyError && <p className="chat-attachment-notice" role="alert">{t(historyError)}</p>}
         {(entries.length > 0 || pendingImages > 0) && <ul className="images-grid">
           {Array.from({ length: pendingImages }, (_, index) => <li className="image-tile image-shimmer" aria-hidden="true" key={`pending:${index}`} />)}
           {entries.flatMap(({ id, imageResponse }) => imageResponse.images.map((image, index) => <li className="image-tile" key={`${id}:${index}`}>

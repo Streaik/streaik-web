@@ -8,7 +8,9 @@ import type { ComposerDictation } from './composerDictation';
 import { useAppTranslation } from './i18n';
 import type { ModelRouter } from './modelDecisions';
 import { ModelPicker } from './ModelPicker';
-import { deleteSpeech, listSpeech, saveSpeech, speechFilename } from './speechLibrary';
+import { contentStorageMessage } from './contentStorage';
+import type { ContentStorage } from './contentStorage';
+import { speechFilename } from './speechLibrary';
 import type { SavedSpeech } from './speechLibrary';
 import { pcmSpeechPlayback, progressiveSpeech } from './speechPlayback';
 import { readSpeechPreferences, resolveSpeechRoute, writeSpeechPreferences } from './speechPreferences';
@@ -41,8 +43,8 @@ function SpeechClip({ item, onDelete, onPlay }: { item: SavedSpeech; onDelete: (
   </li>;
 }
 
-export default function SpeechView({ gateway, scope, routeOverride, toolbar, menuContainer, models, selected, onSelect, loading: loadingModels, router, status, dictation, launch }: {
-  gateway: Gateway; scope?: string; routeOverride?: SpeechRoute; toolbar: HTMLDivElement | null;
+export default function SpeechView({ gateway, scope, library, routeOverride, toolbar, menuContainer, models, selected, onSelect, loading: loadingModels, router, status, dictation, launch }: {
+  gateway: Gateway; scope?: string; library?: ContentStorage['speech']; routeOverride?: SpeechRoute; toolbar: HTMLDivElement | null;
   models: readonly CatalogModel[]; selected: CatalogModel[]; onSelect: (ids: string[]) => void;
   menuContainer: HTMLDivElement | null; loading: boolean; router?: ModelRouter; status?: string; dictation: ComposerDictation; launch?: ModelLaunch;
 }) {
@@ -52,8 +54,8 @@ export default function SpeechView({ gateway, scope, routeOverride, toolbar, men
   const [settings, setSettings] = useState(() => readSpeechPreferences(scope));
   const [showSettings, setShowSettings] = useState(false);
   const [items, setItems] = useState<SavedSpeech[]>([]);
-  const [loading, setLoading] = useState(!!scope);
-  const [historyError, setHistoryError] = useState(false);
+  const [loading, setLoading] = useState(!!library);
+  const [historyError, setHistoryError] = useState('');
   const [error, setError] = useState('');
   const [warnings, setWarnings] = useState<string[]>([]);
   const [phase, setPhase] = useState<'choosing' | 'generating'>();
@@ -67,17 +69,18 @@ export default function SpeechView({ gateway, scope, routeOverride, toolbar, men
 
   useEffect(() => {
     let live = true;
-    if (scope) void listSpeech(scope).then(records => {
+    const controller = new AbortController();
+    if (library) void library.list(controller.signal).then(records => {
       if (!live) return;
       setItems(current => [...current, ...records.filter(item => !current.some(existing => existing.id === item.id))]);
       setLoading(false);
-    }, () => {
+    }, (error: unknown) => {
       if (!live) return;
-      setHistoryError(true);
+      setHistoryError(contentStorageMessage(error, 'Could not load saved speech.'));
       setLoading(false);
     });
-    return () => { live = false; stop(); };
-  }, [scope]);
+    return () => { live = false; controller.abort(); stop(); };
+  }, [library]);
 
   function stop() {
     running.current?.abort();
@@ -137,8 +140,8 @@ export default function SpeechView({ gateway, scope, routeOverride, toolbar, men
       setWarnings(warnings);
       setItems(current => [item, ...current]);
       setDraft('');
-      if (scope) try { await saveSpeech(scope, item); } catch {
-        if (!signal.aborted) setError('Could not save the generated speech.');
+      if (library) try { await library.save(item); } catch (error) {
+        if (!signal.aborted) setError(contentStorageMessage(error, 'Could not save the generated speech.'));
       }
       try { await live?.finish(); } catch {
         if (!signal.aborted) setError('Speech playback was interrupted. Play the saved clip to hear it in full.');
@@ -162,9 +165,9 @@ export default function SpeechView({ gateway, scope, routeOverride, toolbar, men
 
   async function remove(item: SavedSpeech) {
     try {
-      if (scope) await deleteSpeech(scope, item.id);
+      if (library) await library.remove(item.id);
       setItems(current => current.filter(entry => entry.id !== item.id));
-    } catch { setError('Could not delete the speech clip.'); }
+    } catch (error) { setError(contentStorageMessage(error, 'Could not delete the speech clip.')); }
   }
 
   return <main className="catalog-main" aria-labelledby={id}>
@@ -183,7 +186,7 @@ export default function SpeechView({ gateway, scope, routeOverride, toolbar, men
       <section className="images-library" aria-labelledby={`${id}-library`}>
         <h2 id={`${id}-library`}>{t('My speech')}</h2>
         {loading && <p className="chat-attachment-notice" role="status">{t('Loading speech…')}</p>}
-        {historyError && <p className="chat-attachment-notice" role="alert">{t('Could not load saved speech.')}</p>}
+        {historyError && <p className="chat-attachment-notice" role="alert">{t(historyError)}</p>}
         {!!items.length && <ul className="speech-clips">{[...items].sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp)).map(item =>
           <SpeechClip key={item.id} item={item} onDelete={() => remove(item)} onPlay={() => { playback.current?.close(); pcmPlayback.current?.close(); }} />)}</ul>}
       </section>

@@ -4,15 +4,16 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { DraftAttachment } from './chatAttachments';
 import { videoMedia } from './videoDraft';
 import type { VideoFrameFiles } from './videoDraft';
-import { listVideoJobs, saveVideoJob } from './videoLibrary';
+import { contentStorageMessage } from './contentStorage';
+import type { ContentStorage } from './contentStorage';
 import type { FinishedVideoJob, VideoJob } from './videoLibrary';
 import { videoBatchSizes } from './videoPreferences';
 
 // Lives under the gateway/account history key, independent of the active chat
 // or view. Leaving Videos does not lose a submission that is being accepted.
-export function useVideoJobs(gateway: Gateway, scope: string | undefined, open: boolean) {
+export function useVideoJobs(gateway: Gateway, library: ContentStorage['videos'] | undefined, open: boolean) {
   const [jobs, setJobs] = useState<VideoJob[]>([]);
-  const [loading, setLoading] = useState(!!scope);
+  const [loading, setLoading] = useState(!!library);
   const [busy, setBusy] = useState(false);
   const [startError, setStartError] = useState('');
   const [partialStart, setPartialStart] = useState<{ started: number; total: number }>();
@@ -20,19 +21,20 @@ export function useVideoJobs(gateway: Gateway, scope: string | undefined, open: 
   const submitting = useRef<AbortController>(null);
 
   useEffect(() => {
-    if (!scope || !open || !loading) return;
+    if (!library || !open || !loading) return;
     let live = true;
-    void listVideoJobs(scope).then(saved => {
+    const controller = new AbortController();
+    void library.list(controller.signal).then(saved => {
       if (!live) return;
       setJobs(saved.sort((a, b) => b.startedAt - a.startedAt));
       setLoading(false);
-    }, () => {
+    }, (error: unknown) => {
       if (!live) return;
-      setStorageError('Could not load saved videos.');
+      setStorageError(contentStorageMessage(error, 'Could not load saved videos.'));
       setLoading(false);
     });
-    return () => { live = false; };
-  }, [scope, open, loading]);
+    return () => { live = false; controller.abort(); };
+  }, [library, open, loading]);
 
   useEffect(() => () => { submitting.current?.abort(); }, []);
 
@@ -52,8 +54,8 @@ export function useVideoJobs(gateway: Gateway, scope: string | undefined, open: 
         const operation = await gateway.startVideo({ ...request, ...media, n }, controller.signal);
         // Persist accepted operations, never request settings, input blobs, or reference URLs.
         const job = { model: request.model, prompt: request.prompt, id: crypto.randomUUID(), status: 'pending' as const, operation, startedAt: Date.now() };
-        if (scope) try { await saveVideoJob(scope, job); } catch {
-          if (!controller.signal.aborted) setStorageError('Could not save the video job. It may not resume after reload.');
+        if (library) try { await library.save(job); } catch (error) {
+          if (!controller.signal.aborted) setStorageError(contentStorageMessage(error, 'Could not save the video job. It may not resume after reload.'));
         }
         controller.signal.throwIfAborted();
         setJobs(items => [job, ...items]);
@@ -73,9 +75,9 @@ export function useVideoJobs(gateway: Gateway, scope: string | undefined, open: 
   }
 
   const finish = useCallback(async (job: FinishedVideoJob) => {
-    if (scope) try { await saveVideoJob(scope, job); } catch { setStorageError('Could not save the video result.'); }
+    if (library) try { await library.save(job); } catch (error) { setStorageError(contentStorageMessage(error, 'Could not save the video result.')); }
     setJobs(items => items.map(item => item.id === job.id ? job : item));
-  }, [scope]);
+  }, [library]);
 
   return { jobs, loading, busy, start, finish, startError, partialStart, storageError };
 }

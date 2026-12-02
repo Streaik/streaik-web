@@ -12,6 +12,8 @@ export default defineConfig({
         VITE_ENTRA_TENANT_ID: '11111111-1111-1111-1111-111111111111',
         VITE_ENTRA_CLIENT_ID: '22222222-2222-2222-2222-222222222222',
         VITE_ENTRA_API_SCOPE: 'api://33333333-3333-3333-3333-333333333333/access_as_user',
+        VITE_CONTENT_BASE: '/content-fixture/',
+        VITE_ENTRA_CONTENT_SCOPES: 'api://44444444-4444-4444-4444-444444444444/access_as_user',
         VITE_MCP_BASE: '/entra-mcp-fixture/',
         VITE_MCP_REGISTRY_URL: '/entra-mcp-registry-fixture',
       },

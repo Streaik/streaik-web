@@ -16,7 +16,7 @@ export function readMcpScopes(value?: string): Record<string, string> | undefine
   return scopes as Record<string, string>;
 }
 
-export async function createEntraAuth(config: { tenantId: string; clientId: string; scope: string; agentScope?: string; mcpScope?: string; mcpScopes?: Record<string, string> }, site: URL,
+export async function createEntraAuth(config: { tenantId: string; clientId: string; scope: string; agentScope?: string; mcpScope?: string; mcpScopes?: Record<string, string>; contentScopes?: string[] }, site: URL,
   createClient: (config: Configuration) => MsalClient = (options) => new PublicClientApplication(options)) {
   const { tenantId, clientId, scope, mcpScope } = config;
   if (!guid.test(tenantId) || !guid.test(clientId) || !delegatedScope(scope) || (mcpScope !== undefined && !delegatedScope(mcpScope))) {
@@ -26,7 +26,12 @@ export async function createEntraAuth(config: { tenantId: string; clientId: stri
   if ([...mcpScopes].some(([profile, value]) => !profileName.test(profile) || !delegatedScope(value))) throw new Error('Configure MCP scopes by profile.');
   const scopes = [scope];
   const agentScope = config.agentScope && delegatedScope(config.agentScope) ? config.agentScope : undefined;
-  const extraScopes = [...new Set([...mcpScopes.values(), ...(agentScope ? [agentScope] : [])])].filter(value => value !== scope);
+  const configuredContentScopes = [...new Set(config.contentScopes)];
+  const resource = (value: string) => value.slice(0, value.lastIndexOf('/'));
+  // MSAL can only acquire one resource's access token per request.
+  const contentScopes = configuredContentScopes.every(value => delegatedScope(value) && resource(value) === resource(configuredContentScopes[0]))
+    ? configuredContentScopes : [];
+  const extraScopes = [...new Set([...mcpScopes.values(), ...(agentScope ? [agentScope] : []), ...contentScopes])].filter(value => value !== scope);
   const msal = createClient({
     auth: { clientId, authority: `https://login.microsoftonline.com/${tenantId}`, redirectUri: new URL('auth-redirect.html', site).href },
     cache: { cacheLocation: 'sessionStorage' },
@@ -45,6 +50,7 @@ export async function createEntraAuth(config: { tenantId: string; clientId: stri
     sessionVersion: () => revision,
     hasAgentScope: !!agentScope,
     hasMcpScope: mcpScopes.size > 0,
+    hasContentScopes: contentScopes.length > 0,
     mcpScopeFor: (profile: string) => mcpScopes.get(profile),
     async signIn() {
       const result = await msal.loginPopup({ scopes, prompt: 'select_account',
@@ -107,6 +113,17 @@ export async function createEntraAuth(config: { tenantId: string; clientId: stri
         return { Authorization: `Bearer ${accessToken}` };
       } catch {
         throw new GatewayError('Could not obtain an MCP access token. Sign in again to consent to the MCP API scope.');
+      }
+    },
+    async contentHeaders(session: number): Promise<HeadersInit> {
+      const account = current;
+      if (!account || session !== revision || !contentScopes.length) throw new GatewayError('Sign in with Microsoft to use cloud storage.');
+      try {
+        const { accessToken } = await msal.acquireTokenSilent({ account, scopes: contentScopes });
+        if (session !== revision || !accessToken) throw new Error();
+        return { Authorization: `Bearer ${accessToken}` };
+      } catch {
+        throw new GatewayError('Could not obtain a content access token. Sign in again to use cloud storage.');
       }
     },
   };

@@ -17,7 +17,8 @@ import { browserNumberFormat, useAppTranslation } from './i18n';
 import { runMicrophone } from './liveTranscription';
 import { dictationFormat, recordDictation } from './microphone';
 import { maxSplittableFileBytes, mergeTranscriptionChunks, splitTranscription } from './splitTranscription';
-import { deleteTranscript, listTranscripts, saveTranscript } from './transcriptionLibrary';
+import { contentStorageMessage } from './contentStorage';
+import type { ContentStorage, StorageMode } from './contentStorage';
 import type { SavedTranscript } from './transcriptionLibrary';
 import { useTranscriptionPreferences } from './transcriptionPreferences';
 import { hasTranscriptionSettings, TranscriptionSettingsDialog } from './TranscriptionSettingsDialog';
@@ -96,8 +97,8 @@ function TranscriptCard({ item, menuContainer, remove, onError }: {
   </article>;
 }
 
-export default function TranscriptionsView({ gateway, scope, route, toolbar, menuContainer, catalog, loading, status, splitting, launch, showVoiceModels }: {
-  gateway: Gateway; scope?: string; route: GatewayTranscriptionEndpoint; toolbar: HTMLDivElement | null;
+export default function TranscriptionsView({ gateway, scope, library, storageMode, route, toolbar, menuContainer, catalog, loading, status, splitting, launch, showVoiceModels }: {
+  gateway: Gateway; scope?: string; library?: ContentStorage['transcriptions']; storageMode: StorageMode; route: GatewayTranscriptionEndpoint; toolbar: HTMLDivElement | null;
   menuContainer: HTMLDivElement | null; catalog?: readonly CatalogModel[]; loading: boolean; status?: string; splitting: TranscriptionSplitPreferences; launch?: ModelLaunch;
   showVoiceModels: boolean;
 }) {
@@ -153,11 +154,12 @@ export default function TranscriptionsView({ gateway, scope, route, toolbar, men
 
   useEffect(() => {
     let current = true;
-    if (scope) listTranscripts(scope).then(saved => {
+    const controller = new AbortController();
+    if (library) void library.list(controller.signal).then(saved => {
       if (current) setItems(items => [...items, ...saved.filter(row => !items.some(item => item.id === row.id))]);
-    }).catch(() => { if (current) setLibraryError('Could not load saved transcriptions.'); });
-    return () => { current = false; operation.current?.abort.abort(); };
-  }, [scope]);
+    }).catch((error: unknown) => { if (current) setLibraryError(contentStorageMessage(error, 'Could not load saved transcriptions.')); });
+    return () => { current = false; controller.abort(); operation.current?.abort.abort(); };
+  }, [library]);
 
   useEffect(() => {
     if (status && !loading) operation.current?.abort.abort();
@@ -184,15 +186,17 @@ export default function TranscriptionsView({ gateway, scope, route, toolbar, men
   async function store(name: string, model: string, transcript: Transcript, audio?: Blob) {
     const item: SavedTranscript = { id: crypto.randomUUID(), name, model, timestamp: Date.now(), transcript, audio };
     setItems(items => [item, ...items]);
-    if (scope) try { await saveTranscript(scope, item); }
-    catch { setLibraryError('This transcript is available now but could not be saved on this device.'); }
+    if (library) try { await library.save(item); }
+    catch (error) { setLibraryError(contentStorageMessage(error, storageMode === 'cloud'
+      ? 'This transcript is available now but could not be saved to cloud storage.'
+      : 'This transcript is available now but could not be saved on this device.')); }
   }
 
   async function remove(id: string) {
     try {
-      if (scope) await deleteTranscript(scope, id);
+      if (library) await library.remove(id);
       setItems(items => items.filter(item => item.id !== id));
-    } catch { setLibraryError('Could not delete the saved transcript.'); }
+    } catch (error) { setLibraryError(contentStorageMessage(error, 'Could not delete the saved transcript.')); }
   }
 
   async function transcribeFile(item: Item, target: Target, signal: AbortSignal) {
