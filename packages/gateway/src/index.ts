@@ -50,6 +50,7 @@ export type ChatRoute = { mode: 'gateway'; endpoint: GatewayChatEndpoint } | { m
 
 export type ChatMessageMetadata = {
   model?: string;
+  steeredModel?: string;
   timestamp?: string;
   usage?: { promptTokens?: number | null; completionTokens?: number | null; totalTokens?: number | null };
   providerMetadata?: { gateway?: GatewayMetrics; [provider: string]: unknown };
@@ -294,6 +295,8 @@ export async function expectEventStream(response: Response) {
   }
   return response;
 }
+
+export { managedAgentProvider, managedSessionReference, scopeManagedHistory } from './managedAgentHistory.ts';
 
 export function createGateway(baseUrl: URL | undefined, credentials: Credentials, fetcher: typeof fetch = globalThis.fetch) {
   // Copy the deployment-supplied URL; never take the destination from UI inputs,
@@ -578,6 +581,25 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
     },
     async decideChoice(endpoint: GatewayDecisionEndpoint, choice: DecisionChoice, signal?: AbortSignal) {
       return (await decideChoiceResult(endpoint, choice, signal)).choice;
+    },
+    async steerManagedAgent(endpoint: GatewayChatEndpoint, model: string, sessionReference: string, submissionId: string,
+      text: string | undefined, signal: AbortSignal) {
+      const provider = apiChatProvider(model);
+      if ((provider !== 'openai' && provider !== 'anthropic') || !gatewayChatEndpoints.includes(endpoint))
+        throw new GatewayError('Choose a managed agent supported by this gateway route.');
+      const url = root && new URL(endpoint.slice(1), root).href;
+      const options = { session_reference: sessionReference, session_input: { submission_id: submissionId,
+        ...(text === undefined ? { cancel: true } : { text }) } };
+      const response = await request(url, { kind: 'chat', provider }, {
+        method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json' }, signal,
+        body: JSON.stringify({ model, ...(endpoint === '/v1/responses' ? { input: [] } : { messages: [] }),
+          ...(endpoint === '/api/chat' ? { providerMetadata: { [provider]: { managed_agents: options } } }
+            : { [`streaik_${provider}_managed_agents`]: options }),
+        }),
+      });
+      const result = await response.json() as { accepted?: unknown } | null;
+      if (typeof result?.accepted !== 'boolean') throw new GatewayError('The gateway did not acknowledge the message.');
+      return result.accepted;
     },
     chatTransport(endpoint: GatewayChatEndpoint = '/api/chat') {
       if (endpoint !== '/api/chat') return nativeChatTransport(endpoint, (model, skills, hostedMcp) => {

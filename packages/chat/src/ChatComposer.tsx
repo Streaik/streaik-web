@@ -39,7 +39,7 @@ type ComposerMcp = { count: number; disabled: boolean; open: () => void; servers
   connect: (record: McpServerRecord) => McpServer | undefined };
 type ComposerProps = { busy: boolean; canSend: boolean; dictation?: ComposerDictation } & (
   { image?: undefined; video?: undefined; speech?: undefined; convert: boolean; onSend: (parts: AttachmentPart[]) => void; onChatSettings: () => void; onViewContext: () => void; linkedDraft?: string;
-    mcp?: ComposerMcp; badges?: readonly ComposerBadge[]; onStop: () => void; menuContainer: HTMLDivElement | null; active?: boolean;
+    mcp?: ComposerMcp; badges?: readonly ComposerBadge[]; onStop: () => void; menuContainer: HTMLDivElement | null; active?: boolean; canSendWhileBusy?: boolean;
     voice?: { phase?: 'connecting' | 'active' | 'closing'; start: () => void; stop: () => void; manualTurn?: () => void;
       emptyOnly?: boolean; preview?: string };
     reasoning?: { value: ReasoningLevel; onChange: (value: ReasoningLevel) => void } } |
@@ -83,6 +83,9 @@ export function ChatComposer(props: ComposerProps) {
   const draft = visual?.draft.prompt ?? speech?.text ?? localDraft;
   const attachments = visual?.draft.attachments ?? localAttachments;
   const fileCount = attachments.length + resources.length;
+  const canSendWhileBusy = !image && !video && !speech && props.canSendWhileBusy;
+  const hasDraft = !!draft.trim() || !media && fileCount > 0;
+  const textAvailable = canSend || !!canSendWhileBusy;
   const voiceAction = voice && (!voice.emptyOnly || voice.phase || (!draft.trim() && !fileCount && !busy));
   const capture = !!voice?.emptyOnly && !!voice.phase;
   const byteCount = attachments.reduce((sum, item) => sum + ('file' in item ? item.file.size : 0), 0) + resources.reduce((sum, item) => sum + item.size, 0);
@@ -153,7 +156,7 @@ export function ChatComposer(props: ComposerProps) {
       if (voice.phase === 'active' && !draft.trim() && !fileCount) voice.manualTurn?.();
       return;
     }
-    if ((!draft.trim() && (media || !fileCount)) || !canSend || busy || pending.current || dictation.active()) return;
+    if (!hasDraft || !textAvailable || busy && !canSendWhileBusy || pending.current || dictation.active()) return;
     const mediaComposer = image ?? video ?? speech;
     if (mediaComposer) { setNotice(''); mediaComposer.onSend(); return; }
     try { await sendText(draft); }
@@ -161,7 +164,7 @@ export function ChatComposer(props: ComposerProps) {
   }
 
   async function sendText(text: string, signal?: AbortSignal) {
-    if (pending.current || !canSend || busy || dictation.active()) throw new Error('The composer is unavailable.');
+    if (pending.current || !textAvailable || busy && (!canSendWhileBusy || signal) || dictation.active()) throw new Error('The composer is unavailable.');
     pending.current = true;
     setPreparing(true);
     setNotice('');
@@ -169,7 +172,8 @@ export function ChatComposer(props: ComposerProps) {
       const parts = await composeAttachmentParts(text, attachments, convert);
       signal?.throwIfAborted();
       const current = latest.current;
-      if (!mounted.current || !current.canSend || current.image || current.video || current.speech || resources.some(item => !resourceAttached(item, current.mcp))) {
+      if (!mounted.current || current.image || current.video || current.speech || (!current.canSend && (!current.canSendWhileBusy || signal))
+        || resources.some(item => !resourceAttached(item, current.mcp))) {
         throw new Error('The composer is unavailable.');
       }
       current.onSend([...parts, ...resources.flatMap(item => item.parts)]);
@@ -301,10 +305,10 @@ export function ChatComposer(props: ComposerProps) {
             onClick={() => { if (voice.phase) voice.stop(); else if (!pending.current && !dictation.active()) voice.start(); }}>{voice.phase ? <ChatIcon name="stop" /> :
               <svg className="chat-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
                 strokeLinecap="round" aria-hidden="true" focusable="false"><path d="M4 10v4m4-7v10m4-14v18m4-14v10m4-7v4" /></svg>}</Button>
-          : busy && onStop ? <Button key="stop" className="chat-send" type="button" aria-label={t('Stop')} title={t('Stop')}
+          : busy && onStop && (!canSendWhileBusy || !hasDraft) ? <Button key="stop" className="chat-send" type="button" aria-label={t('Stop')} title={t('Stop')}
             onClick={onStop}><ChatIcon name="stop" /></Button>
           : <Button key="send" className="chat-send" type="submit" variant="primary" aria-label={t('Send')} title={t('Send')}
-            disabled={busy || !canSend || preparing || dictating || (!draft.trim() && (media || !fileCount))}><ChatIcon name="send" /></Button>}
+            disabled={busy && !canSendWhileBusy || !textAvailable || preparing || dictating || !hasDraft}><ChatIcon name="send" /></Button>}
         </div>
       </div>
     </form>

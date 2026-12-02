@@ -1,5 +1,6 @@
 import { useChat } from '@ai-sdk/react';
-import { GatewayError, gatewayChatEndpoints, isSpeechCatalogModel, isVoiceCatalogModel, nativeChatEndpoints, voiceProtocolForModel, pickChatCatalogModels } from '@streaik/gateway';
+import { GatewayError, gatewayChatEndpoints, isSpeechCatalogModel, isVoiceCatalogModel, nativeChatEndpoints, voiceProtocolForModel, pickChatCatalogModels,
+  managedAgentProvider, managedSessionReference, scopeManagedHistory } from '@streaik/gateway';
 import type { AgentBackend, ChatRoute, DirectChat, GatewayChatEndpoint, HostedAgentSelection, HostedMcpTool } from '@streaik/gateway';
 import type { CatalogModel, ChatMessage, ChatReasoning, ChatToolChoice, DecisionChoiceResult, Gateway } from '@streaik/gateway';
 import { Button, ThemeRoot, useColorScheme } from '@streaik/themes';
@@ -185,8 +186,9 @@ function AssistantHeader({ message, showProviderLogo }: { message: ChatMessage; 
 }
 
 const Message = memo(function Message({ message, showMessageTokens, showProviderLogo, showMetrics, showDecisions, pendingReply, speechState,
-  onReadAloud, attachments, replyAttachments, menuContainer, foldTrailingActivity }: {
+  onReadAloud, attachments, replyAttachments, menuContainer, foldTrailingActivity, queued }: {
   message: ChatMessage; pendingReply: boolean; foldTrailingActivity: boolean; speechState?: MessageSpeechState; onReadAloud?: ToggleMessageSpeech;
+  queued?: boolean;
   attachments?: readonly OutputAttachment[]; replyAttachments?: readonly OutputAttachment[]; menuContainer: HTMLDivElement | null;
 } & MessagePreferences) {
   const { t } = useAppTranslation();
@@ -198,7 +200,8 @@ const Message = memo(function Message({ message, showMessageTokens, showProvider
   const menuFiles = csv?.files.length ? [...(attachments ?? []), ...csv.files] : attachments;
   if (!groups.length && !attachments?.length) return null;
   return <><article className="chat-message" data-role={message.role} aria-label={t(user ? 'You' : 'Assistant')}>
-    {user ? <MessageTime timestamp={message.metadata?.timestamp} /> : <AssistantHeader message={message} showProviderLogo={showProviderLogo} />}
+    {user ? <>{queued && <span className="chat-badge"><ChatIcon name="timer" />{t('Queued')}</span>}
+      <MessageTime timestamp={message.metadata?.timestamp} /></> : <AssistantHeader message={message} showProviderLogo={showProviderLogo} />}
     <div className="chat-message-body">
       {groups.map((group) => {
         if (group.type === 'attachment') {
@@ -228,9 +231,9 @@ const Message = memo(function Message({ message, showMessageTokens, showProvider
 });
 
 function Transcript({ messages, showMessageTokens, showProviderLogo, showMetrics, showDecisions, gateway, speechModel, speechRoute, scope, pendingReply,
-  menuContainer, latestReplySettled }: {
+  menuContainer, latestReplySettled, queued }: {
   messages: ChatMessage[]; gateway: Gateway; speechModel?: CatalogModel; speechRoute: SpeechRoute; scope?: string; pendingReply?: string;
-  menuContainer: HTMLDivElement | null; latestReplySettled: boolean;
+  menuContainer: HTMLDivElement | null; latestReplySettled: boolean; queued: ReadonlySet<string>;
 } & MessagePreferences) {
   const { t } = useAppTranslation();
   const speech = useMessageSpeech(gateway, speechModel, speechRoute, scope);
@@ -259,8 +262,9 @@ function Transcript({ messages, showMessageTokens, showProviderLogo, showMetrics
   }} className="chat-transcript" aria-label={t('Conversation')} tabIndex={0}>
     <MessageClock><div className="chat-column">{messages.map((message, index) => <Message key={message.id} message={message}
       attachments={attachments.get(message.id)} replyAttachments={replyAttachments.get(message.id)} menuContainer={menuContainer}
-      pendingReply={message.id === pendingReply} speechState={speech.state?.id === message.id ? speech.state : undefined}
-      foldTrailingActivity={message.role === 'assistant' && (index === messages.length - 1 ? latestReplySettled : messages[index + 1].role !== 'assistant')}
+      pendingReply={message.id === pendingReply} queued={queued.has(message.id)} speechState={speech.state?.id === message.id ? speech.state : undefined}
+      foldTrailingActivity={message.role === 'assistant' && message.id !== pendingReply &&
+        (index === messages.length - 1 ? latestReplySettled : messages[index + 1].role !== 'assistant')}
       onReadAloud={message.role === 'assistant' ? speech.toggle : undefined}
       showMessageTokens={showMessageTokens} showProviderLogo={showProviderLogo} showMetrics={showMetrics} showDecisions={showDecisions} />)}</div></MessageClock>
   </section>;
@@ -681,6 +685,19 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const fallbackModels = useModels(fallbackSource, connection.ready && agentMode && !hostedRoute, revision, scope);
   // Execution decisions are input for one request; completed receipts are the replayable history.
   const sentNativeApprovals = useRef(new Set<string>());
+  const [queue, setQueue] = useState<ChatMessage[]>([]);
+  const [queuePaused, setQueuePaused] = useState(false);
+  const [queueNotice, setQueueNotice] = useState('');
+  const [steered, setSteered] = useState<ChatMessage[]>([]);
+  const [cancelPending, setCancelPending] = useState(false);
+  const steering = useRef<{ controller: AbortController; done: Promise<void> }>(null);
+  const steeringRetry = useRef<number | undefined>(undefined);
+  const dispatching = useRef(false);
+  const [, wakeQueue] = useState(0);
+  useEffect(() => () => {
+    steering.current?.controller.abort();
+    window.clearTimeout(steeringRetry.current);
+  }, []);
   const latestMcpServers = useRef(mcpServers);
   useLayoutEffect(() => { latestMcpServers.current = mcpServers; }, [mcpServers]);
   const transport = useMemo<ReturnType<Gateway['chatTransport']>>(() => {
@@ -895,7 +912,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
           const toolChoice = body.toolChoice === 'required' && !hasTools ? undefined : body.toolChoice;
           const sent = apiChat.sendMessages({ ...request, headers, body: { ...request.body,
             tools, toolChoice, ...hostedOptions, ...mcpOptions, ...(metadata && { providerMetadata: metadata }) },
-            messages: withRequestContext(request.messages, context) });
+            messages: withRequestContext(scopeManagedHistory(request.messages, model, !!managedAgentProvider(model)), context) });
           // Do not carry hosted receipts onto a different model or hosted-tool configuration.
           return reply(sent.then(stream => stream.pipeThrough(new TransformStream({ transform(chunk, controller) {
             const scoped = chunk.type === 'tool-input-available' && (chunk.toolName === 'streaik_hosted_mcp_approval' ||
@@ -904,8 +921,8 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
               ? { ...chunk, toolMetadata: { ...chunk.toolMetadata, streaikGatewayHostedMcp: JSON.stringify([model, body.hostedMcp ?? []]) } } : chunk);
           } }))));
         }
-        const nativeOptions = provider?.providerMetadata.anthropic || (route?.endpoint === '/v1/responses' && provider?.providerMetadata.openai)
-          ? { providerMetadata: provider.providerMetadata } : {};
+        const nativeOptions = provider && (provider.providerMetadata.anthropic || managedAgentProvider(model) ||
+          route?.endpoint === '/v1/responses' && provider.providerMetadata.openai) ? { providerMetadata: provider.providerMetadata } : {};
         if (route?.mode === 'gateway' && gatewayChatEndpoints.includes(route.endpoint)) {
           return reply(gateway.chatTransport(route.endpoint).sendMessages({ ...request, headers,
             body: { ...request.body, ...nativeOptions, ...hostedOptions, ...mcpOptions, ...(context && { instructions: requestContextText(context) }) } }));
@@ -1057,7 +1074,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
       setTurn(undefined);
       return;
     }
-    if (status !== 'ready' || toolBusy || operation.current || !turn) return;
+    if (status !== 'ready' || toolBusy || operation.current || steering.current || dispatching.current || !turn) return;
     if (!toolParts.length) {
       if (turn.liveClient && last?.role === 'assistant' && last.id !== turn.liveClient.lastId) finishLiveClient(turn, last);
       return;
@@ -1093,7 +1110,15 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
         setTurn(undefined);
       } else {
         turn.nativeApprovalSubmitting = toolParts.some(({ part }) => (isNativeMcpApproval(part) || isHostedMcpApproval(part)) && part.approval?.approved === true);
-        void sendMessage(undefined, { body: requestBody(turn) });
+        // A trailing user message is safe only when this continuation carries
+        // ordinary results. Provider approvals and managed-session results have
+        // their own frontier and must be submitted separately.
+        const queued = queue[0];
+        if (queued && !queuePaused && !chatVoiceRun.current && !turn.hosted && !turn.hostedMcp.length &&
+            !managedAgentProvider(turn.model) && !last?.metadata?.responsesMcp &&
+            toolParts.every(({ part }) => !part.providerExecuted && !isEchoInputCall(part))) {
+          sendQueued(queued, requestBody(turn));
+        } else void sendMessage(undefined, { body: requestBody(turn) });
       }
     }
   });
@@ -1296,6 +1321,20 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   }
 
   function stopTurn() {
+    if (!voiceRun.current && !chatVoiceRun.current) {
+      if (queue.length) setQueuePaused(true);
+      const target = status === 'streaming' || toolParts.length > 0 ? activeSteeringTarget() : undefined;
+      if (target && !cancelPending) {
+        setCancelPending(true);
+        const cancel = async () => {
+          await steering.current?.done;
+          const canceled = await gateway.steerManagedAgent(target.endpoint, target.model, target.reference, crypto.randomUUID(),
+            undefined, AbortSignal.timeout(10_000));
+          if (!canceled) return; // It was already idle.
+        };
+        void cancel().catch(() => setQueueNotice('The agent may still be running.')).finally(() => setCancelPending(false));
+      }
+    }
     if ((status === 'submitted' || status === 'streaming') && turn?.nativeApprovalSubmitting) setToolNotice(mcpOutcomeUnknown);
     operation.current?.abort();
     operation.current = null;
@@ -1419,7 +1458,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const decision: TurnDecision | undefined = agentChoice && gatewayAgent && chatAgent ? { choice: agentChoice, agent: { context: chatAgent,
     settings: new Map(gatewayAgent.answers.map(({ model, configuration }) => [model.id, agentChatProviderSettings(configuration)])) } }
     : modelChoice && { choice: modelChoice };
-  const routesLocked = busy || !!voicePhase || toolBusy || (status === 'ready' && toolParts.length > 0);
+  const routesLocked = busy || !!voicePhase || toolBusy || cancelPending || (status === 'ready' && toolParts.length > 0);
   const toolCapabilities = chatToolCapabilities(runRoute, modelId);
   const requiredMcpMissing = missingMcp.some(({ server }) => server.required === true);
   const configReady = !!modelId && !restoringSkills && !connectingMcp && !invalidHostedMcp && !requiredMcpMissing;
@@ -1427,6 +1466,8 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     (!agentMode || (!!agentRoute && !agentChat.checking && !agentChat.loadingDefinition)) &&
     (!voiceProtocol || canUseVoice);
   const canSend = chatReady && !routesLocked && !resolvingLaunch;
+  const textChatActive = connection.ready && !voiceProtocol && !voicePhase && !cancelPending && view === 'chat' && !locationIssue;
+  const canSendWhileBusy = textChatActive && routesLocked;
 
   // Route-dependent hooks (including MCP discovery and skills) must observe the
   // winning definition before taking the same snapshot as a single-agent turn.
@@ -1446,6 +1487,73 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     if (!latestMessages.current.length && !agentMode) prepareName();
     return sendMessage({ id, role: 'user', parts, metadata: { timestamp: new Date().toISOString() } }, { body: beginTurn(modelId, interactive) });
   }
+
+  function activeSteeringTarget() {
+    if (!turn || turn.hosted || turn.route.mode !== 'gateway' || !turn.catalog.some(model => model.id === turn.model && model.tags.includes('steering')) ||
+        !managedAgentProvider(turn.model)) return;
+    const reference = managedSessionReference(latestMessages.current, turn.model);
+    if (reference) return { reference, endpoint: turn.route.endpoint, model: turn.model };
+  }
+
+  function sendQueued(message: ChatMessage, body: object) {
+    dispatching.current = true;
+    setQueue(items => items.filter(item => item.id !== message.id));
+    void sendMessage({ id: message.id, role: 'user', parts: message.parts, metadata: message.metadata }, { body })
+      .catch(() => { /* The transcript owns transport errors after submission. */ })
+      .finally(() => { dispatching.current = false; wakeQueue(value => value + 1); });
+  }
+
+  useEffect(() => {
+    if (status === 'error') setQueuePaused(true);
+  }, [status]);
+
+  useEffect(() => {
+    if (voiceRun.current || chatVoiceRun.current || steering.current || dispatching.current && !busy) return;
+    const idle = !busy && !toolBusy && !toolParts.length && !operation.current;
+    if (idle && steered.length) {
+      // Do not insert user rows while the SDK is updating its active assistant
+      // message. These inputs already live in the provider session.
+      setMessages(current => {
+        const at = current.at(-1)?.role === 'assistant' ? current.length - 1 : current.length;
+        return [...current.slice(0, at), ...steered, ...current.slice(at)];
+      });
+      setSteered([]);
+      return;
+    }
+    const head = queue[0];
+    if (!head || queuePaused || !textChatActive) return;
+    if (idle && canSend && (modelId || agentSelectionDecision)) {
+      sendQueued(head, beginTurn(modelId, true));
+      return;
+    }
+    if (status !== 'streaming' || deciding || steeringRetry.current !== undefined || !head.parts.every(part => part.type === 'text')) return;
+    const target = activeSteeringTarget();
+    const text = head.parts.flatMap(part => part.type === 'text' ? [part.text] : []).join('\n\n');
+    if (!target || !text.trim() || new TextEncoder().encode(text).length > 512 * 1024) return;
+    const controller = new AbortController();
+    const done = gateway.steerManagedAgent(target.endpoint, target.model, target.reference, head.id, text,
+      AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)])).then(accepted => {
+      if (!accepted) {
+        // No provider input was sent. The run can still be starting or it can
+        // have just ended. Recheck only while it is still streaming.
+        steeringRetry.current = window.setTimeout(() => { steeringRetry.current = undefined; wakeQueue(value => value + 1); }, 600);
+        return;
+      }
+      setQueue(items => items.filter(item => item.id !== head.id));
+      setSteered(items => [...items, { ...head, metadata: { ...head.metadata, steeredModel: target.model } }]);
+    }).catch(() => {
+      if (controller.signal.aborted) return;
+      // A lost response is not proof of failure; never resend it as a new turn.
+      setQueue(items => items.filter(item => item.id !== head.id));
+      setSteered(items => [...items, { ...head, metadata: { ...head.metadata, steeredModel: target.model } }]);
+      setQueuePaused(true);
+      setQueueNotice('The agent did not confirm delivery. The message was not resent.');
+    }).finally(() => {
+      if (steering.current?.controller === controller) steering.current = null;
+      if (!controller.signal.aborted) wakeQueue(value => value + 1);
+    });
+    steering.current = { controller, done };
+  });
 
   const linkedModelUnavailable = !!chatLaunch?.modelId && !pickerModels.some(model => model.id === chatLaunch.modelId);
   const launchBlocked = chatLaunch?.modelId && (agentMode || selected.length !== 1 || modelId !== chatLaunch.modelId) ? unavailableLinkedModel
@@ -1687,6 +1795,8 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     result.error ?? (linkedModelUnavailable && !launchNotice ? t(unavailableLinkedModel) : !pickerModels.length ? route.mode === 'direct' ? t('No models for this Direct route. Check your provider keys or choose another route.')
       : t('No compatible models are available. Check the gateway and its provider credentials.') : null);
 
+  const displayedMessages = useMemo(() => [...messages, ...steered, ...queue], [messages, steered, queue]);
+  const queuedIds = useMemo(() => new Set(queue.map(message => message.id)), [queue]);
   return <div ref={setMenuContainer} className="chat-shell" data-nav={nav ? 'expanded' : 'collapsed'} data-view={view}>
       <ChatNavigation appName={appName} expanded={nav} history={history} active={view === 'chat' && !locationIssue ? conversation.id : ''} busy={busy || toolBusy}
         searchHistory={searchHistory} account={connection.account} container={menuContainer} view={view} onView={onView}
@@ -1719,7 +1829,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
       </div>
       </main>}
       <main className="chat-main" data-empty={!messages.length} hidden={view !== 'chat' || !!locationIssue}>
-        {messages.length ? <Transcript messages={messages} showMessageTokens={preferences.showMessageTokens}
+        {displayedMessages.length ? <Transcript messages={displayedMessages} queued={queuedIds} showMessageTokens={preferences.showMessageTokens}
           showProviderLogo={preferences.showProviderLogo} showMetrics={preferences.showMetrics} showDecisions={preferences.showDecisions}
           gateway={gateway} speechModel={chatVoiceRun.current ? undefined : speechModel} speechRoute={resolveSpeechRoute(speech.selected, speechModel)} scope={scope} menuContainer={menuContainer}
           latestReplySettled={latestReplySettled}
@@ -1738,6 +1848,10 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
             <Button disabled={!canSend} onClick={() => { if (canSend) void regenerate({ body: beginTurn(modelId, true) }); }}>{t('Retry')}</Button>
           </div>}
           {toolNotice && <p className="chat-notice" role="status">{t(toolNotice)}</p>}
+          {queueNotice && <p className="chat-notice" role="status">{t(queueNotice)}</p>}
+          {queue.length > 0 && queuePaused && <div className="chat-notice" role="status">
+            {t('Queue paused')} <Button type="button" disabled={cancelPending} onClick={() => setQueuePaused(false)}>{t('Resume')}</Button>
+          </div>}
            {voiceNotice && <p className="chat-notice chat-error" role="alert">{t(voiceNotice)}</p>}
           {voiceProtocol && !canUseVoice && <p className="chat-notice" role="status">{t(socketVoice
             ? 'Voice requires microphone access, WebSocket, and Web Audio.' : 'Voice requires microphone access and WebRTC.')}</p>}
@@ -1751,7 +1865,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
            <div className="chat-progress" role="status">{(progress || restoringSkills || connectingMcp) && <><span className="chat-spinner" aria-hidden="true" />
              {progress || (restoringSkills ? t('Loading provider skills…') : t('Connecting to MCP servers…'))}</>}</div>
           <ComposerUsage context={contextUsage} cost={totalCost} />
-          <ChatComposer busy={busy || (status === 'ready' && toolParts.length > 0)} canSend={canSend} onStop={stopTurn} linkedDraft={linkedDraft}
+          <ChatComposer busy={busy || (status === 'ready' && toolParts.length > 0)} canSend={canSend} canSendWhileBusy={canSendWhileBusy} onStop={stopTurn} linkedDraft={linkedDraft}
             menuContainer={menuContainer} active={view === 'chat' && !locationIssue}
             voice={voiceRun.current || (voiceProtocol && !chatVoiceRun.current) ? { phase: voicePhase, start: () => { void startVoice(); }, stop: stopTurn,
               manualTurn: () => voiceRun.current?.session?.manualTurn() } : chatVoiceRun.current || (modelId && voiceTranscriber)
@@ -1763,7 +1877,15 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
             reasoning={!voiceProtocol && !hostedRoute ? { value: preferences.reasoning,
               onChange: reasoning => onPreferences({ ...preferences, reasoning }) } : undefined}
             onSend={(parts) => {
-              if (canSend && !chatVoiceRun.current) { setVoiceNotice(''); void submitChat(parts, true); }
+              if (!textChatActive || (!canSend && !canSendWhileBusy)) return;
+              setVoiceNotice('');
+              if (canSend && !queue.length && !steered.length && !steering.current && !dispatching.current) {
+                setQueuePaused(false);
+                void submitChat(parts, true);
+              } else {
+                const message: ChatMessage = { id: crypto.randomUUID(), role: 'user', parts, metadata: { timestamp: new Date().toISOString() } };
+                setQueue(items => [...items, message]);
+              }
             }} />
         </div>
       </main>

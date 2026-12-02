@@ -1,0 +1,121 @@
+import { createUIMessageStream } from 'ai';
+import type { InferUIMessageChunk } from 'ai';
+import { createParser } from 'eventsource-parser';
+import { asRecord } from './directMetrics.ts';
+import type { ChatMessage } from './index.ts';
+
+const names = { openai: 'create_openai_agent_session', anthropic: 'create_managed_agent_session' } as const;
+type Provider = keyof typeof names;
+type Part = ChatMessage['parts'][number];
+type Chunk = InferUIMessageChunk<ChatMessage>;
+
+export function managedAgentProvider(model?: string): Provider | undefined {
+  if (/^openai\/agent\/[\w-]+$/.test(model ?? '')) return 'openai';
+  if (/^anthropic\/agent\/agent_[\w-]+\/env_[\w-]+$/.test(model ?? '')) return 'anthropic';
+}
+
+function sessionTool(part: Part) {
+  return 'toolCallId' in part && part.providerExecuted === true &&
+    Object.values(names).some(name => part.type === `tool-${name}` || part.type === 'dynamic-tool' && part.toolName === name);
+}
+
+export function managedSessionReference(messages: readonly ChatMessage[], model: string) {
+  const provider = managedAgentProvider(model);
+  if (!provider) return;
+  for (const message of [...messages].reverse()) {
+    if (message.role !== 'assistant' || message.metadata?.model !== model) continue;
+    for (const part of [...message.parts].reverse()) {
+      if (!sessionTool(part) || !('state' in part) || part.state !== 'output-available') continue;
+      const name = part.type === 'dynamic-tool' ? part.toolName : part.type.slice(5);
+      const token = asRecord(part.output)?.session_reference;
+      if (name === names[provider] && typeof token === 'string' && token.length > 0) return token;
+    }
+  }
+}
+
+export function scopeManagedHistory(messages: ChatMessage[], model: string | undefined, keepSession: boolean) {
+  return messages.flatMap(message => {
+    if (message.role === 'user' && model && message.metadata?.steeredModel === model) return [];
+    if (message.role !== 'assistant') return [message];
+    const parts = message.parts.filter(part => !sessionTool(part) && !('toolCallId' in part && part.toolMetadata?.streaikManagedAgent === true) ||
+      keepSession && sessionTool(part) && model === message.metadata?.model);
+    return parts.length === message.parts.length ? [message] : parts.some(part => part.type !== 'step-start') ? [{ ...message, parts }] : [];
+  });
+}
+
+// The native gateway exposes provider activities as protocol extensions. They
+// are not client function calls and should not be parsed or replayed by an SDK.
+export function nativeManagedAgentRelay(provider: Provider) {
+  const pending: Chunk[] = [];
+  const opened = new Set<string>();
+  const finished = new Set<string>();
+  const skippedBlocks = new Set<number>();
+  let write = (chunk: Chunk) => { pending.push(chunk); };
+  const activityType = provider === 'openai' ? 'streaik_openai_agent_tool' : 'streaik_anthropic_tool';
+  const activityKey = provider === 'openai' ? 'streaik_openai_agent_tools' : 'streaik_anthropic_tools';
+
+  function observe(item: Record<string, unknown>) {
+    const { name, input, output, provider_executed } = item;
+    const id = item.call_id ?? item.id;
+    if (provider_executed !== true || typeof id !== 'string' || typeof name !== 'string') return;
+    const tool = { toolCallId: id, dynamic: true, providerExecuted: true } as const;
+    if (!opened.has(id)) {
+      opened.add(id);
+      write({ type: 'tool-input-available', ...tool, toolName: name, input, toolMetadata: { streaikManagedAgent: true } });
+    }
+    if (output != null && !finished.has(id)) {
+      finished.add(id);
+      write({ type: 'tool-output-available', ...tool, output });
+    }
+  }
+
+  return {
+    tap(response: Response) {
+      if (!response.ok || !response.body) return response;
+      const decoder = new TextDecoder();
+      const encoder = new TextEncoder();
+      let out: TransformStreamDefaultController<Uint8Array>;
+      const parser = createParser({ onEvent(event) {
+        let frame: Record<string, unknown> | undefined;
+        try { frame = asRecord(JSON.parse(event.data)); } catch { /* Includes [DONE]. */ }
+        if (frame) {
+          const item = asRecord(frame.item);
+          if (item?.type === activityType) { observe(item); return; }
+          const block = asRecord(frame.content_block);
+          if (frame.type === 'content_block_start' && typeof frame.index === 'number' &&
+              (block?.type === activityType || provider === 'anthropic' && block?.type === 'server_tool_use')) {
+            skippedBlocks.add(frame.index);
+            if (block.type === activityType) observe(block);
+            else observe({ ...block, provider_executed: true });
+            return;
+          }
+          if (typeof frame.index === 'number' && skippedBlocks.has(frame.index)) {
+            if (frame.type === 'content_block_stop') skippedBlocks.delete(frame.index);
+            return;
+          }
+          const choices = frame.choices;
+          const delta = Array.isArray(choices) ? asRecord(asRecord(choices[0])?.delta) : undefined;
+          const activities = delta?.[activityKey];
+          if (Array.isArray(activities)) for (const value of activities) {
+            const activity = asRecord(value);
+            if (activity?.type === activityType) observe(activity);
+          }
+        }
+        out.enqueue(encoder.encode(`${event.event ? `event: ${event.event}\n` : ''}${event.data.split('\n').map(line => `data: ${line}\n`).join('')}\n`));
+      } });
+      const body = response.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+        transform(bytes, controller) { out = controller; parser.feed(decoder.decode(bytes, { stream: true })); },
+        flush(controller) { out = controller; parser.feed(decoder.decode()); },
+      }));
+      return new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers });
+    },
+    merge(stream: ReadableStream<Chunk>, originalMessages: ChatMessage[]) {
+      return createUIMessageStream<ChatMessage>({ originalMessages, execute({ writer }) {
+        writer.write({ type: 'start' });
+        write = chunk => writer.write(chunk);
+        for (const chunk of pending.splice(0)) write(chunk);
+        writer.merge(stream);
+      } });
+    },
+  };
+}
