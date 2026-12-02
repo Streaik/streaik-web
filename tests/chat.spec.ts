@@ -49,6 +49,186 @@ async function showChatSkills(page: Page) {
   await dialog.getByRole('tab', { name: 'Skills', exact: true }).click();
   return dialog;
 }
+
+function pluginResponse(round: number, call?: { name: string; input: object }, text?: string) {
+  const headers = { 'content-type': 'text/event-stream', 'x-vercel-ai-ui-message-stream': 'v1' };
+  if (!call) return { headers, body: sse(text!, round) };
+  const toolCallId = `plugin-call-${round}`;
+  const events = [{ type: 'start', messageId: `plugin-reply-${round}` }, { type: 'start-step' },
+    { type: 'tool-input-available', toolCallId, toolName: call.name, input: call.input, dynamic: true, providerExecuted: false },
+    { type: 'tool-approval-request', toolCallId, approvalId: `plugin-review-${round}`, signature: `plugin-signature-${round}` },
+    { type: 'finish-step' }, { type: 'finish', finishReason: 'tool-calls' }];
+  return { headers, body: events.map(event => `data: ${JSON.stringify(event)}\n\n`).join('') + 'data: [DONE]\n\n' };
+}
+
+async function enableLocalPlugins(page: Page, ...names: string[]) {
+  await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+  await settings.getByRole('tab', { name: 'Tools', exact: true }).click();
+  for (const name of names) {
+    const toggle = settings.getByRole('switch', { name, exact: true });
+    await expect(toggle).not.toBeChecked();
+    await toggle.check();
+  }
+  await settings.getByRole('button', { name: 'Close', exact: true }).click();
+}
+
+test('local plugin parity: approved Chat History deletion survives reload and can close its own chat', async ({ page }) => {
+  await mockModels(page);
+  const name = 'local_conversations_delete_conversation';
+  let round = 0;
+  let oldPath: string, currentPath: string;
+  const id = (path: string) => decodeURIComponent(path.split('/').at(-1)!);
+  await page.route('**/gateway/api/chat', async route => {
+    const body = route.request().postDataJSON();
+    round++;
+    expect(body.tools.map((tool: { name: string }) => tool.name)).toContain(name);
+    expect(body).not.toHaveProperty('clientToolResultApproval');
+    if (round === 1) await route.fulfill(pluginResponse(round, undefined, 'Saved prior conversation.'));
+    else if (round === 2 || round === 4) await route.fulfill(pluginResponse(round, {
+      name, input: { conversationId: id(round === 2 ? oldPath : currentPath) },
+    }));
+    else {
+      expect(round).toBe(3);
+      expect(JSON.stringify(body.messages)).toContain('plugin-signature-2');
+      expect(JSON.stringify(body.messages)).toContain(JSON.stringify({ deletedId: id(oldPath), status: 'deleted' }));
+      await route.fulfill(pluginResponse(round, undefined, 'Conversation removed.'));
+    }
+  });
+
+  await page.goto('/');
+  await connectLaunchFixture(page);
+  await chooseChatModel(page);
+  await enableLocalPlugins(page, 'Chat History');
+  const composer = page.getByRole('textbox', { name: 'Message', exact: true });
+  const send = async (text: string) => { await composer.fill(text); await composer.press('Enter'); };
+  const path = () => new URL(page.url()).pathname;
+  const approve = page.getByRole('button', { name: 'Approve and run' });
+  await send('old-chatter unique phrase');
+  await expect(page.getByText('Saved prior conversation.', { exact: true })).toBeVisible();
+  await expect.poll(path).not.toBe('/');
+  oldPath = path();
+  await page.getByRole('button', { name: 'New chat', exact: true }).click();
+  await expect.poll(path).toBe('/');
+  await expect(page.getByRole('heading', { name: 'Welcome', exact: true })).toBeVisible();
+  await chooseChatModel(page);
+  await send('Delete my earlier conversation');
+  await expect(approve).toBeVisible();
+  expect(round).toBe(2);
+  await approve.click();
+  await expect(page.getByText('Conversation removed.', { exact: true })).toBeVisible();
+  await expect.poll(path).not.toBe('/');
+  currentPath = path();
+  expect(currentPath).not.toBe(oldPath);
+  await send('Delete this conversation');
+  await expect(approve).toBeVisible();
+  expect(round).toBe(4);
+  await approve.click();
+  await expect.poll(path).toBe('/');
+  const storedIds = () => page.evaluate(() => new Promise<string[]>((resolve, reject) => {
+    const request = indexedDB.open('streaik-conversations', 1);
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const db = request.result;
+      const read = db.transaction('conversations').objectStore('conversations').getAllKeys();
+      read.onsuccess = () => { db.close(); resolve(read.result.map(key => (key as [string, string])[1])); };
+      read.onerror = () => { db.close(); reject(read.error); };
+    };
+  }));
+  await expect.poll(storedIds).toEqual([]);
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Welcome', exact: true })).toBeVisible();
+  expect(await storedIds()).toEqual([]);
+  expect(round).toBe(4);
+});
+
+test('local plugin parity: Skill editor persists a local skill and search activates local and Gateway skills for one turn', async ({ page }) => {
+  await mockModels(page);
+  const local = { name: 'inventory-check', description: 'Inventory stock count.', instructions: 'Count boxes by shelf.' };
+  const remote = { id: 'openai/skill_pack', name: 'packing-guide', description: 'Packing instructions.' };
+  const remoteInstructions = 'Pack the blue crates first.';
+  const zip = new ZipWriter(new BlobWriter('application/zip'));
+  await zip.add(`${remote.name}/SKILL.md`, new TextReader(`---\nname: ${remote.name}\ndescription: ${remote.description}\n---\n\n${remoteInstructions}`), { useWebWorkers: false });
+  const zipBytes = Buffer.from(await (await zip.close()).arrayBuffer());
+  let round = 0, listings = 0, downloads = 0;
+  let localId: string;
+  await page.route('**/gateway/v1/skills?*', route => { listings++; return route.fulfill({ json: { data: [remote], has_more: false } }); });
+  await page.route(`**/gateway/v1/skills/${remote.id}/content`, route => {
+    downloads++;
+    return route.fulfill({ contentType: 'application/zip', body: zipBytes });
+  });
+  await page.route('**/gateway/api/chat', async route => {
+    const body = route.request().postDataJSON();
+    round++;
+    const names = body.tools.map((tool: { name: string }) => tool.name);
+    expect(names).toEqual(expect.arrayContaining(['search_skills', 'activate_skill', 'read_skill_resource', 'local_skill_editor_create']));
+    expect(names.filter((name: string) => name === 'activate_skill')).toHaveLength(1);
+    expect(body).not.toHaveProperty('clientToolResultApproval');
+    expect(body).not.toHaveProperty('skillDiscoveryCalls');
+    const history = JSON.stringify(body.messages);
+    if (round === 1) {
+      await route.fulfill(pluginResponse(round, { name: 'local_skill_editor_create', input: local }));
+    } else if (round === 2) {
+      const parts = body.messages.at(-1).parts as { toolName?: string; output?: { structuredContent: { skillId: string } } }[];
+      localId = parts.find(part => part.toolName === 'local_skill_editor_create')!.output!.structuredContent.skillId;
+      expect(localId).toMatch(/^local:/);
+      await route.fulfill(pluginResponse(round, undefined, 'Local skill created.'));
+    } else if (round === 3) {
+      expect(history).not.toContain(remote.id);
+      expect(JSON.stringify(body.messages[0])).not.toContain(localId);
+      expect(listings).toBe(0);
+      await route.fulfill(pluginResponse(round, { name: 'search_skills', input: {} }));
+    } else if (round === 4) {
+      expect(history).toContain(localId);
+      expect(history).toContain(remote.id);
+      expect(history).not.toContain(remoteInstructions);
+      expect(downloads).toBe(0);
+      await route.fulfill(pluginResponse(round, { name: 'activate_skill', input: { skill_id: localId } }));
+    } else if (round === 5) {
+      expect(history).toContain(local.instructions);
+      expect(downloads).toBe(0);
+      await route.fulfill(pluginResponse(round, { name: 'activate_skill', input: { skill_id: remote.id } }));
+    } else if (round === 6) {
+      expect(history).toContain(remoteInstructions);
+      expect(downloads).toBe(1);
+      await route.fulfill(pluginResponse(round, undefined, 'Both skills activated.'));
+    } else {
+      expect(round).toBe(7);
+      expect(history).not.toMatch(/search_skills|activate_skill/);
+      expect(history).not.toContain(remoteInstructions);
+      await route.fulfill(pluginResponse(round, undefined, 'Next turn complete.'));
+    }
+  });
+
+  await page.goto('/');
+  await connectLaunchFixture(page);
+  await chooseChatModel(page);
+  await enableLocalPlugins(page, 'Skill search', 'Skill editor');
+  const composer = page.getByRole('textbox', { name: 'Message', exact: true });
+  const send = async (text: string) => { await composer.fill(text); await composer.press('Enter'); };
+  const approve = page.getByRole('button', { name: 'Approve and run' });
+  await send('Create my inventory skill.');
+  await approve.click();
+  await expect(page.getByText('Local skill created.', { exact: true })).toBeVisible();
+  await page.reload();
+  await connectLaunchFixture(page);
+  await chooseChatModel(page);
+  await send('Find and activate appropriate skills.');
+  await expect(approve).toBeVisible();
+  expect(listings).toBe(0);
+  await approve.click();
+  await expect.poll(() => round).toBe(4);
+  expect(listings).toBe(1);
+  await approve.click();
+  await expect.poll(() => round).toBe(5);
+  expect(downloads).toBe(0);
+  await approve.click();
+  await expect(page.getByText('Both skills activated.', { exact: true })).toBeVisible();
+  await send('Continue in a separate turn.');
+  await expect(page.getByText('Next turn complete.', { exact: true })).toBeVisible();
+  expect(downloads).toBe(1);
+});
+
 async function selectOptionByName(page: Page, field: ReturnType<Page['getByRole']>, name: string) {
   await field.click();
   await page.getByRole('option', { name, exact: true }).click();

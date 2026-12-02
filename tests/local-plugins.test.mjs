@@ -4,13 +4,16 @@ import { activeChatTools, filterLocalToolReplay, runLocalTool } from '../package
 import { defaultChatPreferences, normalizeChatPreferences } from '../packages/chat/src/chatPreferences.ts';
 import { buildRequestContext, snapshotRequestContext, withRequestContext } from '../packages/chat/src/chatContext.ts';
 import { createConversationSearch } from '../packages/chat/src/conversationSearch.ts';
+import { createSkillDiscovery, readSkillCatalog } from '../packages/chat/src/skillDiscovery.ts';
+import { exportSkillZip, defaultSkillVersion } from '../packages/chat/src/skillBundles.ts';
+import { resolveSkillTool } from '../packages/chat/src/skillTools.ts';
 
 const gateway = { mode: 'gateway', endpoint: '/api/chat' };
 const direct = { mode: 'direct', endpoint: '/v1/responses' };
 const selected = ['local-artificial-intelligence', 'local-conversations'];
 const tools = activeChatTools(gateway, selected, true, []);
 
-test('the eight local tools preserve AIHappey names, types, required parameters, and region enum', () => {
+test('AI and Chat History tools preserve AIHappey names, types, required parameters, and region enum', () => {
   const contract = Object.fromEntries(tools.map(({ definition: { name, inputSchema: { type, properties, required } } }) => {
     assert.equal(type, 'object');
     return [name, [Object.fromEntries(Object.entries(properties).map(([key, value]) => [key, value.type])), required ?? null]];
@@ -24,6 +27,7 @@ test('the eight local tools preserve AIHappey names, types, required parameters,
     local_conversations_list_all: [{}, null],
     local_conversations_search_text: [{ query: 'string', limit: 'number' }, ['query']],
     local_conversations_get_conversation: [{ conversationId: 'string' }, ['conversationId']],
+    local_conversations_delete_conversation: [{ conversationId: 'string' }, ['conversationId']],
   });
   assert.deepEqual(tools[0].definition.inputSchema.properties.inferenceRegion.enum,
     ['World', 'Europe', 'Americas', 'Asia', 'Africa', 'Oceania']);
@@ -106,6 +110,154 @@ test('Chat History tool matches indexed transcript parts and get excludes all no
   assert.equal(got.structuredContent.messages.length, 2);
   assert.doesNotMatch(JSON.stringify(got), /hidden|attachment|reasoning|dynamic-tool/);
   assert.equal((await call('get_conversation', { conversationId: 'a different profile' })).isError, true);
+});
+
+test('Chat History delete is limited to the current profile and reports write failures', async () => {
+  const tool = tools.find(tool => tool.definition.name === 'local_conversations_delete_conversation');
+  const history = [{ id: 'mine', messages: [] }, { id: 'blocked', messages: [] }];
+  const deleted = [];
+  const call = conversationId => runLocalTool(tool, { conversationId }, { catalog: [], history, async deleteConversation(id) {
+    if (id === 'blocked') throw new Error('Storage refused the delete.');
+    deleted.push(id);
+    history.splice(history.findIndex(item => item.id === id), 1);
+  } });
+  assert.equal((await call('other-profile')).isError, true);
+  assert.equal((await call(undefined)).isError, true);
+  assert.deepEqual((await call('mine')).structuredContent, { deletedId: 'mine', status: 'deleted' });
+  assert.equal((await call('mine')).isError, true);
+  assert.equal((await call('blocked')).content[0].text, 'Storage refused the delete.');
+  assert.deepEqual(deleted, ['mine']);
+});
+
+const skillPlugins = ['skill-search', 'local-skill-editor'];
+const skillToolList = activeChatTools(gateway, skillPlugins, false, []);
+const skillContract = Object.fromEntries(skillToolList.map(({ definition: { name, inputSchema: { properties, required } } }) =>
+  [name, [Object.fromEntries(Object.entries(properties).map(([key, value]) => [key, value.type])), required ?? null]]));
+const manifest = { description: 'string', instructions: 'string', license: 'string', compatibility: 'string', allowedTools: 'string', metadata: 'object' };
+const reply = (name, input, context) => runLocalTool(skillToolList.find(tool => tool.definition.name === name), input, { catalog: [], history: [], ...context });
+
+test('skill plugins preserve AIHappey contracts and are opt-in and collision-free', () => {
+  assert.deepEqual(skillContract, {
+    activate_skill: [{ skill_id: 'string' }, ['skill_id']],
+    read_skill_resource: [{ skill_id: 'string', path: 'string' }, ['skill_id', 'path']],
+    search_skills: [{ query: 'string', limit: 'number' }, null],
+    local_skill_editor_list: [{}, null],
+    local_skill_editor_inspect: [{ skillId: 'string', version: 'string' }, ['skillId']],
+    local_skill_editor_create: [{ name: 'string', ...manifest }, ['name', 'description']],
+    local_skill_editor_update_manifest: [{ skillId: 'string', ...manifest }, ['skillId']],
+    local_skill_editor_upsert_file: [{ skillId: 'string', relativePath: 'string', content: 'string', mimeType: 'string' }, ['skillId', 'relativePath', 'content']],
+    local_skill_editor_import_local_file: [{ skillId: 'string', localFileName: 'string', relativePath: 'string' }, ['skillId', 'localFileName', 'relativePath']],
+    local_skill_editor_delete_file: [{ skillId: 'string', relativePath: 'string' }, ['skillId', 'relativePath']],
+    local_skill_editor_restore_version: [{ skillId: 'string', version: 'string' }, ['skillId', 'version']],
+    local_skill_editor_delete_skill: [{ skillId: 'string' }, ['skillId']],
+  });
+  const names = list => list.map(({ definition }) => definition.name);
+  assert.deepEqual(defaultChatPreferences.plugins, []);
+  assert.deepEqual(normalizeChatPreferences({ plugins: skillPlugins }).plugins, skillPlugins);
+  for (const route of [gateway, direct, { ...direct, endpoint: '/v1/messages' }, { ...direct, endpoint: '/v1/chat/completions' }]) {
+    assert.deepEqual(names(activeChatTools(route, [], true, [], true)), ['activate_skill', 'read_skill_resource']);
+    assert.deepEqual(names(activeChatTools(route, skillPlugins, true, [], true)), Object.keys(skillContract));
+    assert.deepEqual(names(activeChatTools(route, skillPlugins, true, [], false, undefined, false)),
+      Object.keys(skillContract).filter(name => name.startsWith('local_skill_editor_')));
+  }
+});
+
+test('Skill editor works only on local packages and preserves manifest versions and binary files', async () => {
+  let library = [];
+  const pdf = new Blob([Uint8Array.of(37, 80, 68, 70, 255)], { type: 'application/pdf' });
+  const skillEditor = { read: () => library, async update(change) { library = change(library); }, async readFile(name) {
+    if (name !== 'handbook.pdf') throw new Error('Local file not found.');
+    return pdf;
+  } };
+  const call = async (name, input) => reply(`local_skill_editor_${name}`, input, { skillEditor });
+  const ok = async (name, input) => {
+    const result = await call(name, input);
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    return result.structuredContent;
+  };
+  const invalid = async (name, input) => assert.equal((await call(name, input)).isError, true);
+  await invalid('create', { name: 'Escaping/Folder', description: 'Example' });
+  await invalid('create', { name: 'checklist', description: 'Example', metadata: { author: 42 } });
+  const { skillId } = await ok('create', { name: 'checklist', description: 'Inventory checklist', instructions: 'Original instructions.',
+    metadata: { author: 'Warehouse' }, allowedTools: 'read_resource' });
+  assert.deepEqual((await ok('list', {})).skills.map(({ skillId, enabled }) => [skillId, enabled]), [[skillId, false]]);
+  await invalid('create', { name: 'checklist', description: 'Duplicate' });
+  await invalid('update_manifest', { skillId: 'openai/skill_1', description: 'Remote edit' });
+  await invalid('upsert_file', { skillId, relativePath: '../no.txt', content: 'No' });
+  await invalid('upsert_file', { skillId, relativePath: 'references/SKILL.md', content: 'No' });
+  await ok('upsert_file', { skillId, relativePath: 'references/empty.txt', content: '' });
+  await ok('import_local_file', { skillId, localFileName: 'handbook.pdf', relativePath: 'assets/handbook.pdf' });
+  assert.equal(defaultSkillVersion(library[0]).files[1].data, pdf);
+  assert.equal((await ok('update_manifest', { skillId: 'checklist', instructions: '', description: 'Revised inventory checklist' })).version, '2');
+  await ok('delete_file', { skillId, relativePath: 'references/empty.txt' });
+  await invalid('delete_file', { skillId, relativePath: 'SKILL.md' });
+  await invalid('delete_file', { skillId, relativePath: 'missing.txt' });
+  assert.equal((await ok('inspect', { skillId })).body, '');
+  const before = await ok('inspect', { skillId, version: '1' });
+  assert.equal(before.body, 'Original instructions.');
+  assert.deepEqual(before.frontmatter.metadata, { author: 'Warehouse' });
+  assert.equal(before.frontmatter['allowed-tools'], 'read_resource');
+  assert.deepEqual(before.files.map(({ relativePath }) => relativePath), ['SKILL.md', 'references/empty.txt', 'assets/handbook.pdf']);
+  assert.equal((await ok('restore_version', { skillId, version: '1' })).version, '3');
+  const restored = await ok('inspect', { skillId });
+  assert.equal(restored.body, before.body);
+  assert.deepEqual(restored.versions, ['1', '2', '3']);
+  assert.deepEqual(restored.files, before.files);
+  assert.equal((await ok('delete_skill', { skillId })).deletedSkillId, skillId);
+  assert.deepEqual((await ok('list', {})).skills, []);
+});
+
+test('Skill search browses and ranks local and paged Gateway metadata; activation and resources are turn-scoped', async () => {
+  const signal = new AbortController().signal;
+  const localBundle = { metadata: { name: 'inventory-guide', description: 'Count warehouse stock.' }, instructions: 'Count by shelf.',
+    files: [{ path: 'references/guide.txt', data: new Blob(['Color tags']) }] };
+  const local = [{ id: 'local:inventory', enabled: false, defaultVersion: 1, versions: [{ ...localBundle, version: 1, createdAt: 0 }] }];
+  const remoteBundle = { metadata: { name: 'shipping-guide', description: 'Pack outgoing deliveries.' }, instructions: 'Pack by route.', files: [] };
+  const remoteSkill = { id: 'openai/skill_ship', ...remoteBundle.metadata, default_version: '1', latest_version: '1' };
+  const pages = [];
+  let downloads = 0;
+  const remote = { readCatalog: signal => readSkillCatalog(async ({ after }) => {
+    pages.push(after);
+    return after === 'next' ? { data: [remoteSkill], has_more: false } : { data: [], has_more: true, last_id: 'next' };
+  }, [], undefined, false, signal), async download(id) {
+    assert.equal(id, remoteSkill.id);
+    downloads++;
+    return exportSkillZip(remoteBundle);
+  } };
+  const turn = createSkillDiscovery(local, remote);
+  const args = { searchSkills: (query, limit) => turn.search(query, limit, signal) };
+  const browse = (await reply('search_skills', {}, args)).structuredContent.skillSearch;
+  assert.deepEqual(browse.skills.map(skill => [skill.origin, skill.skill_id]), [['local', local[0].id], ['remote', remoteSkill.id]]);
+  assert.deepEqual(pages, [undefined, 'next']);
+  const ranked = (await reply('search_skills', { query: 'wareh stock pack', limit: 1 }, args)).structuredContent.skillSearch;
+  assert.deepEqual(ranked.keywords, ['wareh', 'stock', 'pack']);
+  assert.equal(ranked.totalMatches, 2);
+  assert.equal(ranked.skills[0].skill_id, local[0].id);
+  assert.equal(downloads, 0);
+  const run = (name, id, path, discovery = turn) => resolveSkillTool(name, { skill_id: id, path }, local, undefined, signal, discovery);
+  assert.equal((await run('read_skill_resource', local[0].id, 'references/guide.txt')).isError, true);
+  assert.equal((await run('activate_skill', local[0].id)).structuredContent.skill.instructions, 'Count by shelf.');
+  assert.equal((await run('read_skill_resource', local[0].id, 'references/guide.txt')).structuredContent.skillResource.text, 'Color tags');
+  assert.equal((await run('activate_skill', remoteSkill.id)).structuredContent.skill.instructions, 'Pack by route.');
+  assert.equal(downloads, 1);
+  assert.equal((await run('activate_skill', 'openai/other')).isError, true);
+  assert.equal((await run('read_skill_resource', local[0].id, 'references/guide.txt', createSkillDiscovery(local))).isError, true);
+  assert.equal((await resolveSkillTool('activate_skill', { skill_id: local[0].id }, local, undefined, signal)).isError, true);
+  assert.equal(local[0].enabled, false);
+});
+
+test('discovery results replay only on the originating turn and still need API Chat approval', () => {
+  const definitions = skillToolList.map(tool => tool.definition);
+  const part = name => ({ type: 'dynamic-tool', toolName: name, toolCallId: name, state: 'output-available',
+    input: { skill_id: 'local:unselected' }, output: { fixture: true }, approval: { id: 'fixture', approved: true } });
+  const parts = [part('search_skills'), part('activate_skill')];
+  delete parts[1].approval;
+  const messages = [{ id: 'assistant', role: 'assistant', parts }];
+  const calls = new Set(['search_skills', 'activate_skill']);
+  assert.deepEqual(filterLocalToolReplay(messages, definitions, true, new Set(), undefined, false, calls)[0].parts, [parts[0]]);
+  assert.equal(filterLocalToolReplay(messages, definitions, false, new Set(), undefined, false, calls)[0].parts.length, 2);
+  assert.deepEqual(filterLocalToolReplay(messages, definitions, false), []);
+  assert.deepEqual(filterLocalToolReplay(messages, [], false, new Set(), undefined, false, calls), []);
 });
 
 test('context is request-only and disabled local results do not leak through replay', () => {

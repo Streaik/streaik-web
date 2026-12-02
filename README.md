@@ -20,6 +20,7 @@ The chat client supports:
 - **Agent Plugins** combining Skills, MCP servers and supporting resources
 - **MCP** tools, resources, prompts, elicitation, completions and tasks
 - **Tool execution** with parallel calls, approvals and execution activity
+- **Local tools** with conversation history management, skill discovery and versioned skill editing
 - **Server-side tools** with native web search, code execution and MCP
 - **Skills** with reusable instructions and supporting files
 - **Search** with client-side full-text, vector and hybrid search
