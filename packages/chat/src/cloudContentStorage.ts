@@ -68,7 +68,7 @@ export function createCloudContentStorage(config: CloudContentConfig, send: type
     const { body, tag, signal } = options;
     signal?.throwIfAborted();
     const headers = new Headers(await config.headers().catch(() => {
-      throw new ContentStorageError('Could not obtain a content access token. Sign in again to use cloud storage.');
+      throw new ContentStorageError('Could not obtain a content access token. Check your cloud storage permissions or contact your administrator.');
     }));
     signal?.throwIfAborted();
     if (body !== undefined) headers.set('Content-Type', 'application/json');

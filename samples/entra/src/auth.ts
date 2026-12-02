@@ -31,7 +31,6 @@ export async function createEntraAuth(config: { tenantId: string; clientId: stri
   // MSAL can only acquire one resource's access token per request.
   const contentScopes = configuredContentScopes.every(value => delegatedScope(value) && resource(value) === resource(configuredContentScopes[0]))
     ? configuredContentScopes : [];
-  const extraScopes = [...new Set([...mcpScopes.values(), ...(agentScope ? [agentScope] : []), ...contentScopes])].filter(value => value !== scope);
   const msal = createClient({
     auth: { clientId, authority: `https://login.microsoftonline.com/${tenantId}`, redirectUri: new URL('auth-redirect.html', site).href },
     cache: { cacheLocation: 'sessionStorage' },
@@ -53,8 +52,8 @@ export async function createEntraAuth(config: { tenantId: string; clientId: stri
     hasContentScopes: contentScopes.length > 0,
     mcpScopeFor: (profile: string) => mcpScopes.get(profile),
     async signIn() {
-      const result = await msal.loginPopup({ scopes, prompt: 'select_account',
-        extraScopesToConsent: extraScopes.length ? extraScopes : undefined });
+      // Optional APIs use their own silent token requests when called, not consent during gateway sign-in.
+      const result = await msal.loginPopup({ scopes, prompt: 'select_account' });
       if (result.account.tenantId.toLowerCase() !== tenantId.toLowerCase()) {
         throw new GatewayError('Sign in with an account in the configured Microsoft Entra tenant.');
       }
@@ -99,7 +98,7 @@ export async function createEntraAuth(config: { tenantId: string; clientId: stri
         if (started !== revision || !accessToken) throw new Error();
         return { Authorization: `Bearer ${accessToken}` };
       } catch {
-        throw new GatewayError('Could not obtain an agent access token. Sign in again to consent to the agent API scope.');
+        throw new GatewayError('Could not obtain an agent access token. Check your agent API permissions or contact your administrator.');
       }
     },
     async mcpHeaders(profile = 'default'): Promise<HeadersInit> {
@@ -112,7 +111,7 @@ export async function createEntraAuth(config: { tenantId: string; clientId: stri
         if (started !== revision || !accessToken) throw new Error();
         return { Authorization: `Bearer ${accessToken}` };
       } catch {
-        throw new GatewayError('Could not obtain an MCP access token. Sign in again to consent to the MCP API scope.');
+        throw new GatewayError('Could not obtain an MCP access token. Check your MCP API permissions or contact your administrator.');
       }
     },
     async contentHeaders(session: number): Promise<HeadersInit> {
@@ -123,7 +122,7 @@ export async function createEntraAuth(config: { tenantId: string; clientId: stri
         if (session !== revision || !accessToken) throw new Error();
         return { Authorization: `Bearer ${accessToken}` };
       } catch {
-        throw new GatewayError('Could not obtain a content access token. Sign in again to use cloud storage.');
+        throw new GatewayError('Could not obtain a content access token. Check your cloud storage permissions or contact your administrator.');
       }
     },
   };
