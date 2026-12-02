@@ -4519,10 +4519,10 @@ test('Images routes checked models through the shared agent and generates with t
 
 const geminiSpeech = 'google/gemini-3.8-flash-tts';
 const openaiSpeech = 'openai/gpt-4o-mini-tts';
-async function prepareSpeech(page: Page) {
+async function prepareSpeech(page: Page, extraModels: { id: string; type: string; name: string; tags: string[] }[] = []) {
   await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [
     { id: model }, { id: 'openai/gpt-6-luna', type: 'decision' },
-    { id: geminiSpeech, type: 'speech' }, { id: openaiSpeech, type: 'speech' },
+    { id: geminiSpeech, type: 'speech' }, { id: openaiSpeech, type: 'speech' }, ...extraModels,
   ] } }));
   await page.route('**/gateway/v1/skills?*', route => route.fulfill({ json: { data: [], has_more: false } }));
   await page.goto('/');
@@ -4534,6 +4534,72 @@ async function prepareSpeech(page: Page) {
   await expect(page).toHaveURL(/\/speech$/);
   await expect(modelPicker(page)).toHaveText('gemini-3.8-flash-tts');
 }
+
+test('Show Voice Models hides only tagged options, falls back, and leaves the model overview intact', async ({ page }) => {
+  const tagged = { id: 'openai/fixture-speech', type: 'speech', name: 'Speech Fixture Tagged', tags: ['voice'] };
+  const untagged = { id: `${openaiSpeech}/voice-like`, type: 'speech', name: 'Speech Fixture Untagged', tags: ['voiceover'] };
+  await prepareSpeech(page, [tagged, untagged]);
+  const settings = await showSettings(page, 'Speech');
+  const panel = settings.getByRole('tabpanel', { name: 'Speech', exact: true });
+  const toggle = panel.getByRole('switch', { name: 'Show Voice Models', exact: true });
+  await expect(panel).toHaveText('Show Voice Models');
+  await expect(toggle).toBeChecked();
+  await closeSettings(page);
+
+  const search = page.getByRole('searchbox', { name: 'Search models', exact: true });
+  const option = (name: string) => page.getByRole('option', { name, exact: true });
+  const searchPicker = async () => {
+    await modelPicker(page).click();
+    await search.fill('Speech Fixture');
+  };
+  // Replace the default rather than adding to it, so hiding the tag must restore the default.
+  await modelPicker(page).click();
+  await option('gemini-3.8-flash-tts').click();
+  await search.fill('Speech Fixture');
+  await expect(option(untagged.name)).toBeVisible();
+  await option(tagged.name).click();
+  await search.press('Escape');
+  await expect(modelPicker(page)).toHaveText(tagged.name);
+
+  await showSettings(page, 'Speech');
+  await toggle.uncheck();
+  await closeSettings(page);
+  await expect(modelPicker(page)).toHaveText('gemini-3.8-flash-tts');
+  await searchPicker();
+  await expect(option(tagged.name)).toHaveCount(0);
+  await expect(option(untagged.name)).toBeVisible();
+  await search.press('Escape');
+
+  await showSettings(page, 'Speech');
+  await toggle.check();
+  await closeSettings(page);
+  await expect(modelPicker(page)).toHaveText('gemini-3.8-flash-tts');
+  await searchPicker();
+  await expect(option(tagged.name)).toBeVisible();
+  await search.press('Escape');
+
+  await showSettings(page, 'Speech');
+  await toggle.uncheck();
+  await closeSettings(page);
+  await openCatalog(page, 'Models');
+  await page.getByRole('searchbox', { name: 'Search models', exact: true }).fill(tagged.name);
+  await expect(page.getByRole('heading', { name: tagged.name, exact: true })).toBeVisible();
+
+  await page.reload();
+  await showSettings(page, 'Speech');
+  await expect(toggle).not.toBeChecked();
+
+  await settings.getByRole('tab', { name: 'General', exact: true }).click();
+  await settings.getByLabel('Language', { exact: true }).selectOption('nl');
+  const dutch = page.getByRole('dialog', { name: 'Instellingen', exact: true });
+  await dutch.getByRole('tab', { name: 'Spraak', exact: true }).click();
+  await expect(dutch.getByRole('switch', { name: 'Stemmodellen tonen', exact: true })).not.toBeChecked();
+  await dutch.getByRole('tab', { name: 'Algemeen', exact: true }).click();
+  await dutch.getByLabel('Taal', { exact: true }).selectOption('es');
+  const spanish = page.getByRole('dialog', { name: 'Configuración', exact: true });
+  await spanish.getByRole('tab', { name: 'Voz', exact: true }).click();
+  await expect(spanish.getByRole('switch', { name: 'Mostrar modelos de voz', exact: true })).not.toBeChecked();
+});
 
 function speechWav() {
   const wav = Buffer.alloc(44 + 1600);

@@ -21,6 +21,21 @@ test('old profiles get Chat defaults; only explicit, valid booleans override eac
   { ...defaultChatPreferences, dictate: false, showMetrics: true, showDecisions: false, toolOutput: { ...defaults, text: false, images: true } });
 });
 
+test('showing voice models defaults to on and a saved opt-out is scoped to the profile', (t) => {
+  const storage = new Map();
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  t.after(() => { if (original) Object.defineProperty(globalThis, 'localStorage', original); else delete globalThis.localStorage; });
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
+    getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value),
+  } });
+  for (const showVoiceModels of [undefined, null, 'false', 0, true]) {
+    assert.equal(normalizeChatPreferences({ showVoiceModels }).showVoiceModels, true);
+  }
+  saveChatPreferences('alpha', { ...defaultChatPreferences, showVoiceModels: false });
+  assert.equal(loadChatPreferences('alpha').showVoiceModels, false);
+  assert.equal(loadChatPreferences('beta').showVoiceModels, true);
+});
+
 test('location sharing requires a boolean opt-in and is isolated per profile', (t) => {
   const storage = new Map();
   const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
