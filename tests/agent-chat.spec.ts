@@ -450,6 +450,128 @@ test('browser agents send Hosted MCP without browser discovery and keep Client M
   expect(hostedBrowserRequests).toEqual([]);
 });
 
+test('agent auto-connect uses catalog MCPs without installing and prompts only for manual credentials', async ({ page }) => {
+  const site = 'http://localhost:15174';
+  const catalog = `${site}/entra-mcp-registry-fixture`;
+  const publicUrl = `${site}/catalog-public`;
+  const entraUrl = `${site}/gateway/mcp/ai-images`;
+  const manualUrl = `${site}/catalog-manual`;
+  const agent = { name: 'Catalog MCP Agent', description: 'Uses catalog tools.', instructions: 'Use these tools.', model: { id: model }, tools: [
+    { type: 'mcp', server_label: 'Public catalog MCP', server_url: publicUrl, allowed_tools: ['public_lookup'], required: true },
+    { type: 'mcp', execution: 'client', server_label: 'Entra catalog MCP', server_url: entraUrl, required: true },
+    { type: 'mcp', server_label: 'Manual catalog MCP', server_url: manualUrl },
+    { type: 'mcp', server_label: 'Duplicate public MCP', server_url: publicUrl },
+  ] };
+  await page.route(url => url.origin === site && url.pathname === '/src/auth.ts', route => route.fulfill({
+    contentType: 'application/javascript', body: `export const readMcpScopes = () => undefined;
+    export async function createEntraAuth() {
+      return {
+        getAccount: () => ({ homeAccountId: 'catalog-account', environment: 'test', tenantId: 'test', name: 'Test User' }),
+        headers: async () => ({ Authorization: 'Bearer gateway-catalog-fixture' }), sessionVersion: () => 1,
+      };
+    }`,
+  }));
+  await page.addInitScript(({ agent }) => {
+    const scope = JSON.stringify([new URL('/gateway/api/chat', location.href).href, 'entra:test:test:catalog-account']);
+    localStorage.setItem(`streaik.agents.v1:${scope}`, JSON.stringify({ version: 1, assignments: {}, overrides: [],
+      local: [{ id: 'catalog-agent', definition: agent }] }));
+  }, { agent });
+  await page.route(faviconEndpoint, route => route.fulfill(iconResponse));
+  await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [{ id: model, type: 'language' }] } }));
+  const catalogPages: string[] = [];
+  const entry = (name: string, url: string, requiresEntra = false, headers?: object[]) => ({ server: { name: `fixture.test/${name}`,
+    remotes: [{ type: 'streamable-http', url, headers }], ...(requiresEntra && { _meta: { 'net.streaik/entra-protected-remotes': [url] } }) } });
+  await page.route(`${catalog}**`, route => {
+    const cursor = new URL(route.request().url()).searchParams.get('cursor') ?? 'first';
+    catalogPages.push(cursor);
+    return route.fulfill({ json: cursor === 'first' ? { servers: [entry('managed', entraUrl, true), entry('manual', manualUrl, false,
+      [{ name: 'x-api-key', isRequired: true, isSecret: true }])], metadata: { nextCursor: 'second' } }
+      : { servers: [entry('public', publicUrl), entry('unrequested', `${site}/not-on-agent`)] } });
+  });
+  const unexpected: string[] = [];
+  for (const url of [manualUrl, `${site}/not-on-agent`]) await page.route(url, route => {
+    unexpected.push(url);
+    return route.abort();
+  });
+  const entraRequests: (string | null)[] = [];
+  let publicDiscoveries = 0;
+  let toolCalls = 0;
+  for (const url of [publicUrl, entraUrl]) await page.route(url, async route => {
+    const { id, method, params } = route.request().postDataJSON();
+    const auth = await route.request().headerValue('authorization');
+    if (url === entraUrl) {
+      entraRequests.push(auth);
+      if (!auth) return route.fulfill({ status: 401, headers: { 'WWW-Authenticate': 'Bearer' } });
+      expect(auth).toBe('Bearer gateway-catalog-fixture');
+    } else {
+      expect(auth).toBeNull();
+      if (method === 'server/discover' && ++publicDiscoveries === 1) return route.fulfill({ status: 503 });
+    }
+    const reply = (result: unknown) => route.fulfill({ json: { jsonrpc: '2.0', id, result } });
+    if (method === 'server/discover') return reply({ supportedVersions: ['2026-07-28'], capabilities: { tools: {} } });
+    if (method === 'tools/list') return reply({ resultType: 'complete', ttlMs: 0, cacheScope: 'private',
+      tools: (url === entraUrl ? ['entra_lookup'] : ['public_lookup', 'hidden_lookup']).map(name => ({ name, inputSchema: { type: 'object' } })) });
+    expect(method).toBe('tools/call');
+    expect(params.name).toBe('public_lookup');
+    toolCalls++;
+    return reply({ resultType: 'complete', content: [{ type: 'text', text: 'Catalog tool result' }] });
+  });
+
+  const toolCallId = 'catalog-tool';
+  await page.route('**/gateway/api/chat', route => {
+    const body = route.request().postDataJSON();
+    const names: string[] = body.tools?.map((tool: { name: string }) => tool.name) ?? [];
+    expect(body.agent).toBeUndefined();
+    expect(JSON.stringify(body)).not.toContain('gateway-catalog-fixture');
+    const transcript = JSON.stringify(body.messages);
+    if (transcript.includes('After switching agents')) {
+      expect(names.some(name => name.endsWith('_public_lookup') || name.endsWith('_entra_lookup'))).toBe(false);
+      return route.fulfill(stream('Switched agent reply'));
+    }
+    if (!transcript.includes('Use catalog tools')) return route.fulfill(stream('Welcome'));
+    expect(names.filter(name => name.endsWith('_public_lookup'))).toHaveLength(1);
+    expect(names.filter(name => name.endsWith('_entra_lookup'))).toHaveLength(1);
+    expect(names.some(name => name === 'mcp' || name.endsWith('_hidden_lookup'))).toBe(false);
+    if (transcript.includes(toolCallId)) {
+      expect(transcript).toContain('Catalog tool result');
+      const reply = stream('Catalog reply');
+      return route.fulfill({ ...reply, body: reply.body.replace(/^data: [^\n]+\n\n/, '') });
+    }
+    const chunks = [{ type: 'start', messageId: 'catalog-answer' }, { type: 'start-step' },
+      { type: 'tool-input-available', toolCallId, toolName: names.find(name => name.endsWith('_public_lookup')), input: {}, dynamic: true },
+      { type: 'tool-approval-request', toolCallId, approvalId: 'catalog-approval', signature: 'fixture-signature' },
+      { type: 'finish-step' }, { type: 'finish', finishReason: 'tool-calls' }];
+    return route.fulfill({ ...stream(''), body: chunks.map(chunk => `data: ${JSON.stringify(chunk)}\n\n`).join('') + 'data: [DONE]\n\n' });
+  });
+
+  await page.goto(site);
+  await chatMode(page, 'Agent').click();
+  await pickAgents(page, agent.name);
+  const manualNotice = page.getByText('Configure credentials in Model Context for: Manual catalog MCP', { exact: true });
+  await expect(manualNotice).toBeVisible();
+  await expect(page.getByText(/Could not connect to the agent’s MCP servers: Public catalog MCP/)).toBeVisible();
+  const retry = page.getByRole('button', { name: 'Retry connection', exact: true });
+  await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Use catalog tools');
+  await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
+  await retry.click();
+  await expect(retry).toBeHidden();
+  await expect(manualNotice).toBeVisible();
+  await send(page, 'Use catalog tools');
+  await page.getByRole('dialog', { name: 'Approve tool execution' }).getByRole('button', { name: 'Approve and run' }).click();
+  await expect(page.getByText('Catalog reply', { exact: true })).toBeVisible();
+  expect(toolCalls).toBe(1);
+  expect(entraRequests).toEqual([null, 'Bearer gateway-catalog-fixture', 'Bearer gateway-catalog-fixture']);
+  expect(catalogPages).toEqual(['first', 'second']);
+  expect(unexpected).toEqual([]);
+  const saved = await page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('streaik.mcp.servers:')));
+  expect(saved).toEqual([]);
+
+  await pickChatAgent(page);
+  await expect(manualNotice).toBeHidden();
+  await send(page, 'After switching agents');
+  await expect(page.getByText('Switched agent reply', { exact: true })).toBeVisible();
+});
+
 test('browser Gateway agents route dual-use IDs once per turn and keep the winning model settings', async ({ page }) => {
   const alternate = 'openai/gpt-5-mini';
   const agent = { name: 'Routing agent', description: 'Selects an answer model.', instructions: 'Answer concisely.', models: [
