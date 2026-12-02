@@ -1,4 +1,4 @@
-import { isSpeechCatalogModel, isRealtimeOnlySpeechModel } from '@streaik/gateway';
+import { isSpeechCatalogModel, isRealtimeOnlySpeechModel, liveTranscriptionProvider } from '@streaik/gateway';
 import type { CatalogModel, LiveTranscriptionOptions, SpeechOptions } from '@streaik/gateway';
 import { agentModels, isModel, isObject } from './agentDefinition.ts';
 import type { AgentDefinition, AgentModel } from './agentDefinition.ts';
@@ -26,7 +26,8 @@ export function chatVoiceTranscription(catalog: readonly CatalogModel[], capture
   agent: AgentDefinition | undefined, fallback?: AgentDefinition) {
   const primary = agent?.transcription;
   const configured = [...(isModel(primary) ? [primary] : []), ...agentModels(fallback)];
-  return configured.find(model => (model.type == null || model.type === 'transcription') &&
+  // Voxtral supplies a session-final transcript, not automatic chat turns.
+  return configured.find(model => (model.type == null || model.type === 'transcription') && liveTranscriptionProvider(model.id) !== 'mistral' &&
     catalog.some(item => item.id === model.id && canTranscribeLive(item, capture)));
 }
 

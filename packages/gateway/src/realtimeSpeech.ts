@@ -6,6 +6,7 @@ import { StreamingWave } from './streamingWave.ts';
 
 const cartesiaVersion = '2026-08-14';
 const cartesiaModel = /^cartesia\/tts\/(sonic-3\.6)\/([\w-]+)$/;
+const smallestModel = /^smallestai\/(lightning_v3\.1(?:_pro)?)(?:\/([\w.-]{1,256}))?$/;
 const openAIModel = /^openai\/gpt-realtime-(?:2\.1(?:-mini)?|2|1\.5)(?:-[0-9]{4}-[0-9]{2}-[0-9]{2})?$/;
 const tokenPart = /^[!#$%&'*+.^_`|~\w-]+$/;
 const frameLimit = 2 * 1024 * 1024;
@@ -18,6 +19,7 @@ export function realtimeSpeechProvider(id: string) {
   if (id === 'mistral/voxtral-mini-tts-3-0') return 'mistral';
   if (id === 'deepgram/aura-2-asteria-en') return 'deepgram';
   if (cartesiaModel.test(id)) return 'cartesia';
+  if (smallestModel.test(id)) return 'smallestai';
 }
 
 export const supportsRealtimeSpeech = (model?: Pick<CatalogModel, 'id' | 'type' | 'tags'>) =>
@@ -33,9 +35,11 @@ type Send = (event: object) => void;
 type Protocol = {
   url: URL;
   session?: object;
+  quietPeriodMs?: number;
+  cancel?: () => object;
   connect: (token: string) => WebSocket;
   start: (send: Send) => void;
-  event: (event: Event, send: Send) => boolean | void;
+  event: (event: Event, send: Send) => boolean | 'pending' | void;
   binary?: (bytes: Uint8Array<ArrayBuffer>) => void;
 };
 
@@ -204,6 +208,43 @@ function protocolFor(request: SpeechRequest, output: SpeechPcm): Protocol {
     } };
   }
 
+  if (provider === 'smallestai') {
+    checkOptions(['sample_rate']);
+    const [, modelId, modelVoice] = smallestModel.exec(model)!;
+    // The catalog's model/voice shortcut takes precedence over shared speech preferences.
+    const voiceId = modelVoice ?? voice?.trim();
+    if (!voiceId || !/^[\w.-]{1,256}$/.test(voiceId)) throw invalidSetting('Speech without a Smallest AI voice');
+    checkSpeed(speed, 0.5, 2);
+    if (language && !/^(?:auto|[a-z]{2})$/.test(language)) throw invalidSetting('Language');
+    const sampleRate = rate(request.outputSampleRate ?? options.sample_rate, [8000, 16000, 24000, 44100]);
+    const url = new URL('wss://api.smallest.ai/waves/v1/tts/live');
+    const contextId = crypto.randomUUID();
+    const config = { model: modelId, voice_id: voiceId, context_id: contextId, sample_rate: sampleRate,
+      output_format: 'pcm', speed: speed ?? 1, max_buffer_delay_ms: 200, complete_backoff_ms: 0, ...(language && { language }) };
+    const pending = new Set<string>();
+    let completed = false;
+    return { url, quietPeriodMs: 5000, cancel: () => ({ context_id: contextId, cancel_request: true }), connect(token) {
+      const target = new URL(url);
+      target.searchParams.set('api_key', token);
+      return new WebSocket(target);
+    }, start(send) {
+      submit(text, part => send({ ...config, text: part, continue: true }));
+      send({ context_id: contextId, voice_id: voiceId, continue: false });
+    }, event(event) {
+      if (event.context_id !== undefined && event.context_id !== contextId) return;
+      const key = String(event.request_id ?? 'segment');
+      if (event.status === 'chunk') {
+        pending.add(key);
+        output(decode((event.data as { audio?: unknown } | undefined)?.audio), sampleRate);
+      } else if (event.status === 'complete') {
+        pending.delete(key);
+        completed = true;
+      } else if (event.status !== 'word_timestamp') return;
+      // Waves acknowledges segments, not the end of the context. Let late segments drain.
+      return completed && !pending.size ? true : 'pending';
+    } };
+  }
+
   checkOptions([]);
   if (language) throw invalidSetting('Language');
   if (speed !== undefined) throw invalidSetting('Speed');
@@ -263,6 +304,7 @@ export async function streamRealtimeSpeech(request: SpeechRequest, credential: (
       (openAI ? !/^ek_[A-Za-z0-9_-]+$/.test(token) : secret?.url !== protocol.url.href) ||
       (request.model.startsWith('mistral/') && (!token.startsWith('rt_') || !tokenPart.test(token))) ||
       (request.model.startsWith('deepgram/') && !tokenPart.test(token)) ||
+      (request.model.startsWith('smallestai/') && !/^wat_[\w.-]+$/.test(token)) ||
       typeof expiry !== 'number' || !Number.isFinite(expiry) || expiry <= Date.now() / 1000)
     throw new GatewayError('The gateway returned an invalid or expired speech credential.');
 
@@ -272,15 +314,27 @@ export async function streamRealtimeSpeech(request: SpeechRequest, credential: (
     catch { reject(new GatewayError('Could not open the speech WebSocket.')); return; }
     socket.binaryType = 'arraybuffer';
     let settled = false;
+    let quiet: ReturnType<typeof setTimeout> | undefined;
     const cleanup = () => {
       settled = true;
       clearTimeout(timer);
+      clearTimeout(quiet);
       signal.removeEventListener('abort', abort);
       socket.onopen = socket.onmessage = socket.onclose = socket.onerror = null;
       socket.close();
     };
     const fail = (message: string) => { cleanup(); reject(new GatewayError(message)); };
-    const abort = () => { cleanup(); reject(signal.reason); };
+    const abort = () => {
+      if (protocol.cancel && socket.readyState === WebSocket.OPEN) {
+        try { socket.send(JSON.stringify(protocol.cancel())); } catch { /* Closing cancels the context as well. */ }
+      }
+      cleanup(); reject(signal.reason);
+    };
+    const finish = () => {
+      if (!bytes || bytes % 2) { fail('The provider returned invalid or incomplete WebSocket speech.'); return; }
+      cleanup();
+      resolve();
+    };
     const timedOut = () => fail('The speech WebSocket timed out.');
     let timer = setTimeout(timedOut, openAI ? 15_000 : 60_000);
     const send: Send = event => {
@@ -307,19 +361,21 @@ export async function streamRealtimeSpeech(request: SpeechRequest, credential: (
         }
         if (typeof data !== 'string' || data.length > frameLimit) throw new Error('Invalid speech frame');
         const event = JSON.parse(data) as Event;
-        if (event.type === 'error' || event.type === 'Error' || (typeof event.status_code === 'number' && event.status_code >= 400)) {
+        if (event.type === 'error' || event.type === 'Error' || event.status === 'error' || (typeof event.status_code === 'number' && event.status_code >= 400)) {
           fail('The provider reported a WebSocket speech error. Check the selected model and settings.');
           return;
         }
-        if (protocol.event(event, send)) {
-          if (!bytes || bytes % 2) throw new Error('Incomplete speech audio');
-          cleanup();
-          resolve();
+        const state = protocol.event(event, send);
+        if (state !== undefined) clearTimeout(quiet);
+        if (state === true) {
+          if (protocol.quietPeriodMs) quiet = setTimeout(finish, protocol.quietPeriodMs);
+          else finish();
         }
       } catch { fail('The provider returned invalid or incomplete WebSocket speech.'); }
     };
   });
   signal.throwIfAborted();
   return { audio: new Blob([wavHeader(bytes, sampleRate), ...chunks], { type: 'audio/wav' }), format: 'wav',
-    model: request.model, timestamp: new Date().toISOString(), warnings: [] };
+    model: request.model, timestamp: new Date().toISOString(), warnings: [],
+    ...(smallestModel.test(request.model) && { realtimeUsage: { source: 'browser', outputAudioMs: bytes * 500 / sampleRate } }) };
 }

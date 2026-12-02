@@ -11,7 +11,9 @@ export type SpeechProviderConfig = { [key: string]: SpeechParameter | undefined 
 export type SpeechRequest = SpeechOptions & {
   model: string; text: string; outputSampleRate?: number; streamFormat?: 'audio' | 'sse'; providerOptions?: Record<string, SpeechProviderConfig>;
 };
-export type SpeechResponse = { audio: Blob; format?: string; model: string; timestamp: string; warnings: string[] };
+export type SpeechResponse = { audio: Blob; format?: string; model: string; timestamp: string; warnings: string[];
+  /** Duration of received PCM, not provider-reported usage or gateway cost. */
+  realtimeUsage?: { source: 'browser'; outputAudioMs: number } };
 export type SpeechChunk = (bytes: Uint8Array<ArrayBuffer>, mediaType: string, pcmRate?: number) => void | Promise<void>;
 
 const outputLimit = 25 * 1024 * 1024;

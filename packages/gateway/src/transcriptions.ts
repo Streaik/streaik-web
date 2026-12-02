@@ -6,15 +6,20 @@ export const isTranscriptionEndpoint = (value: unknown): value is GatewayTranscr
   gatewayTranscriptionEndpoints.some(endpoint => endpoint === value);
 
 export type TranscriptSegment = { text: string; startSecond: number; endSecond: number; speaker?: string };
-export type Transcript = { text: string; segments: TranscriptSegment[]; durationInSeconds?: number; language?: string };
+export type Transcript = { text: string; segments: TranscriptSegment[]; durationInSeconds?: number; language?: string;
+  /** Provider-reported session counters observed in the browser, not gateway billing. */
+  realtimeUsage?: { source: 'browser'; finalAudioMs?: number; totalAudioMs?: number } };
 type TranscriptionValue = string | number | boolean | TranscriptionConfig | readonly string[];
 export type TranscriptionConfig = { [key: string]: TranscriptionValue | undefined };
 export type TranscriptionOptions = { providerOptions?: Readonly<Record<string, TranscriptionConfig>>; language?: string; prompt?: string; diarization?: boolean };
 export type GoogleLiveTranscriptionConfig = { languageCodes?: string[]; customVocabulary?: string[]; mode?: 'VERBATIM' | 'SMART' };
 export type LiveTranscriptionOptions = { language?: string; google?: GoogleLiveTranscriptionConfig };
+export type NativeSocketTranscriptionProvider = 'elevenlabs' | 'soniox' | 'mistral';
+export type NativeSocketTranscriptionCredential = { provider: NativeSocketTranscriptionProvider; url: string; secret: string };
 export type LiveTranscriptionCredential = { provider: 'openai'; secret: string }
   | { provider: 'gladia' | 'google' | 'assemblyai'; url: string }
-  | { provider: 'deepgram'; url: string; secret: string };
+  | { provider: 'deepgram'; url: string; secret: string }
+  | NativeSocketTranscriptionCredential;
 
 const mediaTypes: Record<string, string> = {
   mp3: 'audio/mpeg', mpga: 'audio/mpeg', mpeg: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', mp4: 'audio/mp4',
@@ -57,6 +62,9 @@ export function liveTranscriptionProvider(model: string) {
   if (googleLiveTranscription(model)) return 'google';
   if (model === 'deepgram/nova-3' || model === 'deepgram/nova-2') return 'deepgram';
   if (model === assemblyAIRealtime || /^assemblyai\/universal-streaming-(english|multilingual)$/.test(model)) return 'assemblyai';
+  if (/^elevenlabs\/scribe_v2_realtime(?:_turbo|_lite)?$/.test(model)) return 'elevenlabs';
+  if (/^soniox\/stt-rt-[a-z0-9][a-z0-9._-]*$/.test(model)) return 'soniox';
+  if (/^mistral\/voxtral-mini-transcribe-realtime-(?:2602|3|3-0)$/.test(model)) return 'mistral';
 }
 
 export function usesTranscriptionWebSocket(model: string) {
@@ -292,6 +300,16 @@ export function readLiveTranscriptionCredential(model: string, payload: unknown,
     try { target = new URL(url); } catch { /* Use the generic error below. */ }
     if (target?.protocol === 'wss:' && !target.username && !target.password && !target.port && !target.hash &&
       (target.hostname === 'gladia.io' || target.hostname.endsWith('.gladia.io'))) return { provider, url: target.href };
+  }
+  if ((provider === 'elevenlabs' || provider === 'soniox' || provider === 'mistral') &&
+      typeof token === 'string' && /^\S{1,4096}$/.test(token) && typeof expiresAt === 'number' && Number.isSafeInteger(expiresAt)) {
+    const native = encodeURIComponent(model.slice(provider.length + 1));
+    // Never use an arbitrary destination or query supplied alongside a browser credential.
+    const expected = provider === 'elevenlabs' ? `wss://api.elevenlabs.io/v1/speech-to-text/realtime?model_id=${native}`
+      : provider === 'soniox' ? 'wss://stt-rt.soniox.com/transcribe-websocket'
+      : `wss://api.mistral.ai/v1/audio/transcriptions/realtime?model=${native}`;
+    if (url === expected && (provider !== 'mistral' || /^rt_[!#$%&'*+.^_`|~\w-]+$/.test(token)))
+      return { provider, url: expected, secret: token };
   }
   throw new GatewayError('The gateway did not return a valid microphone session credential.');
 }

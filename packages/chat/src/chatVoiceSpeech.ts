@@ -25,7 +25,7 @@ export function createChatVoiceOutput(gateway: Gateway, target: ChatVoiceSpeech,
     const overrides = Object.fromEntries(Object.entries(options).filter(([, value]) => value !== undefined));
     const request = { ...speechOptionsForModel(realtimeOnly ? 'websocket' : '/api/speech/stream', model.id, preferences), ...overrides, model: model.id, text };
     let clip: Blob | undefined;
-    if (supportsRealtimeSpeech(model) && typeof WebSocket !== 'undefined' && (realtimeOnly || context && (!rate || rate === 24000 || model.provider === 'deepgram'))) {
+    if (supportsRealtimeSpeech(model) && typeof WebSocket !== 'undefined' && (realtimeOnly || context && (!rate || rate === 24000 || model.provider === 'deepgram' || model.provider === 'smallestai'))) {
       let started = false;
       const pcm = context && pcmSpeechPlayback(() => { started = true; }, context);
       if (pcm || realtimeOnly) {
@@ -34,7 +34,7 @@ export function createChatVoiceOutput(gateway: Gateway, target: ChatVoiceSpeech,
           const direct = { ...request };
           if (/^(?:audio\/)?(?:x-)?wav$/i.test(direct.outputFormat ?? '')) direct.outputFormat = 'wav';
           if (rate && model.provider === 'deepgram') direct.providerOptions = { deepgram: { ...direct.providerOptions?.deepgram, sample_rate: rate } };
-          if (realtimeOnly) direct.outputSampleRate = rate;
+          if (realtimeOnly || model.provider === 'smallestai') direct.outputSampleRate = rate;
           const result = await gateway.generateRealtimeSpeech(direct, signal, pcm?.append);
           if (await pcm?.finish()) return;
           if (realtimeOnly) clip = result.audio;

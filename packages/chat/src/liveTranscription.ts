@@ -4,6 +4,7 @@ import { assemblyAITranscript, deepgramTranscript } from './binaryTranscription'
 import { chatTranscriptionTurns, commitOnSilence } from './chatTranscriptionTurns';
 import type { TranscriptionTurns } from './chatTranscriptionTurns';
 import { getMicrophone, stopTracks } from './microphone';
+import { nativeTranscriptionProtocol, nativeTranscriptionSampleRate } from './nativeSocketTranscription';
 
 type Update = (transcript: Transcript, partial: string) => void;
 type EventData = Record<string, unknown>;
@@ -49,10 +50,11 @@ export async function runMicrophone(gateway: Gateway, model: string, options: Pa
     signal.throwIfAborted();
     const credential = await gateway.liveTranscriptionCredential(model, options, AbortSignal.any([signal, AbortSignal.timeout(20_000)]));
     signal.throwIfAborted();
-    const events: Capture = { ...callbacks, turnEvent: turns && chatTranscriptionTurns(credential.provider, {
+    const guardedTurns: TranscriptionTurns | undefined = turns && {
       preview: text => { if (!signal.aborted) turns.preview(text); },
       turn: text => { if (!signal.aborted) turns.turn(text); },
-    }) };
+    };
+    const events: Capture = { ...callbacks, turnEvent: guardedTurns && chatTranscriptionTurns(credential.provider, guardedTurns) };
     if (credential.provider === 'openai') {
       if (openAITranscriptionSocket(model)) await openAISocket(stream, credential.secret, events);
       else await openAI(stream, credential.secret, events);
@@ -68,6 +70,9 @@ export async function runMicrophone(gateway: Gateway, model: string, options: Pa
       await binarySocket(stream, credential.url, events, {
         name: 'AssemblyAI', begin: 'Begin', stop: 'Terminate', terminal: 'Termination', minBytes: 640, message: events.turnEvent ?? assemblyAITranscript(events.update),
       });
+    } else if (credential.provider === 'elevenlabs' || credential.provider === 'soniox' || credential.provider === 'mistral') {
+      const language = typeof options === 'string' ? options : options?.language;
+      await nativeSocket(stream, events, nativeTranscriptionProtocol(credential, model, language, { update: events.update, turns: guardedTurns }));
     } else await gladia(stream, credential.url, events);
   } finally { signal.removeEventListener('abort', release); release(); }
 }
@@ -117,6 +122,69 @@ export async function capturePcm(stream: MediaStream, rate: number, signal: Abor
     close();
     throw error;
   } finally { setup.removeEventListener('abort', close); }
+}
+
+async function nativeSocket(stream: MediaStream, events: Stop, protocol: ReturnType<typeof nativeTranscriptionProtocol>) {
+  const failure = new AbortController();
+  const signal = AbortSignal.any([events.signal, failure.signal]);
+  const startup = AbortSignal.any([signal, AbortSignal.timeout(25_000)]);
+  const problem = () => new GatewayError(`${protocol.name} microphone transcription disconnected or failed.`);
+  const fail = () => failure.abort(problem());
+  let socket: WebSocket;
+  try { socket = new WebSocket(protocol.url, protocol.subprotocols); } catch { throw problem(); }
+  const changes = new EventTarget();
+  let ready = !protocol.waitsForReady, stopping = false, finished = false;
+  let capture: Awaited<ReturnType<typeof capturePcm>> | undefined;
+  function send(data: Record<string, unknown> | ArrayBuffer) {
+    if (signal.aborted) return;
+    if (socket.readyState !== WebSocket.OPEN || socket.bufferedAmount > 128_000) { fail(); return; }
+    try { socket.send(data instanceof ArrayBuffer ? data : JSON.stringify(data)); } catch { fail(); }
+  }
+  function finish() { finished = true; changes.dispatchEvent(new Event('finished')); }
+  function message(event: MessageEvent) {
+    if (signal.aborted || finished) return;
+    try {
+      if (typeof event.data !== 'string' || event.data.length > 4_000_000) throw problem();
+      const packet: unknown = JSON.parse(event.data);
+      if (!packet || typeof packet !== 'object' || Array.isArray(packet)) throw problem();
+      const state = protocol.receive(packet as EventData, send, stopping);
+      if (state === 'ready') { ready = true; changes.dispatchEvent(new Event('ready')); }
+      if (state === 'done') finish();
+    } catch { fail(); }
+  }
+  const closed = () => { if (!finished) fail(); };
+  socket.addEventListener('message', message);
+  socket.addEventListener('close', closed);
+  socket.addEventListener('error', fail);
+  try {
+    await wait(socket, 'open', startup, () => socket.readyState === WebSocket.OPEN);
+    protocol.open?.(send);
+    await wait(changes, 'ready', startup, () => ready);
+    capture = await capturePcm(stream, nativeTranscriptionSampleRate, signal, startup, bytes => {
+      try { protocol.audio(bytes, send); } catch { fail(); }
+    });
+    startup.throwIfAborted();
+    events.ready();
+    await untilStop(events.stop, signal);
+    await capture.flush();
+    capture.close();
+    capture = undefined;
+    stopTracks(stream);
+    signal.throwIfAborted();
+    stopping = true;
+    if (protocol.end(send)) finish();
+    const drain = AbortSignal.timeout(10_000);
+    await wait(changes, 'finished', AbortSignal.any([signal, drain]), () => finished).catch(error => {
+      if (!drain.aborted || signal.aborted) throw error;
+      throw new GatewayError(`${protocol.name} did not confirm the end of the microphone session.`);
+    });
+  } finally {
+    capture?.close();
+    socket.removeEventListener('message', message);
+    socket.removeEventListener('close', closed);
+    socket.removeEventListener('error', fail);
+    socket.close();
+  }
 }
 
 async function binarySocket(stream: MediaStream, url: string, events: Stop, protocol: {

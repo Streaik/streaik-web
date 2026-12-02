@@ -1,6 +1,6 @@
 import type { SpeechResponse } from '@streaik/gateway';
 
-export type SavedSpeech = Pick<SpeechResponse, 'audio' | 'model' | 'timestamp' | 'format'> & { id: string; title: string };
+export type SavedSpeech = Pick<SpeechResponse, 'audio' | 'model' | 'timestamp' | 'format' | 'realtimeUsage'> & { id: string; title: string };
 
 async function transaction<T>(mode: IDBTransactionMode, action: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
   const db = await new Promise<IDBDatabase>((resolve, reject) => {
