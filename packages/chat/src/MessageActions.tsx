@@ -23,19 +23,20 @@ function Badge({ icon, label, value, format, unit = '', details }: {
     aria-label={`${label}: ${text}${details ? ` (${details})` : ''}`}><ChatIcon name={icon} />{text}</span></Tooltip>;
 }
 
-export function MessageActions({ message, userText, showMessageTokens, showMetrics, pendingReply, speechState, onReadAloud, attachments, menuContainer }: {
+export function MessageActions({ message, userText, showMessageTokens, showMetrics, pendingReply, queued, speechState, onReadAloud, attachments, menuContainer }: {
   message: ChatMessage; userText?: string; showMessageTokens: boolean; showMetrics: boolean;
-  pendingReply: boolean; speechState?: MessageSpeechState; onReadAloud?: ToggleMessageSpeech;
+  pendingReply: boolean; queued?: boolean; speechState?: MessageSpeechState; onReadAloud?: ToggleMessageSpeech;
   attachments?: readonly OutputAttachment[]; menuContainer: HTMLDivElement | null;
 }) {
   const { t } = useAppTranslation();
   const [copyStatus, setCopyStatus] = useState('');
   const user = message.role === 'user';
+  const showQueued = user && queued;
   const text = user ? userText : message.parts.flatMap(part => part.type === 'text' && part.text ? [part.text] : []).join('\n\n');
   const spokenText = message.role === 'assistant' && (!pendingReply || speechState) ? text?.trim() : undefined;
   const speaking = speechState?.phase === 'generating' || speechState?.phase === 'playing';
   const speechLabel = speechState?.phase === 'generating' ? t('Cancel speech generation') : speaking ? t('Stop reading aloud') : t('Read aloud');
-  if (user && !text) return null;
+  if (user && !text && !showQueued) return null;
   const metadata = user ? undefined : message.metadata;
   const { providerMetadata, gateway } = metadata ?? {};
   const metrics = providerMetadata?.gateway ?? gateway;
@@ -49,6 +50,8 @@ export function MessageActions({ message, userText, showMessageTokens, showMetri
       try { await navigator.clipboard.writeText(text); setCopyStatus('Copied'); }
       catch { setCopyStatus('Copy failed'); }
     }}><ChatIcon name={copyStatus === 'Copied' ? 'check' : 'copy'} /></Button>}
+    {showQueued && <Button variant="subtle" className="chat-queued" aria-label={t('Queued')} title={t('Queued')}
+      aria-disabled="true" tabIndex={-1}><ChatIcon name="timer" /></Button>}
     {spokenText && <Button type="button" variant="subtle" className="chat-read-aloud" disabled={!onReadAloud}
       aria-label={speechLabel} title={onReadAloud ? speechLabel : t('No configured speech model is available.')}
       onClick={() => { void onReadAloud?.(message.id, spokenText); }}><ChatIcon name={speaking ? 'stop' : 'audio'} /></Button>}

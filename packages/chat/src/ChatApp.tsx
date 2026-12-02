@@ -203,8 +203,7 @@ const Message = memo(function Message({ message, showMessageTokens, showProvider
   const menuFiles = csv?.files.length ? [...(attachments ?? []), ...csv.files] : attachments;
   if (!groups.length && !attachments?.length) return null;
   return <><article className="chat-message" data-role={message.role} aria-label={t(user ? 'You' : 'Assistant')}>
-    {user ? <>{queued && <span className="chat-badge"><ChatIcon name="timer" />{t('Queued')}</span>}
-      <MessageTime timestamp={message.metadata?.timestamp} /></> : <AssistantHeader message={message} showProviderLogo={showProviderLogo} />}
+    {user ? <MessageTime timestamp={message.metadata?.timestamp} /> : <AssistantHeader message={message} showProviderLogo={showProviderLogo} />}
     <div className="chat-message-body">
       {groups.map((group) => {
         if (group.type === 'attachment') {
@@ -222,7 +221,7 @@ const Message = memo(function Message({ message, showMessageTokens, showProvider
       {attachments && <AssistantImages files={attachments} />}
     </div>
     <MessageActions message={message} showMessageTokens={showMessageTokens} showMetrics={showMetrics}
-      pendingReply={pendingReply} speechState={speechState} onReadAloud={onReadAloud} attachments={menuFiles} menuContainer={menuContainer}
+      pendingReply={pendingReply} queued={queued} speechState={speechState} onReadAloud={onReadAloud} attachments={menuFiles} menuContainer={menuContainer}
       userText={user ? groups.flatMap(group => group.type === 'text' ? [group.text] : []).join('\n\n') : undefined} />
   </article>
     {attachments?.filter(file => file.preview === 'video').map(file => <article key={file.id} className="chat-message" data-role="assistant"
