@@ -46,8 +46,8 @@ for (const theme of themes) {
     const keys = settings.getByRole('tabpanel', { name: 'API keys', exact: true });
     await keys.getByRole('button', { name: 'Add API key', exact: true }).click();
     await selectKeyProvider(keys, 'OpenAI');
-    await keys.getByLabel('OpenAI API key', { exact: true }).fill('test-openai-key');
-    await keys.getByRole('button', { name: 'Save OpenAI key', exact: true }).click();
+    await keys.getByLabel('API key', { exact: true }).fill('test-openai-key');
+    await keys.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(keys.getByRole('status')).toHaveText('Provider key saved.');
     await settings.getByRole('button', { name: 'Close', exact: true }).click();
 

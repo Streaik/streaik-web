@@ -439,8 +439,8 @@ async function enableOpenAI(page: Page) {
   const keys = await settings(page, 'API keys');
   await keys.getByRole('button', { name: 'Add API key', exact: true }).click();
   await selectKeyProvider(keys, 'OpenAI');
-  await keys.getByLabel('OpenAI API key', { exact: true }).fill(agentTestKey);
-  await keys.getByRole('button', { name: 'Save OpenAI key', exact: true }).click();
+  await keys.getByLabel('API key', { exact: true }).fill(agentTestKey);
+  await keys.getByRole('button', { name: 'Save', exact: true }).click();
   await keys.getByRole('button', { name: 'Close', exact: true }).click();
 }
 

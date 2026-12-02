@@ -39,8 +39,8 @@ async function start(page: Page, data: { id: string; type?: string; name?: strin
   const panel = page.getByRole('tabpanel', { name: 'API keys', exact: true });
   await panel.getByRole('button', { name: 'Add API key' }).click();
   await selectKeyProvider(panel, 'OpenAI');
-  await panel.getByLabel('OpenAI API key').fill(key);
-  await panel.getByRole('button', { name: 'Save OpenAI key' }).click();
+  await panel.getByLabel('API key', { exact: true }).fill(key);
+  await panel.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(panel.getByRole('status')).toHaveText('Provider key saved.');
   await page.getByRole('button', { name: 'Close', exact: true }).click();
   await chatMode(page, 'Agent').click();

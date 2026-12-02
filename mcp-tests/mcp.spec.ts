@@ -23,8 +23,8 @@ async function setOpenAiKey(page: Page) {
   await page.getByRole('tab', { name: 'API keys', exact: true }).click();
   await page.getByRole('button', { name: 'Add API key', exact: true }).click();
   await selectKeyProvider(page, 'OpenAI');
-  await page.getByLabel('OpenAI API key').fill('browser-openai');
-  await page.getByRole('button', { name: 'Save OpenAI key' }).click();
+  await page.getByLabel('API key', { exact: true }).fill('browser-openai');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   await page.getByRole('button', { name: 'Close', exact: true }).click();
 }
 

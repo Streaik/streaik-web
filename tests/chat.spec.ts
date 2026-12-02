@@ -71,10 +71,11 @@ async function addKey(page: Page, provider = 'OpenAI', key = fakeKey) {
   const panel = page.getByRole('tabpanel', { name: 'API keys', exact: true });
   await panel.getByRole('button', { name: 'Add API key', exact: true }).click();
   await selectKeyProvider(panel, provider);
-  await panel.getByLabel(`${provider} API key`, { exact: true }).fill(key);
-  await panel.getByRole('button', { name: `Save ${provider} key`, exact: true }).click();
+  const input = panel.getByLabel('API key', { exact: true });
+  await input.fill(key);
+  await panel.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(panel.getByRole('status')).toHaveText('Provider key saved.');
-  await expect(panel.getByLabel(`${provider} API key`, { exact: true })).toHaveCount(0);
+  await expect(input).toHaveCount(0);
 }
 
 async function mockModels(page: Page) {
@@ -6764,7 +6765,7 @@ test('API keys lists only configured providers and opens one empty editor at a t
   const add = panel.getByRole('button', { name: 'Add API key', exact: true });
   const picker = panel.getByRole('button', { name: 'Provider', exact: true });
   const openAiOption = panel.getByRole('option', { name: 'OpenAI', exact: true });
-  const input = panel.getByLabel('OpenAI API key', { exact: true });
+  const input = panel.getByLabel('API key', { exact: true });
   await tab.click();
   await expect(panel.getByText(/No API keys added yet/)).toBeVisible();
   await expect(panel.locator('input[type="password"]')).toHaveCount(0);
@@ -6774,7 +6775,7 @@ test('API keys lists only configured providers and opens one empty editor at a t
   await expect(input).toBeFocused();
   await input.fill('discard-this-draft');
   await selectKeyProvider(panel, 'Anthropic');
-  await expect(panel.getByLabel('Anthropic API key', { exact: true })).toHaveValue('');
+  await expect(input).toHaveValue('');
   await dialog.getByRole('tab', { name: 'Agents' }).click();
   await tab.click();
   await expect(picker).toHaveCount(0);
@@ -6791,16 +6792,25 @@ test('API keys lists only configured providers and opens one empty editor at a t
   await panel.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(add).toBeFocused();
   const replace = list.getByRole('button', { name: 'Replace OpenAI key', exact: true });
+  const remove = list.getByRole('button', { name: 'Remove OpenAI key', exact: true });
+  for (const action of [replace, remove]) {
+    await expect(action).toHaveText('');
+    await expect(action.locator('svg')).toBeVisible();
+  }
   await replace.click();
-  await expect(input).toHaveValue('');
-  await input.fill('not a valid key');
-  await panel.getByRole('button', { name: 'Save OpenAI key', exact: true }).click();
+  const replacement = panel.getByLabel('OpenAI API key', { exact: true });
+  const save = panel.getByRole('button', { name: 'Save', exact: true });
+  await expect(replacement).toBeFocused();
+  await expect(replacement).toHaveValue('');
+  await expect(remove).toBeDisabled();
+  await replacement.fill('not a valid key');
+  await save.click();
   await expect(panel.getByRole('status')).toHaveText('Enter a nonempty provider key without spaces.');
-  await input.fill('test-replacement-key');
-  await panel.getByRole('button', { name: 'Save OpenAI key', exact: true }).click();
-  await expect(input).toHaveCount(0);
+  await replacement.fill('test-replacement-key');
+  await save.click();
+  await expect(replacement).toHaveCount(0);
   await expect.poll(() => requests.at(-1)).toBe('test-replacement-key');
-  await list.getByRole('button', { name: 'Remove OpenAI key', exact: true }).click();
+  await remove.click();
   await expect(panel.getByRole('status')).toHaveText('Provider key removed.');
   await expect(panel.getByText(/No API keys added yet/)).toBeVisible();
   await add.click();
@@ -6838,11 +6848,12 @@ test('BYOK searches the alphabetized bundled catalog without a gateway request',
   await search.fill('misTRAL');
   await expect(options).toHaveText(['Mistral']);
   await search.press('Enter');
-  const mistral = panel.getByLabel('Mistral API key', { exact: true });
-  await expect(mistral).toBeFocused();
+  const key = panel.getByLabel('API key', { exact: true });
+  const save = panel.getByRole('button', { name: 'Save', exact: true });
+  await expect(key).toBeFocused();
   expect(gatewayRequests).toEqual([]);
-  await mistral.fill('fixture-mistral-key');
-  await panel.getByRole('button', { name: 'Save Mistral key', exact: true }).click();
+  await key.fill('fixture-mistral-key');
+  await save.click();
   await expect.poll(() => modelKeys.at(-1)?.['x-mistral-key']).toBe('fixture-mistral-key');
 
   await panel.getByRole('button', { name: 'Add API key', exact: true }).click();
@@ -6850,8 +6861,8 @@ test('BYOK searches the alphabetized bundled catalog without a gateway request',
   await expect(options.filter({ hasText: /^Mistral$/ })).toHaveCount(0);
   await search.fill('xai');
   await options.filter({ hasText: /^SpaceXAI$/ }).click();
-  await panel.getByLabel('SpaceXAI API key', { exact: true }).fill('fixture-xai-key');
-  await panel.getByRole('button', { name: 'Save SpaceXAI key', exact: true }).click();
+  await key.fill('fixture-xai-key');
+  await save.click();
   await expect.poll(() => modelKeys.at(-1)?.['x-xai-key']).toBe('fixture-xai-key');
   expect(modelKeys.at(-1)?.['x-spacexai-key']).toBeUndefined();
 });
@@ -6984,7 +6995,7 @@ test('Entra sample starts signed out, without a provider-key surface or model re
   await expect(dialog.getByRole('tab', { name: 'Agents', exact: true })).toHaveCount(0);
   await dialog.getByRole('tab', { name: 'Account', exact: true }).click();
   await expect(page.getByText('Provider credentials are managed by the gateway.')).toBeVisible();
-  await expect(page.getByLabel('OpenAI API key')).toHaveCount(0);
+  await expect(page.getByLabel(/API key$/)).toHaveCount(0);
   expect(requests).toEqual([]);
 });
 

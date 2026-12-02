@@ -32,8 +32,8 @@ async function saveFixtureKey(page: Page, provider: string) {
   const dialog = await appSettings(page, 'API keys');
   await dialog.getByRole('button', { name: 'Add API key' }).click();
   await selectKeyProvider(dialog, provider);
-  await dialog.getByLabel(`${provider} API key`, { exact: true }).fill('fixture-provider-key');
-  await dialog.getByRole('button', { name: `Save ${provider} key` }).click();
+  await dialog.getByLabel('API key', { exact: true }).fill('fixture-provider-key');
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(dialog.getByRole('status')).toHaveText('Provider key saved.');
   await dialog.getByRole('button', { name: 'Close', exact: true }).click();
 }

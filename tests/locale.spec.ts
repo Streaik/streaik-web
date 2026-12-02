@@ -45,6 +45,27 @@ test('uses the localized Agent title and Save label in the agent editor', async 
   await expect(editor.getByRole('button', { name: 'Opslaan', exact: true })).toBeVisible();
 });
 
+test('localizes the API key editor labels for adding and replacing keys', async ({ page }) => {
+  await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [] } }));
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Accountmenu', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Instellingen', exact: true }).click();
+  await page.getByRole('tab', { name: 'API-sleutels', exact: true }).click();
+  const panel = page.getByRole('tabpanel', { name: 'API-sleutels', exact: true });
+  await panel.getByRole('button', { name: 'API-sleutel toevoegen', exact: true }).click();
+  await panel.getByRole('button', { name: 'Provider', exact: true }).click();
+  await panel.getByRole('combobox', { name: 'Providers zoeken', exact: true }).fill('OpenAI');
+  await panel.getByRole('option', { name: 'OpenAI', exact: true }).click();
+  const input = panel.getByLabel('API-sleutel', { exact: true });
+  const save = panel.getByRole('button', { name: 'Opslaan', exact: true });
+  await input.fill('fixture-openai-key');
+  await save.click();
+
+  await panel.getByRole('button', { name: 'Sleutel van OpenAI vervangen', exact: true }).click();
+  await expect(panel.getByLabel('OpenAI API-sleutel', { exact: true })).toBeFocused();
+  await expect(save).toBeVisible();
+});
+
 test('localizes the MCP overview tabs and uses matching cards for registry and installed servers', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   const description = 'Published server description';
