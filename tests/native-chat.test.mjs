@@ -104,6 +104,30 @@ for (const endpoint of nativeChatEndpoints) test(`managed handoff and steering r
   assert.deepEqual(posted[2][optionKey], { session_reference: 'protected-test-token', session_input: { submission_id: id, text: 'Steer this' } });
 });
 
+for (const direct of [false, true]) test(`${direct ? 'Direct' : 'Gateway'} native routes put queued text after all client results`, async () => {
+  const history = [messages[0], { id: 'tool-message', role: 'assistant', parts: ['one', 'two'].map(toolCallId => ({
+    type: 'dynamic-tool', toolName: 'lookup', toolCallId, state: 'output-available', input: {}, output: `result-${toolCallId}`,
+  })) }, { ...messages[2], parts: [{ type: 'text', text: 'Queued after tools' }] }];
+  for (const endpoint of nativeChatEndpoints) {
+    const model = endpoint === messagesApi ? 'anthropic/claude-sonnet-4-6' : 'openai/gpt-5';
+    let posted;
+    const fetcher = async (_url, init) => { posted = JSON.parse(init.body); return response(endpoint, posted.model); };
+    const client = direct ? createDirectChat(providers, id => keys[id], fetcher) : createGateway(root, () => ({}), fetcher);
+    const parts = await send(client.chatTransport(endpoint), model, { messages: history });
+    assert.ok(parts.some(part => part.type === 'text-delta'));
+    if (endpoint === messagesApi) {
+      assert.deepEqual(posted.messages.at(-1).content.map(block => block.type), ['tool_result', 'tool_result', 'text']);
+      assert.deepEqual(posted.messages.at(-1).content.slice(0, 2).map(block => block.tool_use_id), ['one', 'two']);
+    } else if (endpoint === responses) {
+      assert.deepEqual(posted.input.slice(-3, -1).map(block => [block.type, block.call_id]), [['function_call_output', 'one'], ['function_call_output', 'two']]);
+      assert.equal(posted.input.at(-1).role, 'user');
+    } else {
+      assert.deepEqual(posted.messages.slice(-3).map(block => block.role), ['tool', 'tool', 'user']);
+      assert.deepEqual(posted.messages.slice(-3, -1).map(block => block.tool_call_id), ['one', 'two']);
+    }
+  }
+});
+
 for (const direct of [false, true]) test(`${direct ? 'Direct' : 'Gateway'} native routes serialize only their own reasoning fields`, async () => {
   const expectations = {
     [responses]: effort => ({ reasoning: { effort } }),
