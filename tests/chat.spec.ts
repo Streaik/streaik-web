@@ -2254,7 +2254,8 @@ test('model picker groups and searches compatible models on a narrow screen, wit
   const list = popup.getByRole('listbox');
   const openAI = list.getByRole('group', { name: 'OpenAI', exact: true });
   const claude = list.getByRole('option', { name: 'Claude Example', exact: true });
-  await expect(page.locator('.chat-toolbar').getByRole('button')).toHaveCount(1);
+  const clear = page.getByRole('button', { name: 'Clear model selection', exact: true });
+  await expect(clear).toHaveCount(0);
   await expect(picker).toHaveText('Select models');
   await picker.press('ArrowDown');
   await expect(search).toBeFocused();
@@ -2298,7 +2299,6 @@ test('model picker groups and searches compatible models on a narrow screen, wit
   await expect(search).toBeFocused();
   await expect(search).toHaveValue('openai');
   await expect(nano).toHaveAttribute('aria-selected', 'true');
-  const clear = page.getByRole('button', { name: 'Clear model selection', exact: true });
   await expect(clear).toBeInViewport();
   await clear.click();
   await expect(popup).toBeHidden();
@@ -2351,8 +2351,10 @@ test('model picker groups and searches compatible models on a narrow screen, wit
   await composer.press('Enter');
   await expect(page.getByText('Selected model reply', { exact: true })).toBeVisible();
   await picker.click();
-  await openCatalog(page, 'Providers');
+  await expect(search).toBeFocused();
+  await railMore(page).press('Enter');
   await expect(popup).toBeHidden();
+  await pagesMenu(page).getByRole('menuitem', { name: 'Providers', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Back to chat', exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'New chat', exact: true }).click();
   await expect(composer).toHaveValue('');
