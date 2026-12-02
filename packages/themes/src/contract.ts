@@ -29,7 +29,7 @@ export type TabListProps<T extends string = string> = {
 };
 export type SelectGroup = { id: string; label: string };
 export type SelectOption = { value: string; label: string; group?: SelectGroup };
-export type SelectSearch = { label?: string; placeholder?: string; emptyMessage?: string; allowDeselect?: boolean };
+export type SelectSearch = { label?: string; placeholder?: string; emptyMessage?: string; allowDeselect?: boolean; clearLabel?: string };
 export type SelectProps = {
   multiple?: false;
   label: string;

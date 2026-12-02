@@ -261,7 +261,7 @@ export function ViewContextDialog({ context, tools, onClose }: { context?: Reque
   const [tab, setTab] = useState<'system' | 'instructions' | 'user' | 'tools' | 'skills'>('system');
   const instructions = context?.chatInstructions;
   const skills = context?.skills?.skills ?? [];
-  if ((tab === 'skills' && !skills.length) || (tab === 'instructions' && !instructions)) setTab('system');
+  if ((tab === 'skills' && !skills.length) || (tab === 'instructions' && !instructions) || (tab === 'tools' && !tools.length)) setTab('system');
   useLayoutEffect(() => { dialog.current?.showModal(); }, []);
   return <dialog ref={dialog} className="chat-settings chat-tools-dialog" aria-labelledby={`${id}-title`} onClose={onClose}>
     <header className="chat-settings-header">
@@ -270,7 +270,8 @@ export function ViewContextDialog({ context, tools, onClose }: { context?: Reque
     </header>
     <DialogTabs id={id} label={t('Context sections')} tabs={[[ 'system', t('System') ],
       ...(instructions ? [[ 'instructions', t('Instructions') ] as const] : []), [ 'user', t('User') ],
-      [ 'tools', t('Tools ({{count, number}})', { count: tools.length }) ], ...(skills.length ? [[ 'skills', t('Skills') ] as const] : [])]}
+      ...(tools.length ? [[ 'tools', t('Tools ({{count, number}})', { count: tools.length }) ] as const] : []),
+      ...(skills.length ? [[ 'skills', t('Skills') ] as const] : [])]}
       value={tab} onChange={setTab} />
     {(['system', 'user'] as const).map(key => <div key={key} id={`${id}-${key}-panel`} role="tabpanel" tabIndex={0}
       aria-labelledby={`${id}-${key}-tab`} hidden={tab !== key}>
@@ -283,8 +284,8 @@ export function ViewContextDialog({ context, tools, onClose }: { context?: Reque
       aria-labelledby={`${id}-instructions-tab`} hidden={tab !== 'instructions'}>
       {tab === 'instructions' && <section className="chat-tool-card"><h3>{t('Instructions')}</h3><ToolValue value={instructions} /></section>}
     </div>}
-    <div id={`${id}-tools-panel`} role="tabpanel" tabIndex={0} aria-labelledby={`${id}-tools-tab`} hidden={tab !== 'tools'}>
-      {tab === 'tools' && (tools.length ? <div className="chat-tool-list">{tools.map(item => {
+    {tools.length > 0 && <div id={`${id}-tools-panel`} role="tabpanel" tabIndex={0} aria-labelledby={`${id}-tools-tab`} hidden={tab !== 'tools'}>
+      {tab === 'tools' && <div className="chat-tool-list">{tools.map(item => {
         const remote = item.source === 'mcp' ? item.tool : undefined;
         const labels = item.source === 'local' ? [t(item.plugin.label)] : item.source === 'skill' ? [t('Skills')] : remote ? [remote.server.title] : [t('MCP'), t('Read-only')];
         if (remote?.annotations?.readOnlyHint) labels.push(t('Read-only'));
@@ -299,8 +300,8 @@ export function ViewContextDialog({ context, tools, onClose }: { context?: Reque
           <ToolSchema title={t('Input schema')} value={item.definition.inputSchema} />
           {remote?.outputSchema && <ToolSchema title={t('Output schema')} value={remote.outputSchema} />}
         </section>;
-      })}</div> : <p>{t('No tools enabled.')}</p>)}
-    </div>
+      })}</div>}
+    </div>}
     {skills.length > 0 && <div id={`${id}-skills-panel`} className="chat-skill-cards" role="tabpanel" tabIndex={0}
       aria-labelledby={`${id}-skills-tab`} hidden={tab !== 'skills'}>
       {skills.map(({ skill_id, name, description }) => <article key={skill_id} className="chat-tool-card chat-context-skill-card">

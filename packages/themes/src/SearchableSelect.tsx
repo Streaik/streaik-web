@@ -6,7 +6,7 @@ import { groupSelectOptions } from './selectOptions';
 import './searchableSelect.css';
 
 type Props = (SelectProps | MultiSelectProps) & {
-  search: SelectSearch; icons: Pick<IconSet, 'check' | 'chevronDown' | 'search'>; Tooltip: ComponentType<TooltipProps>;
+  search: SelectSearch; icons: Pick<IconSet, 'check' | 'chevronDown' | 'close' | 'search'>; Tooltip: ComponentType<TooltipProps>;
 };
 const gutter = 8;
 // An option may share its selected value with a row in another group.
@@ -43,6 +43,7 @@ export function SearchableSelect(props: Props) {
     .map(option => [option.value, option])).values()];
   const summary = multiple && selected.length > 1
     ? props.selectionSummary ?? selected.map(({ label }) => label).join(', ') : selected[0]?.label;
+  const clearLabel = !disabled && selected.length > 0 ? search.clearLabel : undefined;
   const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const sections = open ? groupSelectOptions(terms.length ? options.filter(({ label, value, group }) => {
     const fields = [label, value, group?.label ?? '', group?.id ?? ''].map(text => text.toLowerCase());
@@ -53,7 +54,7 @@ export function SearchableSelect(props: Props) {
   const optionIndices = new Map(open ? options.map((option, index) => [option, index] as const) : []);
   const optionId = (option: SelectOption) => `${baseId}-option-${optionIndices.get(option)}`;
   const activeId = active && optionId(active);
-  const { check: Check, chevronDown: Chevron, search: Search } = icons;
+  const { check: Check, chevronDown: Chevron, close: Close, search: Search } = icons;
 
   function close(restoreFocus = false) {
     setExpanded(false);
@@ -107,21 +108,29 @@ export function SearchableSelect(props: Props) {
   return <div ref={root} className="ui-searchable-select" onBlur={(event) => {
     if (open && event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) close();
   }}>
-    <Tooltip content={open ? undefined : summary} visualOnly><button ref={refs.setReference} id={id} type="button" className={`ui-searchable-trigger ${className ?? ''}`}
-      aria-label={label} aria-describedby={`${baseId}-value`} aria-haspopup="dialog" aria-expanded={open}
-      aria-controls={open ? popupId : undefined} disabled={disabled}
-      onClick={() => { if (open) close(true); else setExpanded(true); }} onKeyDown={(event) => {
-        if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
-        event.preventDefault();
-        const ordered = groupSelectOptions(options).flatMap(({ items }) => items);
-        const next = event.key === 'ArrowDown' ? ordered[0] : ordered.at(-1);
-        setActiveKey(next && rowKey(next));
-        setExpanded(true);
-        if (open) input.current?.focus({ preventScroll: true });
-      }}>
-      <span id={`${baseId}-value`}>{summary ?? placeholder ?? label}</span>
-      <Chevron width={16} height={16} aria-hidden="true" focusable="false" />
-    </button></Tooltip>
+    <div className="ui-searchable-control" data-clearable={!!clearLabel || undefined}>
+      <Tooltip content={open ? undefined : summary} visualOnly><button ref={refs.setReference} id={id} type="button" className={`ui-searchable-trigger ${className ?? ''}`}
+        aria-label={label} aria-describedby={`${baseId}-value`} aria-haspopup="dialog" aria-expanded={open}
+        aria-controls={open ? popupId : undefined} disabled={disabled}
+        onClick={() => { if (open) close(true); else setExpanded(true); }} onKeyDown={(event) => {
+          if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+          event.preventDefault();
+          const ordered = groupSelectOptions(options).flatMap(({ items }) => items);
+          const next = event.key === 'ArrowDown' ? ordered[0] : ordered.at(-1);
+          setActiveKey(next && rowKey(next));
+          setExpanded(true);
+          if (open) input.current?.focus({ preventScroll: true });
+        }}>
+        <span id={`${baseId}-value`}>{summary ?? placeholder ?? label}</span>
+        <Chevron width={16} height={16} aria-hidden="true" focusable="false" />
+      </button></Tooltip>
+      {clearLabel && <Tooltip content={clearLabel} visualOnly><button type="button" className="ui-searchable-clear"
+        aria-label={clearLabel} onClick={() => {
+          close(true);
+          if (props.multiple) props.onValueChange([]);
+          else props.onValueChange('');
+        }}><Close width={16} height={16} aria-hidden="true" focusable="false" /></button></Tooltip>}
+    </div>
     {open && <div ref={refs.setFloating} style={floatingStyles} className="ui-searchable-popup" id={popupId}
       role="dialog" aria-label={label} data-positioned={isPositioned} onKeyDown={(event) => {
         if (event.nativeEvent.isComposing) return;

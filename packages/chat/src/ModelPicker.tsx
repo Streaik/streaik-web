@@ -33,16 +33,17 @@ function modelSummary(selected: readonly string[], models: readonly ChatModel[])
   }).join(', ');
 }
 
-export function ModelPicker({ models, selected, multiple, loading, disabled, onChange }: {
+export function ModelPicker({ models, selected, multiple, clearable = multiple, loading, disabled, onChange }: {
   models: readonly ChatModel[]; selected: readonly ChatModel[]; multiple: boolean;
-  loading?: boolean; disabled?: boolean; onChange: (ids: string[]) => void;
+  clearable?: boolean; loading?: boolean; disabled?: boolean; onChange: (ids: string[]) => void;
 }) {
   const { t } = useAppTranslation();
   const values = selected.map(({ id }) => id);
   const picker = {
     label: t('Model'), disabled: disabled || !models.length,
     placeholder: t(models.length ? multiple ? 'Select models' : 'Select a model' : loading ? 'Loading models…' : 'No model available'),
-    search: { label: t('Search models'), placeholder: t('Search models…'), emptyMessage: t('No matching models.'), allowDeselect: true },
+    search: { label: t('Search models'), placeholder: t('Search models…'), emptyMessage: t('No matching models.'), allowDeselect: true,
+      clearLabel: clearable ? t('Clear model selection') : undefined },
     options: modelOptions(models),
   };
   return multiple ? <Select {...picker} multiple value={values} onValueChange={onChange}

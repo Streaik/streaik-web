@@ -13,14 +13,14 @@ const integer = browserNumberFormat({ maximumFractionDigits: 0 });
 const seconds = browserNumberFormat({ maximumFractionDigits: 2 });
 const costFormat = browserNumberFormat({ minimumFractionDigits: 2, maximumFractionDigits: 8 });
 
-function Badge({ icon, label, value, format, unit = '', details }: {
-  icon: IconName; label: string; value: unknown; format: Intl.NumberFormat; unit?: string; details?: string;
+function Badge({ icon, label, value, format, unit = '', details, tooltip }: {
+  icon: IconName; label: string; value: unknown; format: Intl.NumberFormat; unit?: string; details?: string; tooltip?: string;
 }) {
   const amount = nonnegativeNumber(value);
   if (amount === undefined) return null;
   const text = `${format.format(amount)}${unit}`;
-  return <Tooltip content={details ? `${label} (${details})` : label} visualOnly><span className="chat-badge" role="img"
-    aria-label={`${label}: ${text}${details ? ` (${details})` : ''}`}><ChatIcon name={icon} />{text}</span></Tooltip>;
+  return <Tooltip content={tooltip ?? (details ? `${label} (${details})` : label)} visualOnly><span className="chat-badge" role="img"
+    aria-label={`${label}: ${text}${details ? ` (${details})` : ''}`} aria-description={tooltip}><ChatIcon name={icon} />{text}</span></Tooltip>;
 }
 
 export function MessageActions({ message, userText, showMessageTokens, showMetrics, pendingReply, queued, speechState, onReadAloud, attachments, menuContainer }: {
@@ -40,8 +40,7 @@ export function MessageActions({ message, userText, showMessageTokens, showMetri
   const metadata = user ? undefined : message.metadata;
   const { providerMetadata, gateway } = metadata ?? {};
   const metrics = providerMetadata?.gateway ?? gateway;
-  const { cost, source } = messageCost(metadata);
-  const costLabel = source === 'direct' ? 'Direct cost' : 'Gateway cost';
+  const { cost } = messageCost(metadata);
   const { input, output, total: tokens } = messageTokens(metadata);
   const breakdown = [input !== undefined ? t('{{count, number}} input', { count: input }) : '', output !== undefined ? t('{{count, number}} output', { count: output }) : '']
     .filter(Boolean).join(' · ');
@@ -58,7 +57,8 @@ export function MessageActions({ message, userText, showMessageTokens, showMetri
     {!!attachments?.length && menuContainer && <OutputAttachmentMenu files={attachments} container={menuContainer} />}
     {showMessageTokens && <Badge icon="tokens" label={t(tokens !== undefined ? 'Total tokens' : input !== undefined ? 'Input tokens' : 'Output tokens')}
       value={tokens ?? input ?? output} format={integer} details={tokens !== undefined ? breakdown : undefined} />}
-    <Badge icon="cost" label={t(costLabel)} value={cost} format={costFormat} />
+    <Badge icon="cost" label={t('Estimated cost')} value={cost} format={costFormat}
+      tooltip={t('Estimated cost. Actual costs may vary.')} />
     {showMetrics && <>
       <Badge icon="timer" label={t('Time to first token')} value={metrics?.ttft} format={seconds} unit=" s" />
       <Badge icon="speed" label={t('Tokens per second')} value={metrics?.tps} format={integer} unit=" tok/s" />

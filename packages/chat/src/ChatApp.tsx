@@ -1972,7 +1972,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
           {agentModeEnabled && <ChatModeButtons agentMode={agentMode} disabled={routesLocked} onChange={setAgentMode} />}
           {agentMode ? <AgentChatPicker options={agentChat.options} selected={agentChat.selection} multiple={agentChat.multiple} loading={agentChat.checking}
             disabled={routesLocked} onChange={keys => { setWinnerKey(undefined); agentChat.select(keys); }} />
-            : <ModelPicker models={pickerModels} selected={selected} multiple={!!router}
+            : <ModelPicker models={pickerModels} selected={selected} multiple={!!router} clearable
               loading={connection.ready && !result} disabled={routesLocked} onChange={ids => {
                 setVoiceNotice('');
                 const added = ids.find(id => !selected.some(model => model.id === id));

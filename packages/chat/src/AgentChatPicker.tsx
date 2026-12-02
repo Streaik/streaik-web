@@ -44,7 +44,7 @@ export function AgentChatPicker({ options, selected, multiple, loading, disabled
   }
   const picker = { label: t(multiple ? 'Agents' : 'Agent'), disabled: disabled || !options.length,
     placeholder: t(options.length ? multiple ? 'Select agents' : 'Select an agent' : loading ? 'Loading agents…' : 'No agent available'),
-    search: { label: t('Search agents'), placeholder: t('Search agents…'), emptyMessage: t('No matching agents.') },
+    search: { label: t('Search agents'), placeholder: t('Search agents…'), emptyMessage: t('No matching agents.'), clearLabel: t('Clear agent selection') },
     options: [...[...metadata].sort(([a], [b]) => compare(a, b)).flatMap(([, rows]) => rows), ...central, ...local] };
   return multiple ? <Select {...picker} multiple value={selected.map(({ key }) => key)} onValueChange={onChange}
     className={selected.length > 1 ? 'chat-model-summary' : undefined}
