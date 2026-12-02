@@ -4,6 +4,7 @@ import { useId, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
 import { useAgents } from './AgentsProvider';
 import { AgentSettings } from './AgentSettings';
+import { AgentSelectField } from './AgentToolControls';
 import { ChatIcon } from './ChatIcon';
 import { DialogTabs } from './DialogTabs';
 import type { GeolocationIssue } from './chatGeolocation';
@@ -160,6 +161,13 @@ export function SettingsDialog({ dialog, selected, onSelect, apiKeySettings, acc
   });
   tabs.push({ id: 'speech', label: t('Speech'), icon: 'audio', content:
     <div className="chat-tool-switches">{preference('showVoiceModels', 'Show Voice Models')}</div>,
+  });
+  tabs.push({ id: 'decisions', label: t('Decisions', { context: 'settings' }), icon: 'models', content:
+    <AgentSelectField label={t('Execution')} value={preferences.decisionExecution} options={[
+      { value: 'client', label: t('Client') }, { value: 'hosted', label: t('Hosted') },
+    ]} onValueChange={decisionExecution => {
+      if (decisionExecution === 'client' || decisionExecution === 'hosted') onPreferences({ ...preferences, decisionExecution });
+    }} />,
   });
   const active = tabs.some((tab) => tab.id === selected) ? selected : 'general';
 

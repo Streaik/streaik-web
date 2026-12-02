@@ -108,6 +108,7 @@ export type { McpAppAuth, McpOptions, McpRemoteHeader } from './mcp';
 export { isMcpRuntime } from './mcp';
 import { agentModelDecisionInstructions, chatDecisionInput, chatModelDecision, modelDecisionRouter, selectModelRoleId, useDecisionRoute } from './modelDecisions';
 import type { DecisionAgentContext, ModelDecision } from './modelDecisions';
+import type { HostedModelSelection } from '@streaik/gateway';
 import { decisionActivity, withDecisionActivity, withoutDecisionActivity } from './decisionActivity';
 import { conversationNameRoleId, resourceSearchRoleId, runTextAppAgent, toolSearchRoleId, welcomeRoleId } from './textAppAgents';
 import type { SearchRole, TextAppRequest } from './textAppAgents';
@@ -748,8 +749,9 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
             return withDecisionActivity({ error }, activity ?? decisionActivity(agentSelection.choice, undefined, undefined, 'agent'));
           } finally { setDeciding(undefined); }
         }
-        const { route, decision, context: baseContext, locationSignal, resourceServerIds, skillDiscoveryCalls, providerSettings: initialSettings, clientToolSearch, hosted, loadHostedSkills, ...body } = (request.body ?? {}) as {
+        const { route, decision, hostedModelSelection, context: baseContext, locationSignal, resourceServerIds, skillDiscoveryCalls, providerSettings: initialSettings, clientToolSearch, hosted, loadHostedSkills, ...body } = (request.body ?? {}) as {
           model?: string; route?: ChatRoute; decision?: TurnDecision; context?: RequestContext; tools?: ChatRequestTool[];
+          hostedModelSelection?: HostedModelSelection;
           locationSignal?: AbortSignal;
           providerSettings?: ProviderChatSettings; hosted?: HostedTurn; reasoning?: ChatReasoning; toolChoice?: ChatToolChoice;
           clientToolSearch?: boolean; loadHostedSkills?: Turn['loadHostedSkills']; hostedMcp?: HostedMcpTool[];
@@ -827,9 +829,17 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
             const stream = withReplyMetadata(route?.mode === 'gateway' ? source.pipeThrough(new TransformStream({
               transform(chunk, controller) {
                 if (chunk.type === 'error') throw new GatewayError(chunk.errorText);
+                if (hostedModelSelection && (chunk.type === 'start' || chunk.type === 'finish' || chunk.type === 'message-metadata')) {
+                  const selected = (chunk.messageMetadata as ChatMessage['metadata'])?.model;
+                  if (selected && selected !== model && hostedModelSelection.models.includes(selected)) {
+                    model = selected;
+                    setTurn(current => current && { ...current, model: selected });
+                    setPendingModel(selected);
+                  } else if (selected && hostedModelSelection.models.includes(selected)) setPendingModel(selected);
+                }
                 controller.enqueue(chunk);
               },
-            })) : source, model, previous, usedIds);
+            })) : source, hostedModelSelection ? undefined : model, previous, usedIds);
             return activity ? withDecisionActivity({ stream }, activity, model) : stream;
           } catch (error) {
             if (!activity || request.abortSignal?.aborted || (error instanceof Error && error.name === 'AbortError')) throw error;
@@ -843,7 +853,10 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
         const history = request.messages.map(message => ({
           ...message, parts: message.parts.filter(part => {
             if (!('toolCallId' in part) || part.toolMetadata?.streaikGatewayHostedMcp === undefined) return true;
-            return isApiChat(route) && part.toolMetadata.streaikGatewayHostedMcp === (isConvertedMcpReview(part) ? legacyReviewScope : hostedReviewScope);
+            if (!isApiChat(route) || hostedModelSelection) return false;
+            const scope = part.toolMetadata.streaikGatewayHostedMcp;
+            return scope === (isConvertedMcpReview(part) ? legacyReviewScope : hostedReviewScope) ||
+              message.metadata?.model === body.model && scope === JSON.stringify([null, body.hostedMcp ?? []]);
           }),
         })).filter(message => message.parts.some(part => part.type !== 'step-start'));
         const replay = filterLocalToolReplay(history, body.tools ?? [], isApiChat(route), enabledSkillIds, resourceServers,
@@ -889,7 +902,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
         for (const [key, value] of Object.entries(provider?.headers ?? {})) headers.set(key, value);
         const hostedSkills = route?.mode === 'gateway' && loadHostedSkills ? await loadHostedSkills() : undefined;
         request.abortSignal?.throwIfAborted();
-        const hostedOptions = hostedSkills?.length ? { hostedSkills } : {};
+        const hostedOptions = { ...(hostedSkills?.length && { hostedSkills }), ...(hostedModelSelection && { hostedModelSelection }) };
         const store = latestMcpServers.current;
         const mcpOptions = route?.mode === 'gateway' && body.hostedMcp?.length ? { hostedMcp: await withMcpHeaders(body.hostedMcp, async (endpoint, label) => {
           const record = store.records.find(server => server.endpoint === endpoint);
@@ -939,7 +952,9 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
             const scoped = chunk.type === 'tool-input-available' && (chunk.toolName === 'streaik_hosted_mcp_approval' ||
               chunk.toolName === 'streaik_hosted_mcp_result' || (body.hostedMcp?.length && chunk.toolName === 'streaik_mcp_result_review'));
             controller.enqueue(scoped
-              ? { ...chunk, toolMetadata: { ...chunk.toolMetadata, streaikGatewayHostedMcp: JSON.stringify([model, body.hostedMcp ?? []]) } } : chunk);
+              ? { ...chunk, toolMetadata: { ...chunk.toolMetadata,
+                // API Chat reports the winner at finish. Bind this receipt to the reply's reported model on replay.
+                streaikGatewayHostedMcp: JSON.stringify([hostedModelSelection ? null : model, body.hostedMcp ?? []]) } } : chunk);
           } }))));
         }
         const nativeOptions = provider && (provider.providerMetadata.anthropic || managedAgentProvider(model) ||
@@ -1358,7 +1373,8 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     locationTurn.current = controller;
     // Only the initial request carries this signal; automatic continuations use requestBody alone.
     const locationSignal = consent && controller ? AbortSignal.any([consent, controller.signal]) : undefined;
-    return { ...requestBody(next), ...(decision && { decision }), ...(locationSignal && { locationSignal }) };
+    return { ...requestBody(next), ...(hostedModelSelection ? { hostedModelSelection } : decision && { decision }),
+      ...(locationSignal && { locationSignal }) };
   }
 
   function stopTurn() {
@@ -1499,6 +1515,11 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const decision: TurnDecision | undefined = agentChoice && gatewayAgent && chatAgent ? { choice: agentChoice, agent: { context: chatAgent,
     settings: new Map(gatewayAgent.answers.map(({ model, configuration }) => [model.id, agentChatProviderSettings(configuration)])) } }
     : modelChoice && { choice: modelChoice };
+  // The hosted contract routes catalog models, not agents with per-candidate settings or managed sessions.
+  const hostedModelSelection: HostedModelSelection | undefined = preferences.decisionExecution === 'hosted' && modelChoice &&
+    runRoute.mode === 'gateway' && (runRoute.endpoint === '/api/chat' || runRoute.endpoint === '/v1/responses') &&
+    selected.every(({ id }) => !managedAgentProvider(id) && id !== echoInputModel && id !== modelChoice.model)
+    ? { model: modelChoice.model, models: modelChoice.choices.map(({ value }) => value) } : undefined;
   const routesLocked = busy || !!voicePhase || toolBusy || cancelPending || (status === 'ready' && toolParts.length > 0);
   const toolCapabilities = chatToolCapabilities(runRoute, modelId);
   const requiredMcpMissing = missingMcp.some(({ server }) => server.required === true);

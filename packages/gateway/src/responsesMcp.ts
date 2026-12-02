@@ -113,9 +113,9 @@ export function responsesMcpOutput(url: string, model: string, previous?: ChatMe
         if (issued) receipts = { ...receipts, ...issued };
       }
     },
-    metadata() {
+    metadata(selectedModel = model) {
       return pending.size || completed.size || prior?.url === url && prior.model === model ? {
-        responsesMcp: { url, model, pending: [...pending.values()].map(item => ({ item, proof: proofs?.[String(item.id)] })),
+        responsesMcp: { url, model: selectedModel, pending: [...pending.values()].map(item => ({ item, proof: proofs?.[String(item.id)] })),
           completed: [...completed.values()], receipts },
       } : {};
     },

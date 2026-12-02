@@ -612,6 +612,7 @@ export const chatMessages = {
   'Gateway': ['Gateway', 'Puerta de enlace'],
   'Direct': ['Direct', 'Directa'],
   'Decisions': ['Beslissingen', 'Decisiones'],
+  'Decisions_settings': ['Beslissen', 'Decisiones'],
   'Off': ['Uit', 'Desactivado'],
   'Account menu': ['Accountmenu', 'Menú de cuenta'],
   'Settings': ['Instellingen', 'Configuración'],

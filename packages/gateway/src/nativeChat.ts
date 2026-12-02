@@ -11,6 +11,8 @@ import { withNativeHostedSkills } from './hostedSkills.ts';
 import type { HostedSkill } from './hostedSkills.ts';
 import { withResponsesHostedMcp } from './hostedMcp.ts';
 import type { HostedMcpTool } from './hostedMcp.ts';
+import { modelSelection, withResponsesModelSelection } from './hostedModelSelection.ts';
+import type { HostedModelSelection } from './hostedModelSelection.ts';
 import { responsesMcpOutput, responsesMcpReplay } from './responsesMcp.ts';
 import { hostedActivityHeader, hostedActivityRelay, withoutHostedActivity } from './hostedActivity.ts';
 import { isOpenAIMultiAgent, openAIResponsesCapture, prepareOpenAIResponsesHistory } from './openAIResponsesHistory.ts';
@@ -131,23 +133,28 @@ function messagesArtifacts(stream: ReadableStream<InferUIMessageChunk<ChatMessag
   }));
 }
 
-export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (model: string, skills: readonly HostedSkill[], hostedMcp: readonly HostedMcpTool[]) => NativeTarget): ChatTransport<ChatMessage> {
+export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (model: string, skills: readonly HostedSkill[], hostedMcp: readonly HostedMcpTool[],
+  selection?: HostedModelSelection) => NativeTarget): ChatTransport<ChatMessage> {
   return {
     async sendMessages({ messages, body, headers, abortSignal }) {
       const { model, tools: definitions, toolChoice, instructions: gatewayInstructions, mcpInstructions, providerMetadata,
-        hostedSkills, hostedMcp, reasoning } = asRecord(body) ?? {};
+        hostedSkills, hostedMcp, hostedModelSelection, reasoning } = asRecord(body) ?? {};
       if (typeof model !== 'string') throw new GatewayError('Choose a model for this route.');
       const skills = Array.isArray(hostedSkills) ? hostedSkills as HostedSkill[] : [];
       const hosted = endpoint === '/v1/responses' && Array.isArray(hostedMcp) ? hostedMcp as HostedMcpTool[] : [];
-      const target = resolve(model, skills, hosted);
+      const requestedSelection = endpoint === '/v1/responses' ? modelSelection(hostedModelSelection) : undefined;
+      const target = resolve(model, skills, hosted, requestedSelection);
+      const selection = target.gateway ? requestedSelection : undefined;
       const managedProvider = target.gateway ? managedAgentProvider(model) : undefined;
       const managed = managedProvider ? nativeManagedAgentRelay(managedProvider) : undefined;
       const sessionReference = managed && managedSessionReference(messages, model);
       const cleanHistory = scopeManagedHistory(messages, model, false);
       const rawMcp = endpoint === '/v1/responses' && !target.requestBody && !managed;
-      const mcpReplay = rawMcp ? responsesMcpReplay(cleanHistory, target.url, model, !!target.gateway) : undefined;
+      // A fresh routing decision cannot bring along a previous provider's native approval or reasoning state.
+      const historyModel = selection?.model ?? model;
+      const mcpReplay = rawMcp ? responsesMcpReplay(cleanHistory, target.url, historyModel, !!target.gateway) : undefined;
       const previous = messages.at(-1);
-      const mcpOutput = rawMcp ? responsesMcpOutput(target.url, model, previous?.role === 'assistant' ? previous : undefined) : undefined;
+      const mcpOutput = rawMcp ? responsesMcpOutput(target.url, historyModel, previous?.role === 'assistant' ? previous : undefined) : undefined;
       const mcp = target.gateway ? hosted : [];
       const hostedActivity = target.gateway && !managed && endpoint === '/v1/responses' && (mcp.length || skills.length)
         ? hostedActivityRelay() : undefined;
@@ -164,7 +171,7 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
       const beta = openAIResponses ? new Headers(headers).get('openai-beta') : null;
       const multiAgent = openAIResponses && !managed && isOpenAIMultiAgent(providerMetadata);
       const agentOutput = multiAgent ? openAIResponsesCapture(model) : undefined;
-      const nativeHistory = prepareOpenAIResponsesHistory(reasoningHistory(mcpReplay?.messages ?? cleanHistory, endpoint, model), model, multiAgent);
+      const nativeHistory = prepareOpenAIResponsesHistory(reasoningHistory(mcpReplay?.messages ?? cleanHistory, endpoint, historyModel), historyModel, multiAgent);
       const definitionsList = Array.isArray(definitions) ? definitions : [];
       const anthropicSearch = anthropic && endpoint === '/v1/messages' &&
         definitionsList.some(definition => asRecord(definition)?.name === clientToolSearchName);
@@ -192,6 +199,7 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
         body = withResponsesHostedMcp(body, mcp, toolChoice);
         body = nativeHistory.body(body);
         if (mcpReplay) body = mcpReplay.body(body);
+        if (selection) body = withResponsesModelSelection(body, selection);
         if (managedProvider && typeof body === 'string') {
           const options = asRecord(asRecord(asRecord(providerMetadata)?.[managedProvider])?.managed_agents);
           if (options?.session_reference != null && sessionReference && options.session_reference !== sessionReference)
@@ -236,6 +244,7 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
       if (registerSearch && openai) tools.tool_search = openai.tools.toolSearch({ execution: search?.execution === 'client' ? 'client' : 'server' });
       let gateway: ChatMessageMetadata['gateway'];
       let diagnostic: string | undefined;
+      let selectedModel: string | undefined;
       const result = streamText({
         model: adapter, messages: await convertToModelMessages(nativeAttachmentMessages(withoutHostedActivity(nativeHistory.messages), endpoint), { tools, ignoreIncompleteToolCalls: true }),
         instructions, tools, toolChoice: Object.keys(tools).length || nativeTools.length || target.gateway && skills.length || mcp.length
@@ -271,11 +280,16 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
             gateway = readGatewayMetrics(part.rawValue) ?? gateway;
             if (target.gateway || target.gatewayErrors) diagnostic = nativeStreamError(part.rawValue) ?? diagnostic;
           }
+          if (selection && part.type === 'raw') {
+            const routed = asRecord(asRecord(part.rawValue)?.response)?.model;
+            if (typeof routed === 'string' && selection.models.includes(routed)) selectedModel = routed;
+          }
           if (part.type !== 'finish') return;
           const { inputTokens, outputTokens, totalTokens } = part.totalUsage;
           const observed = direct?.finish(part.totalUsage);
           const metrics = observed?.metrics ?? gateway;
-          return { model, ...mcpOutput?.metadata(), usage: observed?.summary ?? { promptTokens: inputTokens, completionTokens: outputTokens, totalTokens },
+          return { model: selection ? selectedModel : model, ...(!selection || selectedModel ? mcpOutput?.metadata(selectedModel) : undefined),
+            usage: observed?.summary ?? { promptTokens: inputTokens, completionTokens: outputTokens, totalTokens },
             ...(metrics && { providerMetadata: { gateway: metrics } }) };
         },
       });

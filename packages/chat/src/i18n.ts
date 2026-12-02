@@ -10,6 +10,7 @@ export const languages = { en: 'English', nl: 'Nederlands', es: 'Español' } as 
 // Keys are English source strings unless they include an i18next plural or context suffix.
 const englishOverrides: Record<string, string> = {
   Decision_card: 'Decision',
+  Decisions_settings: 'Decisions',
   '{{count, number}} MCP tools enabled_one': '{{count, number}} MCP tool enabled',
   '{{count, number}} providers_one': '{{count, number}} provider',
 };

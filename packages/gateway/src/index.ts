@@ -4,6 +4,8 @@ import { readGatewayError, sanitizeChatErrors } from './errorDetails.ts';
 import { nativeChatTransport } from './nativeChat.ts';
 import { apiChatResponsesHistory } from './openAIResponsesHistory.ts';
 import { hostedActivityHeader } from './hostedActivity.ts';
+import { apiChatModelSelectionTool, modelSelection, modelSelectionProviders, qualifiedModelProvider, readApiChatModelSelection } from './hostedModelSelection.ts';
+export type { HostedModelSelection } from './hostedModelSelection.ts';
 import { apiChatHostedSkillProviders, apiChatHostedSkills, hostedSkillProviders } from './hostedSkills.ts';
 import type { HostedSkill } from './hostedSkills.ts';
 export type { HostedSkill, HostedSkillReference, HostedInlineSkill } from './hostedSkills.ts';
@@ -307,10 +309,18 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
   const videosUrl = root && new URL('api/videos', root).href;
 
   async function request(destination: string | undefined, auth: CredentialRequest, init: RequestInit = {}, protocolHeaders?: HeadersInit,
-    skillProviders: readonly string[] = [], searchProviders: readonly string[] = []) {
+    skillProviders: readonly string[] = [], searchProviders: readonly string[] = [], candidateProviders: readonly string[] = []) {
     if (!destination) throw new GatewayError('No gateway is configured. Choose Route → Direct to chat with a provider.');
     init.signal?.throwIfAborted();
     const selected = new Headers(await credentials(auth));
+    for (const provider of candidateProviders) {
+      const name = `X-${provider}-Key`;
+      if (selected.has(name) || auth.kind === 'decision' && auth.provider === provider) continue;
+      init.signal?.throwIfAborted();
+      // The request's bearer belongs to the selector. Only forward each candidate's named key.
+      const key = new Headers(await credentials({ kind: 'chat', provider })).get(name);
+      if (key !== null) selected.set(name, key);
+    }
     // Add only the scoped skill key. A skill credential must never replace inference authorization.
     for (const provider of skillProviders) {
       const name = `X-${provider}-Key`;
@@ -321,7 +331,7 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
     }
     for (const provider of searchProviders) {
       const name = `X-${provider}-Key`;
-      if (selected.has(name) || auth.kind === 'chat' && auth.provider === provider) continue;
+      if (selected.has(name) || (auth.kind === 'chat' || auth.kind === 'decision') && auth.provider === provider) continue;
       init.signal?.throwIfAborted();
       const key = new Headers(await credentials({ kind: 'decision', provider })).get(name);
       if (key !== null) selected.set(name, key);
@@ -602,7 +612,7 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
       return result.accepted;
     },
     chatTransport(endpoint: GatewayChatEndpoint = '/api/chat') {
-      if (endpoint !== '/api/chat') return nativeChatTransport(endpoint, (model, skills, hostedMcp) => {
+      if (endpoint !== '/api/chat') return nativeChatTransport(endpoint, (model, skills, hostedMcp, selection) => {
         const provider = apiChatProvider(model);
         if (!provider) throw new GatewayError('Choose a model supported by this gateway route.');
         if (!root) throw new GatewayError('No gateway is configured. Choose Route → Direct to chat with a provider.');
@@ -613,7 +623,9 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
           const protocol = provider === 'anthropic' ? anthropicChatProtocolHeaders(headers) : new Headers();
           if (beta) protocol.set('OpenAI-Beta', beta);
           if (endpoint === '/v1/responses' && headers.get(hostedActivityHeader) === '1') protocol.set(hostedActivityHeader, '1');
-          return expectEventStream(await request(url, { kind: 'chat', provider }, init, protocol, hostedSkillProviders(skills), hostedSearchProviders(hostedMcp)));
+          const auth: CredentialRequest = selection ? { kind: 'decision', provider: qualifiedModelProvider(selection.model)! } : { kind: 'chat', provider };
+          return expectEventStream(await request(url, auth, init, protocol, hostedSkillProviders(skills), hostedSearchProviders(hostedMcp),
+            selection && modelSelectionProviders(selection)));
         } };
       });
       return new GatewayChatTransport({
@@ -621,11 +633,12 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
         prepareSendMessagesRequest: ({ id, messages, body }) => {
           const hostedMcp = Array.isArray(body?.hostedMcp) ? body.hostedMcp as HostedMcpTool[] : [];
           const skills = Array.isArray(body?.hostedSkills) ? body.hostedSkills as HostedSkill[] : [];
+          const selection = modelSelection(body?.hostedModelSelection);
           const tools = [...(Array.isArray(body?.tools) ? body.tools : []), ...hostedMcp.map(apiChatHostedMcp),
-            ...(skills.length ? [apiChatHostedSkills(skills)] : [])];
-          const history = apiChatResponsesHistory(messages, body?.model, body?.providerMetadata);
+            ...(skills.length ? [apiChatHostedSkills(skills)] : []), ...(selection ? [apiChatModelSelectionTool(selection)] : [])];
+          const history = apiChatResponsesHistory(messages, selection ? undefined : body?.model, body?.providerMetadata);
           return { body: {
-            model: body?.model, messages: history, ...(hostedMcp.length && { id }), ...(tools.length ? { tools } : {}),
+            model: selection?.model ?? body?.model, messages: history, ...(hostedMcp.length && { id }), ...(tools.length ? { tools } : {}),
             ...(body?.providerMetadata && { providerMetadata: body.providerMetadata }),
             reasoning: chatReasoning(body?.reasoning),
             toolChoice: chatToolChoice(body?.toolChoice),
@@ -636,16 +649,18 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
             throw new GatewayError('Unexpected chat request.');
           }
           const { model, tools } = JSON.parse(init.body) as { model?: unknown; tools?: unknown };
-          const provider = typeof model === 'string' && apiChatProvider(model);
+          const selection = readApiChatModelSelection(model, tools);
+          const provider = selection ? qualifiedModelProvider(selection.model) : typeof model === 'string' && apiChatProvider(model);
           if (!provider) {
             throw new GatewayError('Choose a model that supports API Chat.');
           }
           // An explicit protocol opt-in passes through this transport, never arbitrary SDK or body headers.
           const headers = new Headers(init.headers);
           const beta = headers.get('openai-beta');
-          return expectEventStream(await request(chatUrl, { kind: 'chat', provider }, init,
-            provider === 'anthropic' ? anthropicChatProtocolHeaders(headers) : beta ? { 'OpenAI-Beta': beta } : undefined,
-            apiChatHostedSkillProviders(tools), apiChatHostedSearchProviders(tools)));
+          const protocol = provider === 'anthropic' || selection ? anthropicChatProtocolHeaders(headers) : new Headers();
+          if (beta && (provider !== 'anthropic' || selection)) protocol.set('OpenAI-Beta', beta);
+          return expectEventStream(await request(chatUrl, { kind: selection ? 'decision' : 'chat', provider }, init, protocol,
+            apiChatHostedSkillProviders(tools), apiChatHostedSearchProviders(tools), selection && modelSelectionProviders(selection)));
         },
       });
     },
