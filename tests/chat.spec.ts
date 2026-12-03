@@ -2834,10 +2834,11 @@ test('BYOK app-managed and public MCP reach both Gateway transports', async ({ p
   await expect(page.getByText('BYOK Hosted reply', { exact: true })).toBeVisible();
 });
 
-test('Entra app-managed MCP sends only the MCP token on API Chat and Responses', async ({ page }) => {
+test('Entra app-managed MCP keeps RESTCountries anonymous in Hosted chat and sends an endpoint-bound token only to protected MCP', async ({ page }) => {
   const site = 'http://localhost:15174';
   const base = `${site}/entra-mcp-fixture/`;
   const endpoint = `${base}openai-images`;
+  const publicEndpoint = `${base}github-rest-countries`;
   const issuer = `${base}oauth/default`;
   const scope = 'api://fixture-mcp/access_as_user';
   await page.route(url => url.origin === site && url.pathname === '/src/auth.ts', route => route.fulfill({
@@ -2855,7 +2856,20 @@ test('Entra app-managed MCP sends only the MCP token on API Chat and Responses',
   await page.route(`${site}/entra-mcp-registry-fixture**`, route => route.fulfill({ json: { servers: [{ server: {
     name: 'test.example.mcp/entra-images', title: 'Entra images', remotes: [{ type: 'streamable-http', url: endpoint }],
     _meta: { 'net.streaik/entra-protected-remotes': [endpoint] },
-  } }] } }));
+  } }, { server: { name: 'test.example.mcp/github-rest-countries', title: 'RESTCountries',
+    remotes: [{ type: 'streamable-http', url: publicEndpoint }] } }] } }));
+  let publicOauthRequests = 0;
+  await page.route(`${site}/.well-known/oauth-protected-resource/entra-mcp-fixture/github-rest-countries`, route => {
+    publicOauthRequests++;
+    return route.abort('failed'); // The browser cannot read missing OAuth metadata (for example, due to CORS).
+  });
+  await page.route(publicEndpoint, async route => {
+    const { method, id } = route.request().postDataJSON();
+    expect(await route.request().headerValue('authorization')).toBeNull();
+    return route.fulfill({ json: { jsonrpc: '2.0', id, result: method === 'server/discover'
+      ? { supportedVersions: ['2026-07-28'], capabilities: { tools: {} } }
+      : { resultType: 'complete', ttlMs: 0, cacheScope: 'public', tools: [{ name: 'lookup', inputSchema: { type: 'object' } }] } } });
+  });
   await page.route(`${site}/.well-known/oauth-protected-resource/entra-mcp-fixture/openai-images`, route => route.fulfill({ json: {
     resource: endpoint, authorization_servers: [issuer], scopes_supported: [scope],
   } }));
@@ -2882,17 +2896,29 @@ test('Entra app-managed MCP sends only the MCP token on API Chat and Responses',
       : { resultType: 'complete', ttlMs: 0, cacheScope: 'private', tools: [{ name: 'create', inputSchema: { type: 'object' } }] } } });
   });
   await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [{ id: model, type: 'language' }] } }));
+  let hostedRequests = 0;
   for (const routePath of ['/api/chat', '/v1/responses'] as const) {
     await page.route(`**/gateway${routePath}`, async route => {
       expect(await route.request().headerValue('authorization')).toBe('Bearer gateway-fixture-token');
       const body = route.request().postDataJSON();
-      const descriptor = routePath === '/api/chat' ? body.tools.find((tool: { name: string }) => tool.name === 'mcp').inputSchema.mcp
-        : body.tools.find((tool: { type: string }) => tool.type === 'mcp');
-      expect(descriptor).toMatchObject({ server_url: endpoint, headers: { authorization: 'Bearer mcp1.hosted_fixture' } });
-      expect(descriptor.execution).toBe(routePath === '/v1/responses' ? 'server' : undefined);
+      if (routePath === '/api/chat') {
+        hostedRequests++;
+        const descriptors = body.tools.filter((tool: { name: string }) => tool.name === 'mcp')
+          .map((tool: { inputSchema: { mcp: { server_url: string } } }) => tool.inputSchema.mcp);
+        expect(descriptors).toHaveLength(hostedRequests);
+        const countries = descriptors.find((tool: { server_url: string }) => tool.server_url === publicEndpoint);
+        expect(countries).toBeDefined();
+        expect(countries).not.toHaveProperty('headers');
+        if (hostedRequests === 2) expect(descriptors).toEqual(expect.arrayContaining([
+          expect.objectContaining({ server_url: endpoint, headers: { authorization: 'Bearer mcp1.hosted_fixture' } }),
+        ]));
+      } else {
+        const descriptor = body.tools.find((tool: { type: string }) => tool.type === 'mcp');
+        expect(descriptor).toMatchObject({ server_url: endpoint, execution: 'server', headers: { authorization: 'Bearer mcp1.hosted_fixture' } });
+      }
       expect(JSON.stringify(body.messages ?? body.input)).not.toMatch(/hosted_fixture|entra-fixture-assertion|gateway-fixture-token/);
       return routePath === '/api/chat'
-        ? route.fulfill({ headers: { 'content-type': 'text/event-stream', 'x-vercel-ai-ui-message-stream': 'v1' }, body: sse('Entra hosted reply', 1) })
+        ? route.fulfill({ headers: { 'content-type': 'text/event-stream', 'x-vercel-ai-ui-message-stream': 'v1' }, body: sse(`Entra hosted reply ${hostedRequests}`, hostedRequests) })
         : route.fulfill({ contentType: 'text/event-stream', body: nativeToolSse(routePath, model, [], 'Entra provider reply') });
     });
   }
@@ -2903,10 +2929,10 @@ test('Entra app-managed MCP sends only the MCP token on API Chat and Responses',
   const mcp = page.getByRole('dialog', { name: 'Model Context', exact: true });
   await mcp.getByRole('tab', { name: 'Registry', exact: true }).click();
   await mcp.getByRole('button', { name: 'Install Entra images', exact: true }).click();
+  await mcp.getByRole('button', { name: 'Install RESTCountries', exact: true }).click();
   await mcp.getByRole('tab', { name: 'Installed', exact: true }).click();
-  await mcp.getByRole('switch', { name: 'Entra images', exact: true }).check();
+  await mcp.getByRole('switch', { name: 'RESTCountries', exact: true }).check();
   await expect(mcp.getByRole('status')).toHaveText('1 tools available');
-  const browserCalls = mcpCalls;
   await mcp.getByRole('button', { name: 'Close', exact: true }).click();
   const setExecution = async (mode: string) => {
     await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
@@ -2917,14 +2943,31 @@ test('Entra app-managed MCP sends only the MCP token on API Chat and Responses',
   };
   const composer = page.getByRole('textbox', { name: 'Message', exact: true });
   await setExecution('Hosted');
+  await composer.fill('Find a country'); await composer.press('Enter');
+  await expect(page.getByText('Entra hosted reply 1', { exact: true })).toBeVisible();
+  expect(exchanges).toBe(0);
+  const openMcp = async () => {
+    await page.getByRole('button', { name: 'Add to message', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Model Context', exact: true }).click();
+    await mcp.getByRole('tab', { name: 'Installed', exact: true }).click();
+  };
+  await openMcp();
+  await mcp.getByRole('switch', { name: 'Entra images', exact: true }).check();
+  await expect(mcp.getByRole('status').filter({ hasText: '1 tools available' })).toHaveCount(2);
+  const browserCalls = mcpCalls;
+  await mcp.getByRole('button', { name: 'Close', exact: true }).click();
   await composer.fill('Call hosted image tool'); await composer.press('Enter');
-  await expect(page.getByText('Entra hosted reply', { exact: true })).toBeVisible();
+  await expect(page.getByText('Entra hosted reply 2', { exact: true })).toBeVisible();
+  await openMcp();
+  await mcp.getByRole('switch', { name: 'RESTCountries', exact: true }).uncheck();
+  await mcp.getByRole('button', { name: 'Close', exact: true }).click();
   await setExecution('Provider');
   await openRoute(page);
   await page.getByRole('menuitemradio', { name: '/v1/responses', exact: true }).click();
   await composer.fill('Call provider image tool'); await composer.press('Enter');
   await expect(page.getByText('Entra provider reply', { exact: true })).toBeVisible();
   expect(exchanges).toBe(1);
+  expect(publicOauthRequests).toBe(0);
   expect(mcpCalls).toBe(browserCalls);
 });
 
@@ -2960,7 +3003,7 @@ test('chat Model Context opts into Gateway-hosted MCP and preserves per-route ap
   const nativeApproval = { type: 'mcp_approval_request', id: 'mcpr_inventory', name: 'lookup', server_label: 'Inventory fixture', arguments: '{"item":"xyz"}' };
   const nativeResult = { type: 'mcp_call', id: 'mcp_streaik_inventory', name: 'lookup', server_label: 'Inventory fixture', arguments: '{"item":"xyz"}',
     approval_request_id: nativeApproval.id, status: 'completed', output: '{"content":[{"type":"text","text":"Found"}]}' };
-  const hostedActivity = { name: 'streaik_resource_search', callId: 'hosted-resource-fixture', input: { query: 'widget' } };
+  const hostedActivity = { name: 'streaik_search_resources', callId: 'hosted-resource-fixture', input: { server_label: 'Inventory fixture', query: 'widget' } };
   await page.route('**/gateway/v1/responses', route => {
     expect(route.request().headers()['x-streaik-hosted-tool-activity']).toBe('1');
     responsesRequests.push(route.request().postDataJSON());
@@ -3113,8 +3156,11 @@ test('chat Model Context opts into Gateway-hosted MCP and preserves per-route ap
   await expect(run.getByRole('button', { name: 'Decline', exact: true })).toBeVisible();
   expect(responsesRequests).toHaveLength(1);
   await run.getByRole('button', { name: 'Approve and run' }).click();
-  await expect(page.getByText('Responses hosted reply', { exact: true })).toBeVisible();
-  await expect(page.getByText(hostedActivity.name, { exact: true })).toBeVisible();
+  const hostedReply = page.getByRole('article', { name: 'Assistant' }).filter({ hasText: 'Responses hosted reply' });
+  await expect(hostedReply).toBeVisible();
+  const hostedActivities = hostedReply.getByRole('region', { name: 'Assistant activity' });
+  await hostedActivities.getByRole('button', { name: 'Previous activity' }).click();
+  await expect(hostedActivities.getByText(hostedActivity.name, { exact: true })).toBeVisible();
   expect(responsesRequests[1].input).toEqual(expect.arrayContaining([nativeApproval,
     { type: 'mcp_approval_response', approval_request_id: nativeApproval.id, approve: true }]));
   expect(responsesRequests[1].streaik_mcp_approvals).toEqual({ [nativeApproval.id]: 'gateway-proof' });
