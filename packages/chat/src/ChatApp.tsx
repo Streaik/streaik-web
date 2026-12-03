@@ -821,6 +821,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     window.clearTimeout(steeringRetry.current);
   }, []);
   const latestMcpServers = useRef(mcpServers);
+  const anonymousMcp = useRef<ReadonlySet<typeof mcpServers.records[number]>>(new Set());
   useLayoutEffect(() => { latestMcpServers.current = mcpServers; }, [mcpServers]);
   const transport = useMemo<ReturnType<Gateway['chatTransport']>>(() => {
     const apiChat = gateway.chatTransport();
@@ -1012,12 +1013,13 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
           try {
             const resolved = await (requiresCredentials !== undefined
               ? store.agentDescriptorHeaders(endpoint, requiresCredentials, request.abortSignal)
-              : store.descriptorHeaders(record!, request.abortSignal));
+              : store.descriptorHeaders(record!, request.abortSignal, anonymousMcp.current.has(record!)));
             if (resolved !== undefined) return new Headers(resolved);
           } catch (error) {
             request.abortSignal?.throwIfAborted();
             if (error instanceof McpDescriptorAuthUnsupported)
               throw new GatewayError(`MCP server “${label}” requires a browser authentication challenge. Use Client execution or configure server credentials.`);
+            throw new GatewayError(`Could not resolve credentials for MCP server “${label}”. Check the connection and try again.`);
           }
           throw new GatewayError(`Credentials for MCP server “${label}” are unavailable. Sign in or configure its credentials in Model Context and try again.`);
         }) } : {};
@@ -1121,6 +1123,9 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const browserConnectedMcp = mcpSelection.connected.filter(({ record }) => !hostedEndpoints.has(record.endpoint) &&
     !agentMcp.connected.some(entry => entry.record.endpoint === record.endpoint));
   const connectedMcp = hostedRoute || providerMcp ? [] : [...agentMcp.connected, ...browserConnectedMcp];
+  useLayoutEffect(() => {
+    anonymousMcp.current = new Set(connectedMcp.filter(({ discovery }) => discovery.anonymous).map(({ record }) => record));
+  });
   const contextMcp = providerMcp ? [...agentMcp.entries, ...mcpSelection.entries.filter(({ record }) =>
     !hostedEndpoints.has(record.endpoint) && !agentMcp.entries.some(entry => entry.record === record))] : connectedMcp;
   const missingMcp = declaredMcp.filter(({ endpoint }) => !contextMcp.some(({ record }) => record.endpoint === endpoint));

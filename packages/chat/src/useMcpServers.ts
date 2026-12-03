@@ -70,9 +70,9 @@ export function useMcpServers(scope: string | undefined, options: McpOptions | u
     if (headers) return { ...server, requestHeaders: () => headers };
   }
 
-  function descriptorHeaders(record: McpServerRecord, signal?: AbortSignal) {
+  function descriptorHeaders(record: McpServerRecord, signal?: AbortSignal, anonymousDiscovery?: boolean) {
     if (!available) return;
-    return record.auth === 'app' ? mcpAppDescriptorHeaders(options, record, signal) : manualHeaders(record);
+    return record.auth === 'app' ? mcpAppDescriptorHeaders(options, record, signal, anonymousDiscovery) : manualHeaders(record);
   }
 
   async function agentDescriptorHeaders(endpoint: string, requiresCredentials: boolean, signal?: AbortSignal) {

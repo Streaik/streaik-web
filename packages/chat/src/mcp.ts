@@ -19,7 +19,7 @@ export type McpAppAuth = {
   /** This adapter can authenticate a catalog remote without an install or interactive sign-in. */
   autoConnect?: boolean;
   /** Override descriptor credentials, or opt in for a challenge-only adapter. */
-  descriptorHeaders?: RequestHeaders;
+  descriptorHeaders?: (signal?: AbortSignal, anonymousDiscovery?: boolean) => ReturnType<RequestHeaders>;
 };
 export type McpOptions = {
   base?: URL;
@@ -95,11 +95,11 @@ export function agentCatalogMcpAuth(options: McpOptions | undefined, item: McpCa
 
 export class McpDescriptorAuthUnsupported extends Error {}
 
-export function mcpAppDescriptorHeaders(options: McpOptions | undefined, server: McpServerRecord, signal?: AbortSignal) {
+export function mcpAppDescriptorHeaders(options: McpOptions | undefined, server: McpServerRecord, signal?: AbortSignal, anonymousDiscovery?: boolean) {
   if (server.auth !== 'app') return;
   const auth = mcpAppAuth(options, server);
   if (!auth?.ready) return;
-  if (auth.descriptorHeaders) return auth.descriptorHeaders(signal);
+  if (auth.descriptorHeaders) return auth.descriptorHeaders(signal, anonymousDiscovery);
   // The existing adapter already supplies headers for this registry server. Do not
   // bypass an adapter that requires a challenge before releasing its credentials.
   if (auth.challengeOnly) throw new McpDescriptorAuthUnsupported();
@@ -161,7 +161,7 @@ export async function fetchMcpCatalog(registryUrl: URL, signal: AbortSignal, cur
   return { servers, cursor: typeof next === 'string' && next.length <= 2048 && next !== cursor ? next : undefined };
 }
 
-async function withClient<T>(server: McpServer, signal: AbortSignal, action: (client: Client) => Promise<T>, elicit?: RequestElicitation): Promise<T> {
+async function withClient<T>(server: McpServer, signal: AbortSignal, action: (client: Client, anonymous: boolean) => Promise<T>, elicit?: RequestElicitation): Promise<T> {
   const endpoint = mcpEndpoint(server.endpoint);
   if (!endpoint || endpoint !== server.endpoint) throw new Error('Invalid MCP endpoint.');
   const { Client, StreamableHTTPClientTransport } = await import('@modelcontextprotocol/client');
@@ -214,7 +214,7 @@ async function withClient<T>(server: McpServer, signal: AbortSignal, action: (cl
     signal.throwIfAborted();
     await client.connect(transport, { signal });
     if (client.getNegotiatedProtocolVersion() !== revision) throw new Error('The required MCP revision is unavailable.');
-    return await action(client);
+    return await action(client, !sendCredentials);
   } finally { await client.close(); }
 }
 
@@ -238,7 +238,7 @@ async function listMcpEntries<T>(fetchPage: (cursor?: string) => Promise<readonl
 
 export function discoverMcpServer(server: McpServer, signal: AbortSignal) {
   const bounded = AbortSignal.any([signal, AbortSignal.timeout(25_000)]);
-  return withClient(server, bounded, async client => {
+  return withClient(server, bounded, async (client, anonymous) => {
     const caps = client.getServerCapabilities();
     const options = { signal: bounded };
     const [toolsResult, resourcesResult, templatesResult, promptsResult] = await Promise.allSettled([
@@ -266,7 +266,7 @@ export function discoverMcpServer(server: McpServer, signal: AbortSignal) {
       return { server, name, remoteName: tool.name, title: tool.title, description: tool.description,
         inputSchema: tool.inputSchema, outputSchema: tool.outputSchema, annotations: tool.annotations };
     }) : [];
-    return { tools, hasResources: !!caps?.resources, hasPrompts: !!caps?.prompts, hasCompletions: !!caps?.completions,
+    return { tools, anonymous, hasResources: !!caps?.resources, hasPrompts: !!caps?.prompts, hasCompletions: !!caps?.completions,
       resources: resourcesResult.status === 'fulfilled' ? resourcesResult.value : [],
       resourceTemplates: templatesResult.status === 'fulfilled' ? templatesResult.value : [],
       prompts: promptsResult.status === 'fulfilled' ? promptsResult.value : [], promptsFailed: promptsResult.status === 'rejected' };
