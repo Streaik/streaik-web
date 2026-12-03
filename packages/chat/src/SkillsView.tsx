@@ -4,12 +4,13 @@ import type { Gateway, RemoteSkill } from '@streaik/gateway';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { CatalogMark } from './CatalogMark';
+import { CatalogSourceTabs } from './CatalogSourceTabs';
 import { ChatIcon } from './ChatIcon';
 import { useAppTranslation } from './i18n';
 import { ProtocolLinks } from './ProtocolLinks';
 import { defaultSkillVersion, importSkillZip, saveSkillVersion } from './skillBundles';
 import type { SkillBundle, SkillVersion } from './skillBundles';
-import { LocalSkillDetails, RemoteSkillDetails, SkillDialog, SkillEditor, SkillTabs, SkillUploadDialog, skillError } from './SkillDialogs';
+import { LocalSkillDetails, RemoteSkillDetails, SkillDialog, SkillEditor, SkillUploadDialog, skillError } from './SkillDialogs';
 import { localSkillSearchDocument, remoteSkillSearchDocument } from './skillSearch';
 import { useCatalogSearch } from './useCatalogSearch';
 import type { LocalSkills } from './useLocalSkills';
@@ -20,6 +21,7 @@ import './skills.css';
 type Action = { kind: 'create' } | { kind: 'edit' | 'details' | 'delete'; id: string }
   | { kind: 'remote-details'; skill: RemoteSkill }
   | { kind: 'upload'; source: { local: SkillVersion } | { remote: RemoteSkill; version?: string } };
+type SourceTab = 'all' | 'local' | 'central';
 
 function SkillCardMenu({ name, container, actions, onAction }: {
   name: string; container: HTMLDivElement | null; actions: { label: string; action: Action; danger?: boolean }[];
@@ -50,7 +52,9 @@ export function SkillsView({ store, gateway, remote, toolbar, menuContainer }: {
   const { t } = useAppTranslation();
   const { online, needsLoad, load } = remote;
   const [query, setQuery] = useState('');
-  const [sourceTab, setSourceTab] = useState(0);
+  const [sourceTab, setSourceTab] = useState<SourceTab>('all');
+  const showLocal = sourceTab !== 'central';
+  const showRemote = sourceTab !== 'local' && online;
   const [importing, setImporting] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
@@ -70,8 +74,8 @@ export function SkillsView({ store, gateway, remote, toolbar, menuContainer }: {
   }, [action]);
   useEffect(() => () => { active.current?.abort(); active.current = null; }, []);
   useEffect(() => {
-    if (sourceTab === 1 && needsLoad) load();
-  }, [sourceTab, needsLoad, load]);
+    if (showRemote && needsLoad) load();
+  }, [showRemote, needsLoad, load]);
 
   function open(next: Action, button: HTMLElement) { opener.current = button; setAction(next); setError(''); }
   const close = () => setAction(undefined);
@@ -93,13 +97,13 @@ export function SkillsView({ store, gateway, remote, toolbar, menuContainer }: {
     finally { if (active.current === request) { active.current = null; setImporting(false); } }
   }
 
-  const localSearch = useCatalogSearch(store.skills, sourceTab === 0 ? query : '', localSkillSearchDocument);
-  const remoteSearch = useCatalogSearch(remote.skills, sourceTab === 1 && online ? query : '', remoteSkillSearchDocument);
+  const localSearch = useCatalogSearch(store.skills, showLocal ? query : '', localSkillSearchDocument);
+  const remoteSearch = useCatalogSearch(remote.skills, showRemote ? query : '', remoteSkillSearchDocument);
   const term = query.trim();
-  const localCards = localSearch.results.map(skill => {
+  const localCards = (showLocal && store.ready ? localSearch.results : []).map(skill => {
     const version = defaultSkillVersion(skill);
     const { name, description } = version.metadata;
-    return <article className="catalog-card agent-card" aria-label={name} key={skill.id}>
+    return <article className="catalog-card agent-card" aria-label={name} key={`local:${skill.id}`}>
       <header className="agent-card-header"><div className="catalog-card-title"><CatalogMark provider="" name={name} />
         <div><h2>{name}</h2><VersionBadge version={version.version} /></div></div>
         <div className="agent-card-actions"><Tooltip content={t('Edit')}><button type="button" className="chat-row-button" aria-label={t('Edit')}
@@ -110,19 +114,25 @@ export function SkillsView({ store, gateway, remote, toolbar, menuContainer }: {
             { label: t('Delete'), action: { kind: 'delete', id: skill.id }, danger: true },
           ]} />
         </div></header>
-      <p>{description}</p>
+      <p className="skill-card-description">{description}</p>
     </article>;
   });
-  const remoteCards = remoteSearch.results.map(skill =>
-    <article className="catalog-card agent-card" aria-label={skill.name} key={skill.id}>
+  const remoteCards = (showRemote ? remoteSearch.results : []).map(skill =>
+    <article className="catalog-card agent-card" aria-label={skill.name} key={`central:${skill.id}`}>
       <header className="agent-card-header"><div className="catalog-card-title"><CatalogMark provider={skill.id.split('/')[0]} name={skill.name} />
         <div><h2>{skill.name}</h2><p>{skill.id}</p></div></div>
         <SkillCardMenu name={skill.name} container={menuContainer} onAction={open} actions={[
           { label: t('Details and download'), action: { kind: 'remote-details', skill } },
           { label: t('Upload to…'), action: { kind: 'upload', source: { remote: skill } } },
         ]} />
-      </header><p>{skill.description}</p>
+      </header><p className="skill-card-description">{skill.description}</p>
     </article>);
+  const searchStatus = (showLocal && localSearch.message) || (showRemote && remoteSearch.message);
+  const loadingLocal = showLocal && !store.ready;
+  const loadingRemote = showRemote && (needsLoad || remote.busy);
+  const remoteError = showRemote && remote.error !== undefined;
+  const empty = !localCards.length && !remoteCards.length && !loadingLocal && !loadingRemote && !remoteError && !searchStatus
+    && (sourceTab !== 'central' || online);
   const selected = action && 'id' in action ? store.skills.find(skill => skill.id === action.id) : undefined;
   const addMenu = <Menu.Root modal={false}>
     <Menu.Trigger asChild><Button ref={addButton} className="agent-create" variant="primary" disabled={!store.ready}
@@ -158,19 +168,20 @@ export function SkillsView({ store, gateway, remote, toolbar, menuContainer }: {
     {(store.notice || message || importing) && <p role="status" className="chat-notice">
       {importing ? t('Importing…') : [store.notice && t(store.notice), message].filter(Boolean).join(' ')}</p>}
     {error && <p role="alert" className="chat-error">{t(error)}</p>}
-    <SkillTabs label={t('Skill sources')} onChange={setSourceTab} tabs={[
-      { title: t('Local'), panel: !store.ready ? <p role="status">{t('Loading local skills…')}</p> : localCards.length
-        ? <div className="catalog-grid agent-grid">{localCards}</div>
-        : <p role="status">{t(localSearch.message ?? (term ? 'No matching skills.' : 'No local skills yet.'))}</p> },
-      { title: t('Central'), panel: !online ? <p>{t('Connect to a gateway to browse provider skills.')}</p> : <>
-        {(needsLoad || remote.busy) && <p role="status">{t('Loading provider skills…')}</p>}
-        {remote.error !== undefined && <p role="alert" className="chat-error">{t(remote.error || 'Could not load provider skills.')}</p>}
-        {remoteCards.length ? <div className="catalog-grid agent-grid">{remoteCards}</div> : !needsLoad && !remote.busy && remote.error === undefined
-          && <p role="status">{t(remoteSearch.message ?? (term ? 'No matching skills.' : 'No provider skills found.'))}</p>}
-        {remote.error !== undefined ? <Button onClick={() => load(remote.cursor)}>{t('Retry')}</Button>
-          : remote.cursor && <Button disabled={remote.busy} onClick={() => load(remote.cursor)}>{t('Load more')}</Button>}
-      </> },
-    ]} />
+    <CatalogSourceTabs label={t('Skill sources')} value={sourceTab} onChange={setSourceTab} tabs={[
+      { value: 'all', label: t('All') }, { value: 'local', label: t('Local') }, { value: 'central', label: t('Central') },
+    ]}>
+      {sourceTab === 'central' && !online && <p>{t('Connect to a gateway to browse provider skills.')}</p>}
+      {loadingLocal && <p role="status">{t('Loading local skills…')}</p>}
+      {loadingRemote && <p role="status">{t('Loading provider skills…')}</p>}
+      {remoteError && <p role="alert" className="chat-error">{t(remote.error || 'Could not load provider skills.')}</p>}
+      {searchStatus && <p role="status">{t(searchStatus)}</p>}
+      {!!(localCards.length || remoteCards.length) && <div className="catalog-grid agent-grid">{localCards}{remoteCards}</div>}
+      {empty && <p role="status">{t(term ? 'No matching skills.' : sourceTab === 'local' ? 'No local skills yet.'
+        : sourceTab === 'central' ? 'No provider skills found.' : 'No skills found.')}</p>}
+      {showRemote && (remoteError ? <Button onClick={() => load(remote.cursor)}>{t('Retry')}</Button>
+        : remote.cursor && <Button disabled={remote.busy} onClick={() => load(remote.cursor)}>{t('Load more')}</Button>)}
+    </CatalogSourceTabs>
     {(action?.kind === 'create' || (action?.kind === 'edit' && selected)) && <SkillEditor key={selected?.id ?? 'new'} skill={selected}
       onSave={bundle => save(bundle, selected?.id)} onClose={close} />}
     {action?.kind === 'details' && selected && <LocalSkillDetails key={selected.id} skill={selected} onClose={close}

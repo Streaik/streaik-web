@@ -5,6 +5,7 @@ import { persistentAgentDefinition } from './agentProviderSettings.ts';
 export const selectAgentRoleId = 'select-agent';
 
 export type AgentKey = `${'sample' | 'local' | 'remote'}:${string}`;
+export const remoteAgentKey = (id: string): AgentKey => `remote:${id}`;
 type AgentRecord = { id: string; definition: AgentDefinition };
 export type AgentRole = { id: string; label: string; defaultAgentId?: string };
 export type AgentsConfig = {

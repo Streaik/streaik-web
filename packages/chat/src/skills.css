@@ -1,5 +1,6 @@
 .skill-toolbar { display: flex; gap: .75rem; align-items: center; margin-block: .75rem; }
 .skill-search { flex: 1; min-width: 0; width: 100%; }
+.skill-card-description { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 .skill-fields label { display: grid; gap: .375rem; }
 .skill-fields :is(input, select, textarea) {
   min-width: 0; max-width: 100%; padding: .45rem .6rem; font: inherit; color: inherit;

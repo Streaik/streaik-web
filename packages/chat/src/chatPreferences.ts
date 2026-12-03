@@ -15,6 +15,7 @@ import { defaultTranscriptionSplit, legacyTranscriptionSplit, normalizeTranscrip
 import type { TranscriptionSplitPreferences } from './transcriptionSplitPreferences.ts';
 import { normalizeChatModelContext } from './chatModelContext.ts';
 import type { ChatExecution, ChatModelContext } from './chatModelContext.ts';
+import { normalizeFavoriteKeys } from './favorites.ts';
 
 export const pinnableViews = ['models', 'providers', 'files'] as const;
 export type PinnableView = (typeof pinnableViews)[number];
@@ -33,6 +34,8 @@ export type ChatPreferences = {
   modelContext?: ChatModelContext;
   convertAttachmentsToText: boolean;
   pinnedViews: PinnableView[];
+  favoriteModelKeys: string[];
+  favoriteAgentKeys: string[];
   shareLocation: boolean;
   dictate: boolean;
   showContextSize: boolean;
@@ -59,6 +62,7 @@ export const composerToolDefaults: Pick<ChatPreferences, 'delay' | 'plugins' | '
   delay: 40, plugins: [], remoteSkillIds: [], toolPolicy: { stopTools: [] },
 };
 export const defaultChatPreferences: ChatPreferences = { ...composerToolDefaults, ...toolConfigurationDefaults, convertAttachmentsToText: false, pinnedViews: [],
+  favoriteModelKeys: [], favoriteAgentKeys: [],
   shareLocation: false, dictate: true, showContextSize: true, showMessageTokens: true, showProviderLogo: true, showMetrics: false, showDecisions: false,
   decisionExecution: 'client', showVoiceModels: true, toolOutput: toolOutputDefaults, mcp: defaultMcpPreferences,
   transcriptionSplit: defaultTranscriptionSplit, providerSettings: {}, reasoning: 'none' };
@@ -87,6 +91,8 @@ export function normalizeChatPreferences(value: StoredPreferences | null | undef
     ...(modelContext && { modelContext }),
     convertAttachmentsToText: value?.convertAttachmentsToText === true,
     pinnedViews: pinnableViews.filter(view => Array.isArray(pinned) && pinned.includes(view)),
+    favoriteModelKeys: normalizeFavoriteKeys(value?.favoriteModelKeys),
+    favoriteAgentKeys: normalizeFavoriteKeys(value?.favoriteAgentKeys),
     shareLocation: value?.shareLocation === true,
     dictate: booleanPreference(value?.dictate, defaultChatPreferences.dictate),
     showContextSize: booleanPreference(value?.showContextSize, defaultChatPreferences.showContextSize),

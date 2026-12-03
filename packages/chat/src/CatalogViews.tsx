@@ -8,6 +8,8 @@ import { directoryProviders, modelSearchDocument, providerCategories, providerNa
 import { CatalogMark } from './CatalogMark';
 import { ChatIcon } from './ChatIcon';
 import { modelLaunchHref } from './chatLocation';
+import { FavoriteButton } from './FavoriteButton';
+import { modelFavoriteKey } from './favorites';
 import { browserNumberFormat, useAppTranslation } from './i18n';
 import { useCatalogSearch } from './useCatalogSearch';
 
@@ -70,7 +72,9 @@ function TokenBadge({ icon, count, label }: { icon: IconName; count: number; lab
   </span></Tooltip>;
 }
 
-function ModelCard({ model, directChat }: { model: CatalogModel; directChat?: boolean }) {
+function ModelCard({ model, directChat, favoriteKey, favorite, onToggleFavorite }: {
+  model: CatalogModel; directChat?: boolean; favoriteKey: string; favorite: boolean; onToggleFavorite: (key: string) => void;
+}) {
   const { t } = useAppTranslation();
   const provider = providerName(model.provider);
   const [label, icon] = types.get(modelType(model)) ?? otherType;
@@ -95,11 +99,14 @@ function ModelCard({ model, directChat }: { model: CatalogModel; directChat?: bo
       {model.maxTokens ? <TokenBadge icon="outputLimit" count={model.maxTokens}
         label={t('Maximum output: {{count, number}} tokens', { count: model.maxTokens })} /> : null}
     </div>
+    <footer className="catalog-card-footer"><FavoriteButton item={{ key: favoriteKey, name: model.name }}
+      pressed={favorite} onToggle={onToggleFavorite} /></footer>
   </article>;
 }
 
-export function ModelsView({ models, status, refresh, supportsDirect }: {
+export function ModelsView({ models, status, refresh, supportsDirect, favorites, onToggleFavorite }: {
   models?: CatalogModel[]; status?: string; refresh?: () => void; supportsDirect?: (model: CatalogModel) => boolean;
+  favorites: ReadonlySet<string>; onToggleFavorite: (key: string) => void;
 }) {
   const { t } = useAppTranslation();
   const [search, setSearch] = useState('');
@@ -147,7 +154,11 @@ export function ModelsView({ models, status, refresh, supportsDirect }: {
       <section id={`${id}-results`} role="tabpanel" aria-labelledby={`${id}-${selected}`} tabIndex={0}>
         {searchMessage ? <p className="catalog-empty" role="status">{t(searchMessage)}</p> :
           <CardGrid key={JSON.stringify([selected, search.trim(), selectedProvider])} items={groups.get(selected) ?? []}
-            render={model => <ModelCard key={JSON.stringify([model.id, model.type])} model={model} directChat={supportsDirect?.(model)} />}
+            render={model => {
+              const key = modelFavoriteKey(model);
+              return <ModelCard key={key} model={model} directChat={supportsDirect?.(model)}
+                favoriteKey={key} favorite={favorites.has(key)} onToggleFavorite={onToggleFavorite} />;
+            }}
             empty={t(models.length ? 'No models match these filters.' : 'The gateway did not return any models.')} />}
       </section>
     </>}

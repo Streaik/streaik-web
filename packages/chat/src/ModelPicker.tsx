@@ -1,24 +1,34 @@
 import { isVoiceCatalogModel } from '@streaik/gateway';
 import type { CatalogModel, ChatModel } from '@streaik/gateway';
 import { Select } from '@streaik/themes';
+import type { SelectOption } from '@streaik/themes';
 import { providerName } from './aiCatalog';
+import { modelFavoriteKey } from './favorites';
 import { useAppTranslation } from './i18n';
 import { useProviderFilters } from './ProviderFilters';
 import { visibleProviderChoices } from './providerSelection';
 import type { MediaProviderType } from './providerSelection';
 
-function modelOptions(models: readonly ChatModel[]) {
-  const providers = new Map<string, ChatModel[]>();
+function modelOptions(models: readonly CatalogModel[], favoritesLabel: string, favorites?: ReadonlySet<string>) {
+  const providers = new Map<string, CatalogModel[]>();
   for (const model of models) {
     const group = providers.get(model.provider);
     if (group) group.push(model);
     else providers.set(model.provider, [model]);
   }
-  return [...providers].flatMap(([provider, models]) => {
-    const group = { id: provider, label: providerName(provider) };
+  const starred: SelectOption[] = [];
+  const favoritesGroup = { id: 'favorites', label: favoritesLabel };
+  const other = [...providers].flatMap(([provider, models]) => {
+    const group = { id: `provider:${provider}`, label: providerName(provider) };
     return models.sort((a, b) => a.created === b.created ? 0 : (b.created ?? -Infinity) - (a.created ?? -Infinity))
-      .map(({ id, name }) => ({ value: id, label: name, group }));
+      .flatMap(model => {
+        const row = { value: model.id, label: model.name, group };
+        if (!favorites?.has(modelFavoriteKey(model))) return [row];
+        starred.push({ ...row, group: favoritesGroup });
+        return [];
+      });
   });
+  return [...starred, ...other];
 }
 
 function modelSummary(selected: readonly string[], models: readonly ChatModel[]) {
@@ -37,9 +47,9 @@ function modelSummary(selected: readonly string[], models: readonly ChatModel[])
   }).join(', ');
 }
 
-export function ModelPicker({ models, selected, providerType, multiple, clearable = multiple, loading, disabled, onChange }: {
+export function ModelPicker({ models, selected, providerType, multiple, clearable = multiple, loading, disabled, onChange, favorites }: {
   models: readonly CatalogModel[]; selected: readonly ChatModel[]; providerType: 'chat' | MediaProviderType; multiple: boolean;
-  clearable?: boolean; loading?: boolean; disabled?: boolean; onChange: (ids: string[]) => void;
+  clearable?: boolean; loading?: boolean; disabled?: boolean; onChange: (ids: string[]) => void; favorites?: ReadonlySet<string>;
 }) {
   const { t } = useAppTranslation();
   const { enabled } = useProviderFilters();
@@ -51,7 +61,7 @@ export function ModelPicker({ models, selected, providerType, multiple, clearabl
     placeholder: t(choices.length ? multiple ? 'Select models' : 'Select a model' : loading ? 'Loading models…' : 'No model available'),
     search: { label: t('Search models'), placeholder: t('Search models…'), emptyMessage: t('No matching models.'), allowDeselect: true,
       clearLabel: clearable ? t('Clear model selection') : undefined },
-    options: modelOptions(choices),
+    options: modelOptions(choices, t('Favorites'), favorites),
   };
   return multiple ? <Select {...picker} multiple value={values} onValueChange={onChange}
     className={values.length > 1 ? 'chat-model-summary' : undefined} selectionSummary={modelSummary(values, models)} />
