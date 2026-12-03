@@ -1194,6 +1194,58 @@ test('Gemini API Chat round-trips browser history tool results and native replay
   }
 });
 
+test('Google Client tool search approves retrieval and then the discovered browser tool', async ({ page }) => {
+  const model = 'google/gemini-3.8-flash';
+  const browserTool = 'local_conversations_list_all';
+  const search = 'search_tool_registry';
+  const headers = { 'content-type': 'text/event-stream', 'x-vercel-ai-ui-message-stream': 'v1' };
+  const requests: { tools: { name: string; defer_loading?: boolean; inputSchema: unknown }[];
+    messages: { role: string; parts: unknown[] }[]; providerMetadata: { google: { tools: unknown[] } } }[] = [];
+  await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [{ id: model, type: 'language' }] } }));
+  await page.route('**/gateway/api/chat', async route => {
+    requests.push(route.request().postDataJSON());
+    if (requests.length > 2) return route.fulfill({ headers, body: sse('Found with Google tool search.', requests.length, model) });
+    const toolName = requests.length === 1 ? search : browserTool;
+    const toolCallId = `google-call-${requests.length}`;
+    const frames = [
+      { type: 'start-step' },
+      { type: 'tool-input-available', toolCallId, toolName, input: toolName === search ? { query: browserTool } : {}, dynamic: true, providerExecuted: false },
+      { type: 'tool-approval-request', toolCallId, approvalId: `google-review-${requests.length}` },
+      { type: 'finish-step' }, { type: 'finish', finishReason: 'tool-calls' },
+    ];
+    return route.fulfill({ headers, body: frames.map(frame => `data: ${JSON.stringify(frame)}\n\n`).join('') + 'data: [DONE]\n\n' });
+  });
+  await page.goto('/');
+  await showSettings(page); await addKey(page, 'Google Gemini', 'google-fixture-key'); await closeSettings(page);
+  await chooseModel(page, 'gemini-3.8-flash');
+  await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+  await settings.getByRole('tab', { name: 'Tools', exact: true }).click();
+  await settings.getByRole('switch', { name: 'Chat History', exact: true }).check();
+  await settings.getByRole('tab', { name: 'Tool configuration', exact: true }).click();
+  await settings.getByRole('switch', { name: `Search for ${browserTool}`, exact: true }).check();
+  await settings.getByRole('tab', { name: 'Google', exact: true }).click();
+  await settings.getByRole('switch', { name: 'Enable Tool search', exact: true }).check();
+  await settings.getByLabel('Tool search execution', { exact: true }).selectOption('client');
+  await settings.getByRole('button', { name: 'Save', exact: true }).click();
+  const composer = page.getByRole('textbox', { name: 'Message', exact: true });
+  await composer.fill('Find the conversation listing tool.'); await composer.press('Enter');
+  const approve = page.getByRole('dialog', { name: 'Approve tool execution', exact: true }).getByRole('button', { name: 'Approve and run' });
+  await expect(approve).toBeVisible();
+  expect(requests).toHaveLength(1);
+  await approve.click();
+  await expect.poll(() => requests.length).toBe(2);
+  const declaration = requests[0].tools.find(tool => tool.name === browserTool);
+  expect(declaration?.defer_loading).toBe(true);
+  expect(requests[1].providerMetadata.google.tools).toEqual([expect.objectContaining({ type: 'tool_search', execution: 'client', name: search })]);
+  const parts = (index: number) => requests[index].messages.filter(message => message.role === 'assistant').flatMap(message => message.parts);
+  expect(parts(1)).toEqual(expect.arrayContaining([expect.objectContaining({ toolName: search, state: 'output-available',
+    output: [expect.objectContaining({ type: 'function', name: browserTool, parameters: declaration?.inputSchema })] })]));
+  await approve.click();
+  await expect(page.getByText('Found with Google tool search.', { exact: true })).toBeVisible();
+  expect(parts(2)).toEqual(expect.arrayContaining([expect.objectContaining({ toolName: browserTool, state: 'output-available' })]));
+});
+
 for (const outcome of ['completed', 'unknown'] as const) {
   test(`hosted approval is submitted once and replays only ${outcome} history`, async ({ page }) => {
     await mockModels(page);
@@ -6269,11 +6321,14 @@ test('Google settings are opt-in, persist native values, and clear independently
   await dialog.getByRole('spinbutton', { name: 'Latitude', exact: true }).fill('0');
   await dialog.getByRole('spinbutton', { name: 'Longitude', exact: true }).fill('4.8');
   await toggle('Enable URL context').check();
+  await toggle('Enable Tool search').check();
+  const searchExecution = dialog.getByLabel('Tool search execution', { exact: true });
+  await expect(searchExecution).toHaveValue('hosted');
   await save.click();
   const search = { type: 'google_search', search_types: ['web_search', 'image_search'] };
   const url = { type: 'url_context' };
   expect(await send(2)).toEqual({ google: { generation_config: { thinking_level: 'low', seed: 0 },
-    tools: [search, { type: 'google_maps', enable_widget: false, latitude: 0, longitude: 4.8 }, url] } });
+    tools: [search, { type: 'google_maps', enable_widget: false, latitude: 0, longitude: 4.8 }, url, { type: 'tool_search' }] } });
 
   await expect(page).toHaveURL(/\/c\/[0-9a-f-]{36}$/);
   await page.reload();
@@ -6283,8 +6338,12 @@ test('Google settings are opt-in, persist native values, and clear independently
   await expect(dialog.getByRole('spinbutton', { name: 'Longitude', exact: true })).toHaveValue('4.8');
   await toggle('Enable Thinking').uncheck();
   await toggle('Enable Google Maps').uncheck();
+  await searchExecution.selectOption('client');
   await save.click();
-  expect(await send(3)).toEqual({ google: { generation_config: { seed: 0 }, tools: [search, url] } });
+  expect(await send(3)).toEqual({ google: { generation_config: { seed: 0 }, tools: [search, url,
+    { type: 'tool_search', execution: 'client', name: 'search_tool_registry',
+      description: 'Search the available tool registry for functions by name or capability.',
+      parameters: { type: 'object', properties: { query: { type: 'string', description: 'The tool name or capability to look for.' } }, required: ['query'] } }] } });
 
   await openGoogle();
   await dialog.getByRole('button', { name: 'Reset provider settings', exact: true }).click();

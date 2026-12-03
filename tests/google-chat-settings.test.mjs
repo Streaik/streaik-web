@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { patchAgentProviderModels, sharedAgentProviderOptions } from '../packages/chat/src/agentProviderSettings.ts';
 import { chatProviderRequest, persistentProviderChatSettings } from '../packages/chat/src/providerChat/settings.ts';
-import { updateGoogleGeneration, updateGoogleTextFormat, updateGoogleTool } from '../packages/chat/src/providerChat/google/options.ts';
+import { googleClientSearch, updateGoogleGeneration, updateGoogleTextFormat, updateGoogleTool } from '../packages/chat/src/providerChat/google/options.ts';
+import { searchGoogleClientTools } from '../packages/chat/src/clientToolSearch.ts';
+import { apiChatTools } from '../packages/chat/src/chatToolRequest.ts';
 
 test('Google edits do not translate, replace, or default unrelated native settings', () => {
   const future = { type: 'future_tool', raw: { flag: false } };
@@ -32,6 +34,23 @@ test('Google preferences remain native and scoped to Google models', () => {
   assert.deepEqual(chatProviderRequest({ google: agent }, 'google/deep-research-fixture')?.providerMetadata, { google: agent });
   assert.equal(chatProviderRequest({}, 'google/gemini-3.8-flash'), undefined);
   assert.equal(chatProviderRequest({ google: {} }, 'google/gemini-3.8-flash'), undefined);
+});
+
+test('Google client search uses native declarations and selects only deferred browser tools', async () => {
+  const model = 'google/gemini-3.8-flash';
+  const route = { mode: 'gateway', endpoint: '/api/chat' };
+  const hosted = updateGoogleTool({}, 'tool_search', {});
+  assert.deepEqual(hosted, { tools: [{ type: 'tool_search' }] });
+  const client = updateGoogleTool(hosted, 'tool_search', googleClientSearch);
+  assert.deepEqual(chatProviderRequest({ google: client }, model)?.providerMetadata, { google: client });
+  assert.deepEqual(updateGoogleTool(client, 'tool_search', {}), hosted);
+  const schema = { type: 'object', properties: { id: { type: 'string' } } };
+  const lookup = { name: 'lookup_record', description: 'Look up a record', inputSchema: schema };
+  const definitions = [{ ...lookup, defer_loading: true, allowed_callers: ['direct'], namespace: { id: 'catalog', name: 'records' } },
+    { ...lookup, name: 'lookup_always_loaded' }];
+  assert.deepEqual(apiChatTools(definitions, route, model), { tools: [{ ...lookup, defer_loading: true }, definitions[1]], namespaces: [] });
+  assert.deepEqual(await searchGoogleClientTools(undefined, { query: 'lookup_record' }, definitions, googleClientSearch.name, new AbortController().signal),
+    [{ type: 'function', name: 'lookup_record', description: lookup.description, parameters: schema }]);
 });
 
 test('clearing shared Google thinking preserves each agent model’s own generation fields', () => {
