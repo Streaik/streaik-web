@@ -3,6 +3,7 @@ import type { Page, Route } from '@playwright/test';
 import { BlobWriter, TextReader, ZipWriter } from '@zip.js/zip.js';
 import { readFile } from 'node:fs/promises';
 import { exportPluginZip, importPluginZip, loadPlugin, pluginMcpSchema, pluginSchema } from '../packages/chat/src/agentPlugins';
+import { selectKeyProvider } from './provider-key-picker';
 
 async function openPluginSettings(page: Page) {
   await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
@@ -37,8 +38,9 @@ test('gateway Hosted setting keeps enabled plugin archives out of browser execut
   const context = page.getByRole('dialog', { name: 'Context', exact: true });
   await expect(context.getByRole('tab', { name: 'Skills', exact: true })).toHaveCount(0);
   await context.getByRole('tab', { name: /^Tools/ }).click();
-  const card = context.locator('.chat-tool-card').filter({ has: context.getByRole('heading', { name: 'Plugins', exact: true }) });
+  const card = context.locator('.chat-tool-card').filter({ has: page.getByRole('heading', { name: 'Plugins', exact: true }) });
   await card.getByText('Tool contract', { exact: true }).click();
+  await card.getByRole('button', { name: 'Expand all', exact: true }).click();
   await expect(card).toContainText('hosted-digest');
   await expect(card).not.toContainText(archive.toString('base64'));
   await expect(card).not.toContainText('Private package content.');
@@ -190,6 +192,9 @@ test('edits imported endpoints and attachments without dropping unexposed packag
   expect(imported.files.map(file => file.path)).not.toContain('instructions.txt');
 });
 
+const reportToolName = 'get_report';
+const reportResult = { content: [{ type: 'text', text: 'Report found' }] };
+
 async function legacyMcp(route: Route, auth?: string) {
   if (auth && route.request().headers().authorization !== auth) {
     return route.fulfill({ status: 401, headers: { 'WWW-Authenticate': 'Bearer' }, body: '' });
@@ -203,18 +208,50 @@ async function legacyMcp(route: Route, auth?: string) {
     ...reply, result: { protocolVersion: '2025-11-25', capabilities: { tools: {} }, serverInfo: { name: 'reports', version: '1' } },
   } });
   if (request.method === 'notifications/initialized') return route.fulfill({ status: 202 });
-  if (request.method === 'tools/list') return route.fulfill({ json: { ...reply, result: { tools: [{ name: 'get_report', inputSchema: { type: 'object' } }] } } });
+  if (request.method === 'tools/list') return route.fulfill({ json: { ...reply, result: { tools: [{ name: reportToolName, inputSchema: { type: 'object' } }] } } });
+  if (request.method === 'tools/call') return route.fulfill({ json: { ...reply, result: reportResult } });
   return route.fulfill({ json: { ...reply, error: { code: -32601, message: 'Method not found' } } });
 }
 
-test('MCP discovers on enable, offers auth only for a challenged server, and stays out of exports', async ({ page, baseURL }) => {
-  const seen: { name: string; method: string; credential?: string; tenant?: string }[] = [];
+test('Plugin MCP discovers on enable, uses model-safe aliases, and keeps credentials out of exports', async ({ page, baseURL }) => {
+  const seen: { name: string; method: string; params?: unknown; credential?: string; tenant?: string }[] = [];
   for (const name of ['anonymous', 'private', 'offline']) await page.route(`**/plugin-mcp-fixture/${name}`, async route => {
     const request = route.request();
-    seen.push({ name, method: request.method() === 'POST' ? request.postDataJSON().method : request.method(),
+    const rpc = request.method() === 'POST' ? request.postDataJSON() : undefined;
+    seen.push({ name, method: rpc?.method ?? request.method(), params: rpc?.params,
       credential: request.headers().authorization, tenant: request.headers()['x-tenant'] });
     if (name === 'offline') return route.fulfill({ status: 503 });
     return legacyMcp(route, name === 'private' ? 'Bearer supplied-in-chat' : undefined);
+  });
+  const model = 'openai/gpt-4.1-mini';
+  await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [{ id: model, type: 'language', name: 'Report fixture model' }] } }));
+  const toolCallId = 'plugin-report-call', input = { report: 'quarterly' };
+  const answer = 'Report lookup complete.';
+  let alias: string | undefined;
+  await page.route('**/gateway/api/chat', route => {
+    const body = route.request().postDataJSON();
+    const reply = (frames: object[]) => route.fulfill({
+      headers: { 'content-type': 'text/event-stream', 'x-vercel-ai-ui-message-stream': 'v1' },
+      body: frames.map(frame => `data: ${JSON.stringify(frame)}\n\n`).join('') + 'data: [DONE]\n\n',
+    });
+    expect(body.model).toBe(model);
+    if (!alias) {
+      const names: string[] = body.tools.map((tool: { name: string }) => tool.name);
+      expect(names).toHaveLength(2);
+      expect(new Set(names).size).toBe(2);
+      for (const name of names) expect(name).toMatch(/^[A-Za-z0-9_-]{1,64}$/);
+      alias = names[0];
+      return reply([{ type: 'start', messageId: 'plugin-answer' }, { type: 'start-step' },
+        { type: 'tool-input-available', toolCallId, toolName: alias, input, dynamic: true, providerExecuted: false },
+        { type: 'tool-approval-request', toolCallId, approvalId: 'plugin-report-approval', signature: 'fixture-signature' },
+        { type: 'finish-step' }, { type: 'finish', finishReason: 'tool-calls' }]);
+    }
+    const result = body.messages.flatMap((message: { parts: { toolCallId?: string }[] }) => message.parts)
+      .find((part: { toolCallId?: string }) => part.toolCallId === toolCallId);
+    expect(result).toMatchObject({ toolName: alias, output: reportResult });
+    return reply([{ type: 'start-step' }, { type: 'text-start', id: 'report-answer' },
+      { type: 'text-delta', id: 'report-answer', delta: answer }, { type: 'text-end', id: 'report-answer' },
+      { type: 'finish-step' }, { type: 'finish', finishReason: 'stop' }]);
   });
   const json = (path: string, value: unknown) => ({ path, data: new Blob([JSON.stringify(value)]) });
   const plugin = await loadPlugin([json('plugin.json', { $schema: pluginSchema, name: 'reports-bundle' }), json('mcp.json', {
@@ -226,6 +263,19 @@ test('MCP discovers on enable, offers auth only for a challenged server, and sta
   await page.getByLabel('Plugin ZIP').setInputFiles({ name: 'reports.zip', mimeType: 'application/zip', buffer: zip });
   await expect(page.getByRole('article', { name: 'reports-bundle' })).toBeVisible();
   await page.goto('/');
+  await page.getByRole('button', { name: 'Account menu', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
+  const general = page.getByRole('dialog', { name: 'Settings', exact: true });
+  await general.getByRole('tab', { name: 'API keys', exact: true }).click();
+  const keys = general.getByRole('tabpanel', { name: 'API keys', exact: true });
+  await keys.getByRole('button', { name: 'Add API key', exact: true }).click();
+  await selectKeyProvider(keys, 'OpenAI');
+  await keys.getByLabel('API key', { exact: true }).fill('plugin-fixture-key');
+  await keys.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(keys.getByRole('status')).toHaveText('Provider key saved.');
+  await general.getByRole('button', { name: 'Close', exact: true }).click();
+  await page.getByRole('button', { name: 'Model', exact: true }).click();
+  await page.getByRole('option', { name: /Report fixture model/ }).click();
   const settings = await openPluginSettings(page);
   const toggle = settings.getByRole('switch', { name: 'reports-bundle', exact: true });
   await expect(toggle).not.toBeChecked();
@@ -247,6 +297,18 @@ test('MCP discovers on enable, offers auth only for a challenged server, and sta
   const context = page.getByRole('dialog', { name: 'Context', exact: true });
   await expect(context.getByRole('tab', { name: 'Tools (2)', exact: true })).toBeVisible();
   await context.getByRole('button', { name: 'Close', exact: true }).click();
+
+  const composer = page.getByRole('textbox', { name: 'Message', exact: true });
+  await composer.fill('Look up the quarterly report');
+  await composer.press('Enter');
+  const approval = page.getByRole('dialog', { name: 'Approve tool execution', exact: true });
+  await expect(approval).toContainText('quarterly');
+  const calls = () => seen.filter(entry => entry.method === 'tools/call');
+  expect(calls()).toHaveLength(0);
+  await approval.getByRole('button', { name: 'Approve and run', exact: true }).click();
+  await expect(page.getByText(answer, { exact: true })).toBeVisible();
+  expect(calls().map(call => call.params)).toMatchObject([{ name: reportToolName, arguments: input }]);
+
   await openPluginSettings(page);
   await toggle.uncheck();
   await settings.getByRole('button', { name: 'Close chat settings' }).click();

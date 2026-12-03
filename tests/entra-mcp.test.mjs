@@ -113,6 +113,31 @@ test('rejects out-of-base routes and spoofed token endpoints before acquiring an
   assert.deepEqual(calls, []);
 });
 
+test('uses the same MCP sign-in scope for a pinned custom release and rejects malformed versions', async t => {
+  const pinned = new URL('custom/sales.example/1.0.0', base).href;
+  const discovery = `${base.origin}/.well-known/oauth-protected-resource${new URL(pinned).pathname}`;
+  const requests = mockFetch(t, (url, init) => {
+    if (url === discovery) return Response.json({ resource: pinned, authorization_servers: [issuer], scopes_supported: [scope] });
+    if (url === `${issuer}/token`) {
+      assert.equal(init.body.get('resource'), pinned);
+      return Response.json({ token_type: 'Bearer', access_token: 'mcp1.custom', expires_in: 120, issued_token_type: accessTokenType });
+    }
+  });
+  const { auth, calls } = mockAuth();
+  const headersFor = createEntraMcpHeaders(base, auth, 'spa-client-id');
+  const options = withEntraMcpAuth({ base }, auth, 'spa-client-id');
+  const record = parseMcpServer({ id: 'sales', title: 'Sales', endpoint: pinned, source: 'manual', auth: 'app', declarations: [], extraNames: [] });
+  assert.ok(record);
+  assert.equal((await mcpAppAuth(options, record).headers()).Authorization, 'Bearer mcp1.custom');
+  assert.equal(mcpAppAuth(options, { ...record, endpoint }), undefined);
+  assert.equal(mcpAppAuth(options, { ...record, endpoint: pinned.replace(base.origin, 'https://untrusted.example') }), undefined);
+  await assert.rejects(headersFor(new URL('custom/sales.example/latest', base).href));
+  await assert.rejects(headersFor(new URL('custom/sales.example/01.0.0', base).href));
+  await assert.rejects(headersFor(new URL('custom/sales.example/1.0.0/another', base).href));
+  assert.deepEqual(requests.map(([url]) => url), [discovery, issuerDocument, `${issuer}/token`]);
+  assert.deepEqual(calls, ['images']);
+});
+
 test('does not return a wrapped bearer if the signed-in account changes during exchange', async t => {
   const { auth, changeAccount } = mockAuth();
   mockFetch(t, url => {

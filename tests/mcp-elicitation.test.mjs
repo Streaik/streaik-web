@@ -93,6 +93,35 @@ test('discovery keeps long remote names and sends the original name over MCP', a
   await callMcpTool(discovery.tools[0], {}, signal());
 });
 
+test('discovery rewrites punctuated server IDs without renaming valid aliases or MCP wire names', async (t) => {
+  const name = 'get_report-v2';
+  const content = [{ type: 'text', text: 'Report found' }];
+  remote(t, ({ method, params }) => {
+    if (method === 'tools/list') return { resultType: 'complete', ttlMs: 0, cacheScope: 'private', tools: [{ name, inputSchema: { type: 'object' } }] };
+    assert.equal(method, 'tools/call');
+    assert.equal(params.name, name);
+    return { resultType: 'complete', content };
+  }, { tools: {} });
+  const discover = async id => {
+    const { tools } = await discoverMcpServer({ ...server, id }, signal());
+    assert.equal(tools.length, 1);
+    return tools[0];
+  };
+  const id = 'plugin:reports/détail';
+  const first = await discover(id);
+  const second = await discover('plugin:reports/d.tail');
+  const prefix = `mcp_plugin_reports_d_tail_${name}`;
+  for (const tool of [first, second]) {
+    assert.match(tool.name, /^[A-Za-z0-9_-]{1,64}$/);
+    assert.equal(tool.name.slice(0, -17), prefix);
+    assert.equal(tool.remoteName, name);
+  }
+  assert.equal((await discover(id)).name, first.name);
+  assert.notEqual(first.name, second.name);
+  assert.equal((await discover('plugin_reports_d_tail')).name, prefix);
+  assert.deepEqual((await callMcpTool(first, {}, signal())).output, { content });
+});
+
 test('the pinned SDK advertises form support and resumes tools, prompts, and resources with typed responses', async (t) => {
   const state = 'opaque-state/ü+42';
   const replies = {
