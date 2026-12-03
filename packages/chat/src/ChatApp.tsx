@@ -62,7 +62,7 @@ import { chatProviderForModel, chatProviderRequest } from './providerChat/settin
 import type { ProviderChatSettings } from './providerChat/settings';
 import { filterToolOutputContent } from './toolOutputContent';
 import { buildRequestContext, requestContextText, snapshotRequestContext, withRequestContext, withUserLocation } from './chatContext';
-import type { RequestContext } from './chatContext';
+import type { RequestContext, RequestUserIdentity } from './chatContext';
 import { readChatGeolocation } from './chatGeolocation';
 import type { ChatCoordinates, GeolocationIssue } from './chatGeolocation';
 import { activeChatTools, clientResourceSearchName, filterLocalToolReplay, localPlugins, localResourceSearchPluginId, localToolSearchPluginId, runLocalTool, searchSkillsName, skillEditorPluginId, toolPartName } from './localPlugins';
@@ -155,6 +155,8 @@ type Connection = {
   modelRevision?: number;
   emptyMessage: string;
   account?: ChatAccount;
+  /** Optional identity shared with the model in the main chat's user context. */
+  userIdentity?: RequestUserIdentity;
   signIn?: ReactNode;
   settings?: ReactNode;
   apiKeySettings?: ReactNode;
@@ -658,11 +660,12 @@ type TurnDecision = { choice: ModelDecision; agent?: { context: DecisionAgentCon
 type AgentSelectionDecision = { choice: ModelDecision; names: ReadonlyMap<string, string>;
   prepare: (key: string, signal?: AbortSignal) => Promise<object> };
 type AgentSelectionPreparation = { key: string; interactive: boolean; complete: (body: object | Error) => void };
+type HostedChatSkills = NonNullable<ReturnType<typeof hostedChatSkills>>;
 type Turn = { model: string; route: ChatRoute; tools: ChatTool[]; context?: RequestContext; hosted?: HostedTurn;
   requestTools: ChatRequestTool[];
   voiceMessage?: string; liveClient?: { id: string; lastId?: string; finished: boolean };
   catalog: readonly CatalogModel[]; skills: readonly LocalSkill[]; skillArchives?: TurnSkillArchives; skillDiscovery?: TurnSkillDiscovery;
-  loadHostedSkills?: ReturnType<typeof hostedChatSkills>;
+  hostedSkills?: HostedChatSkills;
   hostedMcp: HostedMcpTool[];
   agentMcpCredentials: Readonly<Record<string, boolean>>;
   nativeApprovalSubmitting?: boolean;
@@ -856,7 +859,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
           hostedModelSelection?: HostedModelSelection;
           locationSignal?: AbortSignal;
           providerSettings?: ProviderChatSettings; hosted?: HostedTurn; reasoning?: ChatReasoning; toolChoice?: ChatToolChoice;
-          clientToolSearch?: boolean; loadHostedSkills?: Turn['loadHostedSkills']; hostedMcp?: HostedMcpTool[];
+          clientToolSearch?: boolean; loadHostedSkills?: HostedChatSkills['load']; hostedMcp?: HostedMcpTool[];
           agentMcpCredentials?: Turn['agentMcpCredentials'];
           resourceServerIds?: string[]; skillDiscoveryCalls?: ReadonlySet<string>;
         };
@@ -1173,8 +1176,9 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     : activeChatTools(runRoute, preferences.plugins, hasHistory, mcpTools, hasSkills,
       deferredResources ? deferredReadResourceTool : mcpCatalog ? readResourceTool : undefined, skillSearchSupported);
   const configuredTools = configureChatTools(enabledTools, preferences.toolRequestConfig, preferences.useToolNamespaces, chatAgent, hostedToolSearch);
-  const baseContext = useMemo(() => gatewayRoute || hasSkills ? buildRequestContext(appName, language, darkMode, chatSkills.local, chatSkills.archives) : undefined,
-    [gatewayRoute, hasSkills, appName, language, darkMode, chatSkills]);
+  const baseContext = useMemo(() => gatewayRoute || hasSkills
+    ? buildRequestContext(appName, language, darkMode, chatSkills.local, chatSkills.archives, connection.userIdentity) : undefined,
+    [gatewayRoute, hasSkills, appName, language, darkMode, chatSkills, connection.userIdentity]);
   const chatInstructions = hostedRoute ? undefined : chatAgent?.instructions;
   const context = mcpCatalog || resourceSearchInstructions || chatInstructions ? { ...baseContext, ...(mcpCatalog && { mcp: mcpCatalog }),
     ...(resourceSearchInstructions && { resourceSearchInstructions }),
@@ -1222,7 +1226,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     return { model: turn.model, route: turn.route, context: turn.context, providerSettings: turn.providerSettings, hosted: turn.hosted,
       resourceServerIds: [...turn.resourceServers.keys()],
       skillDiscoveryCalls: turn.skillDiscovery?.calls,
-      loadHostedSkills: turn.loadHostedSkills, ...(turn.hostedMcp.length > 0 && { hostedMcp: turn.hostedMcp, agentMcpCredentials: turn.agentMcpCredentials }),
+      loadHostedSkills: turn.hostedSkills?.load, ...(turn.hostedMcp.length > 0 && { hostedMcp: turn.hostedMcp, agentMcpCredentials: turn.agentMcpCredentials }),
       tools: turn.requestTools, toolChoice: turn.toolChoice, clientToolSearch: !!turn.toolSearchAgent, ...(turn.reasoning && { reasoning: turn.reasoning }) };
   }
 
@@ -1430,6 +1434,19 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     }
   }
 
+  function selectedHostedSkills() {
+    return useHostedSkills ? hostedChatSkills(localSkills.skills, chatSkills.preferenceSkills) : undefined;
+  }
+
+  function selectedHostedMcp() {
+    return hostedMcp.map(tool => {
+      if (tool.type === 'mcp' || tool.model) return tool;
+      const role = tool.type === 'tool_search' ? toolSearchRoleId : resourceSearchRoleId;
+      const { decision, language } = searchModels(configuredAgentModels(assignedAgent(agents, role)), catalog, id => compatibleById.has(id));
+      return { ...tool, model: (decision ?? language)?.id };
+    });
+  }
+
   function createTurn(model: string): Turn {
     const seen = new Set(latestMessages.current.flatMap(message => message.parts.flatMap(part => 'toolCallId' in part ? [part.toolCallId] : [])));
     const toolPolicy = toolPolicyForTurn(preferences.toolPolicy, new Set(enabledTools.map(tool => tool.definition.name)));
@@ -1444,18 +1461,13 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
           provider: chatProviderRequest(undefined, language.id) };
     }
     const toolSearchAgent = searchAgentFor(toolSearchRoleId);
-    const hostedSearchModel = (role: SearchRole) => {
-      const { decision, language } = searchModels(configuredAgentModels(assignedAgent(agents, role)), catalog, id => compatibleById.has(id));
-      return (decision ?? language)?.id;
-    };
     return { model, route: runRoute, tools: enabledTools, context: context && snapshotRequestContext(context), catalog: runCatalog, skills: chatSkills.local,
       skillDiscovery: enabledTools.some(tool => tool.definition.name === searchSkillsName)
         ? createSkillDiscovery(localSkills.read(), skillMode === 'gateway' && skillsOnline ? remoteSkills : undefined) : undefined,
-      loadHostedSkills: useHostedSkills ? hostedChatSkills(localSkills.skills, chatSkills.preferenceSkills) : undefined,
+      hostedSkills: selectedHostedSkills(),
       agentMcpCredentials: Object.fromEntries(hostedDeclarations.flatMap(({ endpoint, server }) => endpoint
         ? [[endpoint, server.authorization != null || (typeof server.headers === 'object' && server.headers !== null && Object.keys(server.headers).length > 0)]] : [])),
-      hostedMcp: hostedMcp.map(tool => tool.type === 'mcp' || tool.model ? tool :
-        { ...tool, model: hostedSearchModel(tool.type === 'tool_search' ? toolSearchRoleId : resourceSearchRoleId) }),
+      hostedMcp: selectedHostedMcp(),
       toolPolicy, toolChoice: hostedRoute ? undefined : toolPolicy.toolChoice, toolProgress: { seen, completed: 0 }, resolved: new Set(),
       requestTools: chatRequestTools(configuredTools), toolSearchAgent,
       resourceSearchAgent: deferredResources ? searchAgentFor(resourceSearchRoleId) : undefined,
@@ -2116,7 +2128,8 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
       {contextOpenedAt && <ViewContextDialog onClose={() => setContextOpenedAt(undefined)}
         context={withUserLocation(contextTurn ? contextTurn.context : context && snapshotRequestContext(context, contextOpenedAt),
           preferences.shareLocation && !sharedTurnLocation?.signal.aborted ? sharedTurnLocation?.coordinates : undefined)}
-        tools={contextTurn?.tools ?? enabledTools} />}
+        tools={contextTurn?.tools ?? enabledTools} hostedMcp={contextTurn?.hostedMcp ?? selectedHostedMcp()}
+        hostedSkills={(contextTurn ? contextTurn.hostedSkills : selectedHostedSkills())?.preview} />}
       {review && <ToolApprovalDialog key={`${review.id}:${review.kind}`} review={review} onAnswer={answerTool} onStop={stopTurn} />}
       {view === 'chat' && mcpServers.available && modelContextOpen && <ModelContextDialog store={mcpServers} options={connection.mcp}
         selection={mcpSelection} locked={routesLocked} onEdit={setMcpEditor} close={() => setModelContextOpen(false)} />}

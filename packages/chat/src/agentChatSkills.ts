@@ -1,4 +1,4 @@
-import type { HostedSkill, RemoteSkill } from '@streaik/gateway';
+import type { HostedInlineSkill, HostedSkill, HostedSkillReference, RemoteSkill } from '@streaik/gateway';
 import type { JsonValue } from './agentDefinition.ts';
 import { agentSkillEntries, downloadAgentSkill, inlineAgentSkillZip, inlineSkillBundle, isAgentSkillReference, isCentralSkillId, isInlineAgentSkill } from './agentSkills.ts';
 import type { CentralSkillGateway, InlineAgentSkill } from './agentSkills.ts';
@@ -43,16 +43,26 @@ export function browserChatSkills({ mode, skills, local, catalog, selectedIds, g
     missingCatalog: !!gateway && (mode === 'gateway' && selectedIds.some(id => !remote.has(id)) || [...linkedIds].some(id => !remote.has(id))) };
 }
 
+export type HostedSkillPreview = HostedSkillReference | (Omit<HostedInlineSkill, 'source'> & {
+  source: Omit<HostedInlineSkill['source'], 'data'>;
+});
+
 export function hostedChatSkills(local: readonly LocalSkill[], remote: readonly RemoteSkill[]) {
   const bundles = local.filter(skill => skill.enabled).map(defaultSkillVersion);
-  const ids = [...new Set(remote.map(skill => skill.id).filter(isCentralSkillId))];
-  if (!bundles.length && !ids.length) return;
+  const references = [...new Set(remote.map(skill => skill.id).filter(isCentralSkillId))]
+    .map((skill_id): HostedSkillReference => ({ type: 'skill_reference', skill_id }));
+  if (!bundles.length && !references.length) return;
+  // The dialog only needs metadata. Don't read or encode the ZIP until the turn is sent.
+  const preview: HostedSkillPreview[] = bundles.map(({ metadata: { name, description } }) => ({
+    type: 'inline', name, description, source: { type: 'base64', media_type: 'application/zip' },
+  }));
+  preview.push(...references);
   let prepared: Promise<readonly HostedSkill[]> | undefined;
   // A continuation uses the same skill versions and does not repackage the ZIPs.
-  return () => prepared ??= (async (): Promise<readonly HostedSkill[]> => {
+  const load = () => prepared ??= (async (): Promise<readonly HostedSkill[]> => {
     const skills: HostedSkill[] = [];
     for (const bundle of bundles) skills.push(await inlineSkillBundle(bundle));
-    for (const skill_id of ids) skills.push({ type: 'skill_reference', skill_id });
-    return skills;
+    return [...skills, ...references];
   })();
+  return { load, preview };
 }

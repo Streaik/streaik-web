@@ -6,11 +6,12 @@ import type { mcpResourceCatalog } from './mcpChatContext';
 import type { ChatCoordinates } from './chatGeolocation';
 
 type SystemInformation = { appName: string; timezone: string };
+export type RequestUserIdentity = { name?: string; email?: string; accountId?: string };
 
 export type RequestContextConfig = {
   system?: { systemInformation: SystemInformation };
   chatInstructions?: string;
-  user?: { preferredLanguage?: string; darkMode?: boolean; location?: ChatCoordinates };
+  user?: RequestUserIdentity & { preferredLanguage?: string; darkMode?: boolean; location?: ChatCoordinates };
   skills?: ReturnType<typeof skillSystemBlock>;
   mcp?: ReturnType<typeof mcpResourceCatalog>;
   resourceSearchInstructions?: string;
@@ -21,10 +22,12 @@ export type RequestContext = RequestContextConfig & {
 };
 
 export function buildRequestContext(appName: string, preferredLanguage: string, darkMode: boolean,
-  skills: readonly LocalSkill[] = [], archives: readonly SkillSummary[] = []): RequestContextConfig {
+  skills: readonly LocalSkill[] = [], archives: readonly SkillSummary[] = [], identity?: RequestUserIdentity): RequestContextConfig {
   const catalog = skillSystemBlock(skills, archives);
+  const { name, email, accountId } = identity ?? {};
   return { system: { systemInformation: { appName, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone } },
-    user: { preferredLanguage, darkMode }, ...(catalog && { skills: catalog }) };
+    user: { preferredLanguage, darkMode, ...(name && { name }), ...(email && { email }), ...(accountId && { accountId }) },
+    ...(catalog && { skills: catalog }) };
 }
 
 export function snapshotRequestContext(context: RequestContextConfig, now = new Date()): RequestContext {

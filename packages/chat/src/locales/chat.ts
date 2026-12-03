@@ -288,6 +288,7 @@ export const chatMessages = {
   'Conversation cost': ['Gesprekskosten', 'Coste de la conversación'],
   'Input schema': ['Invoerschema', 'Esquema de entrada'],
   'Output schema': ['Uitvoerschema', 'Esquema de salida'],
+  'Tool contract': ['Toolcontract', 'Contrato de la herramienta'],
   'Read-only': ['Alleen-lezen', 'Solo lectura'],
   'Idempotent': ['Idempotent', 'Idempotente'],
   'Destructive': ['Destructief', 'Destructiva'],

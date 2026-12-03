@@ -1,5 +1,5 @@
 import { Button, Select, Switch } from '@streaik/themes';
-import type { ChatModel, RemoteSkill } from '@streaik/gateway';
+import type { ChatModel, HostedMcpTool, RemoteSkill } from '@streaik/gateway';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 import { ChatIcon } from './ChatIcon';
@@ -8,6 +8,7 @@ import type { AgentWorkflowSettings } from './AgentWorkflowCard';
 import { DialogTabs } from './DialogTabs';
 import { ToolDetails, ToolValue } from './ToolDetails';
 import { describeToolOutput } from './toolOutputContent';
+import type { HostedSkillPreview } from './agentChatSkills';
 import { composerToolDefaults, toolConfigurationDefaults } from './chatPreferences';
 import { ChatExecutionField } from './ChatExecutionField';
 import { ChatModelContextFields } from './ChatModelContextFields';
@@ -259,14 +260,32 @@ function ToolSchema({ title, value }: { title: string; value: unknown }) {
   return <details onToggle={event => setOpen(event.currentTarget.open)}><summary>{title}</summary>{open && <ToolValue value={value} />}</details>;
 }
 
-export function ViewContextDialog({ context, tools, onClose }: { context?: RequestContext; tools: readonly ChatTool[]; onClose: () => void }) {
+function HostedToolCard({ name, title, options, description, provider }: {
+  name: string; title: string; options: object; description?: string; provider?: boolean;
+}) {
+  const { t } = useAppTranslation();
+  return <section className="chat-tool-card">
+    <h3>{title}</h3>
+    <code>{name}</code>
+    <div className="chat-tool-badges"><span className="chat-tool-badge">{t(provider ? 'Provider' : 'Hosted')}</span></div>
+    {description && <p>{description}</p>}
+    <ToolSchema title={t('Tool contract')} value={{ type: 'object', [name]: options }} />
+  </section>;
+}
+
+export function ViewContextDialog({ context, tools, hostedMcp, hostedSkills, onClose }: {
+  context?: RequestContext; tools: readonly ChatTool[]; hostedMcp: readonly HostedMcpTool[];
+  hostedSkills?: readonly HostedSkillPreview[]; onClose: () => void;
+}) {
   const { t } = useAppTranslation();
   const id = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const [tab, setTab] = useState<'system' | 'instructions' | 'user' | 'tools' | 'skills'>('system');
   const instructions = context?.chatInstructions;
   const skills = context?.skills?.skills ?? [];
-  if ((tab === 'skills' && !skills.length) || (tab === 'instructions' && !instructions) || (tab === 'tools' && !tools.length)) setTab('system');
+  const hasHostedSkills = !!hostedSkills?.length;
+  const toolCount = tools.length + hostedMcp.length + Number(hasHostedSkills);
+  if ((tab === 'skills' && !skills.length) || (tab === 'instructions' && !instructions) || (tab === 'tools' && !toolCount)) setTab('system');
   useLayoutEffect(() => { dialog.current?.showModal(); }, []);
   return <dialog ref={dialog} className="chat-settings chat-tools-dialog" aria-labelledby={`${id}-title`} onClose={onClose}>
     <header className="chat-settings-header">
@@ -275,7 +294,7 @@ export function ViewContextDialog({ context, tools, onClose }: { context?: Reque
     </header>
     <DialogTabs id={id} label={t('Context sections')} tabs={[[ 'system', t('System') ],
       ...(instructions ? [[ 'instructions', t('Instructions') ] as const] : []), [ 'user', t('User') ],
-      ...(tools.length ? [[ 'tools', t('Tools ({{count, number}})', { count: tools.length }) ] as const] : []),
+      ...(toolCount ? [[ 'tools', t('Tools ({{count, number}})', { count: toolCount }) ] as const] : []),
       ...(skills.length ? [[ 'skills', t('Skills') ] as const] : [])]}
       value={tab} onChange={setTab} />
     {(['system', 'user'] as const).map(key => <div key={key} id={`${id}-${key}-panel`} role="tabpanel" tabIndex={0}
@@ -289,7 +308,7 @@ export function ViewContextDialog({ context, tools, onClose }: { context?: Reque
       aria-labelledby={`${id}-instructions-tab`} hidden={tab !== 'instructions'}>
       {tab === 'instructions' && <section className="chat-tool-card"><h3>{t('Instructions')}</h3><ToolValue value={instructions} /></section>}
     </div>}
-    {tools.length > 0 && <div id={`${id}-tools-panel`} role="tabpanel" tabIndex={0} aria-labelledby={`${id}-tools-tab`} hidden={tab !== 'tools'}>
+    {toolCount > 0 && <div id={`${id}-tools-panel`} role="tabpanel" tabIndex={0} aria-labelledby={`${id}-tools-tab`} hidden={tab !== 'tools'}>
       {tab === 'tools' && <div className="chat-tool-list">{tools.map(item => {
         const remote = item.source === 'mcp' ? item.tool : undefined;
         const labels = item.source === 'local' ? [t(item.plugin.label)] : item.source === 'skill' ? [t('Skills')] : remote ? [remote.server.title] : [t('MCP'), t('Read-only')];
@@ -305,7 +324,18 @@ export function ViewContextDialog({ context, tools, onClose }: { context?: Reque
           <ToolSchema title={t('Input schema')} value={item.definition.inputSchema} />
           {remote?.outputSchema && <ToolSchema title={t('Output schema')} value={remote.outputSchema} />}
         </section>;
-      })}</div>}
+      })}
+        {hostedMcp.map((tool, index) => {
+          if (tool.type === 'mcp') {
+            const { type, headers: _headers, ...options } = tool;
+            return <HostedToolCard key={`hosted:mcp:${index}:${options.server_label}`} name={type} title={options.server_label}
+              description={options.server_description} options={options} provider={options.execution === 'server'} />;
+          }
+          const { type, ...options } = tool;
+          return <HostedToolCard key={`hosted:${type}`} name={type} title={t(type === 'tool_search' ? 'Tool search' : 'Resource search')} options={options} />;
+        })}
+        {hasHostedSkills && <HostedToolCard name="skills" title={t('Skills')} options={{ skills: hostedSkills }} />}
+      </div>}
     </div>}
     {skills.length > 0 && <div id={`${id}-skills-panel`} className="chat-skill-cards" role="tabpanel" tabIndex={0}
       aria-labelledby={`${id}-skills-tab`} hidden={tab !== 'skills'}>

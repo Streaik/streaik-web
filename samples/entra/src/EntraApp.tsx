@@ -27,6 +27,14 @@ export function EntraApp({ appName, base, agentBase, contentBase, auth, mcpConfi
     const session = auth.sessionVersion();
     return { base: contentBase, headers: () => auth.contentHeaders(session) };
   }, [account, contentBase, auth, revision]);
+  const userIdentity = useMemo(() => {
+    if (!account) return;
+    const name = account.name?.trim();
+    const username = account.username?.trim();
+    const emailClaim = account.idTokenClaims?.email;
+    const email = (typeof emailClaim === 'string' && emailClaim.trim()) || (username && /^[^\s@]+@[^\s@]+$/.test(username) ? username : undefined);
+    return name || email ? { name, email } : { accountId: account.localAccountId || account.homeAccountId };
+  }, [account]);
 
   async function authenticate(signOut = false) {
     if (working.current) return;
@@ -47,6 +55,7 @@ export function EntraApp({ appName, base, agentBase, contentBase, auth, mcpConfi
   return <ChatApp key={account?.homeAccountId ?? 'signed-out'} appName={appName} gateway={gateway} agents={account ? appAgents : undefined} providerDefaults={providerDefaults} connection={{
     ready: !!account, modelRevision: revision, mcp, mcpSession: !!account, agentBackend: account ? agentBackend : undefined, cloudContent,
     historyProfile: account && `entra:${account.environment}:${account.tenantId}:${account.homeAccountId}` || undefined,
+    userIdentity,
     emptyMessage: t(issue || 'Sign in with Microsoft to start chatting.'),
     account: account ? { name: account.name || account.username, busy, onLogout: () => { void authenticate(true); } } : undefined,
     signIn: !account && <Button onClick={() => { void authenticate(); }} disabled={busy} variant="primary">{t('Sign in')}</Button>,
