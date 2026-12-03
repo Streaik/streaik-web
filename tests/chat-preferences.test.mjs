@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { defaultChatPreferences, loadChatPreferences, normalizeChatPreferences, saveChatPreferences } from '../packages/chat/src/chatPreferences.ts';
+import { modelFavoriteKey, toggleFavorite } from '../packages/chat/src/favorites.ts';
 import { chatHostedMcp, withMcpHeaders } from '../packages/chat/src/chatModelContext.ts';
 import { apiChatHostedMcp, withResponsesHostedMcp } from '../packages/gateway/src/hostedMcp.ts';
 import { defaultMcpPreferences } from '../packages/chat/src/mcpPreferences.ts';
@@ -34,6 +35,27 @@ test('showing voice models defaults to on and a saved opt-out is scoped to the p
   saveChatPreferences('alpha', { ...defaultChatPreferences, showVoiceModels: false });
   assert.equal(loadChatPreferences('alpha').showVoiceModels, false);
   assert.equal(loadChatPreferences('beta').showVoiceModels, true);
+});
+
+test('favorites survive a reload, distinguish model capabilities, and stay in their profile', (t) => {
+  const storage = new Map();
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  t.after(() => { if (original) Object.defineProperty(globalThis, 'localStorage', original); else delete globalThis.localStorage; });
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
+    getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value),
+  } });
+  const model = modelFavoriteKey({ id: 'openai/model', type: 'language' });
+  const decision = modelFavoriteKey({ id: 'openai/model', type: 'decision' });
+  assert.notEqual(model, decision);
+  const favorites = normalizeChatPreferences({ favoriteModelKeys: [model, model, decision, null, ' '],
+    favoriteAgentKeys: ['local:agent', 'remote:agent', 1, 'local:agent'] });
+  saveChatPreferences('alpha', favorites);
+  assert.deepEqual(loadChatPreferences('alpha').favoriteModelKeys, [model, decision]);
+  assert.deepEqual(loadChatPreferences('alpha').favoriteAgentKeys, ['local:agent', 'remote:agent']);
+  assert.deepEqual(loadChatPreferences('beta').favoriteModelKeys, []);
+  assert.deepEqual(loadChatPreferences('beta').favoriteAgentKeys, []);
+  assert.deepEqual(toggleFavorite(favorites.favoriteModelKeys, model), [decision]);
+  assert.deepEqual(toggleFavorite([], model), [model]);
 });
 
 test('location sharing requires a boolean opt-in and is isolated per profile', (t) => {

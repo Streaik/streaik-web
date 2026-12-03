@@ -69,6 +69,71 @@ async function send(page: Page, text: string) {
   await page.getByRole('button', { name: 'Send', exact: true }).click();
 }
 
+test('Agent tabs separate hosted and local agents, and chat shares their favorites', async ({ page }) => {
+  const hosted = 'Hosted Favorite';
+  await page.route('**/test-agents/v1/models', route => route.fulfill({ json: { data: [
+    { id: 'hosted-favorite', name: hosted, description: 'Helps with tasks in the central catalog.', tags: ['Catalog tag'] },
+  ] } }));
+  await page.route('**/test-agents/v1/models/hosted-favorite', route => route.fulfill({ json: { agent: {
+    name: hosted, description: 'Hosted definition.', instructions: 'Help with tasks.', model: { id: model },
+  } } }));
+  await start(page, [{ id: model, type: 'language' }, { id: model, type: 'decision' }]);
+  const nav = page.getByRole('navigation', { name: 'Chat navigation' });
+  await nav.getByRole('button', { name: 'Agents', exact: true }).click();
+  const tab = (name: string) => page.getByRole('tablist', { name: 'Agent sources' }).getByRole('tab', { name, exact: true });
+  const card = (name: string) => page.getByRole('article', { name, exact: true });
+  const star = (name: string) => card(name).locator('footer').getByRole('button', { name: `Favorite ${name}`, exact: true });
+  await expect(tab('All')).toHaveAttribute('aria-selected', 'true');
+  await expect(card(hosted)).toBeVisible();
+  await expect(card('ChatAgent')).toBeVisible();
+  await page.getByRole('button', { name: 'Create agent', exact: true }).click();
+  const editor = page.getByRole('dialog', { name: 'Create agent', exact: true });
+  await editor.getByLabel('Name', { exact: true }).fill('My Local Agent');
+  await editor.getByLabel('Description', { exact: true }).fill('A user-created local agent.');
+  await editor.getByLabel('Instructions', { exact: true }).fill('Help with tasks.');
+  await editor.getByRole('button', { name: 'Save', exact: true }).click();
+
+  await tab('Local').click();
+  await expect(card(hosted)).toHaveCount(0);
+  await expect(card('My Local Agent')).toBeVisible();
+  await expect(card('ChatAgent')).toBeVisible();
+  await star('ChatAgent').click();
+  await tab('Central').click();
+  await expect(card('ChatAgent')).toHaveCount(0);
+  await expect(card('My Local Agent')).toHaveCount(0);
+  await expect(card(hosted).getByRole('button', { name: 'Edit', exact: true })).toHaveCount(0);
+  await star(hosted).click();
+  await tab('Favorites').click();
+  await expect(page.getByRole('article')).toHaveCount(2);
+  await page.getByRole('searchbox', { name: 'Search agents' }).fill('catalog tag');
+  await expect(page.getByRole('article')).toHaveCount(1);
+  await expect(card(hosted)).toBeVisible();
+
+  await nav.getByRole('button', { name: 'New chat', exact: true }).click();
+  if (await chatMode(page, 'Agent').getAttribute('aria-pressed') !== 'true') await chatMode(page, 'Agent').click();
+  await agentPicker(page).click();
+  const group = page.getByRole('listbox').getByRole('group', { name: 'Favorites', exact: true });
+  await expect(group.getByRole('option')).toHaveText(['ChatAgent', hosted]);
+  await pickAgents(page, 'ChatAgent', hosted);
+  const menuButton = page.getByRole('button', { name: 'Manage agent favorites', exact: true });
+  await expect(menuButton).toHaveAccessibleDescription('All selected items are favorites');
+  await menuButton.press('ArrowDown');
+  const menuItem = page.getByRole('menuitemcheckbox', { name: hosted, exact: true });
+  await expect(menuItem).toHaveAttribute('aria-checked', 'true');
+  await menuItem.press('Enter');
+  await expect(menuItem).toHaveAttribute('aria-checked', 'false');
+  await expect(menuButton).toHaveAccessibleDescription('Some selected items are favorites');
+  await page.keyboard.press('Escape');
+  await expect(menuButton).toBeFocused();
+  await expect(agentPicker(page)).toHaveText(`ChatAgent, ${hosted}`);
+
+  await nav.getByRole('button', { name: 'Agents', exact: true }).click();
+  await page.reload();
+  await tab('Favorites').click();
+  await expect(card('ChatAgent')).toBeVisible();
+  await expect(card(hosted)).toHaveCount(0);
+});
+
 test('SelectAgent routing runs in the browser and sends only the hosted winner, including tool continuations', async ({ page }) => {
   const sequence: string[] = [];
   const remote = { name: 'Hosted Specialist', description: 'Specializes in the request.', instructions: 'Answer as the specialist.', model: { id: model } };

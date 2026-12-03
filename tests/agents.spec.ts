@@ -163,7 +163,8 @@ test('agent Skills keeps Local copies and Central links separate and saves only 
   await dialog.getByRole('button', { name: 'Save', exact: true }).click();
   const saved = await page.evaluate(() => {
     const key = Object.keys(localStorage).find(key => key.startsWith('streaik.agents.v1:'))!;
-    return JSON.parse(localStorage.getItem(key)!).local[0].definition.skills;
+    const tools = JSON.parse(localStorage.getItem(key)!).local[0].definition.tools as { type: string; skills?: unknown }[];
+    return tools.find(tool => tool.type === 'skills')?.skills;
   });
   expect(saved).toEqual([{ type: 'inline', name: 'local-notes', description: 'A local skill.', source: {
     type: 'base64', media_type: 'application/zip', data: expect.any(String),

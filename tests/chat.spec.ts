@@ -1980,10 +1980,11 @@ test('chat Skills Execution switches between browser and hosted and is hidden on
 });
 
 test('a pinned remote skill can be downloaded, saved locally, and uploaded using BYOK destination selection', async ({ page }) => {
-  const skill = { id: 'openai/skill_source', name: 'meeting-brief', description: 'Write meeting briefs.',
+  const description = `${'Write a detailed meeting brief with takeaways and next steps. '.repeat(12)}Final summary.`;
+  const skill = { id: 'openai/skill_source', name: 'meeting-brief', description,
     default_version: '2', latest_version: '2', created_at: 1 };
   const zip = new ZipWriter(new BlobWriter('application/zip'));
-  await zip.add('meeting-brief/SKILL.md', new TextReader('---\nname: meeting-brief\ndescription: Write meeting briefs.\nmetadata:\n  author: Example team\n---\n\n# Brief\n'), { useWebWorkers: false });
+  await zip.add('meeting-brief/SKILL.md', new TextReader(`---\nname: meeting-brief\ndescription: ${description}\nmetadata:\n  author: Example team\n---\n\n# Brief\n`), { useWebWorkers: false });
   const zipBytes = Buffer.from(await (await zip.close()).arrayBuffer());
   await mockModels(page);
   let uploads = 0;
@@ -2016,13 +2017,19 @@ test('a pinned remote skill can be downloaded, saved locally, and uploaded using
   expect(await search.evaluate(input => Math.abs(input.getBoundingClientRect().width - input.parentElement!.getBoundingClientRect().width))).toBeLessThan(1);
   const central = page.getByRole('tab', { name: 'Central', exact: true });
   const local = page.getByRole('tab', { name: 'Local', exact: true });
+  const all = page.getByRole('tab', { name: 'All', exact: true });
+  const allPanel = page.getByRole('tabpanel', { name: 'All', exact: true });
   const centralPanel = page.getByRole('tabpanel', { name: 'Central', exact: true });
   const localPanel = page.getByRole('tabpanel', { name: 'Local', exact: true });
-  await expect(local).toHaveAttribute('aria-selected', 'true');
-  expect(cursors).toEqual([]);
-  await central.click();
+  await expect(all).toHaveAttribute('aria-selected', 'true');
   const card = page.getByRole('article', { name: 'meeting-brief', exact: true });
+  const teaser = allPanel.getByRole('article', { name: 'meeting-brief', exact: true }).getByText(description, { exact: true });
+  await expect(teaser).toHaveCSS('-webkit-line-clamp', '3');
+  expect(await teaser.evaluate(element => element.scrollHeight > element.clientHeight)).toBe(true);
+  await search.fill('final summary');
   await expect(card).toBeVisible();
+  await expect(allPanel.getByRole('button', { name: 'Load more', exact: true })).toBeEnabled();
+  await central.click();
   expect(cursors).toEqual([null]);
   await expect(page.getByRole('button', { name: /^(Browse providers|Refresh)$/ })).toHaveCount(0);
   await search.fill('second openai');
@@ -2046,6 +2053,9 @@ test('a pinned remote skill can be downloaded, saved locally, and uploaded using
   expect((await download).suggestedFilename()).toBe('meeting-brief-1.zip');
   await details.getByRole('button', { name: 'Save locally' }).click();
   await expect(details).toBeHidden();
+  await all.click();
+  await expect(allPanel.getByRole('article', { name: 'meeting-brief', exact: true })).toHaveCount(2);
+  await central.click();
   await search.fill('source openai');
   await expect(card).toBeVisible();
   await local.click();
@@ -2053,6 +2063,7 @@ test('a pinned remote skill can be downloaded, saved locally, and uploaded using
   await search.clear();
   await card.getByRole('button', { name: 'Edit', exact: true }).click();
   const edit = page.getByRole('dialog', { name: 'Edit skill', exact: true });
+  await expect(edit.getByRole('textbox', { name: 'Description', exact: true })).toHaveValue(description);
   await edit.getByRole('textbox', { name: 'Description', exact: true }).fill('Write concise meeting briefs.');
   await edit.getByRole('button', { name: 'Save', exact: true }).click();
   await search.fill('brief concise');
@@ -2315,6 +2326,64 @@ test('model picker sorts dated models newest first within each provider group', 
   await expect(modelPicker(page)).toHaveText('Claude Z newest');
 });
 
+test.describe('mobile model favorites', () => {
+  test.use({ viewport: { width: 360, height: 640 }, hasTouch: true, isMobile: true });
+
+  test('card and chat stars share state without changing the selected models', async ({ page }) => {
+    await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [
+      { id: model, name: 'Luna' },
+      { id: 'openai/gpt-5-nano-with-a-long-model-id-for-the-narrow-toolbar', type: 'language', name: 'Model with a long name for the narrow toolbar' },
+    ] } }));
+    await page.goto('/');
+    await connectLaunchFixture(page);
+    await openCatalog(page, 'Models');
+    const cardStar = page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Luna', exact: true }) })
+      .locator('footer').getByRole('button', { name: 'Favorite Luna', exact: true });
+    await cardStar.tap();
+    await expect(cardStar).toHaveAttribute('aria-pressed', 'true');
+    await page.getByRole('link', { name: 'Use Luna', exact: true }).tap();
+    const header = page.locator('.chat-picker-bar');
+    const picker = modelPicker(page);
+    const single = header.getByRole('button', { name: 'Favorite Luna', exact: true });
+    await expect(single).toHaveAttribute('aria-pressed', 'true');
+    await single.tap();
+    await expect(single).toHaveAttribute('aria-pressed', 'false');
+    await single.tap();
+    await picker.tap();
+    const list = page.getByRole('listbox', { name: 'Model', exact: true });
+    await expect(list.getByRole('group', { name: 'Favorites', exact: true }).getByRole('option', { selected: true })).toHaveText('Luna');
+    await list.getByRole('option', { name: 'Model with a long name for the narrow toolbar', exact: true }).tap();
+    await page.keyboard.press('Escape');
+
+    const star = header.getByRole('button', { name: 'Manage model favorites', exact: true });
+    await expect(star).toHaveAccessibleDescription('Some selected items are favorites');
+    await expect(star.locator('svg')).toHaveAttribute('data-fill', 'some');
+    const barBounds = (await header.boundingBox())!;
+    const starBounds = (await star.boundingBox())!;
+    expect(starBounds.x + starBounds.width).toBeLessThanOrEqual(360);
+    expect(starBounds.y + starBounds.height).toBeLessThanOrEqual(barBounds.y + barBounds.height);
+    await star.tap();
+    const menu = page.getByRole('menu', { name: 'Manage model favorites', exact: true });
+    const menuBounds = (await menu.boundingBox())!;
+    expect(menuBounds.x).toBeGreaterThanOrEqual(0);
+    expect(menuBounds.x + menuBounds.width).toBeLessThanOrEqual(360);
+    await menu.getByRole('menuitemcheckbox', { checked: false }).tap();
+    await expect(star.locator('svg')).toHaveAttribute('data-fill', 'all');
+    await expect(menu.getByRole('menuitemcheckbox', { checked: true })).toHaveCount(2);
+    await page.keyboard.press('Escape');
+    await expect(star).toBeFocused();
+    await picker.tap();
+    await expect(list.getByRole('group', { name: 'Favorites', exact: true }).getByRole('option', { selected: true })).toHaveCount(2);
+
+    await page.reload();
+    await connectLaunchFixture(page); // The test provider key is session-only; favorites are not.
+    await openCatalog(page, 'Models');
+    await expect(cardStar).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByRole('button', { name: 'Favorite Model with a long name for the narrow toolbar', exact: true }))
+      .toHaveAttribute('aria-pressed', 'true');
+  });
+});
+
 test('model picker groups and searches compatible models on a narrow screen, with keyboard selection', async ({ page }) => {
   const secondModel = 'openai/gpt-5-nano';
   const longName = `Test Claude ${'with a longer model name '.repeat(8).trim()}`;
@@ -2416,6 +2485,9 @@ test('model picker groups and searches compatible models on a narrow screen, wit
   await expect(search).toBeFocused();
   await search.press('Tab');
   await expect(popup).toBeHidden();
+  const favorite = page.getByRole('button', { name: 'Favorite GPT Nano', exact: true });
+  await expect(favorite).toBeFocused();
+  await favorite.press('Tab');
   const composer = page.getByRole('textbox', { name: 'Message', exact: true });
   await expect(composer).toBeFocused();
   await picker.click();
