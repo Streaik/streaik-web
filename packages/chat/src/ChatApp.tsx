@@ -104,7 +104,7 @@ import { contentStorageMessage, createLocalContentStorage, readStorageMode, save
 import type { ContentStorage, StorageMode } from './contentStorage';
 import { downloadConversation, parseConversation } from './conversationTransfer';
 import type { createConversationSearch, SearchConversationText, SearchHistory } from './conversationSearch';
-import { callMcpTool, McpDescriptorAuthUnsupported, mcpFailure, readMcpResource } from './mcp';
+import { callMcpTool, McpDescriptorAuthUnsupported, mcpFailureOutput, readMcpResource } from './mcp';
 import type { McpOptions } from './mcp';
 import { McpElicitationProvider, useMcpElicitation } from './McpElicitation';
 import { echoInputModel, isEchoInputCall, providerElicitationForm } from './providerElicitation';
@@ -1370,7 +1370,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
         else try {
           const { contents } = await readMcpResource(server, target.uri, controller.signal, elicit);
           output = { contents };
-        } catch (error) { output = mcpFailure(error); }
+        } catch (error) { output = mcpFailureOutput(error); }
       } else {
         const matches = ({ id, endpoint }: Pick<typeof tool.tool.server, 'id' | 'endpoint'>) =>
           id === tool.tool.server.id && endpoint === tool.tool.server.endpoint;
@@ -1379,7 +1379,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
         if (!server) output = 'MCP is unavailable.';
         else try {
           ({ output } = await callMcpTool({ ...tool.tool, server }, part.input, controller.signal, preferences.mcp, elicit));
-        } catch (error) { output = mcpFailure(error); }
+        } catch (error) { output = mcpFailureOutput(error); }
       }
       if (controller.signal.aborted) return;
       await applyToolOutput(turn, part.toolCallId, tool, output);

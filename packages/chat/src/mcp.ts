@@ -48,6 +48,10 @@ class McpRequestError extends Error {}
 export function mcpFailure(error: unknown): string {
   return error instanceof McpRequestError ? error.message : 'The MCP request could not be completed.';
 }
+
+export function mcpFailureOutput(error: unknown) {
+  return { isError: true, content: [{ type: 'text', text: mcpFailure(error) }] } as const;
+}
 type McpCatalogIcon = { src: string; theme?: 'light' | 'dark' };
 export type McpCatalogServer = { name: string; title: string; description?: string; version?: string; websiteUrl?: string;
   repositoryUrl?: string;
@@ -164,7 +168,7 @@ export async function fetchMcpCatalog(registryUrl: URL, signal: AbortSignal, cur
 async function withClient<T>(server: McpServer, signal: AbortSignal, action: (client: Client, anonymous: boolean) => Promise<T>, elicit?: RequestElicitation): Promise<T> {
   const endpoint = mcpEndpoint(server.endpoint);
   if (!endpoint || endpoint !== server.endpoint) throw new Error('Invalid MCP endpoint.');
-  const { Client, StreamableHTTPClientTransport } = await import('@modelcontextprotocol/client');
+  const { Client, ProtocolError, StreamableHTTPClientTransport } = await import('@modelcontextprotocol/client');
   // Transport compatibility is independent of whether the app trusts this URL with managed credentials.
   const client = new Client({ name: 'Streaik Web', version: '1.0.0' }, {
     versionNegotiation: { mode: { pin: revision } },
@@ -201,7 +205,9 @@ async function withClient<T>(server: McpServer, signal: AbortSignal, action: (cl
       }
       if (!response.ok) {
         void response.body?.cancel().catch(() => {});
-        throw new McpRequestError(`The MCP endpoint rejected the ${headers.get('Mcp-Method') === 'tools/call' ? 'tool call' : 'connection'} (HTTP ${response.status}).`);
+        const method = headers.get('Mcp-Method');
+        const operation = method === 'tools/call' ? 'tool call' : method === 'resources/read' ? 'resource read' : 'request';
+        throw new McpRequestError(`The MCP endpoint rejected the ${operation} (HTTP ${response.status}).`);
       }
       if (response.headers.has('Mcp-Session-Id')) {
         void response.body?.cancel().catch(() => {});
@@ -215,6 +221,14 @@ async function withClient<T>(server: McpServer, signal: AbortSignal, action: (cl
     await client.connect(transport, { signal });
     if (client.getNegotiatedProtocolVersion() !== revision) throw new Error('The required MCP revision is unavailable.');
     return await action(client, !sendCredentials);
+  } catch (error) {
+    if (signal.aborted && signal.reason?.name === 'TimeoutError') throw new McpRequestError('The MCP request timed out.');
+    if (error instanceof ProtocolError) {
+      // Preserve a bounded wire message, not the SDK stack or arbitrary JSON-RPC error data.
+      const detail = error.message.slice(0, 4096).trim();
+      throw new McpRequestError(detail || `The MCP endpoint returned an error (${error.code}).`);
+    }
+    throw error;
   } finally { await client.close(); }
 }
 
@@ -258,7 +272,7 @@ export function discoverMcpServer(server: McpServer, signal: AbortSignal) {
       caps?.tools ? listMcpEntries(async cursor => {
         const { tools, nextCursor } = await client.listTools(cursor ? { cursor } : undefined, options);
         return [tools, nextCursor];
-      }, (tool: Tool) => tool.name, tool => /^[\w-]+$/.test(tool.name) && `mcp_${server.id}_${tool.name}`.length <= 64) : [],
+      }, (tool: Tool) => tool.name, tool => /^[\w-]+$/.test(tool.name)) : [],
       caps?.resources ? listMcpEntries(async cursor => {
         const { resources, nextCursor } = await client.listResources(cursor ? { cursor } : undefined, options);
         return [resources, nextCursor];
@@ -274,16 +288,25 @@ export function discoverMcpServer(server: McpServer, signal: AbortSignal) {
     ]);
     signal.throwIfAborted();
     if (toolsResult.status === 'rejected' && !caps?.resources && !caps?.prompts) throw toolsResult.reason;
-    const tools: McpTool[] = toolsResult.status === 'fulfilled' ? toolsResult.value.map(tool => {
-      const name = `mcp_${server.id}_${tool.name}`;
+    const tools: McpTool[] = toolsResult.status === 'fulfilled' ? await Promise.all(toolsResult.value.map(async tool => {
+      const name = await mcpModelToolName(server.id, tool.name);
       return { server, name, remoteName: tool.name, title: tool.title, description: tool.description,
         inputSchema: tool.inputSchema, outputSchema: tool.outputSchema, annotations: tool.annotations };
-    }) : [];
+    })) : [];
     return { tools, anonymous, hasResources: !!caps?.resources, hasPrompts: !!caps?.prompts, hasCompletions: !!caps?.completions,
       resources: resourcesResult.status === 'fulfilled' ? resourcesResult.value : [],
       resourceTemplates: templatesResult.status === 'fulfilled' ? templatesResult.value : [],
       prompts: promptsResult.status === 'fulfilled' ? promptsResult.value : [], promptsFailed: promptsResult.status === 'rejected' };
   });
+}
+
+async function mcpModelToolName(serverId: string, toolName: string) {
+  const name = `mcp_${serverId}_${toolName}`;
+  if (name.length <= 64) return name;
+  // Bound the provider-facing alias without dropping valid MCP tools or changing their wire names.
+  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify([serverId, toolName])));
+  const suffix = Array.from(new Uint8Array(hash, 0, 8), byte => byte.toString(16).padStart(2, '0')).join('');
+  return `${name.slice(0, 47)}_${suffix}`;
 }
 
 export type McpDiscovery = Awaited<ReturnType<typeof discoverMcpServer>>;

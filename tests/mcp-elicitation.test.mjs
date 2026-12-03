@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { elicitationDefaults, elicitationFields, validateElicitation } from '../packages/chat/src/elicitation.ts';
 import { defaultMcpPreferences } from '../packages/chat/src/mcpPreferences.ts';
-import { callMcpTool, getMcpPrompt, readMcpResource } from '../packages/chat/src/mcp.ts';
+import { callMcpTool, discoverMcpServer, getMcpPrompt, mcpFailureOutput, readMcpResource } from '../packages/chat/src/mcp.ts';
 
 test('elicitation validates and preserves primitive values and titled or untitled choices', () => {
   const fields = elicitationFields({ type: 'object', required: ['number', 'stamp'], properties: {
@@ -45,19 +45,53 @@ const requests = {
 };
 const capsKey = 'io.modelcontextprotocol/clientCapabilities';
 
-function remote(t, action) {
+function remote(t, action, capabilities = { tools: {}, prompts: {}, resources: {} }) {
   return t.mock.method(globalThis, 'fetch', async (request, options) => {
     assert.equal(request.url, server.endpoint);
     assert.equal(request.method, 'POST');
     assert.equal(options.headers.has('Mcp-Session-Id'), false);
     const rpc = await request.json();
     if (rpc.method === 'notifications/cancelled') return new Response(null, { status: 202 });
-    const result = rpc.method === 'server/discover' ? { supportedVersions: ['2026-07-28'], capabilities: { tools: {}, prompts: {}, resources: {} } }
+    const result = rpc.method === 'server/discover' ? { supportedVersions: ['2026-07-28'], capabilities }
       : await action(rpc, options);
     if (result instanceof Response) return result;
     return Response.json({ jsonrpc: '2.0', id: rpc.id, result });
   });
 }
+
+test('remote tool errors and resource protocol errors reach the model as text error results', async (t) => {
+  const content = [{ type: 'text', text: 'Graph rejected this operation (HTTP 400).' }];
+  const detail = 'Microsoft Graph request failed (HTTP 400) [Request_UnsupportedQuery]: Filter not supported.';
+  remote(t, ({ id, method }) => method === 'tools/call' ? { resultType: 'complete', isError: true, content } : Response.json({
+    jsonrpc: '2.0', id, error: { code: -32603, message: detail, data: { private: 'do not forward' } },
+  }));
+  assert.deepEqual((await callMcpTool(tool, {}, signal())).output, { isError: true, content });
+  await assert.rejects(readMcpResource(server, 'fixture://resource', signal()), error => {
+    const output = mcpFailureOutput(error);
+    assert.equal(output.isError, true);
+    assert.equal(output.content[0].type, 'text');
+    assert.ok(output.content[0].text.includes(detail));
+    assert.ok(!output.content[0].text.includes('do not forward'));
+    return true;
+  });
+});
+
+test('discovery keeps long remote names and sends the original name over MCP', async (t) => {
+  const name = 'graph_outlook_calendar_permissions_create';
+  const configured = { ...server, id: 'microsoft_outlookcalen' };
+  remote(t, ({ method, params }) => {
+    if (method === 'tools/list') return { resultType: 'complete', ttlMs: 0, cacheScope: 'private', tools: [{ name, inputSchema: { type: 'object' } }] };
+    assert.equal(method, 'tools/call');
+    assert.equal(params.name, name);
+    return { resultType: 'complete', content: [] };
+  }, { tools: {} });
+  const discovery = await discoverMcpServer(configured, signal());
+  assert.equal(discovery.tools.length, 1);
+  assert.match(discovery.tools[0].name, /^[\w-]{1,64}$/);
+  assert.equal(discovery.tools[0].remoteName, name);
+  assert.equal((await discoverMcpServer(configured, signal())).tools[0].name, discovery.tools[0].name);
+  await callMcpTool(discovery.tools[0], {}, signal());
+});
 
 test('the pinned SDK advertises form support and resumes tools, prompts, and resources with typed responses', async (t) => {
   const state = 'opaque-state/ü+42';
