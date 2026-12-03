@@ -83,13 +83,13 @@ function ToolPolicyFields({ value, onChange, rows, disabled }: {
   </section>;
 }
 
-export function ChatSettingsDialog({ dialog, value, onChange, gateway, hostedSkillsSupported, browserToolsSupported, skillSearchSupported, hasHistory, locked, localSkills, remoteSkills, providerModels, toolRows, namespaceSupported, toolOptionsSupported, voice, modelContext, hostedToolSearch, localToolSearch, workflow }: {
+export function ChatSettingsDialog({ dialog, value, onChange, gateway, hostedSkillsSupported, browserToolsSupported, skillSearchSupported, hasHistory, locked, localSkills, remoteSkills, providerModels, toolRows, namespaceSupported, toolOptionsSupported, toolUsageSupported, voice, modelContext, hostedToolSearch, localToolSearch, workflow }: {
   dialog: DialogRef; value: ChatPreferences; onChange: (preferences: ChatPreferences) => void;
   hostedSkillsSupported: boolean; skillSearchSupported: boolean;
   gateway: boolean; browserToolsSupported: boolean; hasHistory: boolean; locked: boolean; localSkills: LocalSkills; remoteSkills: RemoteSkills;
   providerModels: readonly ChatModel[];
   voice?: { protocol: VoiceProtocol; models: readonly ChatModel[]; agents: readonly LiveClientAgent[] };
-  toolRows: readonly ToolConfigurationRow[]; namespaceSupported: boolean; toolOptionsSupported: boolean;
+  toolRows: readonly ToolConfigurationRow[]; namespaceSupported: boolean; toolOptionsSupported: boolean; toolUsageSupported?: boolean;
   modelContext: ChatModelContextServers;
   hostedToolSearch: boolean; localToolSearch: boolean;
   workflow?: AgentWorkflowSettings;
@@ -172,7 +172,7 @@ export function ChatSettingsDialog({ dialog, value, onChange, gateway, hostedSki
     <div id={`${id}-tool-configuration-panel`} role="tabpanel" aria-labelledby={`${id}-tool-configuration-tab`} hidden={tab !== 'tool-configuration'}>
       {tab === 'tool-configuration' && <>
         {!toolOptionsSupported && <p>{t('This route does not send tool usage or search options.')}</p>}
-        <ToolConfigurationEditor rows={toolRows} disabled={locked} deferLoadingDisabled={hostedToolSearch}
+        <ToolConfigurationEditor rows={toolRows} disabled={locked} deferLoadingDisabled={hostedToolSearch} usageSupported={toolUsageSupported}
           namespaces={{ checked: value.useToolNamespaces, disabled: !namespaceSupported,
           onChange: useToolNamespaces => onChange({ ...value, useToolNamespaces }) }} onChange={(keys, patch) => {
           const toolRequestConfig = { ...value.toolRequestConfig, ...Object.fromEntries(keys.map(key =>

@@ -40,6 +40,13 @@ export async function searchClientTools(request: SearchAgent, input: unknown, de
   return { tools: [...tools.map(({ inputSchema, ...definition }) => ({ type: 'function', ...definition, parameters: inputSchema })), ...namespaces] };
 }
 
+export async function searchGoogleClientTools(request: SearchAgent | undefined, input: unknown, definitions: readonly ChatRequestTool[],
+  searchName: string, signal: AbortSignal) {
+  const catalog = definitions.filter(tool => tool.defer_loading === true && tool.name !== searchName && tool.name !== clientToolSearchName);
+  const selected = await selectTools(request, object(input)?.query, catalog, signal);
+  return selected.map(({ name, description, inputSchema }) => ({ type: 'function', name, description, parameters: inputSchema }));
+}
+
 export async function searchLocalToolCatalog(request: SearchAgent | undefined, goal: unknown,
   definitions: readonly ChatRequestTool[], anthropic: boolean, signal: AbortSignal) {
   const catalog = definitions.filter(tool => tool.name !== clientToolSearchName);

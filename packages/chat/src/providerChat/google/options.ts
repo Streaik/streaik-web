@@ -4,6 +4,15 @@ import type { NativeOptions, NativeValue } from '../settings.ts';
 export const thinkingFields = ['thinking_level', 'thinking_summaries'] as const;
 export const generationFields = ['seed', 'max_output_tokens', 'stop_sequences', 'tool_choice'] as const;
 
+export const googleClientSearch = {
+  execution: 'client',
+  name: 'search_tool_registry',
+  description: 'Search the available tool registry for functions by name or capability.',
+  parameters: { type: 'object', properties: {
+    query: { type: 'string', description: 'The tool name or capability to look for.' },
+  }, required: ['query'] },
+} satisfies NativeOptions;
+
 export function updateGoogleGeneration(value: NativeOptions, fields: NativeOptions): NativeOptions {
   const { generation_config, ...rest } = value;
   const config = Object.fromEntries(Object.entries({ ...nativeObject(generation_config), ...fields })

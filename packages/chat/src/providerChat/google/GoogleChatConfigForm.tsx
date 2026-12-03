@@ -4,7 +4,7 @@ import { Choice, Decimal, FieldGrid, Integer, JsonField, ListField, OptionalCard
 import type { OptionsEditor, ProviderFormProps } from '../fields';
 import { isGoogleAgentModel, nativeObject } from '../settings';
 import type { NativeOptions, NativeValue } from '../settings';
-import { generationFields, googleTextFormat, googleTool, thinkingFields, updateGoogleGeneration, updateGoogleTextFormat, updateGoogleTool } from './options';
+import { generationFields, googleClientSearch, googleTextFormat, googleTool, thinkingFields, updateGoogleGeneration, updateGoogleTextFormat, updateGoogleTool } from './options';
 
 const thinkingLevels = { minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high' };
 const searchTypes = { web_search: 'Web search', image_search: 'Image search' };
@@ -131,6 +131,11 @@ export function GoogleChatConfigForm({ value, onChange, models }: ProviderFormPr
     <ToolCard value={value} onChange={onChange} title="URL context" type="url_context" />
     <ToolCard value={value} onChange={onChange} title="Code execution" type="code_execution" />
     <FileSearch value={value} onChange={onChange} />
+    <ToolCard value={value} onChange={onChange} title="Tool search" type="tool_search">{(tool, write) =>
+      <Choice label="Tool search execution" choices={{ hosted: 'Hosted', client: 'Client' }}
+        value={tool.execution === 'client' ? 'client' : 'hosted'}
+        onChange={mode => write(mode === 'client' ? googleClientSearch : {})} />
+    }</ToolCard>
     <ResponseFormat value={value} onChange={onChange} />
     <Generation value={value} onChange={onChange} />
     <DraftCard title="Service tier" configured={value.service_tier !== undefined} clear={edit('service_tier')}>

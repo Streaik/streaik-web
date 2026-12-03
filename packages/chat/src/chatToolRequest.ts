@@ -53,7 +53,8 @@ export function chatToolCapabilities(route: ChatRoute | undefined, model?: strin
   return {
     namespaces: provider === 'openai' && (endpoint === '/api/chat' || endpoint === '/v1/responses'),
     options: provider === 'openai' && (endpoint === '/api/chat' || endpoint === '/v1/responses') ||
-      provider === 'anthropic' && (endpoint === '/api/chat' || endpoint === '/v1/messages'),
+      provider === 'anthropic' && (endpoint === '/api/chat' || endpoint === '/v1/messages') ||
+      provider === 'google' && endpoint === '/api/chat',
   };
 }
 
@@ -61,7 +62,7 @@ export function apiChatTools(definitions: readonly ChatRequestTool[], route: Cha
   const capabilities = chatToolCapabilities(route, model);
   const namespaces = new Map<string, { type: 'namespace'; name: string; description: string; tools: object[] }>();
   const tools = definitions.flatMap(({ namespace, allowed_callers, defer_loading, ...tool }) => {
-    const options = capabilities.options ? wireToolOptions({ allowed_callers, defer_loading }) : {};
+    const options = capabilities.options ? wireToolOptions({ allowed_callers: model?.startsWith('google/') ? undefined : allowed_callers, defer_loading }) : {};
     if (!namespace || !capabilities.namespaces) return [{ ...tool, ...options }];
     const name = namespace.name;
     let group = namespaces.get(name);

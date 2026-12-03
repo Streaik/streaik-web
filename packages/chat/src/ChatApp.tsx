@@ -70,7 +70,8 @@ import type { ChatTool } from './localPlugins';
 import { agentMcpAllows, agentMcpServers, agentSkillsTool } from './agentTools';
 import { apiChatTools, chatRequestTools, chatToolCapabilities, configureChatTools } from './chatToolRequest';
 import type { ChatRequestTool } from './chatToolRequest';
-import { isClientToolSearch, searchClientTools, searchLocalToolCatalog } from './clientToolSearch';
+import { isClientToolSearch, searchClientTools, searchGoogleClientTools, searchLocalToolCatalog } from './clientToolSearch';
+import { googleTool } from './providerChat/google/options';
 import { searchClientResources } from './clientResourceSearch';
 import { searchModels } from './searchSelection';
 import type { SearchAgent } from './searchSelection';
@@ -1196,7 +1197,11 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   ];
   const last = turn?.voiceMessage ? messages.find(message => message.id === turn.voiceMessage) : messages.at(-1);
   const parts = last?.role === 'assistant' ? last.parts : [];
-  const isSearch = (part: Invocation) => !!turn?.toolSearchAgent && !turn.voiceMessage && turn.model.startsWith('openai/') &&
+  const googleSearch = turn && !turn.voiceMessage && isApiChatTurn(turn) && turn.model.startsWith('google/') && turn.providerSettings?.google
+    ? googleTool(turn.providerSettings.google, 'tool_search') : undefined;
+  const googleSearchName = googleSearch?.execution === 'client' && typeof googleSearch.name === 'string' ? googleSearch.name : undefined;
+  const isSearch = (part: Invocation) => googleSearchName !== undefined && toolPartName(part) === googleSearchName ||
+    !!turn?.toolSearchAgent && !turn.voiceMessage && turn.model.startsWith('openai/') &&
     toolPartName(part) === 'tool_search' && isClientToolSearch(part.input, part.toolCallId, part.callProviderMetadata);
   const toolParts = parts.flatMap(part => {
     if (!('toolCallId' in part) || !turn || turn.toolProgress.seen.has(part.toolCallId)) return [];
@@ -1278,15 +1283,19 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   });
 
   async function completeSearch(target: Turn, part: Invocation) {
-    if (!target.toolSearchAgent || target.resolved.has(part.toolCallId) || operation.current) return;
+    if (target.resolved.has(part.toolCallId) || operation.current) return;
+    const google = googleSearchName !== undefined && toolPartName(part) === googleSearchName;
+    if (!google && !target.toolSearchAgent) return;
     const controller = new AbortController();
     operation.current = controller;
     setToolBusy(true);
     try {
-      const output = await searchClientTools(target.toolSearchAgent, part.input, target.requestTools, target.route, target.model, controller.signal);
+      const output = google
+        ? await searchGoogleClientTools(target.toolSearchAgent, part.input, target.requestTools, googleSearchName, controller.signal)
+        : await searchClientTools(target.toolSearchAgent!, part.input, target.requestTools, target.route, target.model, controller.signal);
       controller.signal.throwIfAborted();
       target.resolved.add(part.toolCallId);
-      await addToolOutput({ tool: 'tool_search', toolCallId: part.toolCallId, output });
+      await addToolOutput({ tool: google ? googleSearchName : 'tool_search', toolCallId: part.toolCallId, output });
     } catch {
       if (!controller.signal.aborted) { setToolNotice('Could not complete the tool search.'); setTurn(undefined); }
     } finally {
@@ -2101,6 +2110,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
         providerModels={agentMode ? [] : selected.filter(model => !isVoiceCatalogModel(model) &&
           (isApiChat(route) || route.endpoint === '/v1/responses' && model.provider === 'openai' ||
             route.endpoint === '/v1/messages' && model.provider === 'anthropic'))} namespaceSupported={toolCapabilities.namespaces} toolOptionsSupported={toolCapabilities.options}
+        toolUsageSupported={!modelId?.startsWith('google/')}
         toolRows={configuredTools.map(({ tool, source, options, namespace }) => ({ key: tool.definition.name, label: tool.definition.name, source,
           options, namespace: toolCapabilities.namespaces ? namespace?.name : undefined }))} />
       {contextOpenedAt && <ViewContextDialog onClose={() => setContextOpenedAt(undefined)}
