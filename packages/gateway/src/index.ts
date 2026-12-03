@@ -9,6 +9,9 @@ export type { HostedModelSelection } from './hostedModelSelection.ts';
 import { apiChatHostedSkillProviders, apiChatHostedSkills, hostedSkillProviders } from './hostedSkills.ts';
 import type { HostedSkill } from './hostedSkills.ts';
 export type { HostedSkill, HostedSkillReference, HostedInlineSkill } from './hostedSkills.ts';
+import { apiChatHostedPlugins } from './hostedPlugins.ts';
+import type { HostedPlugin } from './hostedPlugins.ts';
+export type { HostedPlugin } from './hostedPlugins.ts';
 import { apiChatHostedMcp, apiChatHostedSearchProviders, hostedSearchProviders } from './hostedMcp.ts';
 import type { HostedMcpTool } from './hostedMcp.ts';
 export type { HostedMcpTool } from './hostedMcp.ts';
@@ -634,12 +637,14 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
         prepareSendMessagesRequest: ({ id, messages, body }) => {
           const hostedMcp = Array.isArray(body?.hostedMcp) ? body.hostedMcp as HostedMcpTool[] : [];
           const skills = Array.isArray(body?.hostedSkills) ? body.hostedSkills as HostedSkill[] : [];
+          const plugins = Array.isArray(body?.hostedPlugins) ? body.hostedPlugins as HostedPlugin[] : [];
           const selection = modelSelection(body?.hostedModelSelection);
           const tools = [...(Array.isArray(body?.tools) ? body.tools : []), ...hostedMcp.map(apiChatHostedMcp),
-            ...(skills.length ? [apiChatHostedSkills(skills)] : []), ...(selection ? [apiChatModelSelectionTool(selection)] : [])];
+            ...(skills.length ? [apiChatHostedSkills(skills)] : []), ...(plugins.length ? [apiChatHostedPlugins(plugins)] : []),
+            ...(selection ? [apiChatModelSelectionTool(selection)] : [])];
           const history = apiChatResponsesHistory(messages, selection ? undefined : body?.model, body?.providerMetadata);
           return { body: {
-            model: selection?.model ?? body?.model, messages: history, ...(hostedMcp.length && { id }), ...(tools.length ? { tools } : {}),
+            model: selection?.model ?? body?.model, messages: history, ...((hostedMcp.length || plugins.length) && { id }), ...(tools.length ? { tools } : {}),
             ...(body?.providerMetadata && { providerMetadata: body.providerMetadata }),
             reasoning: chatReasoning(body?.reasoning),
             toolChoice: chatToolChoice(body?.toolChoice),

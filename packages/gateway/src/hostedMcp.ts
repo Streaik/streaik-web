@@ -9,7 +9,7 @@ export type HostedMcpTool = {
   allowed_tools?: readonly string[] | McpToolFilter;
   require_approval?: 'always' | 'never' | { always?: McpToolFilter; never?: McpToolFilter };
   allowed_callers?: readonly ('direct' | 'programmatic')[]; defer_loading?: boolean;
-  headers?: Readonly<Record<string, string>>; execution?: 'client' | 'server';
+  headers?: Readonly<Record<string, string>>; authorization?: string; execution?: 'client' | 'server';
 } | { type: 'tool_search' | 'resource_search'; model?: string };
 
 export function apiChatHostedMcp({ type, ...options }: HostedMcpTool) {

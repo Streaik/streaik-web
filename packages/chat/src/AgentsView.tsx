@@ -9,6 +9,7 @@ import type { AgentEntry } from './agentCatalog';
 import { primaryAgentModel } from './agentDefinition';
 import type { AgentDefinition } from './agentDefinition';
 import { agentIconSources } from './agentDraft';
+import { importAgentFile } from './agentFileImport';
 import { useAgents } from './AgentsProvider';
 import { CatalogMark } from './CatalogMark';
 import { CatalogSourceTabs } from './CatalogSourceTabs';
@@ -85,7 +86,10 @@ export function AgentsView({ catalog, catalogStatus, toolbar, menuContainer, mcp
   const [query, setQuery] = useState('');
   const [tab, setTab] = useState<SourceTab>('all');
   const [action, setAction] = useState<Action>();
+  const [importError, setImportError] = useState(false);
   const search = useRef<HTMLInputElement>(null);
+  const importInput = useRef<HTMLInputElement>(null);
+  const importButton = useRef<HTMLButtonElement>(null);
   const opener = useRef<HTMLElement | null>(null);
   const local = store?.entries ?? noAgents;
   const entries = useMemo(() => {
@@ -110,13 +114,32 @@ export function AgentsView({ catalog, catalogStatus, toolbar, menuContainer, mcp
   function start(next: Action, button: HTMLElement) { opener.current = button; setAction(next); }
   function end() { setAction(undefined); }
 
+  async function importFile(file: File) {
+    setImportError(false);
+    try {
+      if (file.size > 80 * 1024 * 1024) throw new Error('Agent file is too large.');
+      const seed = importAgentFile(await file.text());
+      if (importButton.current) start({ kind: 'create', seed }, importButton.current);
+    } catch { setImportError(true); }
+  }
+
   return <section className="catalog-content" aria-labelledby="agents-title">
-    {toolbar && createPortal(<Button className="agent-create" variant="primary" aria-label={t('Create agent')} title={t('Create agent')}
-      onClick={(event) => start({ kind: 'create' }, event.currentTarget)}><ChatIcon name="add" /></Button>, toolbar)}
+    {toolbar && createPortal(<>
+      <Button ref={importButton} variant="subtle" aria-label={t('Import agent')} title={t('Import agent')}
+        onClick={() => importInput.current?.click()}>{t('Import agent')}</Button>
+      <Button className="agent-create" variant="primary" aria-label={t('Create agent')} title={t('Create agent')}
+        onClick={(event) => start({ kind: 'create' }, event.currentTarget)}><ChatIcon name="add" /></Button>
+    </>, toolbar)}
+    <input hidden ref={importInput} type="file" accept=".json,application/json" aria-label={t('Agent JSON file')} onChange={event => {
+      const file = event.currentTarget.files?.[0];
+      event.currentTarget.value = '';
+      if (file) void importFile(file);
+    }} />
     <header className="catalog-overview-header">
       <h1 id="agents-title">{t('Agents')}</h1>
     </header>
     {store.notice && <p className="chat-notice" role="status">{t(store.notice)}</p>}
+    {importError && <p className="chat-notice" role="alert">{t('Could not import the agent JSON file. Check its fields and tool configuration.')}</p>}
     <div className="catalog-search-toolbar">
       <input ref={search} className="ui-input agent-input" aria-label={t('Search agents')} type="search" placeholder={t('Search...')}
         value={query} onChange={(event) => setQuery(event.currentTarget.value)} />

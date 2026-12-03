@@ -32,6 +32,7 @@ export type ChatPreferences = {
   enabledAgentPluginIds: string[];
   remoteSkillIds: string[];
   skillExecution?: SkillExecution;
+  agentPluginExecution: 'client' | 'hosted';
   modelContext?: ChatModelContext;
   convertAttachmentsToText: boolean;
   pinnedViews: PinnableView[];
@@ -62,7 +63,7 @@ export const toolConfigurationDefaults: Pick<ChatPreferences, 'toolRequestConfig
 export const composerToolDefaults: Pick<ChatPreferences, 'delay' | 'plugins' | 'remoteSkillIds' | 'toolPolicy'> = {
   delay: 40, plugins: [], remoteSkillIds: [], toolPolicy: { stopTools: [] },
 };
-export const defaultChatPreferences: ChatPreferences = { ...composerToolDefaults, ...toolConfigurationDefaults, enabledAgentPluginIds: [], convertAttachmentsToText: false, pinnedViews: [],
+export const defaultChatPreferences: ChatPreferences = { ...composerToolDefaults, ...toolConfigurationDefaults, enabledAgentPluginIds: [], agentPluginExecution: 'client', convertAttachmentsToText: false, pinnedViews: [],
   favoriteModelKeys: [], favoriteAgentKeys: [],
   shareLocation: false, dictate: true, showContextSize: true, showMessageTokens: true, showProviderLogo: true, showMetrics: false, showDecisions: false,
   decisionExecution: 'client', showVoiceModels: true, toolOutput: toolOutputDefaults, mcp: defaultMcpPreferences,
@@ -91,6 +92,7 @@ export function normalizeChatPreferences(value: StoredPreferences | null | undef
       ? [...new Set(value.enabledAgentPluginIds.filter(id => typeof id === 'string' && /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/.test(id)))] : [],
     remoteSkillIds: Array.isArray(value?.remoteSkillIds) ? [...new Set(value.remoteSkillIds.filter(id => typeof id === 'string' && id.trim()))] : [],
     ...(value?.skillExecution === 'hosted' || value?.skillExecution === 'client' ? { skillExecution: value.skillExecution } : {}),
+    agentPluginExecution: value?.agentPluginExecution === 'hosted' ? 'hosted' : 'client',
     ...(modelContext && { modelContext }),
     convertAttachmentsToText: value?.convertAttachmentsToText === true,
     pinnedViews: pinnableViews.filter(view => Array.isArray(pinned) && pinned.includes(view)),

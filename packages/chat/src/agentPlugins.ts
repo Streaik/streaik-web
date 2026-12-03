@@ -311,10 +311,10 @@ export async function editPlugin(manifest: PluginManifest, skills: SkillBundle[]
   return loadPlugin(files, previous?.directories.filter(path => !managed(path)));
 }
 
-export async function exportPluginZip(plugin: AgentPlugin) {
+export async function exportPluginZip(plugin: AgentPlugin, lastModDate?: Date) {
   const { BlobReader, BlobWriter, TextReader, ZipWriter } = await import('@zip.js/zip.js');
   const zip = new ZipWriter(new BlobWriter('application/zip'));
-  const options = { useWebWorkers: false };
+  const options = { useWebWorkers: false, ...(lastModDate && { lastModDate }) };
   await zip.add('plugin.json', new TextReader(JSON.stringify(plugin.manifest, null, 2) + '\n'), options);
   for (const path of plugin.directories) await zip.add(`${path}/`, undefined, { ...options, directory: true });
   for (const { path, data } of plugin.files) if (path !== 'plugin.json') await zip.add(path, new BlobReader(data), options);

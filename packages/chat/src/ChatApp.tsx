@@ -88,6 +88,8 @@ import { defaultSkillVersion } from './skillBundles';
 import { SkillsView } from './SkillsView';
 import { PluginsView } from './PluginsView';
 import { embeddedPluginSkills } from './agentPlugins';
+import { agentPluginArchives, hostedPluginSelection, pluginExecutionForRoute } from './chatHostedPlugins';
+import { useEmbeddedAgentPlugins } from './useEmbeddedAgentPlugins';
 import { useAgentPlugins } from './useAgentPlugins';
 import type { AgentPlugins } from './useAgentPlugins';
 import { usePluginMcp } from './usePluginMcp';
@@ -672,11 +674,13 @@ type AgentSelectionDecision = { choice: ModelDecision; names: ReadonlyMap<string
   prepare: (key: string, signal?: AbortSignal) => Promise<object> };
 type AgentSelectionPreparation = { key: string; interactive: boolean; complete: (body: object | Error) => void };
 type HostedChatSkills = NonNullable<ReturnType<typeof hostedChatSkills>>;
+type HostedChatPlugins = NonNullable<ReturnType<typeof hostedPluginSelection>>;
 type Turn = { model: string; route: ChatRoute; tools: ChatTool[]; context?: RequestContext; hosted?: HostedTurn;
   requestTools: ChatRequestTool[];
   voiceMessage?: string; liveClient?: { id: string; lastId?: string; finished: boolean };
   catalog: readonly CatalogModel[]; skills: readonly LocalSkill[]; skillArchives?: TurnSkillArchives; skillDiscovery?: TurnSkillDiscovery;
   hostedSkills?: HostedChatSkills;
+  hostedPlugins?: HostedChatPlugins;
   hostedMcp: HostedMcpTool[];
   agentMcpCredentials: Readonly<Record<string, boolean>>;
   nativeApprovalSubmitting?: boolean;
@@ -868,12 +872,13 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
             return withDecisionActivity({ error }, activity ?? decisionActivity(agentSelection.choice, undefined, undefined, 'agent'));
           } finally { setDeciding(undefined); }
         }
-        const { route, decision, hostedModelSelection, context: baseContext, locationSignal, resourceServerIds, skillDiscoveryCalls, providerSettings: initialSettings, clientToolSearch, hosted, loadHostedSkills, ...body } = (request.body ?? {}) as {
+        const { route, decision, hostedModelSelection, context: baseContext, locationSignal, resourceServerIds, skillDiscoveryCalls, providerSettings: initialSettings, clientToolSearch, hosted, loadHostedSkills, loadHostedPlugins, ...body } = (request.body ?? {}) as {
           model?: string; route?: ChatRoute; decision?: TurnDecision; context?: RequestContext; tools?: ChatRequestTool[];
           hostedModelSelection?: HostedModelSelection;
           locationSignal?: AbortSignal;
           providerSettings?: ProviderChatSettings; hosted?: HostedTurn; reasoning?: ChatReasoning; toolChoice?: ChatToolChoice;
           clientToolSearch?: boolean; loadHostedSkills?: HostedChatSkills['load']; hostedMcp?: HostedMcpTool[];
+          loadHostedPlugins?: HostedChatPlugins['load'];
           agentMcpCredentials?: Turn['agentMcpCredentials'];
           resourceServerIds?: string[]; skillDiscoveryCalls?: ReadonlySet<string>;
         };
@@ -967,7 +972,15 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
         };
         const enabledSkillIds = new Set(baseContext?.skills?.skills.map(({ skill_id }) => skill_id));
         const resourceServers = new Set(resourceServerIds);
-        const hostedReviewScope = JSON.stringify([body.model, body.hostedMcp ?? []]);
+        const pluginPayload = route?.mode === 'gateway' && loadHostedPlugins ? await loadHostedPlugins() : undefined;
+        request.abortSignal?.throwIfAborted();
+        const reviewTools = body.hostedMcp?.map(tool => {
+          if (tool.type !== 'mcp') return tool;
+          const { headers: _headers, authorization: _authorization, ...safe } = tool;
+          return safe;
+        }) ?? [];
+        const hostedScope = (model: string | null | undefined) => JSON.stringify([model, reviewTools, ...(pluginPayload ? [pluginPayload.binding] : [])]);
+        const hostedReviewScope = hostedScope(body.model);
         const legacyReviewScope = body.hostedMcp?.length ? hostedReviewScope : undefined;
         const history = request.messages.map(message => ({
           ...message, parts: message.parts.filter(part => {
@@ -975,7 +988,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
             if (!isApiChat(route) || hostedModelSelection) return false;
             const scope = part.toolMetadata.streaikGatewayHostedMcp;
             return scope === (isConvertedMcpReview(part) ? legacyReviewScope : hostedReviewScope) ||
-              message.metadata?.model === body.model && scope === JSON.stringify([null, body.hostedMcp ?? []]);
+              message.metadata?.model === body.model && scope === hostedScope(null);
           }),
         })).filter(message => message.parts.some(part => part.type !== 'step-start'));
         const replay = filterLocalToolReplay(history, body.tools ?? [], isApiChat(route), enabledSkillIds, resourceServers,
@@ -1021,7 +1034,8 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
         for (const [key, value] of Object.entries(provider?.headers ?? {})) headers.set(key, value);
         const hostedSkills = route?.mode === 'gateway' && loadHostedSkills ? await loadHostedSkills() : undefined;
         request.abortSignal?.throwIfAborted();
-        const hostedOptions = { ...(hostedSkills?.length && { hostedSkills }), ...(hostedModelSelection && { hostedModelSelection }) };
+        const hostedOptions = { ...(hostedSkills?.length && { hostedSkills }), ...(pluginPayload && { hostedPlugins: pluginPayload.plugins }),
+          ...(hostedModelSelection && { hostedModelSelection }) };
         const store = latestMcpServers.current;
         const mcpOptions = route?.mode === 'gateway' && body.hostedMcp?.length ? { hostedMcp: await withMcpHeaders(body.hostedMcp, async (endpoint, label, hosted) => {
           const record = store.records.find(server => server.endpoint === endpoint);
@@ -1063,7 +1077,8 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
           const openai = providerMetadata?.openai;
           const existing = Array.isArray(openai?.tools) ? openai.tools : [];
           const metadata = namespaces.length ? { ...providerMetadata, openai: { ...openai, tools: [...existing, ...namespaces] } } : providerMetadata;
-          const hasTools = tools.length || body.hostedMcp?.length || hostedSkills?.length || Object.values(metadata ?? {}).some(options => Array.isArray(options?.tools) && options.tools.length > 0);
+          const hasTools = tools.length || body.hostedMcp?.length || hostedSkills?.length || pluginPayload?.plugins.length ||
+            Object.values(metadata ?? {}).some(options => Array.isArray(options?.tools) && options.tools.length > 0);
           const toolChoice = body.toolChoice === 'required' && !hasTools ? undefined : body.toolChoice;
           const sent = apiChat.sendMessages({ ...request, headers, body: { ...request.body,
             tools, toolChoice, ...hostedOptions, ...mcpOptions, ...(metadata && { providerMetadata: metadata }) },
@@ -1075,7 +1090,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
             controller.enqueue(scoped
               ? { ...chunk, toolMetadata: { ...chunk.toolMetadata,
                 // API Chat reports the winner at finish. Bind this receipt to the reply's reported model on replay.
-                streaikGatewayHostedMcp: JSON.stringify([hostedModelSelection ? null : model, body.hostedMcp ?? []]) } } : chunk);
+                streaikGatewayHostedMcp: hostedScope(hostedModelSelection ? null : model) } } : chunk);
           } }))));
         }
         const nativeOptions = provider && (provider.providerMetadata.anthropic || managedAgentProvider(model) ||
@@ -1127,9 +1142,19 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const enabledAgentPlugins = useMemo(() => agentPlugins.items.filter(item => preferences.enabledAgentPluginIds.includes(item.id)),
     [agentPlugins.items, preferences.enabledAgentPluginIds]);
   const activeAgentPlugins = useMemo(() => view === 'chat' && !hostedRoute ? enabledAgentPlugins : [], [view, hostedRoute, enabledAgentPlugins]);
-  const availablePluginMcp = useMemo(() => mcpServers.available ? activeAgentPlugins : [], [activeAgentPlugins, mcpServers.available]);
-  const pluginMcp = usePluginMcp(availablePluginMcp, connection.mcp, pluginCredentials, connection.modelRevision);
   const agentTools = view === 'chat' && !hostedRoute ? chatAgent?.tools : undefined;
+  const gatewayPlugins = gatewayRoute && !voiceProtocol;
+  const pluginExecution = pluginExecutionForRoute(preferences.agentPluginExecution, gatewayPlugins ? 'gateway' : 'direct');
+  const embeddedPlugins = useMemo(() => agentPluginArchives(agentTools, gatewayPlugins, pluginExecution), [agentTools, gatewayPlugins, pluginExecution]);
+  const embeddedBrowser = useEmbeddedAgentPlugins(embeddedPlugins.client);
+  const browserPlugins = useMemo(() => {
+    const candidates = [...embeddedBrowser.plugins, ...(pluginExecution === 'client' ? activeAgentPlugins : [])];
+    return candidates.filter((plugin, index) => candidates.findIndex(item => item.manifest.name === plugin.manifest.name) === index);
+  }, [embeddedBrowser.plugins, pluginExecution, activeAgentPlugins]);
+  const selectedPlugins = useMemo(() => hostedPluginSelection(pluginExecution === 'hosted' ? activeAgentPlugins : [], embeddedPlugins.hosted),
+    [pluginExecution, activeAgentPlugins, embeddedPlugins.hosted]);
+  const availablePluginMcp = useMemo(() => mcpServers.available ? browserPlugins : [], [browserPlugins, mcpServers.available]);
+  const pluginMcp = usePluginMcp(availablePluginMcp, connection.mcp, pluginCredentials, connection.modelRevision);
   const { hostedDeclarations, hostedEndpoints, declaredMcp } = useMemo(() => {
     const declarations = agentMcpServers(agentTools);
     const hostedDeclarations = declarations.filter(({ server }) => server.execution === 'server');
@@ -1157,7 +1182,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const missingMcp = declaredMcp.filter(({ endpoint }) => !contextMcp.some(({ record }) => record.endpoint === endpoint));
   const manualMcp = missingMcp.filter(({ endpoint }) => agentMcp.needsCredentials(endpoint));
   const unavailableMcp = missingMcp.filter(entry => !manualMcp.includes(entry));
-  const connectingMcp = pluginMcp.loading || agentMcp.loading || (!hostedRoute && !providerMcp && mcpSelection.loading);
+  const connectingMcp = embeddedBrowser.loading || pluginMcp.loading || agentMcp.loading || (!hostedRoute && !providerMcp && mcpSelection.loading);
   const localToolSearch = preferences.plugins.includes(localToolSearchPluginId);
   const preferenceMcp = view === 'chat' && mcpRoute && (preferences.modelContext?.execution !== 'provider' || providerMcp)
     ? chatHostedMcp(preferences.modelContext, contextMcp, localToolSearch) : [];
@@ -1172,7 +1197,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const skillMode = hostedRoute ? 'agents' : runRoute.mode;
   const skillsTool = view === 'chat' ? agentSkillsTool(chatAgent?.tools) : undefined;
   const attachedSkills = skillsTool?.execution === 'server' ? undefined : skillsTool?.skills;
-  const pluginSkills = useMemo(() => embeddedPluginSkills(activeAgentPlugins), [activeAgentPlugins]);
+  const pluginSkills = useMemo(() => embeddedPluginSkills(browserPlugins), [browserPlugins]);
   const chatSkills = useMemo(() => {
     const result = browserChatSkills({ mode: skillMode, skills: attachedSkills, local: localSkills.skills,
       catalog: providerSkills, selectedIds: preferences.remoteSkillIds, gateway: skillsOnline ? gateway : undefined, hostedPreferences: useHostedSkills });
@@ -1257,7 +1282,8 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     return { model: turn.model, route: turn.route, context: turn.context, providerSettings: turn.providerSettings, hosted: turn.hosted,
       resourceServerIds: [...turn.resourceServers.keys()],
       skillDiscoveryCalls: turn.skillDiscovery?.calls,
-      loadHostedSkills: turn.hostedSkills?.load, ...(turn.hostedMcp.length > 0 && { hostedMcp: turn.hostedMcp, agentMcpCredentials: turn.agentMcpCredentials }),
+      loadHostedSkills: turn.hostedSkills?.load, loadHostedPlugins: turn.hostedPlugins?.load,
+      ...(turn.hostedMcp.length > 0 && { hostedMcp: turn.hostedMcp, agentMcpCredentials: turn.agentMcpCredentials }),
       tools: turn.requestTools, toolChoice: turn.toolChoice, clientToolSearch: !!turn.toolSearchAgent, ...(turn.reasoning && { reasoning: turn.reasoning }) };
   }
 
@@ -1496,6 +1522,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
       skillDiscovery: enabledTools.some(tool => tool.definition.name === searchSkillsName)
         ? createSkillDiscovery([...localSkills.read(), ...pluginSkills], skillMode === 'gateway' && skillsOnline ? remoteSkills : undefined) : undefined,
       hostedSkills: selectedHostedSkills(),
+      hostedPlugins: selectedPlugins,
       agentMcpCredentials: Object.fromEntries(hostedDeclarations.flatMap(({ endpoint, server }) => endpoint
         ? [[endpoint, server.authorization != null || (typeof server.headers === 'object' && server.headers !== null && Object.keys(server.headers).length > 0)]] : [])),
       hostedMcp: selectedHostedMcp(),
@@ -2176,7 +2203,8 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
         context={withUserLocation(contextTurn ? contextTurn.context : context && snapshotRequestContext(context, contextOpenedAt),
           preferences.shareLocation && !sharedTurnLocation?.signal.aborted ? sharedTurnLocation?.coordinates : undefined)}
         tools={contextTurn?.tools ?? enabledTools} hostedMcp={contextTurn?.hostedMcp ?? selectedHostedMcp()}
-        hostedSkills={(contextTurn ? contextTurn.hostedSkills : selectedHostedSkills())?.preview} />}
+        hostedSkills={(contextTurn ? contextTurn.hostedSkills : selectedHostedSkills())?.preview}
+        hostedPlugins={(contextTurn ? contextTurn.hostedPlugins : selectedPlugins)?.preview} />}
       {review && <ToolApprovalDialog key={`${review.id}:${review.kind}`} review={review} onAnswer={answerTool} onStop={stopTurn} />}
       {view === 'chat' && mcpServers.available && modelContextOpen && <ModelContextDialog store={mcpServers} options={connection.mcp}
         selection={mcpSelection} locked={routesLocked} onEdit={setMcpEditor} close={() => setModelContextOpen(false)} />}

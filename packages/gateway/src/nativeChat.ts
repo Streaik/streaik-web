@@ -9,6 +9,8 @@ import { anthropicChatProtocolHeaders, extendNativeTools, mergeAnthropicMessages
 import { clientToolSearchName, deferredToolReferences } from './toolSearch.ts';
 import { withNativeHostedSkills } from './hostedSkills.ts';
 import type { HostedSkill } from './hostedSkills.ts';
+import { withNativeHostedPlugins } from './hostedPlugins.ts';
+import type { HostedPlugin } from './hostedPlugins.ts';
 import { withNativeHostedMcp } from './hostedMcp.ts';
 import type { HostedMcpTool } from './hostedMcp.ts';
 import { modelSelection, withResponsesModelSelection } from './hostedModelSelection.ts';
@@ -160,7 +162,7 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
   return {
     async sendMessages({ messages, body, headers, abortSignal }) {
       const { model, tools: definitions, toolChoice, instructions: gatewayInstructions, mcpInstructions, providerMetadata,
-        hostedSkills, hostedMcp, hostedModelSelection, reasoning } = asRecord(body) ?? {};
+        hostedSkills, hostedMcp, hostedPlugins, hostedModelSelection, reasoning } = asRecord(body) ?? {};
       if (typeof model !== 'string') throw new GatewayError('Choose a model for this route.');
       const skills = Array.isArray(hostedSkills) ? hostedSkills as HostedSkill[] : [];
       const hosted = Array.isArray(hostedMcp) ? hostedMcp as HostedMcpTool[] : [];
@@ -180,7 +182,8 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
       const previous = selection ? undefined : messages.at(-1);
       const mcpOutput = rawMcp ? responsesMcpOutput(target.url, model, previous?.role === 'assistant' ? previous : undefined) : undefined;
       const mcp = target.gateway ? hosted : [];
-      const hostedActivity = target.gateway && !managed && endpoint === '/v1/responses' && (mcp.length || skills.length)
+      const plugins = target.gateway && Array.isArray(hostedPlugins) ? hostedPlugins as HostedPlugin[] : [];
+      const hostedActivity = target.gateway && !managed && endpoint === '/v1/responses' && (mcp.length || skills.length || plugins.length)
         ? hostedActivityRelay() : undefined;
       const openAIResponses = !target.requestBody && endpoint === '/v1/responses' && model.startsWith('openai/');
       const anthropic = !target.requestBody && model.startsWith('anthropic/');
@@ -220,6 +223,7 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
         if (anthropic && endpoint === '/v1/messages') body = mergeAnthropicMessagesOptions(body, anthropicOptions, toolChoice);
         if (!target.requestBody) body = withNativeReasoning(body, endpoint, reasoning);
         if (target.gateway) body = withNativeHostedSkills(body, endpoint, skills, toolChoice);
+        body = withNativeHostedPlugins(body, endpoint, plugins, toolChoice);
         body = withNativeHostedMcp(body, endpoint, mcp, toolChoice);
         body = nativeHistory.body(body);
         if (mcpReplay) body = mcpReplay.body(body);

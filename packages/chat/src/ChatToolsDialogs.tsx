@@ -40,6 +40,7 @@ import { GoogleRealtimeConfigForm, XaiRealtimeConfigForm } from './SocketRealtim
 import { normalizeRealtimeSettings } from './realtimeSettings';
 import type { RealtimeSettings } from './realtimeSettings';
 import { matchesPlugin } from './agentPlugins';
+import type { HostedPluginPreview } from './chatHostedPlugins';
 import type { AgentPlugins } from './useAgentPlugins';
 import type { usePluginMcp } from './usePluginMcp';
 
@@ -322,9 +323,9 @@ function HostedToolCard({ name, title, options, description, provider }: {
   </section>;
 }
 
-export function ViewContextDialog({ context, tools, hostedMcp, hostedSkills, onClose }: {
+export function ViewContextDialog({ context, tools, hostedMcp, hostedSkills, hostedPlugins, onClose }: {
   context?: RequestContext; tools: readonly ChatTool[]; hostedMcp: readonly HostedMcpTool[];
-  hostedSkills?: readonly HostedSkillPreview[]; onClose: () => void;
+  hostedSkills?: readonly HostedSkillPreview[]; hostedPlugins?: readonly HostedPluginPreview[]; onClose: () => void;
 }) {
   const { t } = useAppTranslation();
   const id = useId();
@@ -333,7 +334,8 @@ export function ViewContextDialog({ context, tools, hostedMcp, hostedSkills, onC
   const instructions = context?.chatInstructions;
   const skills = context?.skills?.skills ?? [];
   const hasHostedSkills = !!hostedSkills?.length;
-  const toolCount = tools.length + hostedMcp.length + Number(hasHostedSkills);
+  const hasHostedPlugins = !!hostedPlugins?.length;
+  const toolCount = tools.length + hostedMcp.length + Number(hasHostedSkills) + Number(hasHostedPlugins);
   if ((tab === 'skills' && !skills.length) || (tab === 'instructions' && !instructions) || (tab === 'tools' && !toolCount)) setTab('system');
   useLayoutEffect(() => { dialog.current?.showModal(); }, []);
   return <dialog ref={dialog} className="chat-settings chat-tools-dialog" aria-labelledby={`${id}-title`} onClose={onClose}>
@@ -376,7 +378,7 @@ export function ViewContextDialog({ context, tools, hostedMcp, hostedSkills, onC
       })}
         {hostedMcp.map((tool, index) => {
           if (tool.type === 'mcp') {
-            const { type, headers: _headers, ...options } = tool;
+            const { type, headers: _headers, authorization: _authorization, ...options } = tool;
             return <HostedToolCard key={`hosted:mcp:${index}:${options.server_label}`} name={type} title={options.server_label}
               description={options.server_description} options={options} provider={options.execution === 'server'} />;
           }
@@ -384,6 +386,7 @@ export function ViewContextDialog({ context, tools, hostedMcp, hostedSkills, onC
           return <HostedToolCard key={`hosted:${type}`} name={type} title={t(type === 'tool_search' ? 'Tool search' : 'Resource search')} options={options} />;
         })}
         {hasHostedSkills && <HostedToolCard name="skills" title={t('Skills')} options={{ skills: hostedSkills }} />}
+        {hasHostedPlugins && <HostedToolCard name="plugins" title={t('Plugins')} options={{ plugins: hostedPlugins }} />}
       </div>}
     </div>}
     {skills.length > 0 && <div id={`${id}-skills-panel`} className="chat-skill-cards" role="tabpanel" tabIndex={0}
