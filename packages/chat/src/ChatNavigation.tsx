@@ -77,7 +77,7 @@ function RouteSubmenu({ routes, container }: { routes: RouteMenu; container: HTM
   const { t } = useAppTranslation();
   return <Menu.Sub>
     <Menu.SubTrigger className="chat-menu-item" disabled={routes.disabled}>
-      <ChatIcon name="providers" /> {t('Route')}<span className="chat-menu-arrow" aria-hidden="true">›</span>
+      <ChatIcon name="route" /> {t('Route')}<span className="chat-menu-arrow" aria-hidden="true">›</span>
     </Menu.SubTrigger>
     <Menu.Portal container={container}>
       <Menu.SubContent className="chat-menu" sideOffset={4} collisionPadding={8}>
@@ -124,8 +124,8 @@ function AccountMenu({ account, onSettings, container, routes, providers }: {
         <Menu.Item className="chat-menu-item" onSelect={() => { openSettings.current = true; }}>
           <ChatIcon name="settings" /> {t('Settings')}
         </Menu.Item>
-        {routes && <RouteSubmenu routes={routes} container={container} />}
         {providers && <ProviderMenu options={providers} container={container} />}
+        {routes && <RouteSubmenu routes={routes} container={container} />}
         {account?.onLogout && <Menu.Item className="chat-menu-item" disabled={account.busy} onSelect={account.onLogout}>
           <ChatIcon name="logout" /> {t('Log out')}
         </Menu.Item>}

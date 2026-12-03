@@ -1,6 +1,6 @@
 import { Button } from '@fluentui/react-button';
 import {
-  Add24Regular, Apps24Regular, ArrowDownload24Regular, ArrowExit24Regular, ArrowExport24Regular, ArrowImport24Regular, ArrowLeft24Regular, ArrowSync24Regular, ArrowUp24Regular, Attach24Regular, BookOpen24Regular, Bot24Regular,
+  Add24Regular, Apps24Regular, ArrowDownload24Regular, ArrowExit24Regular, ArrowExport24Regular, ArrowImport24Regular, ArrowLeft24Regular, ArrowRouting24Regular, ArrowSync24Regular, ArrowUp24Regular, Attach24Regular, BookOpen24Regular, Bot24Regular,
   BrainCircuit24Regular, BranchFork24Regular, Chat24Regular, Checkmark24Regular, ChevronDown24Regular, Code24Regular, Color24Regular, Compose24Regular, Copy24Regular,
   Cube24Regular, Delete24Regular, Dismiss24Regular, Document24Regular, DocumentText24Regular, Edit24Regular, Globe24Regular, GridDots24Regular, ImageMultiple24Regular,
   Info24Regular, Key24Regular, Link24Regular, Mic24Regular, Money24Regular, MoreHorizontal24Regular, MoreVertical24Regular, PanelLeft24Regular, Person24Regular,
@@ -83,6 +83,7 @@ export const fluent: ThemeAdapter = {
     images: ImageMultiple24Regular,
     videos: Video24Regular,
     providers: PlugConnected24Regular,
+    route: ArrowRouting24Regular,
     agents: Bot24Regular,
     sidebar: PanelLeft24Regular,
     compose: Compose24Regular,
