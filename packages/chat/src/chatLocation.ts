@@ -13,6 +13,7 @@ export const pagePaths = {
   speech: '/speech',
   agents: '/agents',
   skills: '/skills',
+  plugins: '/plugins',
   mcp: '/model-context',
   files: '/files',
 } as const satisfies Record<PageView, string>;

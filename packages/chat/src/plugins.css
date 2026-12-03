@@ -1,0 +1,6 @@
+.plugin-library { min-height: 22rem; }
+.plugin-library[data-dragging] { outline: 2px dashed currentColor; outline-offset: -3px; }
+.plugin-fields { border: 0; min-inline-size: 0; padding: 0; margin: 0; }
+.plugin-fields h3, .plugin-fields p { margin: 0; }
+.plugin-inline { display: flex; flex-wrap: wrap; align-items: end; gap: .5rem; }
+.plugin-inline > label { flex: 1 1 9rem; min-width: 0; }

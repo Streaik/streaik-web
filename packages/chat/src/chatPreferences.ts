@@ -29,6 +29,7 @@ export type SkillExecution = ChatExecution;
 export type ChatPreferences = {
   delay: number;
   plugins: LocalPluginId[];
+  enabledAgentPluginIds: string[];
   remoteSkillIds: string[];
   skillExecution?: SkillExecution;
   modelContext?: ChatModelContext;
@@ -61,7 +62,7 @@ export const toolConfigurationDefaults: Pick<ChatPreferences, 'toolRequestConfig
 export const composerToolDefaults: Pick<ChatPreferences, 'delay' | 'plugins' | 'remoteSkillIds' | 'toolPolicy'> = {
   delay: 40, plugins: [], remoteSkillIds: [], toolPolicy: { stopTools: [] },
 };
-export const defaultChatPreferences: ChatPreferences = { ...composerToolDefaults, ...toolConfigurationDefaults, convertAttachmentsToText: false, pinnedViews: [],
+export const defaultChatPreferences: ChatPreferences = { ...composerToolDefaults, ...toolConfigurationDefaults, enabledAgentPluginIds: [], convertAttachmentsToText: false, pinnedViews: [],
   favoriteModelKeys: [], favoriteAgentKeys: [],
   shareLocation: false, dictate: true, showContextSize: true, showMessageTokens: true, showProviderLogo: true, showMetrics: false, showDecisions: false,
   decisionExecution: 'client', showVoiceModels: true, toolOutput: toolOutputDefaults, mcp: defaultMcpPreferences,
@@ -86,6 +87,8 @@ export function normalizeChatPreferences(value: StoredPreferences | null | undef
   return {
     delay: typeof delay === 'number' && Number.isFinite(delay) ? Math.round(Math.max(0, Math.min(1000, delay)) / 10) * 10 : composerToolDefaults.delay,
     plugins: localPlugins.filter(({ id }) => Array.isArray(plugins) && plugins.includes(id)).map(({ id }) => id),
+    enabledAgentPluginIds: Array.isArray(value?.enabledAgentPluginIds)
+      ? [...new Set(value.enabledAgentPluginIds.filter(id => typeof id === 'string' && /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/.test(id)))] : [],
     remoteSkillIds: Array.isArray(value?.remoteSkillIds) ? [...new Set(value.remoteSkillIds.filter(id => typeof id === 'string' && id.trim()))] : [],
     ...(value?.skillExecution === 'hosted' || value?.skillExecution === 'client' ? { skillExecution: value.skillExecution } : {}),
     ...(modelContext && { modelContext }),

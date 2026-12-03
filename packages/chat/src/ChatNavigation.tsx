@@ -21,7 +21,7 @@ export type ChatAccount = {
   onLogout?: () => void;
 };
 
-export type ChatView = 'chat' | 'images' | 'videos' | 'transcriptions' | 'speech' | 'agents' | 'skills' | 'mcp' | PinnableView;
+export type ChatView = 'chat' | 'images' | 'videos' | 'transcriptions' | 'speech' | 'agents' | 'skills' | 'plugins' | 'mcp' | PinnableView;
 
 export type ConversationTransferActions = {
   onExport: (id: string) => void;
@@ -220,7 +220,7 @@ export function ChatNavigation({ appName, expanded, history, searchHistory, acti
         <ChatIcon name="compose" />
       </button></Tooltip>
       {([['images', 'Images', 'images'], ['videos', 'Videos', 'videos'], ['transcriptions', 'Transcriptions', 'mic'], ['speech', 'Speech', 'audio'],
-        ['agents', 'Agents', 'agents'], ['skills', 'Skills', 'docs'], ['mcp', 'Model Context', 'tool']] as const)
+        ['agents', 'Agents', 'agents'], ['skills', 'Skills', 'docs'], ['plugins', 'Plugins', 'tool'], ['mcp', 'Model Context', 'tool']] as const)
         .filter(([key]) => key !== 'agents' || agentsEnabled).map(([key, label, icon]) =>
         <Tooltip key={key} content={t(label)}><button type="button" className="chat-rail-button" aria-label={t(label)} aria-current={view === key ? 'page' : undefined}
           onClick={() => onView(key)}><ChatIcon name={icon} /></button></Tooltip>)}

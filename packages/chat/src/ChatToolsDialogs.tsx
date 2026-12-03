@@ -39,9 +39,12 @@ import type { VoiceProtocol } from '@streaik/gateway';
 import { GoogleRealtimeConfigForm, XaiRealtimeConfigForm } from './SocketRealtimeConfigForms';
 import { normalizeRealtimeSettings } from './realtimeSettings';
 import type { RealtimeSettings } from './realtimeSettings';
+import { matchesPlugin } from './agentPlugins';
+import type { AgentPlugins } from './useAgentPlugins';
+import type { usePluginMcp } from './usePluginMcp';
 
 type DialogRef = RefObject<HTMLDialogElement | null>;
-type ChatSettingsTab = 'general' | 'model-context' | 'tools' | 'tool-configuration' | 'skills' | 'realtime' | ChatProviderId;
+type ChatSettingsTab = 'general' | 'model-context' | 'tools' | 'tool-configuration' | 'skills' | 'plugins' | 'realtime' | ChatProviderId;
 type SkillRow = { source: 'local'; skill: LocalSkill } | { source: 'remote'; skill: RemoteSkill };
 const skillSearchDocument = (row: SkillRow) => row.source === 'local'
   ? localSkillSearchDocument(row.skill) : remoteSkillSearchDocument(row.skill);
@@ -84,10 +87,11 @@ function ToolPolicyFields({ value, onChange, rows, disabled }: {
   </section>;
 }
 
-export function ChatSettingsDialog({ dialog, value, onChange, gateway, hostedSkillsSupported, browserToolsSupported, skillSearchSupported, hasHistory, locked, localSkills, remoteSkills, providerModels, toolRows, namespaceSupported, toolOptionsSupported, toolUsageSupported, voice, modelContext, hostedToolSearch, localToolSearch, workflow }: {
+export function ChatSettingsDialog({ dialog, value, onChange, gateway, hostedSkillsSupported, browserToolsSupported, skillSearchSupported, hasHistory, locked, localSkills, remoteSkills, agentPlugins, pluginMcp, pluginSettingsRequest, providerModels, toolRows, namespaceSupported, toolOptionsSupported, toolUsageSupported, voice, modelContext, hostedToolSearch, localToolSearch, workflow }: {
   dialog: DialogRef; value: ChatPreferences; onChange: (preferences: ChatPreferences) => void;
   hostedSkillsSupported: boolean; skillSearchSupported: boolean;
   gateway: boolean; browserToolsSupported: boolean; hasHistory: boolean; locked: boolean; localSkills: LocalSkills; remoteSkills: RemoteSkills;
+  agentPlugins: AgentPlugins; pluginMcp: ReturnType<typeof usePluginMcp>; pluginSettingsRequest: number;
   providerModels: readonly ChatModel[];
   voice?: { protocol: VoiceProtocol; models: readonly ChatModel[]; agents: readonly LiveClientAgent[] };
   toolRows: readonly ToolConfigurationRow[]; namespaceSupported: boolean; toolOptionsSupported: boolean; toolUsageSupported?: boolean;
@@ -99,6 +103,9 @@ export function ChatSettingsDialog({ dialog, value, onChange, gateway, hostedSki
   const id = useId();
   const [requestedTab, setTab] = useState<ChatSettingsTab>('general');
   const [skillQuery, setSkillQuery] = useState('');
+  const [pluginQuery, setPluginQuery] = useState('');
+  const [credential, setCredential] = useState<{ key: string; name: string; value: string; error?: string }>();
+  useEffect(() => { if (pluginSettingsRequest && dialog.current?.open) setTab('plugins'); }, [pluginSettingsRequest, dialog]);
   const [draft, setDraft] = useState<ProviderChatSettings>();
   const [voiceDraft, setVoiceDraft] = useState<RealtimeSettings>();
   const [resetKey, setResetKey] = useState(0);
@@ -110,7 +117,7 @@ export function ChatSettingsDialog({ dialog, value, onChange, gateway, hostedSki
   const hasModelContext = modelContext.servers.length > 0 || !!modelContext.route && modelContext.installed === true;
   const tabs: [ChatSettingsTab, string][] = [['general', t('General')]];
   if (hasModelContext) tabs.push(['model-context', t('Model Context')]);
-  tabs.push(['tools', t('Tools')], ['tool-configuration', t('Tool configuration')], ['skills', t('Skills')]);
+  tabs.push(['tools', t('Tools')], ['tool-configuration', t('Tool configuration')], ['skills', t('Skills')], ['plugins', t('Plugins')]);
   if (voice) tabs.push(['realtime', voiceLabel]);
   for (const provider of providers.keys()) tabs.push([provider, chatProviders[provider].label]);
   const tab = tabs.some(([key]) => key === requestedTab) ? requestedTab : 'general';
@@ -132,13 +139,13 @@ export function ChatSettingsDialog({ dialog, value, onChange, gateway, hostedSki
     if (tab === 'skills' && dialog.current?.open && remoteLoading && !busy) load(cursor);
   }, [tab, dialog, remoteLoading, busy, cursor, load]);
   return <dialog ref={dialog} className="chat-settings chat-tools-dialog" aria-labelledby={`${id}-title`} onClose={() => {
-    setTab('general'); setSkillQuery(''); setDraft(undefined); setVoiceDraft(undefined);
+    setTab('general'); setSkillQuery(''); setPluginQuery(''); setCredential(undefined); setDraft(undefined); setVoiceDraft(undefined);
   }}>
     <header className="chat-settings-header">
       <h2 id={`${id}-title`}>{t('Settings')}</h2>
       <Button className="chat-close" variant="subtle" aria-label={t('Close chat settings')} onClick={() => dialog.current?.close()}><ChatIcon name="close" /></Button>
     </header>
-    <DialogTabs id={id} label={t('Chat settings sections')} tabs={tabs} value={tab} onChange={setTab} />
+    <DialogTabs id={id} label={t('Chat settings sections')} tabs={tabs} value={tab} onChange={next => { setCredential(undefined); setTab(next); }} />
     <div id={`${id}-general-panel`} role="tabpanel" aria-labelledby={`${id}-general-tab`} hidden={tab !== 'general'}>
       <div className="chat-preference-cards">
         <section className="chat-tool-card">
@@ -214,6 +221,47 @@ export function ChatSettingsDialog({ dialog, value, onChange, gateway, hostedSki
             (skillQuery.trim() || canBrowseRemote) && <p role="status">{t(skillQuery.trim() ? 'No matching skills.' : 'No skills found.')}</p>}
       </section>
     </div>
+    <div id={`${id}-plugins-panel`} className="chat-skill-cards" role="tabpanel" aria-labelledby={`${id}-plugins-tab`} hidden={tab !== 'plugins'}>
+      {tab === 'plugins' && <>
+        <div className="chat-tool-card chat-skills-toolbar"><input type="search" className="ui-input agent-input" aria-label={t('Search plugins')}
+          placeholder={t('Search plugins…')} value={pluginQuery} onChange={event => setPluginQuery(event.currentTarget.value)} /></div>
+        {!browserToolsSupported && <p>{t('Plugins run in browser chats, not hosted agent sessions.')}</p>}
+        {!agentPlugins.ready && <p role="status">{t(agentPlugins.notice || 'Loading local plugins…')}</p>}
+        {agentPlugins.ready && !agentPlugins.items.some(plugin => matchesPlugin(plugin, pluginQuery)) &&
+          <p>{t(agentPlugins.items.length ? 'No matching plugins.' : 'No plugins installed.')}</p>}
+        {agentPlugins.items.filter(plugin => matchesPlugin(plugin, pluginQuery)).map(plugin => <section className="chat-tool-card" key={plugin.id}>
+          <Switch label={plugin.manifest.name} checked={value.enabledAgentPluginIds.includes(plugin.id)} disabled={locked || !browserToolsSupported}
+            onCheckedChange={checked => {
+              setCredential(undefined);
+              onChange({ ...value, enabledAgentPluginIds: checked ? [...value.enabledAgentPluginIds, plugin.id] : value.enabledAgentPluginIds.filter(id => id !== plugin.id) });
+            }} />
+          {plugin.manifest.description && <p>{plugin.manifest.description}</p>}
+          {pluginMcp.issues.filter(issue => issue.pluginId === plugin.id).map(issue => <div key={issue.key}>
+            {issue.kind === 'credentials' ? <>
+              <p role="status">{t('{{name}} requires credentials.', { name: issue.name })}</p>
+              {credential?.key !== issue.key ? <Button type="button" disabled={locked}
+                onClick={() => setCredential({ key: issue.key, name: 'Authorization', value: '' })}>{t('Add credentials')}</Button>
+                : <form className="skill-fields" onSubmit={event => {
+                  event.preventDefault();
+                  try { pluginMcp.configure(issue.key, credential.name, credential.value); setCredential(undefined); }
+                  catch (error) { setCredential({ ...credential, error: (error as Error).message }); }
+                }}>
+                  <p className="agent-hint">{t('Credentials are sent only to {{endpoint}} and kept for this browser session.', { endpoint: issue.endpoint })}</p>
+                  <label>{t('Header name')}<input value={credential.name} onChange={event => setCredential({ ...credential, name: event.currentTarget.value })} /></label>
+                  <label>{t('Header value')}<input type="password" autoComplete="off" value={credential.value}
+                    onChange={event => setCredential({ ...credential, value: event.currentTarget.value })} /></label>
+                  {credential.error && <p className="chat-error" role="alert">{t(credential.error)}</p>}
+                  <div className="plugin-inline"><Button type="button" onClick={() => setCredential(undefined)}>{t('Cancel')}</Button>
+                    <Button type="submit" variant="primary" disabled={locked || !credential.value.trim()}>{t('Connect')}</Button></div>
+                </form>}
+            </> : <details><summary>{t('MCP connection diagnostics')}</summary>
+              <p>{t('Could not connect to {{name}}. Check the endpoint and its browser access settings.', { name: issue.name })}</p>
+              <Button type="button" disabled={locked} onClick={() => pluginMcp.retry(issue.key)}>{t('Retry connection')}</Button>
+            </details>}
+          </div>)}
+        </section>)}
+      </>}
+    </div>
     {voice && <div id={`${id}-realtime-panel`} role="tabpanel" aria-labelledby={`${id}-realtime-tab`} hidden={tab !== 'realtime'}>
       {tab === 'realtime' && <fieldset className="chat-provider-fields" disabled={locked} aria-label={voiceLabel}>
         {voice.protocol === 'google' ? <GoogleRealtimeConfigForm value={voiceSettings.google ?? {}}
@@ -242,6 +290,7 @@ export function ChatSettingsDialog({ dialog, value, onChange, gateway, hostedSki
           setDraft(current => ({ ...(current ?? value.providerSettings), [providerTab]: undefined }));
           setResetKey(key => key + 1);
         } else if (tab === 'model-context') onChange({ ...value, modelContext: undefined });
+        else if (tab === 'plugins') { setCredential(undefined); onChange({ ...value, enabledAgentPluginIds: [] }); }
         else onChange({ ...value, ...(tab === 'tool-configuration' ? toolConfigurationDefaults : composerToolDefaults),
           ...(tab === 'skills' && hostedSkillsSupported && { skillExecution: undefined }) });
       }}>{t(providerTab ? 'Reset provider settings' : 'Defaults')}</Button>

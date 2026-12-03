@@ -86,6 +86,12 @@ import type { TurnSkillDiscovery } from './skillDiscovery';
 import type { LocalSkill } from './skillBundles';
 import { defaultSkillVersion } from './skillBundles';
 import { SkillsView } from './SkillsView';
+import { PluginsView } from './PluginsView';
+import { embeddedPluginSkills } from './agentPlugins';
+import { useAgentPlugins } from './useAgentPlugins';
+import type { AgentPlugins } from './useAgentPlugins';
+import { usePluginMcp } from './usePluginMcp';
+import type { PluginCredentials } from './usePluginMcp';
 import { FileLibraryProvider, useFileLibrary, useLibraryFiles } from './FileLibraryProvider';
 import { isRemoteFile, pickLibraryFile } from './fileLibrary';
 import { FilesView } from './FilesView';
@@ -408,6 +414,8 @@ function HistoryChat({ appName, gateway, connection, scope, contentStorage, stor
   const [nav, setNav] = useState(false);
   const agentsEnabled = !!useAgents();
   const localSkills = useLocalSkills(scope);
+  const agentPlugins = useAgentPlugins(scope);
+  const pluginCredentials = useRef<PluginCredentials>(new Map()).current;
   const mcpServers = useMcpServers(scope, connection.mcp, mcpSession);
   const remoteSkills = useRemoteSkills(gateway, connection.ready && gateway.historyScope !== 'direct', connection.modelRevision ?? 0);
   const view = target.kind === 'page' && (target.view !== 'agents' || agentsEnabled) ? target.view : 'chat';
@@ -650,7 +658,8 @@ function HistoryChat({ appName, gateway, connection, scope, contentStorage, stor
     models={models} route={route} onRoute={onRoute} decisions={decisions} images={images} videos={videos} transcriptions={transcriptions} speech={speech} scope={scope} onSettings={onSettings}
     contentStorage={contentStorage} storageMode={storageMode}
     preferences={preferences} onPreferences={onPreferences} locationSharing={locationSharing}
-    localSkills={localSkills} remoteSkills={remoteSkills} mcpServers={mcpServers} readHistory={scope ? () => latestHistory.current : undefined} /></FileLibraryProvider>;
+    localSkills={localSkills} agentPlugins={agentPlugins} pluginCredentials={pluginCredentials} remoteSkills={remoteSkills} mcpServers={mcpServers}
+    readHistory={scope ? () => latestHistory.current : undefined} /></FileLibraryProvider>;
 }
 
 type HostedTurn = { endpoint: GatewayChatEndpoint; selection: HostedAgentSelection };
@@ -710,7 +719,7 @@ async function recordNativeMcpSubmission(conversationId: string, ids: string[]) 
   else record();
 }
 
-function ChatSession({ appName, gateway, connection, conversation, history, searchHistory, searchConversationText, storageIssue, locationIssue, launch, resolvingLaunch, nav, view, onView, toggleNav, onPersist, onNew, onSwitch, onPin, onDelete, deleteLocalConversation, transfer, models, route, onRoute, decisions, images, videos, transcriptions, speech, scope, contentStorage, storageMode, onSettings, preferences, onPreferences, locationSharing, localSkills, remoteSkills, mcpServers, readHistory }: {
+function ChatSession({ appName, gateway, connection, conversation, history, searchHistory, searchConversationText, storageIssue, locationIssue, launch, resolvingLaunch, nav, view, onView, toggleNav, onPersist, onNew, onSwitch, onPin, onDelete, deleteLocalConversation, transfer, models, route, onRoute, decisions, images, videos, transcriptions, speech, scope, contentStorage, storageMode, onSettings, preferences, onPreferences, locationSharing, localSkills, agentPlugins, pluginCredentials, remoteSkills, mcpServers, readHistory }: {
   appName: string; gateway: Gateway; connection: Connection; conversation: Conversation; history: Conversation[]; storageIssue: string;
   searchHistory: SearchHistory;
   searchConversationText?: SearchConversationText;
@@ -733,6 +742,8 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   preferences: ChatPreferences; onPreferences: (preferences: ChatPreferences) => void;
   locationSharing: LocationSharing;
   localSkills: LocalSkills;
+  agentPlugins: AgentPlugins;
+  pluginCredentials: PluginCredentials;
   remoteSkills: RemoteSkills;
   mcpServers: McpServers;
   readHistory?: () => readonly Conversation[];
@@ -779,6 +790,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const [contextOpenedAt, setContextOpenedAt] = useState<Date>();
   const [menuContainer, setMenuContainer] = useState<HTMLDivElement | null>(null);
   const [catalogToolbar, setCatalogToolbar] = useState<HTMLDivElement | null>(null);
+  const [pluginSettingsRequest, requestPluginSettings] = useState(0);
   const [mediaToolbar, setMediaToolbar] = useState<HTMLDivElement | null>(null);
   const saved = useRef(conversation.messages);
   const nameRequest = useRef<TextAppRequest>(undefined);
@@ -1112,6 +1124,11 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const useHostedSkills = view === 'chat' && hostedSkillsSupported && preferences.skillExecution === 'hosted';
   const mcpRoute = hostedSkillsSupported ? hostedMcpRoute(runRoute) : undefined;
   const providerMcp = view === 'chat' && supportsProviderMcp(mcpRoute) && preferences.modelContext?.execution === 'provider';
+  const enabledAgentPlugins = useMemo(() => agentPlugins.items.filter(item => preferences.enabledAgentPluginIds.includes(item.id)),
+    [agentPlugins.items, preferences.enabledAgentPluginIds]);
+  const activeAgentPlugins = useMemo(() => view === 'chat' && !hostedRoute ? enabledAgentPlugins : [], [view, hostedRoute, enabledAgentPlugins]);
+  const availablePluginMcp = useMemo(() => mcpServers.available ? activeAgentPlugins : [], [activeAgentPlugins, mcpServers.available]);
+  const pluginMcp = usePluginMcp(availablePluginMcp, connection.mcp, pluginCredentials, connection.modelRevision);
   const agentTools = view === 'chat' && !hostedRoute ? chatAgent?.tools : undefined;
   const { hostedDeclarations, hostedEndpoints, declaredMcp } = useMemo(() => {
     const declarations = agentMcpServers(agentTools);
@@ -1130,6 +1147,8 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const browserConnectedMcp = mcpSelection.connected.filter(({ record }) => !hostedEndpoints.has(record.endpoint) &&
     !agentMcp.connected.some(entry => entry.record.endpoint === record.endpoint));
   const connectedMcp = hostedRoute || providerMcp ? [] : [...agentMcp.connected, ...browserConnectedMcp];
+  const allBrowserMcp = [...connectedMcp, ...pluginMcp.connected];
+  const browserConnection = (record: typeof mcpServers.records[number]) => pluginMcp.connection(record) ?? mcpServers.connection(record);
   useLayoutEffect(() => {
     anonymousMcp.current = new Set(connectedMcp.filter(({ discovery }) => discovery.anonymous).map(({ record }) => record));
   });
@@ -1138,7 +1157,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const missingMcp = declaredMcp.filter(({ endpoint }) => !contextMcp.some(({ record }) => record.endpoint === endpoint));
   const manualMcp = missingMcp.filter(({ endpoint }) => agentMcp.needsCredentials(endpoint));
   const unavailableMcp = missingMcp.filter(entry => !manualMcp.includes(entry));
-  const connectingMcp = agentMcp.loading || (!hostedRoute && !providerMcp && mcpSelection.loading);
+  const connectingMcp = pluginMcp.loading || agentMcp.loading || (!hostedRoute && !providerMcp && mcpSelection.loading);
   const localToolSearch = preferences.plugins.includes(localToolSearchPluginId);
   const preferenceMcp = view === 'chat' && mcpRoute && (preferences.modelContext?.execution !== 'provider' || providerMcp)
     ? chatHostedMcp(preferences.modelContext, contextMcp, localToolSearch) : [];
@@ -1153,9 +1172,15 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const skillMode = hostedRoute ? 'agents' : runRoute.mode;
   const skillsTool = view === 'chat' ? agentSkillsTool(chatAgent?.tools) : undefined;
   const attachedSkills = skillsTool?.execution === 'server' ? undefined : skillsTool?.skills;
-  const chatSkills = useMemo(() => browserChatSkills({ mode: skillMode, skills: attachedSkills, local: localSkills.skills,
-    catalog: providerSkills, selectedIds: preferences.remoteSkillIds, gateway: skillsOnline ? gateway : undefined, hostedPreferences: useHostedSkills }),
-    [skillMode, attachedSkills, localSkills.skills, providerSkills, preferences.remoteSkillIds, skillsOnline, gateway, useHostedSkills]);
+  const pluginSkills = useMemo(() => embeddedPluginSkills(activeAgentPlugins), [activeAgentPlugins]);
+  const chatSkills = useMemo(() => {
+    const result = browserChatSkills({ mode: skillMode, skills: attachedSkills, local: localSkills.skills,
+      catalog: providerSkills, selectedIds: preferences.remoteSkillIds, gateway: skillsOnline ? gateway : undefined, hostedPreferences: useHostedSkills });
+    return { ...result, local: [...result.local, ...pluginSkills] };
+  }, [skillMode, attachedSkills, localSkills.skills, providerSkills, preferences.remoteSkillIds, skillsOnline, gateway, useHostedSkills, pluginSkills]);
+  function disableAgentPlugin(id: string) {
+    if (preferences.enabledAgentPluginIds.includes(id)) onPreferences({ ...preferences, enabledAgentPluginIds: preferences.enabledAgentPluginIds.filter(item => item !== id) });
+  }
   // Restore saved selections even if the user never opens the Skills tab in this session.
   const restoringSkills = view === 'chat' && chatSkills.missingCatalog
     && skillCatalogError === undefined && (skillsBusy || needsSkills || !!skillCursor);
@@ -1163,12 +1188,14 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     if (restoringSkills && !skillsBusy) loadSkills(skillCursor);
   }, [restoringSkills, skillsBusy, loadSkills, skillCursor]);
   const hasSkills = chatSkills.archives.length > 0 || chatSkills.local.some(({ enabled }) => enabled);
-  const resourceServers = useHostedMcp ? [] : connectedMcp.filter(({ discovery }) => discovery.hasResources);
+  const localMcp = useHostedMcp ? pluginMcp.connected : allBrowserMcp;
+  const resourceServers = localMcp.filter(({ discovery }) => discovery.hasResources);
   const deferredResources = resourceServers.length > 0 && preferences.plugins.includes(localResourceSearchPluginId);
   const mcpCatalog = deferredResources ? undefined : mcpResourceCatalog(resourceServers);
   const resourceSearchInstructions = deferredResources ?
     `Use ${clientResourceSearchName} to find resources and templates, and read_resource to fetch selected content. Connected MCP servers (metadata only): ${JSON.stringify(resourceServers.map(({ record }) => ({ serverId: record.id, title: record.title })))}` : undefined;
-  const mcpTools = (useHostedMcp ? [] : connectedMcp).flatMap(({ record, discovery }) => {
+  const mcpTools = localMcp.flatMap(({ record, discovery }) => {
+    if (pluginMcp.connection(record)) return discovery.tools;
     const declaration = declaredMcp.find(entry => entry.endpoint === record.endpoint);
     return discovery.tools.filter(tool => (!declaration || agentMcpAllows(declaration.server, tool.remoteName)) && browserMcpAllows(tool, preferences.modelContext));
   }).filter((tool, index, all) => all.findIndex(other => other.name === tool.name) === index);
@@ -1200,6 +1227,8 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     ...chatSkills.preferenceSkills.map(skill => ({ key: `remote-skill:${skill.id}`, label: skill.name, icon: 'docs' as const,
       remove: () => onPreferences({ ...preferences, remoteSkillIds: preferences.remoteSkillIds.filter(id => id !== skill.id) }),
     })),
+    ...activeAgentPlugins.map(plugin => ({ key: `plugin:${plugin.id}`, label: plugin.manifest.name, icon: 'tool' as const,
+      remove: () => disableAgentPlugin(plugin.id) })),
   ];
   const last = turn?.voiceMessage ? messages.find(message => message.id === turn.voiceMessage) : messages.at(-1);
   const parts = last?.role === 'assistant' ? last.parts : [];
@@ -1360,8 +1389,8 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
             searchTools: goal => searchLocalToolCatalog(turn.toolSearchAgent, goal, turn.requestTools,
               turn.model.startsWith('anthropic/') && (isApiChat(turn.route) || turn.route.endpoint === '/v1/messages'), controller.signal),
             searchResources: (serverId, query) => {
-              const server = connectedMcp.find(({ record, discovery }) => record.id === serverId && discovery.hasResources &&
-                turn.resourceServers.get(record.id) === record.endpoint && mcpServers.connection(record));
+              const server = allBrowserMcp.find(({ record, discovery }) => record.id === serverId && discovery.hasResources &&
+                turn.resourceServers.get(record.id) === record.endpoint && browserConnection(record));
               if (!server) throw new Error('Choose a connected MCP resource server.');
               return searchClientResources(turn.resourceSearchAgent, server, query, controller.signal);
             } });
@@ -1369,9 +1398,9 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
         output = await resolveSkillTool(tool.definition.name, part.input, turn.skills, turn.skillArchives, controller.signal, turn.skillDiscovery);
         turn.skillDiscovery?.calls.add(part.toolCallId);
       } else if (tool.source === 'mcp-resource') {
-        const target = resolveResourceRead(connectedMcp, part.input);
+        const target = resolveResourceRead(allBrowserMcp, part.input);
         const enabled = target && turn.resourceServers.get(target.record.id) === target.record.endpoint;
-        const server = enabled ? mcpServers.connection(target.record) : undefined;
+        const server = enabled ? browserConnection(target.record) : undefined;
         if (!target || !server) output = 'Choose a connected MCP server and an absolute resource URI.';
         else try {
           const { contents } = await readMcpResource(server, target.uri, controller.signal, elicit);
@@ -1380,8 +1409,8 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
       } else {
         const matches = ({ id, endpoint }: Pick<typeof tool.tool.server, 'id' | 'endpoint'>) =>
           id === tool.tool.server.id && endpoint === tool.tool.server.endpoint;
-        const record = mcpServers.records.find(matches) ?? connectedMcp.find(({ record }) => matches(record))?.record;
-        const server = record && mcpServers.connection(record);
+        const record = mcpServers.records.find(matches) ?? allBrowserMcp.find(({ record }) => matches(record))?.record;
+        const server = record && browserConnection(record);
         if (!server) output = 'MCP is unavailable.';
         else try {
           ({ output } = await callMcpTool({ ...tool.tool, server }, part.input, controller.signal, preferences.mcp, elicit));
@@ -1465,7 +1494,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     const toolSearchAgent = searchAgentFor(toolSearchRoleId);
     return { model, route: runRoute, tools: enabledTools, context: context && snapshotRequestContext(context), catalog: runCatalog, skills: chatSkills.local,
       skillDiscovery: enabledTools.some(tool => tool.definition.name === searchSkillsName)
-        ? createSkillDiscovery(localSkills.read(), skillMode === 'gateway' && skillsOnline ? remoteSkills : undefined) : undefined,
+        ? createSkillDiscovery([...localSkills.read(), ...pluginSkills], skillMode === 'gateway' && skillsOnline ? remoteSkills : undefined) : undefined,
       hostedSkills: selectedHostedSkills(),
       agentMcpCredentials: Object.fromEntries(hostedDeclarations.flatMap(({ endpoint, server }) => endpoint
         ? [[endpoint, server.authorization != null || (typeof server.headers === 'object' && server.headers !== null && Object.keys(server.headers).length > 0)]] : [])),
@@ -2028,7 +2057,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
           pinnedViews: preferences.pinnedViews.includes(key) ? preferences.pinnedViews.filter(view => view !== key) : [...preferences.pinnedViews, key] })}
         toggle={toggleNav} onNew={onNew} onOpen={onSwitch}
         onPin={onPin} onDelete={onDelete} transfer={transfer} onSettings={onSettings} routes={routeMenu} providers={providerMenu} />
-      <header className="chat-toolbar" hidden={view !== 'chat' && view !== 'agents' && view !== 'skills' && view !== 'mcp' && view !== 'files' && !mediaView && !connection.signIn}>
+      <header className="chat-toolbar" hidden={view !== 'chat' && view !== 'agents' && view !== 'skills' && view !== 'plugins' && view !== 'mcp' && view !== 'files' && !mediaView && !connection.signIn}>
         {view === 'chat' && !locationIssue && <div className="chat-picker-bar">
           {agentModeEnabled && <ChatModeButtons agentMode={agentMode} disabled={routesLocked} onChange={setAgentMode} />}
           {agentMode ? <AgentChatPicker options={agentChat.options} selected={agentChat.selection} multiple={agentChat.multiple} loading={agentChat.checking} favorites={agentFavorites}
@@ -2049,7 +2078,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
         </div>}
         {mediaView && <div className="chat-image-toolbar" ref={setMediaToolbar} />}
         {connection.signIn && <div className="chat-account">{connection.signIn}</div>}
-        {(view === 'agents' || view === 'skills' || view === 'mcp' || view === 'files') && <div ref={setCatalogToolbar} />}
+        {(view === 'agents' || view === 'skills' || view === 'plugins' || view === 'mcp' || view === 'files') && <div ref={setCatalogToolbar} />}
       </header>
       {locationIssue && <main className="catalog-main"><div className="catalog-content">
         <p role="status">{t(locationIssue)}</p>
@@ -2082,6 +2111,10 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
             {t('Queue paused')} <Button type="button" disabled={cancelPending} onClick={() => { setQueueNotice(''); setQueuePaused(false); }}>{t('Resume')}</Button>
           </div>}
            {voiceNotice && <p className="chat-notice chat-error" role="alert">{t(voiceNotice)}</p>}
+           {pluginMcp.issues.some(issue => issue.kind === 'credentials') && <div className="chat-notice">
+             <span role="status">{t('A plugin MCP server needs credentials.')}</span>{' '}
+             <Button type="button" variant="subtle" onClick={() => { chatSettings.current?.showModal(); requestPluginSettings(value => value + 1); }}>{t('Plugin settings')}</Button>
+           </div>}
           {voiceProtocol && !canUseVoice && <p className="chat-notice" role="status">{t(socketVoice
             ? 'Voice requires microphone access, WebSocket, and Web Audio.' : 'Voice requires microphone access and WebRTC.')}</p>}
           {!connectingMcp && connection.ready && mcpServers.available && manualMcp.length > 0 && <p className="chat-notice" role="status">
@@ -2104,8 +2137,8 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
               manualTurn: () => voiceRun.current?.session?.manualTurn() } : chatVoiceRun.current || (modelId && voiceTranscriber)
               ? { emptyOnly: true, phase: voicePhase, preview: voicePreview, start: startChatVoice, stop: stopTurn } : undefined}
             convert={preferences.convertAttachmentsToText} badges={badges} dictation={dictateChat ? dictation : undefined}
-            mcp={view === 'chat' && !hostedRoute && mcpServers.available ? { count: new Set([...mcpSelection.entries, ...agentMcp.entries].map(entry => entry.record.id)).size,
-              disabled: routesLocked, open: () => setModelContextOpen(true), servers: connectedMcp, connect: mcpServers.connection } : undefined}
+             mcp={view === 'chat' && !hostedRoute && mcpServers.available ? { count: new Set([...mcpSelection.entries, ...agentMcp.entries, ...pluginMcp.connected].map(entry => entry.record.id)).size,
+               disabled: routesLocked, open: () => setModelContextOpen(true), servers: allBrowserMcp, connect: browserConnection } : undefined}
             onChatSettings={() => chatSettings.current?.showModal()} onViewContext={() => setContextOpenedAt(new Date())}
             reasoning={!voiceProtocol && !hostedRoute ? { value: preferences.reasoning,
               onChange: reasoning => onPreferences({ ...preferences, reasoning }) } : undefined}
@@ -2124,6 +2157,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
         </div>
       </main>
       <ChatSettingsDialog dialog={chatSettings} value={preferences} onChange={onPreferences} gateway={gatewayRoute} hostedSkillsSupported={hostedSkillsSupported}
+        agentPlugins={agentPlugins} pluginMcp={pluginMcp} pluginSettingsRequest={pluginSettingsRequest}
         workflow={hostedRoute ? { value: workflow, onChange: value => { setWinnerKey(undefined); setWorkflow(value); },
           agents: agentChat.selection, lead: workflowLead, onLead: setWorkflowLead, issue: workflowRequest?.issue } : undefined}
         hostedToolSearch={hostedToolSearch} localToolSearch={localToolSearch}
@@ -2176,6 +2210,8 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
             toolbar={catalogToolbar} menuContainer={menuContainer} favorites={agentFavorites} onToggleFavorite={toggleAgentFavorite}
             central={agentChat.directory} centralStatus={agentChat.directoryStatus} /> : view === 'skills'
           ? <SkillsView store={localSkills} gateway={gateway} remote={remoteSkills} toolbar={catalogToolbar} menuContainer={menuContainer} />
+          : view === 'plugins' ? <PluginsView store={agentPlugins} skills={localSkills.skills} installedMcp={mcpServers.records}
+            toolbar={catalogToolbar} menuContainer={menuContainer} onChanged={disableAgentPlugin} />
           : <ProvidersView />}
       </main>}
   </div>;

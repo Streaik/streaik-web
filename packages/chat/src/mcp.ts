@@ -3,8 +3,9 @@ import { defaultMcpPreferences } from './mcpPreferences.ts';
 import type { McpPreferences } from './mcpPreferences.ts';
 import type { RequestElicitation } from './elicitation.ts';
 import { publicWebUrl } from './favicons.ts';
-import { isObject, mcpDeclarations, mcpEndpoint, resolveMcpHeaders } from './mcpConfiguration.ts';
+import { isObject, mcpDeclarations, mcpEndpoint, resolveMcpHeaders, validMcpHeaderName } from './mcpConfiguration.ts';
 import type { McpRemoteHeader, McpServerRecord } from './mcpConfiguration.ts';
+import { pluginRemoteUrl } from './agentPlugins.ts';
 import { maxMcpImagePreviews, mcpImagePreview } from './toolOutputContent.ts';
 export type { McpRemoteHeader } from './mcpConfiguration.ts';
 
@@ -34,6 +35,7 @@ export type McpOptions = {
 export type McpServer = Pick<McpServerRecord, 'id' | 'title' | 'endpoint'> & {
   requestHeaders: RequestHeaders;
   challengeOnly?: boolean;
+  portable?: { headers?: Record<string, string>; signal?: AbortSignal; managedAuth?: RequestHeaders; manualAuth?: boolean };
 };
 export type McpTool = Pick<Tool, 'name' | 'title' | 'description' | 'inputSchema' | 'outputSchema' | 'annotations'> & { server: McpServer; remoteName: string };
 export type McpOutput = { text: string; images: string[] };
@@ -44,6 +46,9 @@ type McpCompletionParams = Parameters<Client['complete']>[0];
 export type McpCompletionReference = McpCompletionParams['ref'];
 export const maxMcpArgumentLength = 2048;
 class McpRequestError extends Error {}
+export class McpAuthenticationRequired extends McpRequestError {
+  constructor() { super('The MCP server requires credentials.'); }
+}
 
 export function mcpFailure(error: unknown): string {
   return error instanceof McpRequestError ? error.message : 'The MCP request could not be completed.';
@@ -76,9 +81,20 @@ export function isMcpRuntime(endpoint: string, base?: URL) {
 }
 
 export function mcpAppAuth(options: McpOptions | undefined, server: Pick<McpServerRecord, 'source' | 'endpoint' | 'declarations'>) {
-  if (server.source !== 'registry' || mcpEndpoint(server.endpoint) !== server.endpoint || server.declarations.some(header => header.manualOnly)) return;
-  return options?.headersForExactEndpoint?.(server.declarations, server.endpoint) ??
-    (isMcpRuntime(server.endpoint, options?.base) ? options?.headersForRemote?.(server.declarations, server.endpoint) : undefined);
+  if (server.source !== 'registry' || server.declarations.some(header => header.manualOnly)) return;
+  return trustedMcpAuth(options, server.endpoint, server.declarations);
+}
+
+function trustedMcpAuth(options: McpOptions | undefined, endpoint: string, declarations: readonly McpRemoteHeader[]) {
+  if (mcpEndpoint(endpoint) !== endpoint) return;
+  return options?.headersForExactEndpoint?.(declarations, endpoint) ??
+    (isMcpRuntime(endpoint, options?.base) ? options?.headersForRemote?.(declarations, endpoint) : undefined);
+}
+
+/** Portable packages provide no auth metadata. Only the app's trusted configuration selects OBO. */
+export function pluginMcpManagedAuth(options: McpOptions | undefined, endpoint: string) {
+  const auth = trustedMcpAuth(options, endpoint, []);
+  return auth?.ready && auth.autoConnect ? auth.headers : undefined;
 }
 
 export function agentCatalogMcpAuth(options: McpOptions | undefined, item: McpCatalogServer | undefined, endpoint: string) {
@@ -166,26 +182,56 @@ export async function fetchMcpCatalog(registryUrl: URL, signal: AbortSignal, cur
 }
 
 async function withClient<T>(server: McpServer, signal: AbortSignal, action: (client: Client, anonymous: boolean) => Promise<T>, elicit?: RequestElicitation): Promise<T> {
-  const endpoint = mcpEndpoint(server.endpoint);
+  const portable = server.portable;
+  const endpoint = portable ? pluginRemoteUrl(server.endpoint) : mcpEndpoint(server.endpoint);
   if (!endpoint || endpoint !== server.endpoint) throw new Error('Invalid MCP endpoint.');
+  if (portable?.signal) signal = AbortSignal.any([signal, portable.signal]);
   const { Client, ProtocolError, StreamableHTTPClientTransport } = await import('@modelcontextprotocol/client');
   // Transport compatibility is independent of whether the app trusts this URL with managed credentials.
   const client = new Client({ name: 'Streaik Web', version: '1.0.0' }, {
-    versionNegotiation: { mode: { pin: revision } },
+    versionNegotiation: { mode: portable ? 'auto' : { pin: revision } },
     ...(elicit ? { capabilities: { elicitation: { form: {} } } } : {}),
   });
   if (elicit) client.setRequestHandler('elicitation/create', ({ params }, context) => {
     if (params.mode === 'url') throw new McpRequestError('URL elicitation is not supported yet.');
     return elicit(params, { title: server.title, origin: new URL(endpoint).origin }, AbortSignal.any([signal, context.mcpReq.signal]));
   });
-  let sendCredentials = !server.challengeOnly;
+  let sendCredentials = portable ? !!portable.manualAuth : !server.challengeOnly;
+  let rejectedAuth = false;
+  let managedHeaders: HeadersInit | undefined;
+  const fixedHeaders = Object.entries(portable?.headers ?? {}).filter(([name]) => validMcpHeaderName(name));
   const transport = new StreamableHTTPClientTransport(new URL(endpoint), {
-    protocolVersion: revision,
+    ...(portable ? {} : { protocolVersion: revision }),
     requestInit: { redirect: 'error' },
     fetch: async (input, init) => {
       const request = new Request(input, init);
       // Bind credentials to the configured origin AND exact server path. Never follow redirects.
-      if (request.url !== endpoint || request.method !== 'POST') throw new Error('Unexpected MCP request.');
+      if (request.url !== endpoint || !(portable ? ['POST', 'GET', 'DELETE'].includes(request.method) : request.method === 'POST')) throw new Error('Unexpected MCP request.');
+      if (portable) {
+        const headers = new Headers(fixedHeaders);
+        request.headers.forEach((value, key) => headers.set(key, value));
+        const bounded = AbortSignal.any([request.signal, signal]);
+        async function send(message: Request) {
+          bounded.throwIfAborted();
+          const auth = portable?.manualAuth ? await server.requestHeaders(bounded) : managedHeaders;
+          if (auth) new Headers(auth).forEach((value, key) => { if (validMcpHeaderName(key)) headers.set(key, value); });
+          bounded.throwIfAborted();
+          return fetch(message, { headers, signal: bounded, redirect: 'error', credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer' });
+        }
+        const mayAuthenticate = request.method === 'POST' && !sendCredentials && !!portable.managedAuth;
+        const canChallenge = mayAuthenticate && (request.headers.get('Mcp-Method') === 'server/discover' ||
+          await request.clone().json().then(({ method }) => method === 'initialize' || method === 'server/discover', () => false));
+        let response = await send(canChallenge ? request.clone() : request);
+        if (canChallenge && response.status === 401 && /^Bearer(?:\s|$)/i.test(response.headers.get('WWW-Authenticate') ?? '')) {
+          void response.body?.cancel().catch(() => {});
+          rejectedAuth = true;
+          managedHeaders = await portable.managedAuth?.(bounded);
+          sendCredentials = true;
+          response = await send(request);
+        }
+        if (request.method === 'POST') rejectedAuth = response.status === 401 || response.status === 403 && /\bBearer\b/i.test(response.headers.get('WWW-Authenticate') ?? '');
+        return response;
+      }
       const headers = new Headers(request.headers);
       const canChallenge = !sendCredentials && headers.get('Mcp-Method') === 'server/discover';
       async function send(message: Request) {
@@ -219,17 +265,21 @@ async function withClient<T>(server: McpServer, signal: AbortSignal, action: (cl
   try {
     signal.throwIfAborted();
     await client.connect(transport, { signal });
-    if (client.getNegotiatedProtocolVersion() !== revision) throw new Error('The required MCP revision is unavailable.');
+    if (!portable && client.getNegotiatedProtocolVersion() !== revision) throw new Error('The required MCP revision is unavailable.');
     return await action(client, !sendCredentials);
   } catch (error) {
     if (signal.aborted && signal.reason?.name === 'TimeoutError') throw new McpRequestError('The MCP request timed out.');
+    if (portable && rejectedAuth && !signal.aborted) throw new McpAuthenticationRequired();
     if (error instanceof ProtocolError) {
       // Preserve a bounded wire message, not the SDK stack or arbitrary JSON-RPC error data.
       const detail = error.message.slice(0, 4096).trim();
       throw new McpRequestError(detail || `The MCP endpoint returned an error (${error.code}).`);
     }
     throw error;
-  } finally { await client.close(); }
+  } finally {
+    if (portable && transport.sessionId && !signal.aborted) await transport.terminateSession().catch(() => {});
+    await client.close();
+  }
 }
 
 /** Prove anonymous discovery without loading catalogs, invoking tools, sending credentials or following redirects. */

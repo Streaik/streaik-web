@@ -4,6 +4,7 @@ import { useAppTranslation } from './i18n';
 
 const protocols = {
   skills: { name: 'Agent Skills', website: 'https://agentskills.io', specification: 'https://agentskills.io/specification' },
+  plugins: { name: 'Agent Plugins', website: 'https://agent-plugins.org', specification: 'https://agent-plugins.org/specification' },
   mcp: { name: 'Model Context Protocol', website: 'https://modelcontextprotocol.io/', specification: 'https://modelcontextprotocol.io/specification' },
 };
 
