@@ -5,7 +5,7 @@ import {
   Cube24Regular, Delete24Regular, Dismiss24Regular, Document24Regular, DocumentText24Regular, Edit24Regular, Globe24Regular, GridDots24Regular, ImageMultiple24Regular,
   Info24Regular, Key24Regular, Link24Regular, Mic24Regular, Money24Regular, MoreHorizontal24Regular, MoreVertical24Regular, PanelLeft24Regular, Person24Regular,
   Pin24Regular, PinOff24Regular, PlugConnected24Regular, Pulse24Regular, Search24Regular, Settings24Regular, Shapes24Regular, Shield24Regular, ShieldCheckmark24Regular,
-  SignOut24Regular, Speaker224Regular, Stop24Regular, Tag24Regular, TextSortAscending24Regular, TextWordCount24Regular, Timer24Regular, Toolbox24Regular, TopSpeed24Regular, Video24Regular, WindowConsoleRegular,
+  PuzzlePiece24Regular, SignOut24Regular, Speaker224Regular, Stop24Regular, Tag24Regular, TextSortAscending24Regular, TextWordCount24Regular, Timer24Regular, Toolbox24Regular, TopSpeed24Regular, Video24Regular, WindowConsoleRegular,
 } from '@fluentui/react-icons';
 import { FluentProvider } from '@fluentui/react-provider';
 import { Select } from '@fluentui/react-select';
@@ -85,6 +85,7 @@ export const fluent: ThemeAdapter = {
     providers: PlugConnected24Regular,
     route: ArrowRouting24Regular,
     agents: Bot24Regular,
+    plugins: PuzzlePiece24Regular,
     sidebar: PanelLeft24Regular,
     compose: Compose24Regular,
     add: Add24Regular,

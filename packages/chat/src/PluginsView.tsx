@@ -2,131 +2,19 @@ import * as Menu from '@radix-ui/react-dropdown-menu';
 import { Button, Tooltip } from '@streaik/themes';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { editPlugin, exportPluginZip, importPluginFolder, importPluginZip, matchesPlugin, pluginMcpSchema, pluginSchema } from './agentPlugins';
-import type { AgentPlugin, InstalledPlugin } from './agentPlugins';
+import { exportPluginZip, importPluginFolder, importPluginZip, matchesPlugin } from './agentPlugins';
+import type { InstalledPlugin } from './agentPlugins';
 import { CatalogMark } from './CatalogMark';
 import { ChatIcon } from './ChatIcon';
 import { useAppTranslation } from './i18n';
 import type { McpServerRecord } from './mcpConfiguration';
+import { PluginEditor } from './PluginEditor';
 import { ProtocolLinks } from './ProtocolLinks';
 import { SkillDialog, skillError } from './SkillDialogs';
-import { defaultSkillVersion } from './skillBundles';
-import type { LocalSkill, SkillBundle } from './skillBundles';
+import type { LocalSkill } from './skillBundles';
 import type { AgentPlugins } from './useAgentPlugins';
 import './skills.css';
 import './plugins.css';
-
-function PluginEditor({ plugin, skills, installedMcp, save, close }: {
-  plugin?: InstalledPlugin; skills: readonly LocalSkill[]; installedMcp: readonly McpServerRecord[];
-  save: (value: AgentPlugin) => Promise<void>; close: () => void;
-}) {
-  const { t } = useAppTranslation();
-  const [name, setName] = useState(plugin?.manifest.name ?? '');
-  const [description, setDescription] = useState(plugin?.manifest.description ?? '');
-  const [version, setVersion] = useState(plugin?.manifest.version ?? '');
-  const [bundles, setBundles] = useState<SkillBundle[]>(plugin?.skills ?? []);
-  const [skillId, setSkillId] = useState('');
-  const [skillVersion, setSkillVersion] = useState<number>();
-  const [config, setConfig] = useState(() => plugin?.servers.length ? JSON.stringify(Object.fromEntries(plugin.servers), null, 2) : '');
-  const [serverName, setServerName] = useState('');
-  const [serverUrl, setServerUrl] = useState('');
-  const [error, setError] = useState('');
-  const [saving, setSaving] = useState(false);
-  const selected = skills.find(skill => skill.id === skillId);
-
-  function servers() {
-    const value: unknown = config.trim() ? JSON.parse(config) : {};
-    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('MCP servers must be a JSON object.');
-    return value as Record<string, unknown>;
-  }
-
-  function addServer(title: string, url: string) {
-    try {
-      const entries = servers();
-      const key = title.trim() || 'server';
-      if (Object.hasOwn(entries, key)) throw new Error('An MCP server with this name already exists.');
-      setConfig(JSON.stringify({ ...entries, [key]: { type: 'streamable-http', url: url.trim() } }, null, 2));
-      setServerName(''); setServerUrl(''); setError('');
-    } catch (issue) { setError(skillError(issue)); }
-  }
-
-  return <SkillDialog title={t(plugin ? 'Edit plugin' : 'Create plugin')} onClose={close}>
-    <form className="agent-form" noValidate onSubmit={event => {
-      event.preventDefault();
-      if (saving) return;
-      setError(''); setSaving(true);
-      void (async () => {
-        const pending = serverUrl.trim();
-        const entries = servers();
-        if (pending) {
-          const key = serverName.trim() || 'server';
-          if (Object.hasOwn(entries, key)) throw new Error('An MCP server with this name already exists.');
-          Object.defineProperty(entries, key, { enumerable: true, value: { type: 'streamable-http', url: pending } });
-        }
-        const manifest = { ...plugin?.manifest, $schema: pluginSchema, name: name.trim() } as AgentPlugin['manifest'];
-        if (description !== '') manifest.description = description;
-        else delete manifest.description;
-        if (version !== '') manifest.version = version;
-        else delete manifest.version;
-        await save(await editPlugin(manifest, bundles, config.trim() || pending ? { $schema: pluginMcpSchema, mcpServers: entries } : undefined, plugin));
-        close();
-      })().catch(issue => { setError(skillError(issue)); setSaving(false); });
-    }}>
-      <fieldset className="skill-fields plugin-fields" disabled={saving}>
-        <label>{t('Name')}<input value={name} maxLength={64} placeholder="weekly-digest" onChange={event => setName(event.currentTarget.value)} /></label>
-        <label>{t('Description')}<textarea rows={2} value={description} onChange={event => setDescription(event.currentTarget.value)} /></label>
-        <label>{t('Version')}<input value={version} placeholder="1.0.0" onChange={event => setVersion(event.currentTarget.value)} /></label>
-        <h3>{t('Skills')}</h3>
-        <p className="agent-hint">{t('Selected skill versions are copied into this plugin, including their files.')}</p>
-        {bundles.length > 0 && <ul className="skill-file-list">{bundles.map(bundle => <li key={bundle.metadata.name}>
-          <span>{bundle.metadata.name}</span><Button type="button" variant="subtle" aria-label={t('Remove {{name}}', { name: bundle.metadata.name })}
-            onClick={() => setBundles(bundles.filter(item => item !== bundle))}><ChatIcon name="trash" /></Button>
-        </li>)}</ul>}
-        {skills.length > 0 && <div className="plugin-inline">
-          <label>{t('Local skill')}<select value={skillId} onChange={event => {
-            const id = event.currentTarget.value; setSkillId(id); setSkillVersion(skills.find(skill => skill.id === id)?.defaultVersion);
-          }}><option value="">{t('Select a skill')}</option>{skills.map(skill => <option key={skill.id} value={skill.id}>{defaultSkillVersion(skill).metadata.name}</option>)}</select></label>
-          {selected && <label>{t('Skill version')}<select value={skillVersion} onChange={event => setSkillVersion(Number(event.currentTarget.value))}>
-            {selected.versions.map(item => <option key={item.version} value={item.version}>{item.version}</option>)}
-          </select></label>}
-          <Button type="button" disabled={!selected} onClick={() => {
-            const bundle = selected?.versions.find(item => item.version === skillVersion);
-            if (!bundle) return;
-            setBundles([...bundles.filter(item => item.metadata.name !== bundle.metadata.name), bundle]); setSkillId('');
-          }}>{t('Add skill')}</Button>
-        </div>}
-        {skills.length === 0 && bundles.length === 0 && <p className="agent-hint">{t('Create or import a skill in Skills to add it here.')}</p>}
-        <h3>{t('MCP servers')}</h3>
-        <p className="agent-hint">{t('Add an endpoint without credentials. Streaik connects when you enable the plugin in Chat Settings.')}</p>
-        {installedMcp.length > 0 && <label>{t('Use an installed MCP endpoint')}<select value="" onChange={event => {
-          const record = installedMcp.find(item => item.id === event.currentTarget.value);
-          if (record) { setServerUrl(record.endpoint); setServerName(record.title); }
-        }}><option value="">{t('Select a server')}</option>{installedMcp.map(record => <option key={record.id} value={record.id}>{record.title}</option>)}</select></label>}
-        <div className="plugin-inline">
-          <label>{t('Server name')}<input value={serverName} onChange={event => setServerName(event.currentTarget.value)} /></label>
-          <label>{t('Endpoint URL')}<input type="url" value={serverUrl} placeholder="https://example.com/mcp" onChange={event => setServerUrl(event.currentTarget.value)} /></label>
-          <Button type="button" disabled={!serverUrl.trim()} onClick={() => addServer(serverName, serverUrl)}>{t('Add server')}</Button>
-        </div>
-        {(() => {
-          try {
-            const list = Object.keys(servers());
-            return list.length > 0 && <ul className="skill-file-list">{list.map(key => <li key={key}><span>{key}</span>
-              <Button type="button" variant="subtle" aria-label={t('Remove {{name}}', { name: key })} onClick={() => {
-                const next = servers(); delete next[key]; setConfig(Object.keys(next).length ? JSON.stringify(next, null, 2) : '');
-              }}><ChatIcon name="trash" /></Button></li>)}</ul>;
-          } catch { return null; }
-        })()}
-        <details><summary>{t('Advanced MCP configuration')}</summary>
-          <label>{t('MCP servers JSON')}<textarea className="skill-markdown-input" rows={5} spellCheck={false} value={config}
-            placeholder="{}" onChange={event => setConfig(event.currentTarget.value)} /></label>
-        </details>
-      </fieldset>
-      {error && <p className="chat-error agent-save-error" role="alert">{t(error)}</p>}
-      <div className="agent-actions"><Button type="button" disabled={saving} onClick={close}>{t('Cancel')}</Button>
-        <Button type="submit" disabled={saving} variant="primary">{t(plugin ? 'Save' : 'Create')}</Button></div>
-    </form>
-  </SkillDialog>;
-}
 
 type Action = { kind: 'new' } | { kind: 'edit' | 'delete'; plugin: InstalledPlugin };
 
@@ -194,11 +82,11 @@ export function PluginsView({ store, skills, installedMcp, toolbar, menuContaine
   const results = store.items.filter(plugin => matchesPlugin(plugin, query));
   return <section className="catalog-content plugin-library" aria-labelledby="plugins-title" data-dragging={dragging || undefined}
     onDragEnter={event => {
-      if (!event.dataTransfer.types.includes('Files')) return;
+      if (action || !event.dataTransfer.types.includes('Files')) return;
       event.preventDefault(); dragDepth.current++; setDragging(true);
-    }} onDragOver={event => { if (event.dataTransfer.types.includes('Files')) { event.preventDefault(); event.dataTransfer.dropEffect = 'copy'; } }}
+    }} onDragOver={event => { if (event.dataTransfer.types.includes('Files')) { event.preventDefault(); event.dataTransfer.dropEffect = action ? 'none' : 'copy'; } }}
     onDragLeave={() => { if (dragDepth.current > 0 && --dragDepth.current === 0) setDragging(false); }}
-    onDrop={event => { if (event.dataTransfer.types.includes('Files')) { event.preventDefault(); dragDepth.current = 0; setDragging(false); ingest(Array.from(event.dataTransfer.files)); } }}>
+    onDrop={event => { if (event.dataTransfer.types.includes('Files')) { event.preventDefault(); dragDepth.current = 0; setDragging(false); if (!action) ingest(Array.from(event.dataTransfer.files)); } }}>
     {toolbar && createPortal(plus, toolbar)}
     <header className="catalog-overview-header"><h1 id="plugins-title">{t('Plugins')}</h1><ProtocolLinks protocol="plugins" /></header>
     <div className="catalog-search-toolbar">{!toolbar && plus}
@@ -211,7 +99,6 @@ export function PluginsView({ store, skills, installedMcp, toolbar, menuContaine
         const files = Array.from(event.currentTarget.files ?? []); event.currentTarget.value = ''; ingest(files, true);
       }} />
     </div>
-    <p className="agent-hint">{t('Drop a plugin ZIP here or use the add menu.')}</p>
     {(store.notice || notice || busy) && <p role="status" className="chat-notice">{busy ? t('Working…') : [store.notice && t(store.notice), notice].filter(Boolean).join(' ')}</p>}
     {error && <p className="chat-error" role="alert">{t(error)}</p>}
     {!store.ready && !store.notice && <p role="status">{t('Loading local plugins…')}</p>}

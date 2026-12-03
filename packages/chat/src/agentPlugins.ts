@@ -270,7 +270,20 @@ export function importPluginFolder(files: readonly File[]) {
   return loadPlugin(files.map(file => ({ path: file.webkitRelativePath.slice(root.length + 1), data: file })));
 }
 
-export async function editPlugin(manifest: PluginManifest, skills: SkillBundle[], mcp: unknown, previous?: AgentPlugin) {
+const isAttachment = (path: string) => !/^(?:plugin\.json|mcp\.json|skills)(?:\/|$)/i.test(path);
+
+export function pluginAttachments(plugin?: AgentPlugin) {
+  return (plugin?.files ?? []).filter(({ path }) => isAttachment(path));
+}
+
+export function validatePluginAttachments(files: readonly SkillFile[], previous?: AgentPlugin) {
+  if (files.some(({ path }) => !isAttachment(path))) throw new Error('Plugin configuration and skill files are managed in their own tabs.');
+  const directories = (previous?.directories ?? []).filter(isAttachment);
+  checkTree([...files, ...directories.map(path => ({ path, directory: true }))]);
+  if (files.reduce((size, file) => size + file.data.size, 0) > pluginByteLimit) throw new Error('Plugin package exceeds 32 MiB expanded.');
+}
+
+export async function editPlugin(manifest: PluginManifest, skills: SkillBundle[], mcp: unknown, previous?: AgentPlugin, attachments?: readonly SkillFile[]) {
   const names = new Set<string>();
   for (const skill of skills) {
     validateSkillBundle(skill);
@@ -283,7 +296,9 @@ export async function editPlugin(manifest: PluginManifest, skills: SkillBundle[]
   const previousNames = new Set(previous?.skills.map(skill => skill.metadata.name));
   const managed = (path: string) => /^(?:plugin\.json|mcp\.json)(?:\/|$)/.test(path) || path === 'skills' ||
     /^skills\/([^/]+)(?:\/|$)/.test(path) && [previousNames, names].some(set => set.has(path.split('/')[1]));
-  const files = (previous?.files ?? []).filter(({ path }) => !managed(path));
+  if (attachments) validatePluginAttachments(attachments, previous);
+  const files = (previous?.files ?? []).filter(({ path }) => !managed(path) && (attachments === undefined || !isAttachment(path)));
+  files.push(...(attachments ?? []));
   files.push({ path: 'plugin.json', data: jsonFile(manifest) });
   if (mcp !== undefined) files.push({ path: 'mcp.json', data: jsonFile(mcp) });
   for (const skill of skills) {

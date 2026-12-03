@@ -1,6 +1,15 @@
 .plugin-library { min-height: 22rem; }
 .plugin-library[data-dragging] { outline: 2px dashed currentColor; outline-offset: -3px; }
 .plugin-fields { border: 0; min-inline-size: 0; padding: 0; margin: 0; }
-.plugin-fields h3, .plugin-fields p { margin: 0; }
 .plugin-inline { display: flex; flex-wrap: wrap; align-items: end; gap: .5rem; }
 .plugin-inline > label { flex: 1 1 9rem; min-width: 0; }
+.plugin-list, .plugin-keywords { list-style: none; padding: 0; margin: 0; }
+.plugin-list { display: grid; gap: .4rem; }
+.plugin-list li, .plugin-keywords li {
+  display: flex; align-items: center; justify-content: space-between; gap: .5rem; min-width: 0;
+  padding: .3rem .5rem; border: 1px solid var(--border); border-radius: .5rem; overflow-wrap: anywhere;
+}
+.plugin-list li > div:first-child > .agent-hint { display: block; }
+.plugin-row-actions { display: flex; flex: none; }
+.plugin-keywords { display: flex; flex-wrap: wrap; gap: .4rem; }
+.plugin-keywords li { border-radius: 1.25rem; max-width: 100%; padding-block: 0; }
