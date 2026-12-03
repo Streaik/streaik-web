@@ -315,8 +315,6 @@ test('the default OpenAIAgent discovers Luna Decisions on Gateway API Chat', asy
   const sol = 'openai/gpt-6.1-sol';
   const terra = 'openai/gpt-6.1-terra';
   const configured = [sol, terra, 'openai/gpt-5.6-luna', 'openai/chat-latest', model];
-  // The current Gateway chat picker excludes OpenAI's chat-latest alias.
-  const choices = configured.filter(id => id !== 'openai/chat-latest');
   // The web checkout can run independently. A combined checkout can also exercise the shipped definition verbatim.
   const definitionPath = process.env.STREAIK_OPENAI_AGENT_DEFINITION;
   const agent = definitionPath ? JSON.parse(readFileSync(definitionPath, 'utf8')) : {
@@ -331,7 +329,7 @@ test('the default OpenAIAgent discovers Luna Decisions on Gateway API Chat', asy
     sequence.push('decisions');
     const body = route.request().postDataJSON();
     expect(body.model).toBe(model);
-    expect(Object.keys(body.questions.chat_model.criteria)).toEqual(choices);
+    expect(Object.keys(body.questions.chat_model.criteria)).toEqual(configured);
     expect(JSON.parse(body.state).conversation.at(-1).text).toBe('bro');
     return route.fulfill({ json: { answers: { chat_model: { type: 'choice', choice: terra } } } });
   });

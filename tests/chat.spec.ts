@@ -2263,6 +2263,21 @@ test('composer attaches picked files, dropped files and links, with opt-in local
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('Summarize these documents.');
 });
 
+test('model picker can select the OpenAI chat-latest alias', async ({ page }) => {
+  const alias = 'openai/chat-latest';
+  await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [{ id: model }, { id: alias, type: 'language' }] } }));
+  await page.route('**/gateway/api/chat', route => {
+    expect(route.request().postDataJSON().model).toBe(alias);
+    return route.fulfill({ contentType: 'text/event-stream', headers: { 'x-vercel-ai-ui-message-stream': 'v1' }, body: sse('Alias reply', 1, alias) });
+  });
+  await page.goto('/');
+  await connectLaunchFixture(page);
+  await chooseModel(page, 'chat-latest');
+  const composer = page.getByRole('textbox', { name: 'Message', exact: true });
+  await composer.fill('Use the OpenAI alias'); await composer.press('Enter');
+  await expect(page.getByText('Alias reply', { exact: true })).toBeVisible();
+});
+
 test('model picker sorts dated models newest first within each provider group', async ({ page }) => {
   await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [
     { id: 'anthropic/claude-old', name: 'Claude A older', created: 1700000000 },
@@ -3054,8 +3069,6 @@ for (const path of ['/v1/messages', '/v1/chat/completions'] as const) test(`Chat
   await page.goto('/');
   await showSettings(page); await addKey(page); await closeSettings(page);
   await chooseChatModel(page);
-  await openRoute(page, 'Gateway');
-  await page.getByRole('menuitemradio', { name: path, exact: true }).click();
   url = new URL('/native-hosted-mcp-fixture', page.url()).href;
   await page.getByRole('button', { name: 'Add to message', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Model Context', exact: true }).click();
@@ -3070,11 +3083,26 @@ for (const path of ['/v1/messages', '/v1/chat/completions'] as const) test(`Chat
   await expectMcpConnected(context, 'Native fixture');
   await context.getByRole('button', { name: 'Close', exact: true }).click();
 
-  await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
-  await settings.getByRole('tab', { name: 'Model Context', exact: true }).click();
-  await selectOptionByName(page, settings.getByRole('combobox', { name: 'Execution', exact: true }), 'Hosted');
-  await selectOptionByName(page, settings.getByRole('combobox', { name: 'Require approval', exact: true }), 'Never');
+  const openModelContext = async () => {
+    await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
+    await settings.getByRole('tab', { name: 'Model Context', exact: true }).click();
+  };
+  const execution = settings.getByRole('combobox', { name: 'Execution', exact: true });
+  const approval = settings.getByRole('combobox', { name: 'Require approval', exact: true });
+  await openModelContext();
+  await selectOptionByName(page, execution, 'Hosted');
+  await expect(approval).toBeEnabled();
+  await selectOptionByName(page, approval, 'Never');
+  await settings.getByRole('button', { name: 'Close', exact: true }).click();
+
+  await openRoute(page, 'Gateway');
+  await page.getByRole('menuitemradio', { name: path, exact: true }).click();
+  await openModelContext();
+  await expect(execution).toHaveText('Hosted');
+  await expect(approval).toBeDisabled();
+  await expect(approval).toHaveText('Never');
+  await expect(settings.getByText('This route cannot resume hosted MCP approvals.', { exact: false })).toHaveCount(0);
   await settings.getByRole('switch', { name: 'Resource search', exact: true }).check();
   await settings.getByRole('button', { name: 'Close', exact: true }).click();
   const composer = page.getByRole('textbox', { name: 'Message', exact: true });

@@ -77,6 +77,17 @@ test('only model families usable with the current API Chat route appear', () => 
   assert.throws(() => readChatModels({ data: {} }), /invalid model list/);
 });
 
+test('gateway chat admits the exact OpenAI chat-latest language alias', () => {
+  const id = 'openai/chat-latest';
+  assert.deepEqual(readChatModels({ data: [
+    { id, type: 'language' },
+    { id: 'openai/chat-latest-preview', type: 'language' },
+  ] }).map(model => model.id), [id]);
+  assert.deepEqual(readChatModels({ data: [
+    { id }, { id, type: 'audio' }, { id, type: 'language', tags: ['realtime'] },
+  ] }), []);
+});
+
 test('model creation times survive catalog normalization, duplicate rows and chat projection', () => {
   const payload = { data: [
     { id: model, created: 1700000000 },
