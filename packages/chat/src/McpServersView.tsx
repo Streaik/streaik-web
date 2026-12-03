@@ -168,9 +168,9 @@ function McpCardLink({ href, label, icon }: { href: string; label: string; icon:
   </a></Tooltip>;
 }
 
-export function McpServerCard({ title, version, registryEntry, description = registryEntry?.description, headerAction, endpoint, actions, inDialog, children }: {
+export function McpServerCard({ title, version, registryEntry, description = registryEntry?.description, headerAction, endpoint, footerStatus, actions, inDialog, children }: {
   title: string; version?: string; registryEntry?: McpCatalogServer;
-  description?: string; headerAction?: ReactNode; endpoint?: ReactNode; actions?: ReactNode; inDialog?: boolean; children?: ReactNode;
+  description?: string; headerAction?: ReactNode; endpoint?: ReactNode; footerStatus?: ReactNode; actions?: ReactNode; inDialog?: boolean; children?: ReactNode;
 }) {
   const { t } = useAppTranslation();
   const scheme = useColorScheme();
@@ -190,12 +190,15 @@ export function McpServerCard({ title, version, registryEntry, description = reg
     </div>
     {description && <p>{description}</p>}
     {children}
-    {(endpoint || actions || websiteUrl || repositoryUrl) && <div className="mcp-card-footer">
+    {(endpoint || footerStatus || actions || websiteUrl || repositoryUrl) && <div className="mcp-card-footer">
       {endpoint}
-      <div className="mcp-actions">
-        {actions}
-        {websiteUrl && <McpCardLink href={websiteUrl} label={t('Website')} icon="website" />}
-        {repositoryUrl && <McpCardLink href={repositoryUrl} label={t('Repository')} icon="link" />}
+      <div className="mcp-card-footer-row">
+        {footerStatus}
+        <div className="mcp-actions">
+          {actions}
+          {websiteUrl && <McpCardLink href={websiteUrl} label={t('Website')} icon="website" />}
+          {repositoryUrl && <McpCardLink href={repositoryUrl} label={t('Repository')} icon="link" />}
+        </div>
       </div>
     </div>}
   </article>;
@@ -217,47 +220,45 @@ function InstalledServers({ store, selection, locked, onEdit, active, byEndpoint
   const { results, message: searchMessage } = useCatalogSearch(store.records, active ? query : '',
     selection ? enrichedSearchDocument : installedSearchDocument);
   const disabled = locked || !store.available;
-  const addLabel = t('Add by URL');
   const servers = results.map(record => {
     const entry = selection?.entries.find(entry => entry.record === record);
     const ready = !!store.connection(record);
+    const connecting = ready && !selection?.provider && entry?.state === 'loading';
     const hostname = new URL(record.endpoint).hostname.replace(/\.$/, '');
     const loopback = hostname === 'localhost' || hostname.endsWith('.localhost') || hostname === '[::1]' || /^127(?:\.\d{1,3}){3}$/.test(hostname);
     const status = !ready ? t('Credentials needed') : entry && selection?.provider ? loopback
       ? t('Selected for Provider. A remote provider cannot reach localhost; use Client or a local Gateway with Hosted.')
       : t('Selected for Provider. The provider connects when you send a message.')
-      : entry?.state === 'loading' ? t('Connecting…')
+      : connecting ? t('Connecting…')
       : entry?.state === 'error' ? t('Could not connect. Turn the server off and back on to retry.')
-      : entry?.state === 'ready' ? entry.discovery.tools.length ? t('{{count, number}} tools available', { count: entry.discovery.tools.length })
-        : entry.discovery.hasPrompts || entry.discovery.hasResources ? t('Connected') : t('No compatible tools') : undefined;
+      : entry?.state === 'ready' && !entry.discovery.tools.length && !entry.discovery.hasPrompts && !entry.discovery.hasResources
+        ? t('No compatible tools') : undefined;
     const removeLabel = t('Remove {{name}}', { name: record.title });
+    const copyUrl = <CopyServerUrl key={record.endpoint} endpoint={record.endpoint} />;
     const actions = <>
       <Configure record={record} disabled={disabled} onConfigure={() => onEdit({ record })} />
       <Tooltip content={removeLabel}><Button className="chat-composer-icon" variant="subtle" type="button" disabled={disabled}
         aria-label={removeLabel} onClick={() => {
           setError(false);
           try { store.remove(record.id); } catch { setError(true); }
-        }}><ChatIcon name="trash" /></Button></Tooltip>
+      }}><ChatIcon name="trash" /></Button></Tooltip>
     </>;
     const statusId = `${id}-${record.id}`;
-    const statusText = status && <small id={statusId} role="status">{status}</small>;
+    const statusText = status && <small id={statusId} className={selection ? 'mcp-card-connection' : undefined} role="status">
+      {connecting && <span className="chat-spinner" aria-hidden="true" />}{status}
+    </small>;
     const registryEntry = byEndpoint.get(record.endpoint);
     if (!selection) return <McpServerCard key={record.id} title={record.title} registryEntry={registryEntry}
-      actions={<>{statusText}<CopyServerUrl key={record.endpoint} endpoint={record.endpoint} />{actions}</>} />;
+      actions={<>{statusText}{copyUrl}{actions}</>} />;
     return <McpServerCard key={record.id} title={record.title} registryEntry={registryEntry} inDialog
       headerAction={<Switch className="mcp-card-toggle" label={record.title} hideLabel checked={!!entry}
         aria-describedby={status ? statusId : undefined} disabled={!ready || disabled}
         onCheckedChange={checked => selection.set(record, checked)} />}
-      endpoint={<div className="mcp-card-connection"><small className="mcp-endpoint">{record.endpoint}</small>{statusText}</div>}
-      actions={actions} />;
+      footerStatus={statusText} actions={<>{copyUrl}{actions}</>} />;
   });
   const emptyMessage = searchMessage ?? (query.trim() && (!selection || store.records.length)
     ? 'No matching MCP servers.' : 'No MCP servers installed yet.');
   return <section aria-label={t('Installed')}>
-    {selection && <div className="mcp-section-heading"><h2>{t('Installed')}</h2>
-      <Tooltip content={addLabel}><Button type="button" variant="subtle" className="chat-composer-icon" aria-label={addLabel}
-        aria-haspopup="dialog" disabled={disabled} onClick={() => onEdit({})}><ChatIcon name="link" /></Button></Tooltip>
-    </div>}
     {!selection && <div className="catalog-filters"><input type="search" aria-label={t('Search MCP servers')} placeholder={t('Search MCP servers')}
       value={query} onChange={event => setLocalQuery(event.currentTarget.value)} /></div>}
     {error && <p role="alert" className="chat-error">{t('Could not remove this MCP server.')}</p>}
@@ -299,6 +300,15 @@ function CatalogCard({ item, installed, disabled, options, install, remove, pick
     endpoint={endpoint} actions={<>{remote && <CopyServerUrl key={remote.endpoint} endpoint={remote.endpoint} />}{actions}</>} inDialog={inDialog} />;
 }
 
+function RefreshRegistry({ registry }: { registry: ReturnType<typeof useMcpRegistry> }) {
+  const { t } = useAppTranslation();
+  const label = t('Refresh registry');
+  return <Tooltip content={label}>
+    <Button type="button" variant="subtle" className="chat-composer-icon" aria-label={label}
+      disabled={registry.loading} onClick={registry.refresh}><ChatIcon name="refresh" /></Button>
+  </Tooltip>;
+}
+
 function McpRegistry({ management, picker, options, inDialog, active, registry, sharedQuery }: {
   management?: ServerSectionsProps; picker?: AgentMcpCatalogPicker; options?: McpOptions;
   inDialog: boolean; active: boolean; registry: ReturnType<typeof useMcpRegistry>; sharedQuery?: string;
@@ -311,7 +321,6 @@ function McpRegistry({ management, picker, options, inDialog, active, registry, 
   const installed = new Map(management?.store.records.map(record => [record.endpoint, record.id]));
   const { results, message: searchMessage } = useCatalogSearch(registry.servers, active && registryUrl ? query : '', registrySearchDocument);
   const disabled = !!management && (management.locked || !management.store.available);
-  const refreshLabel = t('Refresh registry');
 
   function install(item: McpCatalogServer, remote: McpCatalogServer['remotes'][number]) {
     if (!management) return;
@@ -334,12 +343,9 @@ function McpRegistry({ management, picker, options, inDialog, active, registry, 
     catch { setError('Could not remove this MCP server.'); }
   }
 
-  const refresh = registryUrl && <Tooltip content={refreshLabel}>
-    <Button type="button" variant="subtle" className="chat-composer-icon" aria-label={refreshLabel}
-      disabled={registry.loading} onClick={registry.refresh}><ChatIcon name="refresh" /></Button>
-  </Tooltip>;
+  const refresh = registryUrl && <RefreshRegistry registry={registry} />;
   return <section aria-label={t('MCP registry')}>
-    {inDialog && <div className="mcp-section-heading"><h2>{t('Registry')}</h2>{refresh}</div>}
+    {picker && <div className="mcp-section-heading"><h2>{t('Registry')}</h2>{refresh}</div>}
     {error && <p role="alert" className="chat-error">{t(error)}</p>}
       {!registryUrl ? <p>{t('No MCP registry is configured. You can still add servers by URL.')}</p> : <>
         {sharedQuery === undefined && <div className="catalog-filters mcp-registry-toolbar">
@@ -365,14 +371,22 @@ function McpServerTabs({ selection, ...props }: ServerSectionsProps & { selectio
   const sharedQuery = selection ? query : undefined;
   const registry = useMcpRegistry(props.options, registryOpened, tab === 'installed' && props.store.available ? props.store.records : undefined,
     selection ? dialogRegistryLookupPageLimit : undefined);
+  const tabs = <DialogTabs id={id} label={t('Model Context')} tabs={[[ 'installed', t('Installed') ], [ 'registry', t('Registry') ]]} value={tab}
+    className={selection ? undefined : 'catalog-tabs'}
+    onChange={next => { setTab(next); if (next === 'registry') setRegistryOpened(true); }} />;
+  const addLabel = t('Add by URL');
   return <>
     {selection && <div className="catalog-filters mcp-dialog-search">
       <input type="search" aria-label={t('Search MCP servers')} placeholder={t('Search...')}
         value={query} onChange={event => setQuery(event.currentTarget.value)} />
     </div>}
-    <DialogTabs id={id} label={t('Model Context')} tabs={[[ 'installed', t('Installed') ], [ 'registry', t('Registry') ]]} value={tab}
-      className={selection ? undefined : 'catalog-tabs'}
-      onChange={next => { setTab(next); if (next === 'registry') setRegistryOpened(true); }} />
+    {selection ? <div className="mcp-dialog-tabs">
+      {tabs}
+      {tab === 'installed' ? <Tooltip content={addLabel}>
+        <Button type="button" variant="subtle" className="chat-composer-icon" aria-label={addLabel} aria-haspopup="dialog"
+          disabled={props.locked || !props.store.available} onClick={() => props.onEdit({})}><ChatIcon name="add" /></Button>
+      </Tooltip> : props.options?.registryUrl && <RefreshRegistry registry={registry} />}
+    </div> : tabs}
     <div id={`${id}-installed-panel`} aria-labelledby={`${id}-installed-tab`} role="tabpanel" tabIndex={0} hidden={tab !== 'installed'}>
       <InstalledServers {...props} selection={selection} active={tab === 'installed'} byEndpoint={registry.byEndpoint} sharedQuery={sharedQuery} />
     </div>

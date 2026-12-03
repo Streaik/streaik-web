@@ -10,6 +10,7 @@
 .mcp-page .mcp-registry-toolbar input { flex: 1; }
 .mcp-dialog.mcp-catalog-dialog { width: min(54rem, 100vw - 1.5rem); }
 .mcp-catalog-dialog .mcp-dialog-search { margin-block: .65rem .85rem; }
+.mcp-dialog-tabs { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .5rem; margin-block-end: .65rem; }
 .mcp-catalog-dialog > [role=tabpanel] { container-type: inline-size; }
 .mcp-dialog p, .mcp-catalog-dialog .mcp-section-heading h2 { margin-block: .4rem; }
 .mcp-endpoint { min-width: 0; overflow-wrap: anywhere; }
@@ -22,7 +23,10 @@
 .mcp-card p { margin: 0; }
 .mcp-card small, .mcp-form small { color: var(--muted); }
 .mcp-card-footer { display: grid; gap: .75rem; margin-block-start: auto; }
-.mcp-card-connection { display: grid; gap: .25rem; min-width: 0; }
+.mcp-card-footer-row { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .75rem; min-width: 0; }
+.mcp-card-footer-row > .mcp-actions { margin-inline-start: auto; }
+.mcp-card-footer-row > .mcp-actions:only-child { flex: 1; }
+.mcp-card-connection { display: flex; align-items: center; gap: .35rem; flex: 1 1 6rem; min-width: 0; overflow-wrap: anywhere; }
 .mcp-card .mcp-actions { min-block-size: 2.25rem; }
 .mcp-card .mcp-actions [role=status]:first-child { margin-inline-end: auto; }
 .mcp-card-link { display: inline-grid; place-items: center; width: 2.25rem; height: 2.25rem; color: var(--foreground); border-radius: var(--radius); }
