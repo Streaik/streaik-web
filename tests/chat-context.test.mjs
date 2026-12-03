@@ -1,6 +1,16 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { requestContextText, snapshotRequestContext, withUserLocation } from '../packages/chat/src/chatContext.ts';
+import { buildRequestContext, requestContextText, snapshotRequestContext, withUserLocation } from '../packages/chat/src/chatContext.ts';
+
+test('user context serializes only the identity fields supplied by the host', () => {
+  const preferences = { preferredLanguage: 'nl', darkMode: true };
+  for (const identity of [undefined, { name: 'Taylor Smith', email: 'taylor@example.test' }, { accountId: 'test-account' }]) {
+    const config = buildRequestContext('Streaik', 'nl', true, [], [], identity);
+    const [system, user] = requestContextText(snapshotRequestContext(config)).map(JSON.parse);
+    assert.ok(system.systemInformation);
+    assert.deepEqual(user, { ...preferences, ...identity });
+  }
+});
 
 test('system timestamps describe the same instant in UTC and the reported time zone', () => {
   const config = { system: { systemInformation: { appName: 'Streaik', timezone: 'Europe/Amsterdam' } },

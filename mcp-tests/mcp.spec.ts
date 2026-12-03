@@ -527,7 +527,10 @@ test('tool hosts export discovery and enforce isolated, stateless, versioned rou
   const list = await rpc(request, mcp, 'anthropic-skills', 'tools/list');
   expect(list.status(), await list.text()).toBe(200);
   expect(list.headers()['mcp-session-id']).toBeUndefined();
-  expect((await rpcBody(list)).result.tools.map(({ name }: { name: string }) => name)).toEqual(['AnthropicSkills_List', 'AnthropicSkills_Get']);
+  expect((await rpcBody(list)).result.tools.map(({ name }: { name: string }) => name).sort()).toEqual([
+    'AnthropicSkills_Create', 'AnthropicSkills_CreateVersion', 'AnthropicSkills_Get', 'AnthropicSkills_List',
+    'anthropic_delete_skill', 'anthropic_delete_skill_version',
+  ]);
   const badTool = await rpc(request, mcp, 'anthropic-skills', 'tools/call', { name: 'OpenAIImages_CreateImage', arguments: { prompt: 'Example' } });
   expect((await rpcBody(badTool)).error).toBeTruthy();
   expect((await request.get(`${mcp}/openai-images`, { headers: { Accept: 'text/event-stream' } })).status()).toBe(405);

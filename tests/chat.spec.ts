@@ -1943,6 +1943,15 @@ test('chat Skills Execution switches between browser and hosted and is hidden on
   await showChatSkills(page);
   await selectOptionByName(page, execution, 'Hosted');
   await close.click();
+  await page.getByRole('button', { name: 'View context', exact: true }).click();
+  const context = page.getByRole('dialog', { name: 'Context', exact: true });
+  await context.getByRole('tab', { name: 'Tools (1)', exact: true }).click();
+  const tools = context.getByRole('tabpanel', { name: 'Tools (1)', exact: true });
+  await expect(tools.getByRole('heading', { name: 'Skills', exact: true })).toBeVisible();
+  await tools.getByText('Tool contract', { exact: true }).click();
+  await tools.getByRole('button', { name: 'Expand all' }).click();
+  await expect(tools.getByRole('tree', { name: 'JSON' })).toContainText(skill.id);
+  await context.getByRole('button', { name: 'Close', exact: true }).click();
   await send('Use the gateway', 'Skill reply 2');
   const activity = page.getByRole('region', { name: 'Assistant activity' });
   await expect(activity.getByText('streaik_activate_skill', { exact: true })).toBeVisible();
@@ -3265,6 +3274,18 @@ test('chat Model Context opts into Gateway-hosted MCP and preserves per-route ap
   await expect(chartSearch).not.toBeChecked();
   await expect(bulkSearch).toBeDisabled();
   await closeSettingsDialog();
+  await page.getByRole('button', { name: 'View context', exact: true }).click();
+  const requestContext = page.getByRole('dialog', { name: 'Context', exact: true });
+  await requestContext.getByRole('tab', { name: 'Tools (4)', exact: true }).click();
+  const contextTools = requestContext.getByRole('tabpanel', { name: 'Tools (4)', exact: true });
+  const mcpCard = contextTools.locator('section').filter({ has: page.getByRole('heading', { name: 'Inventory fixture', exact: true }) });
+  await expect(contextTools.getByRole('heading')).toHaveText(['local_chart_instructions', 'Inventory fixture', 'Tool search', 'Resource search']);
+  await mcpCard.getByText('Tool contract', { exact: true }).click();
+  await mcpCard.getByRole('button', { name: 'Expand all' }).click();
+  await expect(mcpCard.getByRole('tree', { name: 'JSON' })).toContainText('allowed_tools');
+  await expect(mcpCard.getByRole('tree', { name: 'JSON' })).toContainText(endpoint);
+  await expect(mcpCard.getByRole('tree', { name: 'JSON' })).not.toContainText('headers');
+  await requestContext.getByRole('button', { name: 'Close', exact: true }).click();
   await composer.fill('Use hosted execution'); await composer.press('Enter');
   const review = page.getByRole('dialog', { name: 'Approve tool execution', exact: true });
   await expect(review).toContainText('abc');
@@ -7957,7 +7978,8 @@ test('signed-in Entra can chat with Mistral on a gateway route, browse live mode
     contentType: 'application/javascript',
     body: `export const readMcpScopes = () => undefined;
     export async function createEntraAuth() {
-      const account = { homeAccountId: 'test-account', environment: 'test', tenantId: 'test', name: 'Taylor Smith', username: 'taylor@example.test' };
+      const account = { homeAccountId: 'test-account', environment: 'test', tenantId: 'test', name: 'Taylor Smith', username: 'taylor@login.example.test',
+        idTokenClaims: { email: 'taylor@example.test' } };
       return {
         getAccount: () => account,
         headers: () => new Headers({ Authorization: 'Bearer test-entra-token' }),
@@ -7973,7 +7995,12 @@ test('signed-in Entra can chat with Mistral on a gateway route, browse live mode
   await page.route('**/gateway/v1/chat/completions', async (route) => {
     expect(await route.request().headerValue('authorization')).toBe('Bearer test-entra-token');
     expect(await route.request().headerValue('x-mistral-key')).toBeNull();
-    expect(route.request().postDataJSON()).toMatchObject({ model: mistral, stream: true, store: false });
+    const body = route.request().postDataJSON();
+    expect(body).toMatchObject({ model: mistral, stream: true, store: false });
+    const userContext = body.messages.find(({ role, content }: { role: string; content: unknown }) =>
+      role === 'system' && typeof content === 'string' && content.startsWith('{"preferredLanguage"'));
+    expect(JSON.parse(userContext.content)).toEqual({ preferredLanguage: 'en', darkMode: expect.any(Boolean),
+      name: 'Taylor Smith', email: 'taylor@example.test' });
     await route.fulfill({ contentType: 'text/event-stream', body: nativeChatSse('Entra native reply') });
   });
   await page.goto('http://localhost:15174');
@@ -8007,6 +8034,13 @@ test('signed-in Entra can chat with Mistral on a gateway route, browse live mode
   const composer = page.getByRole('textbox', { name: 'Message', exact: true });
   await composer.fill('Entra native question'); await composer.press('Enter');
   await expect(page.getByText('Entra native reply', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'View context', exact: true }).click();
+  const context = page.getByRole('dialog', { name: 'Context', exact: true });
+  await context.getByRole('tab', { name: 'User', exact: true }).click();
+  const user = context.getByRole('tabpanel', { name: 'User', exact: true });
+  await expect(user).toContainText('Taylor Smith');
+  await expect(user).toContainText('taylor@example.test');
+  await context.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(page).toHaveURL(/\/c\/[0-9a-f-]{36}$/);
   const conversation = page.url();
   await openCatalog(page, 'Models');

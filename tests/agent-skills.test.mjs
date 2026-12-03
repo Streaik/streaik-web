@@ -153,9 +153,11 @@ test('Hosted chat packages enabled default versions and references without local
   const oldMcp = { ...oldSkill, toolName: mcp.name, toolCallId: 'mcp', output: 'MCP result' };
   const replay = filterLocalToolReplay([{ id: 'assistant', role: 'assistant', parts: [oldSkill, oldMcp] }], [mcp], false, new Set());
   assert.deepEqual(replay[0].parts, [oldMcp]);
-  const prepare = hostedChatSkills(options.local, hosted.preferenceSkills);
-  assert.equal(prepare(), prepare());
-  const [inline, reference] = await prepare();
+  const { load, preview } = hostedChatSkills(options.local, hosted.preferenceSkills);
+  assert.deepEqual(preview, [{ type: 'inline', name: bundle.metadata.name, description: bundle.metadata.description,
+    source: { type: 'base64', media_type: 'application/zip' } }, { type: 'skill_reference', skill_id: remote.id }]);
+  assert.equal(load(), load());
+  const [inline, reference] = await load();
   assert.equal(inline.name, bundle.metadata.name);
   const archive = await importSkillZip(inlineAgentSkillZip(inline));
   assert.equal(archive.instructions, bundle.instructions);
