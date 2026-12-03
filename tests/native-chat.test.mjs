@@ -58,6 +58,47 @@ async function send(transport, model, extras = {}) {
   return Array.fromAsync(await transport.sendMessages({ chatId: 'conversation', messages, body: { model }, trigger: 'submit-message', ...extras }));
 }
 
+for (const endpoint of nativeChatEndpoints) test(`Copilot projects grounding sources and replays its continuation over ${endpoint}`, async () => {
+  const model = 'copilot/copilot';
+  const url = 'https://contoso.sharepoint.com/plan.docx';
+  const copilot = { continuation: 'protected-reference', sources: [{ url, title: 'Plan' }] };
+  const previous = { ...messages[1], metadata: { model, providerMetadata: { copilot: { continuation: 'previous-reference' } } } };
+  const history = [messages[0], previous, messages[2]];
+  const gateway = createGateway(root, () => ({ Authorization: 'Bearer gateway-token' }), async (_url, init) => {
+    assert.equal(new Headers(init.headers).get('authorization'), 'Bearer gateway-token');
+    assert.deepEqual(JSON.parse(init.body).copilot, { continuation: 'previous-reference', timeZone: 'Europe/Amsterdam' });
+    if (endpoint === chat) return sse([
+      { id: 'c1', object: 'chat.completion.chunk', created: 1, model, choices: [{ index: 0, delta: { role: 'assistant', content: 'Grounded' } }] },
+      { id: 'c1', object: 'chat.completion.chunk', created: 1, model, choices: [{ index: 0, delta: {}, finish_reason: 'stop' }], copilot },
+      '[DONE]',
+    ]);
+    if (endpoint === messagesApi) return sse([
+      { type: 'message_start', message: { type: 'message', id: 'm1', model, role: 'assistant', content: [], usage: { input_tokens: 0, output_tokens: 0 } } },
+      { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
+      { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Grounded' } },
+      { type: 'content_block_stop', index: 0 },
+      { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 0 } },
+      { type: 'message_stop', metadata: { copilot } },
+    ]);
+    const response = { id: 'r1', created_at: 1, model };
+    const item = { id: 'm1', type: 'message', role: 'assistant', status: 'in_progress', content: [] };
+    return sse([
+      { type: 'response.created', response },
+      { type: 'response.output_item.added', output_index: 0, item },
+      { type: 'response.output_text.delta', output_index: 0, content_index: 0, item_id: 'm1', delta: 'Grounded' },
+      { type: 'response.output_item.done', output_index: 0, item: { ...item, status: 'completed', content: [{ type: 'output_text', text: 'Grounded', annotations: [] }] } },
+      { type: 'response.completed', response: { ...response, copilot } },
+    ]);
+  });
+  const parts = await send(gateway.chatTransport(endpoint), model, {
+    messages: history, body: { model, providerMetadata: { copilot: { timeZone: 'Europe/Amsterdam' } } },
+  });
+  assert.deepEqual(parts.filter(part => part.type === 'error'), []);
+  assert.equal(parts.find(part => part.type === 'text-delta').delta, 'Grounded');
+  assert.deepEqual(parts.find(part => part.type === 'finish')?.messageMetadata.providerMetadata.copilot, copilot);
+  assert.equal(parts.find(part => part.type === 'source-url')?.url, url);
+});
+
 test('hosted Responses selection preserves tools, scopes credentials and reports the chosen model', async () => {
   const first = 'openai/gpt-4.1-mini';
   const winner = 'anthropic/claude-test';

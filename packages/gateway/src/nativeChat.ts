@@ -18,6 +18,32 @@ import { hostedActivityHeader, hostedActivityRelay, withoutHostedActivity } from
 import { isOpenAIMultiAgent, openAIResponsesCapture, prepareOpenAIResponsesHistory } from './openAIResponsesHistory.ts';
 import { managedAgentProvider, managedSessionReference, nativeManagedAgentRelay, scopeManagedHistory } from './managedAgentHistory.ts';
 
+const copilotModel = 'copilot/copilot';
+
+function copilotOptions(messages: ChatMessage[], metadata: unknown) {
+  const options = asRecord(asRecord(metadata)?.copilot);
+  const latestUser = messages.findLastIndex(message => message.role === 'user');
+  const previous = messages.slice(0, Math.max(0, latestUser)).findLast(message => message.role === 'assistant');
+  const reference = previous?.metadata?.model === copilotModel
+    ? asRecord(previous.metadata.providerMetadata?.copilot)?.continuation : undefined;
+  return typeof reference === 'string' || options
+    ? { ...(typeof reference === 'string' && { continuation: reference }), ...options } : undefined;
+}
+
+function copilotResult(value: unknown) {
+  const event = asRecord(value);
+  const metadata = asRecord(event?.copilot ?? asRecord(event?.response)?.copilot ?? asRecord(event?.metadata)?.copilot);
+  if (typeof metadata?.continuation !== 'string') return;
+  const sources = Array.isArray(metadata.sources) ? metadata.sources.flatMap(value => {
+    const source = asRecord(value);
+    if (typeof source?.url !== 'string') return [];
+    const url = URL.parse(source.url);
+    if (!url || (url.protocol !== 'https:' && url.protocol !== 'http:') || url.username || url.password) return [];
+    return [{ url: url.href, title: typeof source.title === 'string' ? source.title : url.href }];
+  }) : [];
+  return { continuation: metadata.continuation, sources };
+}
+
 function chatCompletionReasoning(model: Parameters<typeof wrapLanguageModel>[0]['model']) {
   return wrapLanguageModel({ model, middleware: { specificationVersion: 'v4', async wrapStream({ doStream }) {
     const result = await doStream();
@@ -145,6 +171,8 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
       const requestedSelection = endpoint === '/v1/responses' ? modelSelection(hostedModelSelection) : undefined;
       const target = resolve(model, skills, hosted, requestedSelection);
       const selection = target.gateway ? requestedSelection : undefined;
+      const copilot = target.gateway && !selection && model === copilotModel;
+      const copilotRequest = copilot ? copilotOptions(messages, providerMetadata) : undefined;
       const managedProvider = target.gateway ? managedAgentProvider(model) : undefined;
       const managed = managedProvider ? nativeManagedAgentRelay(managedProvider) : undefined;
       const sessionReference = managed && managedSessionReference(messages, model);
@@ -200,6 +228,7 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
         body = nativeHistory.body(body);
         if (mcpReplay) body = mcpReplay.body(body);
         if (selection) body = withResponsesModelSelection(body, selection);
+        if (copilotRequest && typeof body === 'string') body = JSON.stringify({ ...JSON.parse(body), copilot: copilotRequest });
         if (managedProvider && typeof body === 'string') {
           const options = asRecord(asRecord(asRecord(providerMetadata)?.[managedProvider])?.managed_agents);
           if (options?.session_reference != null && sessionReference && options.session_reference !== sessionReference)
@@ -245,6 +274,7 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
       let gateway: ChatMessageMetadata['gateway'];
       let diagnostic: string | undefined;
       let selectedModel: string | undefined;
+      let copilotReply: ReturnType<typeof copilotResult>;
       // The gateway enforces required choice on the wire. The SDK cannot see a hosted call
       // completed in an internal round and would otherwise reject a valid final text reply.
       const requiredByGateway = toolChoice === 'required' && target.gateway && (skills.length > 0 || mcp.length > 0);
@@ -282,6 +312,7 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
           else if (part.type === 'raw') {
             gateway = readGatewayMetrics(part.rawValue) ?? gateway;
             if (target.gateway || target.gatewayErrors) diagnostic = nativeStreamError(part.rawValue) ?? diagnostic;
+            if (copilot) copilotReply = copilotResult(part.rawValue) ?? copilotReply;
           }
           if (selection && part.type === 'raw') {
             const routed = asRecord(asRecord(part.rawValue)?.response)?.model;
@@ -293,9 +324,16 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
           const metrics = observed?.metrics ?? gateway;
           return { model: selection ? selectedModel : model, ...(!selection || selectedModel ? mcpOutput?.metadata(selectedModel) : undefined),
             usage: observed?.summary ?? { promptTokens: inputTokens, completionTokens: outputTokens, totalTokens },
-            ...(metrics && { providerMetadata: { gateway: metrics } }) };
+            ...(metrics || copilotReply ? { providerMetadata: { ...(metrics && { gateway: metrics }),
+              ...(copilotReply && { copilot: copilotReply }) } } : {}) };
         },
       });
+      if (copilot) return stream.pipeThrough(new TransformStream({ transform(chunk, controller) {
+        if (chunk.type === 'finish') copilotReply?.sources.forEach((source, index) => {
+          controller.enqueue({ type: 'source-url', sourceId: `copilot-${index}`, ...source });
+        });
+        controller.enqueue(chunk);
+      } }));
       const merged = managed ? managed.merge(stream, messages) : hostedActivity ? hostedActivity.merge(stream, messages) : stream;
       if (target.gateway && anthropic && endpoint === '/v1/messages') return messagesArtifacts(merged);
       return agentOutput ? agentOutput.merge(merged) : merged;
