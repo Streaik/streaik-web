@@ -81,13 +81,9 @@ function ModelCard({ model, directChat, favoriteKey, favorite, onToggleFavorite 
   const href = directChat === false ? undefined : modelLaunchHref(model, directChat);
   const useLabel = t('Use {{model}}', { model: model.name });
   return <article className="catalog-card">
-    <header className="catalog-model-header">
-      <div className="catalog-card-title"><CatalogMark provider={model.provider} name={provider} /><div>
-        <h2>{model.name}</h2><p>{provider}</p>
-      </div></div>
-      {href && <Tooltip content={useLabel} visualOnly>
-        <Link className="chat-row-button" to={href} aria-label={useLabel}><ChatIcon name="language" /></Link>
-      </Tooltip>}
+    <header className="catalog-card-title">
+      <CatalogMark provider={model.provider} name={provider} />
+      <div><h2>{model.name}</h2><p>{provider}</p></div>
     </header>
     <div className="catalog-id">{model.id}</div>
     {model.description && <p className="catalog-description">{model.description}</p>}
@@ -99,8 +95,12 @@ function ModelCard({ model, directChat, favoriteKey, favorite, onToggleFavorite 
       {model.maxTokens ? <TokenBadge icon="outputLimit" count={model.maxTokens}
         label={t('Maximum output: {{count, number}} tokens', { count: model.maxTokens })} /> : null}
     </div>
-    <footer className="catalog-card-footer"><FavoriteButton item={{ key: favoriteKey, name: model.name }}
-      pressed={favorite} onToggle={onToggleFavorite} /></footer>
+    <footer className="catalog-card-footer">
+      {href && <Tooltip content={useLabel} visualOnly>
+        <Link className="chat-row-button" to={href} aria-label={useLabel}><ChatIcon name="language" /></Link>
+      </Tooltip>}
+      <FavoriteButton item={{ key: favoriteKey, name: model.name }} pressed={favorite} onToggle={onToggleFavorite} />
+    </footer>
   </article>;
 }
 

@@ -23,6 +23,17 @@ type Action = { kind: 'create' } | { kind: 'edit' | 'details' | 'delete'; id: st
   | { kind: 'upload'; source: { local: SkillVersion } | { remote: RemoteSkill; version?: string } };
 type SourceTab = 'all' | 'local' | 'central';
 
+function RemoteSkillTitle({ skill }: { skill: RemoteSkill }) {
+  const [logoLoaded, setLogoLoaded] = useState(false);
+  const slash = skill.id.indexOf('/');
+  const provider = slash > 0 ? skill.id.slice(0, slash) : undefined;
+  const id = logoLoaded && provider ? skill.id.slice(slash + 1) || skill.id : skill.id;
+  return <div className="catalog-card-title">
+    <CatalogMark provider={provider} name={skill.name} onImageStatusChange={setLogoLoaded} />
+    <div><h2>{skill.name}</h2><p>{id}</p></div>
+  </div>;
+}
+
 function SkillCardMenu({ name, container, actions, onAction }: {
   name: string; container: HTMLDivElement | null; actions: { label: string; action: Action; danger?: boolean }[];
   onAction: (action: Action, opener: HTMLElement) => void;
@@ -119,8 +130,7 @@ export function SkillsView({ store, gateway, remote, toolbar, menuContainer }: {
   });
   const remoteCards = (showRemote ? remoteSearch.results : []).map(skill =>
     <article className="catalog-card agent-card" aria-label={skill.name} key={`central:${skill.id}`}>
-      <header className="agent-card-header"><div className="catalog-card-title"><CatalogMark provider={skill.id.split('/')[0]} name={skill.name} />
-        <div><h2>{skill.name}</h2><p>{skill.id}</p></div></div>
+      <header className="agent-card-header"><RemoteSkillTitle skill={skill} />
         <SkillCardMenu name={skill.name} container={menuContainer} onAction={open} actions={[
           { label: t('Details and download'), action: { kind: 'remote-details', skill } },
           { label: t('Upload to…'), action: { kind: 'upload', source: { remote: skill } } },
@@ -157,9 +167,9 @@ export function SkillsView({ store, gateway, remote, toolbar, menuContainer }: {
     <header className="catalog-overview-header">
       <h1 id="skills-title">{t('Skills')}</h1><ProtocolLinks protocol="skills" />
     </header>
-    <div className="skill-toolbar">
+    <div className="catalog-search-toolbar">
       {!toolbar && addMenu}
-      <input ref={search} className="ui-input agent-input skill-search" type="search" aria-label={t('Search skills')} placeholder={t('Search skills…')}
+      <input ref={search} className="ui-input agent-input" type="search" aria-label={t('Search skills')} placeholder={t('Search...')}
         value={query} onChange={event => setQuery(event.currentTarget.value)} />
       <input ref={file} type="file" hidden accept=".zip,application/zip" aria-label={t('Skill ZIP')} onChange={event => {
         const zip = event.currentTarget.files?.[0]; event.currentTarget.value = ''; if (zip) void importZip(zip);

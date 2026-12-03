@@ -31,7 +31,7 @@ function agentSearchDocument(entry: CatalogAgent) {
     ...(definition.models?.map(({ id }) => id) ?? []), ...(definition.tags ?? [])].join('\n') };
 }
 
-function AgentCardActions({ entry, container, onAction }: {
+function AgentCardMenu({ entry, container, onAction }: {
   entry: AgentEntry; container: HTMLDivElement | null; onAction: (action: Action, opener: HTMLElement) => void;
 }) {
   const { t } = useAppTranslation();
@@ -39,8 +39,6 @@ function AgentCardActions({ entry, container, onAction }: {
   const pending = useRef<Action | undefined>(undefined);
   const { definition, source } = entry;
   return <div className="agent-card-actions">
-    <Tooltip content={t('Edit')}><button type="button" className="chat-row-button" aria-label={t('Edit')}
-      onClick={(event) => onAction({ kind: 'edit', entry }, event.currentTarget)}><ChatIcon name="edit" /></button></Tooltip>
     <Menu.Root modal={false}>
       <Tooltip content={t('More actions')}><Menu.Trigger ref={trigger} type="button" className="chat-row-button"
         aria-label={t('More actions for {{title}}', { title: definition.name })}><ChatIcon name="moreVertical" /></Menu.Trigger></Tooltip>
@@ -119,8 +117,10 @@ export function AgentsView({ catalog, catalogStatus, toolbar, menuContainer, mcp
       <h1 id="agents-title">{t('Agents')}</h1>
     </header>
     {store.notice && <p className="chat-notice" role="status">{t(store.notice)}</p>}
-    <input ref={search} className="ui-input agent-input" aria-label={t('Search agents')} type="search" placeholder={t('Search agents…')}
-      value={query} onChange={(event) => setQuery(event.currentTarget.value)} />
+    <div className="catalog-search-toolbar">
+      <input ref={search} className="ui-input agent-input" aria-label={t('Search agents')} type="search" placeholder={t('Search...')}
+        value={query} onChange={(event) => setQuery(event.currentTarget.value)} />
+    </div>
     <CatalogSourceTabs label={t('Agent sources')} value={tab} onChange={setTab} tabs={[
       { value: 'all', label: t('All') }, { value: 'favorites', label: t('Favorites') },
       { value: 'local', label: t('Local') }, { value: 'central', label: t('Central') },
@@ -146,13 +146,17 @@ export function AgentsView({ catalog, catalogStatus, toolbar, menuContainer, mcp
                 <p>{t(source === 'sample' ? entry.overridden ? 'Sample agent · Local override' : 'Sample agent' : source === 'local' ? 'Local agent' : 'Central agent')}</p>
               </div>
             </div>
-            {source !== 'remote' && <AgentCardActions entry={entry} container={menuContainer} onAction={start} />}
+            {source !== 'remote' && <AgentCardMenu entry={entry} container={menuContainer} onAction={start} />}
           </header>
           {description && <p>{description}</p>}
           {model && <p className="agent-hint">{model.id}</p>}
           {!!tags?.length && <div className="catalog-badges">{tags.map((tag, index) => <span key={`${tag}:${index}`}>{tag}</span>)}</div>}
-          <footer className="catalog-card-footer"><FavoriteButton item={{ key: entry.key, name }} pressed={favorites.has(entry.key)}
-            onToggle={key => { if (tab === 'favorites') search.current?.focus(); onToggleFavorite(key); }} /></footer>
+          <footer className="catalog-card-footer">
+            {source !== 'remote' && <Tooltip content={t('Edit')}><button type="button" className="chat-row-button" aria-label={t('Edit')}
+              onClick={(event) => start({ kind: 'edit', entry }, event.currentTarget)}><ChatIcon name="edit" /></button></Tooltip>}
+            <FavoriteButton item={{ key: entry.key, name }} pressed={favorites.has(entry.key)}
+              onToggle={key => { if (tab === 'favorites') search.current?.focus(); onToggleFavorite(key); }} />
+          </footer>
         </article>;
       })}</div>}
     </CatalogSourceTabs>

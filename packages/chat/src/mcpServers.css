@@ -6,8 +6,7 @@
 .mcp-access-notice p { margin: 0; }
 .mcp-section-heading { justify-content: space-between; flex-wrap: wrap; }
 .mcp-actions { justify-content: flex-end; flex-wrap: wrap; }
-.mcp-page .mcp-registry-toolbar { flex-wrap: nowrap; align-items: center; }
-.mcp-page .mcp-registry-toolbar input { flex: 1; }
+.mcp-page > .catalog-search-toolbar { margin-block: 0; }
 .mcp-dialog.mcp-catalog-dialog { width: min(54rem, 100vw - 1.5rem); }
 .mcp-catalog-dialog .mcp-dialog-search { margin-block: .65rem .85rem; }
 .mcp-dialog-tabs { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .5rem; margin-block-end: .65rem; }
