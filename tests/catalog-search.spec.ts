@@ -30,6 +30,10 @@ test('MCP search stays within the current tab and indexes loaded registry pages'
   const installedTab = page.getByRole('tab', { name: 'Installed', exact: true });
   const registryTab = page.getByRole('tab', { name: 'Registry', exact: true });
   const search = page.getByRole('searchbox', { name: 'Search MCP servers', exact: true });
+  await expect(search).toBeVisible();
+  await expect(page.getByRole('tabpanel').getByRole('searchbox')).toHaveCount(0);
+  const searchBox = (await search.boundingBox())!;
+  expect((await installedTab.boundingBox())!.y).toBeGreaterThan(searchBox.y + searchBox.height);
   await expect(installedTab).toHaveAttribute('aria-selected', 'true');
   await registryTab.click();
   await expect(page.getByRole('heading', { name: 'Weather Forecast' })).toBeVisible();

@@ -38,11 +38,17 @@ test('localizes the link dialog and the unselected agent picker', async ({ page 
 
 test('uses the localized Agent title and Save label in the agent editor', async ({ page }) => {
   await page.goto('/agents');
+  await expect(page.getByRole('searchbox', { name: 'Agents zoeken', exact: true })).toHaveAttribute('placeholder', 'Zoeken...');
   await page.getByRole('article', { name: 'ChatAgent', exact: true })
     .getByRole('button', { name: 'Bewerken', exact: true }).click();
   const editor = page.getByRole('dialog', { name: 'Agent', exact: true });
   await expect(editor.getByRole('heading', { name: 'Agent', exact: true })).toBeVisible();
   await expect(editor.getByRole('button', { name: 'Opslaan', exact: true })).toBeVisible();
+});
+
+test('localizes the Skills overview search placeholder', async ({ page }) => {
+  await page.goto('/skills');
+  await expect(page.getByRole('searchbox', { name: 'Skills zoeken', exact: true })).toHaveAttribute('placeholder', 'Zoeken...');
 });
 
 test('localizes the API key editor labels for adding and replacing keys', async ({ page }) => {
@@ -91,6 +97,8 @@ test('localizes the MCP overview tabs and uses matching cards for registry and i
   const registryTab = tabs.getByRole('tab', { name: 'Register', exact: true });
   const installed = page.getByRole('tabpanel', { name: 'Geïnstalleerd', exact: true });
   const registry = page.getByRole('tabpanel', { name: 'Register', exact: true });
+  const search = page.getByRole('searchbox', { name: 'MCP-servers zoeken' });
+  await expect(search).toHaveAttribute('placeholder', 'Zoeken...');
   const empty = installed.getByText('Er zijn nog geen MCP-servers geïnstalleerd.');
   await expect(installedTab).toHaveAttribute('aria-selected', 'true');
   await expect(empty).toBeVisible();
@@ -120,7 +128,6 @@ test('localizes the MCP overview tabs and uses matching cards for registry and i
   await expect(registryTab).toHaveAttribute('aria-selected', 'true');
   await expect(installed).toBeHidden();
   await expect(add).toBeVisible();
-  const search = registry.getByRole('searchbox', { name: 'MCP-servers zoeken' });
   const card = registry.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Fixture Tools' }) });
   await expect(card).toHaveClass(/\bcatalog-card\b/);
   await expect(card.getByText('example/tools', { exact: true })).toHaveCount(0);
@@ -136,7 +143,7 @@ test('localizes the MCP overview tabs and uses matching cards for registry and i
   await expect(unsupportedCard).toBeVisible();
   await expect(unsupportedCard.getByText('example/unsupported', { exact: true })).toHaveCount(1);
   await expect(unsupportedCard.getByRole('button', { name: copyLabel, exact: true })).toHaveCount(0);
-  const refresh = registry.getByRole('button', { name: 'Register vernieuwen' });
+  const refresh = page.getByRole('button', { name: 'Register vernieuwen', exact: true });
   const install = card.getByRole('button', { name: 'Fixture Tools installeren' });
   for (const button of [refresh, install]) {
     await expect(button).toHaveText('');

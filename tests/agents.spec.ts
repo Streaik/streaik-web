@@ -644,6 +644,9 @@ test('browser-only agent creation, search, deletion and assignments', async ({ p
   await editor.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(editor).toBeHidden();
   const search = page.getByRole('searchbox', { name: 'Search agents' });
+  const tabs = page.getByRole('tablist', { name: 'Agent sources' });
+  const searchBox = (await search.boundingBox())!;
+  expect((await tabs.boundingBox())!.y - (searchBox.y + searchBox.height)).toBeGreaterThan(0);
   await search.fill('TAG defin');
   await expect(card(page, 'My agent')).toBeVisible();
   await expect(card(page, welcome)).toHaveCount(0);
@@ -668,7 +671,12 @@ test('browser-only agent creation, search, deletion and assignments', async ({ p
   const local = card(page, 'My agent');
   await expect(local).toContainText('offline-tag');
   await expect(local.locator('.catalog-mark')).toHaveText('MY');
-  const editButton = local.locator('header').getByRole('button', { name: 'Edit', exact: true });
+  const header = local.locator('header');
+  const footer = local.locator('footer');
+  await expect(header.getByRole('button', { name: 'Edit', exact: true })).toHaveCount(0);
+  await expect(header.getByRole('button', { name: 'More actions for My agent', exact: true })).toBeVisible();
+  await expect(footer.getByRole('button', { name: 'Favorite My agent', exact: true })).toBeVisible();
+  const editButton = footer.getByRole('button', { name: 'Edit', exact: true });
   await expect(editButton).toHaveText('');
   await editButton.click();
   const edit = page.getByRole('dialog', { name: 'Agent', exact: true });

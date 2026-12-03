@@ -545,7 +545,10 @@ test('model deep links: catalog cards offer an icon-only action for runnable mod
   await expect(page.getByRole('heading', { name: 'Embeddings only' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Use Embeddings only' })).toHaveCount(0);
   for (const entry of launchModels) {
-    const action = page.getByRole('link', { name: `Use ${entry.name}`, exact: true });
+    const card = page.getByRole('article').filter({ has: page.getByRole('heading', { name: entry.name, exact: true }) });
+    const footer = card.locator('footer');
+    const action = footer.getByRole('link', { name: `Use ${entry.name}`, exact: true });
+    await expect(footer.getByRole('button', { name: `Favorite ${entry.name}`, exact: true })).toBeVisible();
     await expect(action).toHaveAttribute('href', modelLink(entry.path, entry.id));
     await expect(action).toHaveText('');
     await expect(action.locator('svg')).toBeVisible();
@@ -1987,13 +1990,16 @@ test('a pinned remote skill can be downloaded, saved locally, and uploaded using
   await zip.add('meeting-brief/SKILL.md', new TextReader(`---\nname: meeting-brief\ndescription: ${description}\nmetadata:\n  author: Example team\n---\n\n# Brief\n`), { useWebWorkers: false });
   const zipBytes = Buffer.from(await (await zip.close()).arrayBuffer());
   await mockModels(page);
+  const fallbackSkill = { ...skill, id: 'anthropic/skill_fallback', name: 'fallback-brief' };
+  await page.route(faviconEndpoint, route => new URL(route.request().url()).searchParams.get('url')?.includes('anthropic.com')
+    ? route.abort() : route.fallback());
   let uploads = 0;
   const cursors: (string | null)[] = [];
   await page.route('**/gateway/v1/skills?*', route => {
     const after = new URL(route.request().url()).searchParams.get('after');
     cursors.push(after);
     return route.fulfill({ json: after ? {
-      data: [{ ...skill, id: 'openai/skill_second', name: 'second-brief' }], has_more: false,
+      data: [{ ...skill, id: 'openai/skill_second', name: 'second-brief' }, fallbackSkill], has_more: false,
     } : { data: [skill], has_more: true, last_id: skill.id } });
   });
   await page.route('**/gateway/v1/skills/openai/skill_source/versions?*', route => route.fulfill({ json: {
@@ -2013,7 +2019,7 @@ test('a pinned remote skill can be downloaded, saved locally, and uploaded using
   await showSettings(page); await addKey(page); await closeSettings(page);
   await page.getByRole('button', { name: 'Skills', exact: true }).click();
   const search = page.getByRole('searchbox', { name: 'Search skills', exact: true });
-  await expect(search).toHaveAttribute('placeholder', 'Search skills…');
+  await expect(search).toHaveAttribute('placeholder', 'Search...');
   expect(await search.evaluate(input => Math.abs(input.getBoundingClientRect().width - input.parentElement!.getBoundingClientRect().width))).toBeLessThan(1);
   const central = page.getByRole('tab', { name: 'Central', exact: true });
   const local = page.getByRole('tab', { name: 'Local', exact: true });
@@ -2023,6 +2029,9 @@ test('a pinned remote skill can be downloaded, saved locally, and uploaded using
   const localPanel = page.getByRole('tabpanel', { name: 'Local', exact: true });
   await expect(all).toHaveAttribute('aria-selected', 'true');
   const card = page.getByRole('article', { name: 'meeting-brief', exact: true });
+  await expect(card.locator('.catalog-mark img')).toHaveAttribute('src', openAiFavicon);
+  await expect(card.getByText('skill_source', { exact: true })).toBeVisible();
+  await expect(card.getByText(skill.id, { exact: true })).toHaveCount(0);
   const teaser = allPanel.getByRole('article', { name: 'meeting-brief', exact: true }).getByText(description, { exact: true });
   await expect(teaser).toHaveCSS('-webkit-line-clamp', '3');
   expect(await teaser.evaluate(element => element.scrollHeight > element.clientHeight)).toBe(true);
@@ -2040,12 +2049,16 @@ test('a pinned remote skill can be downloaded, saved locally, and uploaded using
   await expect(card).toHaveCount(0);
   expect(cursors).toEqual([null, skill.id]);
   await search.clear();
+  const fallbackCard = centralPanel.getByRole('article', { name: fallbackSkill.name, exact: true });
+  await expect(fallbackCard.locator('.catalog-mark')).toHaveText('FA');
+  await expect(fallbackCard.getByText(fallbackSkill.id, { exact: true })).toBeVisible();
   await expect(card.getByRole('button', { name: 'Details and download' })).toHaveCount(0);
   const providerCardMenu = card.getByRole('button', { name: 'More actions for meeting-brief', exact: true });
   await expect(providerCardMenu.locator('svg.lucide-ellipsis-vertical')).toBeVisible();
   await providerCardMenu.click();
   await page.getByRole('menuitem', { name: 'Details and download', exact: true }).click();
   const details = page.getByRole('dialog', { name: 'meeting-brief' });
+  await expect(details.getByText(skill.id, { exact: true })).toBeVisible();
   await details.getByRole('tab', { name: 'Versions' }).click();
   await details.getByRole('combobox', { name: 'Version', exact: true }).selectOption('1');
   const download = page.waitForEvent('download');
@@ -2087,7 +2100,7 @@ test('a pinned remote skill can be downloaded, saved locally, and uploaded using
   await settings.getByRole('button', { name: 'Close', exact: true }).click();
   await page.getByRole('button', { name: 'Skills', exact: true }).click();
   await central.click();
-  await expect(centralPanel.getByText('openai/skill_uploaded', { exact: true })).toBeVisible();
+  await expect(centralPanel.getByText('skill_uploaded', { exact: true })).toBeVisible();
   await expect(page.getByRole('article', { name: 'second-brief', exact: true })).toBeVisible();
   expect(cursors).toEqual([null, skill.id]);
 });
