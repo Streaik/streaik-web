@@ -12,6 +12,7 @@ async function expectThemedSwitch(control: Locator, theme: typeof themes[number]
   } else if (theme === 'fluent') {
     await expect(control).toHaveClass(/\bfui-Switch__input\b/);
   } else if (theme === 'bootstrap') {
+    await expect(control).toHaveAttribute('type', 'checkbox');
     await expect(control).toHaveClass(/\bform-check-input\b/);
     await expect(control).toHaveCSS('appearance', 'none');
   } else {
@@ -103,5 +104,41 @@ for (const theme of themes) {
     await expect(ai).toBeChecked();
     await openTab('OpenAI');
     await expect(reasoning).not.toBeChecked();
+  });
+
+  test(`${theme} toggles an Installed Model Context card from its header`, async ({ page }) => {
+    await page.addInitScript(theme => localStorage.setItem('streaik.theme', theme), theme);
+    await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [] } }));
+    await page.route('**/test-mcp-registry*', route => route.fulfill({ json: { servers: [] } }));
+    await page.route('**/test-mcp-theme', route => route.fulfill({ status: 503, body: 'Server unavailable' }));
+    await page.goto('http://localhost:15175/');
+
+    await page.getByRole('button', { name: 'Add to message', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Model Context', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Model Context', exact: true });
+    await dialog.getByRole('tab', { name: 'Installed', exact: true }).click();
+    const installed = dialog.getByRole('tabpanel', { name: 'Installed', exact: true });
+    await installed.getByRole('button', { name: 'Add by URL', exact: true }).click();
+    const editor = page.getByRole('dialog', { name: 'Add MCP server', exact: true });
+    const title = 'Theme MCP fixture';
+    await editor.getByLabel('Name', { exact: true }).fill(title);
+    await editor.getByLabel('URL', { exact: true }).fill(new URL('/test-mcp-theme', page.url()).href);
+    await editor.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(editor).toBeHidden();
+
+    const header = installed.getByRole('article').locator('.mcp-card-header');
+    const control = header.getByRole(theme === 'html' ? 'checkbox' : 'switch', { name: title, exact: true });
+    await expect(header.getByRole('heading', { name: title, exact: true })).toBeVisible();
+    await expect(control).toBeVisible();
+    await expectThemedSwitch(control, theme);
+    if (theme === 'fluent') await expect(header.locator('.fui-Switch__indicator')).toBeVisible();
+    await expect(control).not.toBeChecked();
+    await control.press('Space');
+    await expect(control).toBeFocused();
+    await expect(control).toBeChecked();
+    await expect(control).toHaveAccessibleDescription('Could not connect. Turn the server off and back on to retry.');
+    await control.click();
+    await expect(control).not.toBeChecked();
+    await expect(control).not.toHaveAttribute('aria-describedby');
   });
 }

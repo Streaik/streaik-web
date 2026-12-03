@@ -129,6 +129,105 @@ test('the Installed overview finds registry descriptions and logos on later page
   expect(cursors).toEqual([null, 'page-2', 'page-3']);
 });
 
+test('composer Model Context search follows the active tab and enriches Installed cards independently', async ({ page }) => {
+  const title = 'My Reports';
+  const manualTitle = `Manual ${'LongName'.repeat(12)}`;
+  const endpoint = 'https://reports.example.test/mcp';
+  const manualEndpoint = `https://local.example.test/${'long-path'.repeat(12)}`;
+  const description = 'Build monthly digests.';
+  const icon = 'https://images.example.test/composer-reports.svg';
+  const cursors: (string | null)[] = [];
+  const releaseSecondPage = Promise.withResolvers<void>();
+  let lookupEnabled = false;
+  await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [] } }));
+  await page.route(icon, route => route.fulfill(iconResponse));
+  await page.route('**/test-mcp-registry*', async route => {
+    if (!lookupEnabled) return route.fulfill({ status: 503, body: 'Registry unavailable' });
+    const cursor = new URL(route.request().url()).searchParams.get('cursor');
+    cursors.push(cursor);
+    if (cursor === 'page-2') {
+      await releaseSecondPage.promise;
+      return route.fulfill({ json: { servers: [{ server: { name: 'example/reports', title: 'Published Reports', version: '2.0.0',
+        description, icons: [{ src: icon }], remotes: [{ type: 'streamable-http', url: endpoint }] } }], metadata: { nextCursor: 'page-3' } } });
+    }
+    if (cursor === 'page-3') return route.fulfill({ status: 503, body: 'Registry unavailable' });
+    return route.fulfill({ json: { servers: [{ server: { name: 'example/forecast', title: 'Weather Forecast' } }],
+      metadata: { nextCursor: 'page-2' } } });
+  });
+  await page.goto('http://localhost:15175/');
+  const dialog = page.getByRole('dialog', { name: 'Model Context', exact: true });
+  async function openDialog() {
+    await page.getByRole('button', { name: 'Add to message', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Model Context', exact: true }).click();
+  }
+
+  await openDialog();
+  const installedTab = dialog.getByRole('tab', { name: 'Installed', exact: true });
+  const registryTab = dialog.getByRole('tab', { name: 'Registry', exact: true });
+  const installed = dialog.getByRole('tabpanel', { name: 'Installed', exact: true });
+  const registry = dialog.getByRole('tabpanel', { name: 'Registry', exact: true });
+  await installedTab.click();
+  for (const [name, url] of [[title, endpoint], [manualTitle, manualEndpoint]]) {
+    await installed.getByRole('button', { name: 'Add by URL', exact: true }).click();
+    const editor = page.getByRole('dialog', { name: 'Add MCP server', exact: true });
+    await editor.getByLabel('Name', { exact: true }).fill(name);
+    await editor.getByLabel('URL', { exact: true }).fill(url);
+    await editor.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(editor).toBeHidden();
+  }
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+  lookupEnabled = true;
+  await openDialog();
+  await expect(installedTab).toHaveAttribute('aria-selected', 'true');
+  const search = dialog.getByRole('searchbox', { name: 'Search MCP servers', exact: true });
+  await expect(search).toHaveCount(1);
+  await expect(search).toHaveAttribute('placeholder', 'Search...');
+  const searchAboveTabs = await search.evaluate(input => Boolean(input.compareDocumentPosition(
+    input.closest('dialog')!.querySelector('[role=tablist]')!) & Node.DOCUMENT_POSITION_FOLLOWING));
+  expect(searchAboveTabs).toBe(true);
+
+  const card = (name: string) => installed.getByRole('article').filter({ has: page.getByRole('heading', { name, exact: true }) });
+  const matched = card(title);
+  const manual = card(manualTitle);
+  try {
+    await expect.poll(() => cursors).toEqual([null, 'page-2']);
+    await expect(matched.locator('.catalog-mark svg')).toBeVisible();
+    await search.fill('monthly digests');
+    await expect(installed.getByText('No matching MCP servers.')).toBeVisible();
+  } finally {
+    releaseSecondPage.resolve();
+  }
+  await expect(matched.getByText(description, { exact: true })).toBeVisible();
+  await expect(matched.locator('.catalog-mark img')).toHaveAttribute('src', icon);
+  await expect(matched.getByText(endpoint, { exact: true })).toBeVisible();
+  await expect(matched.getByRole('img', { name: 'Version 2.0.0' })).toHaveCount(0);
+  await expect.poll(() => cursors).toEqual([null, 'page-2', 'page-3']);
+
+  await registryTab.click();
+  await expect(search).toHaveValue('monthly digests');
+  await expect(registry.getByText('No matching MCP servers.')).toBeVisible();
+  await registry.getByRole('button', { name: 'Load more servers', exact: true }).click();
+  await expect(registry.getByRole('heading', { name: 'Published Reports' })).toBeVisible();
+  await search.fill('weather');
+  await expect(registry.getByRole('heading', { name: 'Weather Forecast' })).toBeVisible();
+  await installedTab.click();
+  await expect(search).toHaveValue('weather');
+  await expect(installed.getByText('No matching MCP servers.')).toBeVisible();
+  await search.clear();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(manual.locator('.catalog-mark svg')).toBeVisible();
+  await expect(manual.getByText(manualEndpoint, { exact: true })).toBeVisible();
+  await expect(manual.getByRole('switch', { name: manualTitle, exact: true })).toBeEnabled();
+  await expect(manual.getByRole('button', { name: `Configure ${manualTitle}`, exact: true })).toBeVisible();
+  await expect(installed.locator('.catalog-grid')).toHaveCSS('grid-template-columns', /^[\d.]+px$/);
+  const hasHorizontalOverflow = await dialog.evaluate(element => element.scrollWidth > element.clientWidth);
+  expect(hasHorizontalOverflow).toBe(false);
+  await manual.getByRole('button', { name: `Remove ${manualTitle}`, exact: true }).click();
+  await matched.getByRole('button', { name: `Remove ${title}`, exact: true }).click();
+  await expect(installed.getByText('No MCP servers installed yet.')).toBeVisible();
+});
+
 test('MCP card footers link only to valid published websites and repositories', async ({ page }) => {
   const websiteUrl = 'https://reports.example.test/about?tab=overview#start';
   const repository = { source: 'git', url: 'https://code.example.test/tools/reports' };

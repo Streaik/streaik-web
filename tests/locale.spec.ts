@@ -203,6 +203,8 @@ test('localizes the MCP overview tabs and uses matching cards for registry and i
   await page.getByRole('menuitem', { name: 'Model Context', exact: true }).click();
   const picker = page.getByRole('dialog', { name: 'Model Context', exact: true });
   await expect(picker.getByRole('link', { name: /Model Context Protocol/ })).toHaveCount(0);
+  const pickerSearch = picker.getByRole('searchbox', { name: 'MCP-servers zoeken', exact: true });
+  await expect(pickerSearch).toHaveAttribute('placeholder', 'Zoeken...');
   const pickerCard = picker.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Fixture Tools' }) });
   await expect(pickerCard.getByRole('img', { name: 'Versie 1.2.3', exact: true })).toHaveText('v1.2.3');
   const pickerCopy = pickerCard.getByRole('button', { name: copyLabel, exact: true });
@@ -217,7 +219,9 @@ test('localizes the MCP overview tabs and uses matching cards for registry and i
   const pickerInstalledTab = picker.getByRole('tab', { name: 'Geïnstalleerd', exact: true });
   await pickerInstall.click();
   await expect(pickerRemove).toBeEnabled();
+  await pickerSearch.fill(description);
   await pickerInstalledTab.click();
+  await expect(pickerSearch).toHaveValue(description);
   await expect(picker.getByRole('switch', { name: 'Fixture Tools', exact: true })).toBeVisible();
   await expect(picker.getByText(/Schakel alleen servers in die u vertrouwt/)).toHaveCount(0);
   await picker.getByRole('tab', { name: 'Register', exact: true }).click();
