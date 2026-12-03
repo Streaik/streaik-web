@@ -1998,7 +1998,9 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     transcriptions: hasGateway ? transcriptions : undefined,
     speech: hasGateway ? { ...speech, selected: menuSpeechRoute } : undefined,
   });
-  const modelStatus = !connection.ready ? connection.emptyMessage : resolvingLaunch ? t('Loading models…') : agentMode
+  const modelsLoading = connection.ready && !result;
+  const showModelPickerSkeleton = !agentMode && !messages.length && modelsLoading;
+  const modelStatus = !connection.ready ? connection.emptyMessage : showModelPickerSkeleton ? null : resolvingLaunch ? t('Loading models…') : agentMode
     ? agentChat.checking ? t('Connecting to the agent backend…')
       : !agentRoute ? t('No chat route is available for agents.')
       : !agentChat.options.length ? t('Create an agent in Agents to start chatting.')
@@ -2031,8 +2033,9 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
           {agentModeEnabled && <ChatModeButtons agentMode={agentMode} disabled={routesLocked} onChange={setAgentMode} />}
           {agentMode ? <AgentChatPicker options={agentChat.options} selected={agentChat.selection} multiple={agentChat.multiple} loading={agentChat.checking} favorites={agentFavorites}
             disabled={routesLocked} onChange={keys => { setWinnerKey(undefined); agentChat.select(keys); }} />
+            : showModelPickerSkeleton ? <span className="chat-model-picker-skeleton" role="status" aria-label={t('Loading models...')} />
             : <ModelPicker providerType="chat" models={pickerModels} selected={selected} multiple={!!router} clearable favorites={modelFavorites}
-              loading={connection.ready && !result} disabled={routesLocked} onChange={ids => {
+              loading={modelsLoading} disabled={routesLocked} onChange={ids => {
                 setVoiceNotice('');
                 const added = ids.find(id => !selected.some(model => model.id === id));
                 if (added && pickerModels.some(model => model.id === added && isVoiceCatalogModel(model))) setSelectedIds([added]);
@@ -2058,10 +2061,10 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
         {displayedMessages.length ? <Transcript messages={displayedMessages} queued={queuedIds} showMessageTokens={preferences.showMessageTokens}
           showProviderLogo={preferences.showProviderLogo} showMetrics={preferences.showMetrics} showDecisions={preferences.showDecisions}
           gateway={gateway} speechModel={chatVoiceRun.current ? undefined : speechModel} speechRoute={resolveSpeechRoute(speech.selected, speechModel)} scope={scope} menuContainer={menuContainer}
-          latestReplySettled={latestReplySettled}
-          pendingReply={(busy || toolBusy || pending || voicePhase && turn?.voiceMessage) && last?.role === 'assistant' ? last.id : undefined} /> : null}
+           latestReplySettled={latestReplySettled}
+           pendingReply={(busy || toolBusy || pending || voicePhase && turn?.voiceMessage) && last?.role === 'assistant' ? last.id : undefined} /> : null}
         <div className="chat-column chat-dock">
-           {!messages.length && !locationIssue && <WelcomeHeading request={welcomeRequest} discovering={!agentMode && connection.ready && !result && welcomeModels.length > 0} />}
+           {!messages.length && !locationIssue && <WelcomeHeading request={welcomeRequest} discovering={!agentMode && modelsLoading && welcomeModels.length > 0} />}
            {storageIssue && !locationIssue && <div className="chat-notice" role="status">{t(storageIssue)}</div>}
            {launchNotice && <p className="chat-notice" role="status">{t(launchNotice)}</p>}
            {modelStatus && !locationIssue && <div className="chat-notice" role="status">
@@ -2173,7 +2176,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
             toolbar={catalogToolbar} menuContainer={menuContainer} favorites={agentFavorites} onToggleFavorite={toggleAgentFavorite}
             central={agentChat.directory} centralStatus={agentChat.directoryStatus} /> : view === 'skills'
           ? <SkillsView store={localSkills} gateway={gateway} remote={remoteSkills} toolbar={catalogToolbar} menuContainer={menuContainer} />
-          : <ProvidersView appName={appName} />}
+          : <ProvidersView />}
       </main>}
   </div>;
 }

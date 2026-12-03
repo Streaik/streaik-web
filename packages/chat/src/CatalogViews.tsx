@@ -32,16 +32,11 @@ const sortedValues = (values: string[], label = (value: string) => value, langua
   [...new Set(values.filter(Boolean))].sort((a, b) => label(a).localeCompare(label(b), language));
 const regionOptions = sortedValues(directoryProviders.flatMap(p => p.regions ?? []));
 
-function CatalogHeader({ title, children }: { title: string; children: ReactNode }) {
-  const { t } = useAppTranslation();
-  return <header className="catalog-heading"><span>{t('Artificial Intelligence')}</span><h1>{title}</h1><p>{children}</p></header>;
-}
-
 function Search({ label, value, change }: { label: string; value: string; change: (value: string) => void }) {
   const { t } = useAppTranslation();
   const id = useId();
   return <div className="catalog-field"><label htmlFor={id}>{label}</label>
-    <input id={id} type="search" value={value} placeholder={t('Search…')} onChange={event => change(event.currentTarget.value)} />
+    <input id={id} type="search" value={value} placeholder={t('Search...')} onChange={event => change(event.currentTarget.value)} />
   </div>;
 }
 
@@ -133,8 +128,7 @@ export function ModelsView({ models, status, refresh, supportsDirect, favorites,
   const tabs = [['all', ['All', 'grid']] as const, ...[...types].filter(([key]) => available.has(key))];
   const selected = tabs.some(([key]) => key === tab) ? tab : 'all';
   return <div className="catalog-content">
-    <CatalogHeader title={t('Models')}>{models ? t('Explore {{count, number}} models available from your gateway, grouped by capability.', { count: models.length })
-      : t('Explore models available from your gateway, grouped by capability.')}</CatalogHeader>
+    <header className="catalog-overview-header"><h1>{t('Models')}</h1></header>
     {status && <p className="catalog-empty" role="status">{status}</p>}
     <div className="catalog-filters">
       <Search label={t('Search models')} value={search} change={setSearch} />
@@ -174,7 +168,7 @@ function publicLink(value: string | undefined) {
   return undefined;
 }
 
-export function ProvidersView({ appName }: { appName: string }) {
+export function ProvidersView() {
   const { t, i18n } = useAppTranslation();
   const language = i18n.resolvedLanguage ?? 'en';
   const countryNames = new Intl.DisplayNames([language], { type: 'region' });
@@ -186,7 +180,7 @@ export function ProvidersView({ appName }: { appName: string }) {
   const { results, message: searchMessage } = useCatalogSearch(directoryProviders, search, providerSearchDocument);
   const filtered = results.filter(provider => (!country || provider.country === country) && (!region || provider.regions?.includes(region)));
   return <div className="catalog-content">
-    <CatalogHeader title={t('Providers')}>{t('Browse the {{appName}} directory of {{count, number}} AI providers.', { appName, count: directoryProviders.length })}</CatalogHeader>
+    <header className="catalog-overview-header"><h1>{t('Providers')}</h1></header>
     <div className="catalog-filters">
       <Search label={t('Search providers')} value={search} change={setSearch} />
       <Filter label={t('Country of origin')} all={t('All countries')} value={country} options={countryOptions} display={countryName} change={setCountry} />
