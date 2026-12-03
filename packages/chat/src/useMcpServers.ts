@@ -70,18 +70,18 @@ export function useMcpServers(scope: string | undefined, options: McpOptions | u
     if (headers) return { ...server, requestHeaders: () => headers };
   }
 
-  function descriptorHeaders(record: McpServerRecord, signal?: AbortSignal, anonymousDiscovery?: boolean) {
+  function descriptorHeaders(record: McpServerRecord, signal?: AbortSignal, anonymousDiscovery?: boolean, probeAnonymous?: boolean) {
     if (!available) return;
-    return record.auth === 'app' ? mcpAppDescriptorHeaders(options, record, signal, anonymousDiscovery) : manualHeaders(record);
+    return record.auth === 'app' ? mcpAppDescriptorHeaders(options, record, signal, anonymousDiscovery, probeAnonymous) : manualHeaders(record);
   }
 
-  async function agentDescriptorHeaders(endpoint: string, requiresCredentials: boolean, signal?: AbortSignal) {
+  async function agentDescriptorHeaders(endpoint: string, requiresCredentials: boolean, signal?: AbortSignal, anonymousDiscovery?: boolean, probeAnonymous?: boolean) {
     const record = current.records.find(item => item.endpoint === endpoint);
     let resolved: HeadersInit | undefined;
     if (record && (record.auth === 'app' || record.declarations.length || record.extraNames.length || record.needsSession)) {
-      resolved = await descriptorHeaders(record, signal);
+      resolved = await descriptorHeaders(record, signal, !requiresCredentials && anonymousDiscovery, !requiresCredentials && probeAnonymous);
     } else if (options?.descriptorHeadersForEndpoint && isMcpRuntime(endpoint, options.base)) {
-      if (available) resolved = await options.descriptorHeadersForEndpoint(endpoint, signal);
+      if (available) resolved = await options.descriptorHeadersForEndpoint(endpoint, signal, !requiresCredentials && probeAnonymous);
     } else if (!requiresCredentials) {
       resolved = record ? await descriptorHeaders(record, signal) : {};
     }

@@ -57,7 +57,7 @@ import { ChatActivity, groupMessageParts, invocationName } from './ChatActivity'
 import type { Invocation } from './ChatActivity';
 import { loadChatPreferences, saveChatPreferences } from './chatPreferences';
 import type { ChatPreferences } from './chatPreferences';
-import { agentHostedMcp, browserMcpAllows, chatHostedMcp, hostedMcpRoute, withMcpHeaders } from './chatModelContext';
+import { agentHostedMcp, browserMcpAllows, chatHostedMcp, hostedMcpRoute, supportsProviderMcp, withMcpHeaders } from './chatModelContext';
 import { chatProviderForModel, chatProviderRequest } from './providerChat/settings';
 import type { ProviderChatSettings } from './providerChat/settings';
 import { filterToolOutputContent } from './toolOutputContent';
@@ -1005,15 +1005,16 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
         request.abortSignal?.throwIfAborted();
         const hostedOptions = { ...(hostedSkills?.length && { hostedSkills }), ...(hostedModelSelection && { hostedModelSelection }) };
         const store = latestMcpServers.current;
-        const mcpOptions = route?.mode === 'gateway' && body.hostedMcp?.length ? { hostedMcp: await withMcpHeaders(body.hostedMcp, async (endpoint, label) => {
+        const mcpOptions = route?.mode === 'gateway' && body.hostedMcp?.length ? { hostedMcp: await withMcpHeaders(body.hostedMcp, async (endpoint, label, hosted) => {
           const record = store.records.find(server => server.endpoint === endpoint);
           const requiresCredentials = body.agentMcpCredentials?.[endpoint];
+          const anonymous = !!record && anonymousMcp.current.has(record);
           if (!record && requiresCredentials === undefined)
             throw new GatewayError(`MCP server “${label}” is no longer installed. Select it again and start a new turn.`);
           try {
             const resolved = await (requiresCredentials !== undefined
-              ? store.agentDescriptorHeaders(endpoint, requiresCredentials, request.abortSignal)
-              : store.descriptorHeaders(record!, request.abortSignal, anonymousMcp.current.has(record!)));
+              ? store.agentDescriptorHeaders(endpoint, requiresCredentials, request.abortSignal, anonymous, hosted)
+              : store.descriptorHeaders(record!, request.abortSignal, anonymous, hosted));
             if (resolved !== undefined) return new Headers(resolved);
           } catch (error) {
             request.abortSignal?.throwIfAborted();
@@ -1104,7 +1105,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const hostedSkillsSupported = gatewayRoute && !agentMode && !voiceProtocol;
   const useHostedSkills = view === 'chat' && hostedSkillsSupported && preferences.skillExecution === 'hosted';
   const mcpRoute = hostedSkillsSupported ? hostedMcpRoute(runRoute) : undefined;
-  const providerMcp = view === 'chat' && !!mcpRoute && preferences.modelContext?.execution === 'provider';
+  const providerMcp = view === 'chat' && supportsProviderMcp(mcpRoute) && preferences.modelContext?.execution === 'provider';
   const agentTools = view === 'chat' && !hostedRoute ? chatAgent?.tools : undefined;
   const { hostedDeclarations, hostedEndpoints, declaredMcp } = useMemo(() => {
     const declarations = agentMcpServers(agentTools);
@@ -1133,7 +1134,8 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const unavailableMcp = missingMcp.filter(entry => !manualMcp.includes(entry));
   const connectingMcp = agentMcp.loading || (!hostedRoute && !providerMcp && mcpSelection.loading);
   const localToolSearch = preferences.plugins.includes(localToolSearchPluginId);
-  const preferenceMcp = view === 'chat' && mcpRoute ? chatHostedMcp(preferences.modelContext, contextMcp, localToolSearch) : [];
+  const preferenceMcp = view === 'chat' && mcpRoute && (preferences.modelContext?.execution !== 'provider' || providerMcp)
+    ? chatHostedMcp(preferences.modelContext, contextMcp, localToolSearch) : [];
   const hostedMcp = [...(agentHostedMcpRoute ? hostedDeclarations.flatMap(entry => agentHostedMcp(entry) ?? []) : []), ...preferenceMcp];
   const useHostedMcp = preferenceMcp.length > 0;
   const hostedToolSearch = hostedMcp.some(({ type }) => type === 'tool_search');

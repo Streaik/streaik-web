@@ -370,6 +370,10 @@ export const chatMessages = {
   'Selected tools': ['Geselecteerde tools', 'Herramientas seleccionadas'],
   'Allowed callers': ['Toegestane aanroepers', 'Invocadores permitidos'],
   'Require approval': ['Goedkeuring vereisen', 'Requerir aprobación'],
+  'This route cannot resume hosted MCP approvals. Use Responses for tools that require approval.': [
+    'Deze route kan gehoste MCP-aanroepen na goedkeuring niet hervatten. Gebruik Responses voor tools die goedkeuring vereisen.',
+    'Esta ruta no puede reanudar las llamadas MCP alojadas tras su aprobación. Usa Responses para las herramientas que requieren aprobación.',
+  ],
   'Select Always to review hosted tool results before sharing them with the model.': [
     'Kies Altijd om resultaten van gehoste tools te beoordelen voordat je ze met het model deelt.',
     'Selecciona Siempre para revisar los resultados de las herramientas alojadas antes de compartirlos con el modelo.',

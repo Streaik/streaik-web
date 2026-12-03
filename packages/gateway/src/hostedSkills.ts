@@ -1,4 +1,5 @@
 import { asRecord } from './directMetrics.ts';
+import { nativeHostedTool, nativeHostedToolChoice } from './nativeHostedTool.ts';
 import { validSkillProvider } from './skills.ts';
 import type { NativeChatEndpoint } from './index.ts';
 
@@ -16,9 +17,10 @@ export function withNativeHostedSkills(body: RequestInit['body'], endpoint: Nati
   const request = asRecord(JSON.parse(body));
   if (!request) return body;
   const tools = Array.isArray(request.tools) ? request.tools : [];
-  return JSON.stringify({ ...request, tools: [...tools, { type: 'skills', name: 'skills', skills }],
+  const choice = nativeHostedToolChoice(endpoint, toolChoice);
+  return JSON.stringify({ ...request, tools: [...tools, nativeHostedTool(endpoint, 'skills', { skills })],
     // With only hosted tools, the SDK may omit tool_choice because it had no client functions to serialize.
-    ...(toolChoice === 'none' && { tool_choice: endpoint === '/v1/messages' ? { type: 'none' } : 'none' }) });
+    ...(choice && { tool_choice: choice }) });
 }
 
 export function hostedSkillProviders(skills: unknown): string[] {

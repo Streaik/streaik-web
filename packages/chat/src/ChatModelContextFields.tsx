@@ -1,7 +1,7 @@
 import { AgentSelectField, AgentSwitch } from './AgentToolControls';
 import { agentSearchTools } from './agentTools';
 import { ChatExecutionField } from './ChatExecutionField';
-import { browserMcpPolicy, hostedMcpDefers, normalizeChatModelContext } from './chatModelContext';
+import { browserMcpPolicy, hostedMcpDefers, normalizeChatModelContext, supportsProviderMcp } from './chatModelContext';
 import type { ChatMcpServerOptions, ChatModelContext, hostedMcpRoute } from './chatModelContext';
 import { useAppTranslation } from './i18n';
 import type { McpOptions } from './mcp';
@@ -26,7 +26,8 @@ export function ChatModelContextFields({ servers, registry, descriptions, route,
   const { t } = useAppTranslation();
   const { byEndpoint } = useMcpRegistry(registry, false, servers.map(({ record }) => record));
   const hosted = !!route && value?.execution === 'hosted';
-  const provider = !!route && value?.execution === 'provider';
+  const providerSupported = supportsProviderMcp(route);
+  const provider = providerSupported && value?.execution === 'provider';
   const policy = { ...browserMcpPolicy, ...value?.policy };
   const change = (patch: Partial<ChatModelContext>) => onChange(normalizeChatModelContext({ ...value, ...patch }));
   const changeServer = (endpoint: string, patch: Partial<ChatMcpServerOptions>) => change({
@@ -35,8 +36,9 @@ export function ChatModelContextFields({ servers, registry, descriptions, route,
 
   return <div className="chat-preference-cards">
     <section className="chat-tool-card">
-      <ChatExecutionField value={route || value?.execution === 'client' ? value?.execution : undefined}
-        disabled={locked} hostedSupported={!!route} providerSupported={!!route} onChange={execution => change({ execution })} />
+      <ChatExecutionField value={hosted || provider || value?.execution === 'client' ? value?.execution : undefined}
+        disabled={locked} hostedSupported={!!route} providerSupported={providerSupported} onChange={execution => change({ execution })} />
+      {hosted && !providerSupported && <p>{t('This route cannot resume hosted MCP approvals. Use Responses for tools that require approval.')}</p>}
     </section>
     {!hosted && !provider && <McpPolicyCard policy={policy} onChange={locked ? undefined : (flag, checked) => change({ policy: { ...policy, [flag]: checked } })} />}
     {servers.map(({ record, discovery }) => {

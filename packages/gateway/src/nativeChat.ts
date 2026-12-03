@@ -9,7 +9,7 @@ import { anthropicChatProtocolHeaders, extendNativeTools, mergeAnthropicMessages
 import { clientToolSearchName, deferredToolReferences } from './toolSearch.ts';
 import { withNativeHostedSkills } from './hostedSkills.ts';
 import type { HostedSkill } from './hostedSkills.ts';
-import { withResponsesHostedMcp } from './hostedMcp.ts';
+import { withNativeHostedMcp } from './hostedMcp.ts';
 import type { HostedMcpTool } from './hostedMcp.ts';
 import { modelSelection, withResponsesModelSelection } from './hostedModelSelection.ts';
 import type { HostedModelSelection } from './hostedModelSelection.ts';
@@ -141,7 +141,7 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
         hostedSkills, hostedMcp, hostedModelSelection, reasoning } = asRecord(body) ?? {};
       if (typeof model !== 'string') throw new GatewayError('Choose a model for this route.');
       const skills = Array.isArray(hostedSkills) ? hostedSkills as HostedSkill[] : [];
-      const hosted = endpoint === '/v1/responses' && Array.isArray(hostedMcp) ? hostedMcp as HostedMcpTool[] : [];
+      const hosted = Array.isArray(hostedMcp) ? hostedMcp as HostedMcpTool[] : [];
       const requestedSelection = endpoint === '/v1/responses' ? modelSelection(hostedModelSelection) : undefined;
       const target = resolve(model, skills, hosted, requestedSelection);
       const selection = target.gateway ? requestedSelection : undefined;
@@ -196,7 +196,7 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
         if (anthropic && endpoint === '/v1/messages') body = mergeAnthropicMessagesOptions(body, anthropicOptions, toolChoice);
         if (!target.requestBody) body = withNativeReasoning(body, endpoint, reasoning);
         if (target.gateway) body = withNativeHostedSkills(body, endpoint, skills, toolChoice);
-        body = withResponsesHostedMcp(body, mcp, toolChoice);
+        body = withNativeHostedMcp(body, endpoint, mcp, toolChoice);
         body = nativeHistory.body(body);
         if (mcpReplay) body = mcpReplay.body(body);
         if (selection) body = withResponsesModelSelection(body, selection);
@@ -245,9 +245,12 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
       let gateway: ChatMessageMetadata['gateway'];
       let diagnostic: string | undefined;
       let selectedModel: string | undefined;
+      // The gateway enforces required choice on the wire. The SDK cannot see a hosted call
+      // completed in an internal round and would otherwise reject a valid final text reply.
+      const requiredByGateway = toolChoice === 'required' && target.gateway && (skills.length > 0 || mcp.length > 0);
       const result = streamText({
         model: adapter, messages: await convertToModelMessages(nativeAttachmentMessages(withoutHostedActivity(nativeHistory.messages), endpoint), { tools, ignoreIncompleteToolCalls: true }),
-        instructions, tools, toolChoice: Object.keys(tools).length || nativeTools.length || target.gateway && skills.length || mcp.length
+        instructions, tools, toolChoice: !requiredByGateway && (Object.keys(tools).length || nativeTools.length || target.gateway && skills.length || mcp.length)
           ? chatToolChoice(toolChoice) : undefined,
         ...(typeof anthropicLimit === 'number' && { maxOutputTokens: anthropicLimit }),
         abortSignal, maxRetries: 0, includeRawChunks: target.gateway || target.gatewayErrors || !!direct || !!mcpOutput,

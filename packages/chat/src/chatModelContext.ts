@@ -68,8 +68,10 @@ export function browserMcpAllows(tool: McpTool, settings?: ChatModelContext) {
 }
 
 export function hostedMcpRoute(route: ChatRoute) {
-  return route.mode === 'gateway' && (route.endpoint === '/api/chat' || route.endpoint === '/v1/responses') ? route.endpoint : undefined;
+  return route.mode === 'gateway' ? route.endpoint : undefined;
 }
+
+export const supportsProviderMcp = (endpoint?: string) => endpoint === '/api/chat' || endpoint === '/v1/responses';
 
 type HostedServer = Extract<HostedMcpTool, { type: 'mcp' }>;
 type AgentMcpServer = ReturnType<typeof agentMcpServers>[number];
@@ -123,12 +125,12 @@ export function chatHostedMcp(settings: ChatModelContext | undefined,
 }
 
 /** Make a wire-only copy so credentials do not enter turn state or review metadata. */
-export async function withMcpHeaders(tools: readonly HostedMcpTool[], headersFor: (endpoint: string, label: string) => HeadersInit | Promise<HeadersInit>) {
+export async function withMcpHeaders(tools: readonly HostedMcpTool[], headersFor: (endpoint: string, label: string, hosted: boolean) => HeadersInit | Promise<HeadersInit>) {
   const result: HostedMcpTool[] = [];
   // Resolve sequentially: several servers can use the same interactive sign-in session.
   for (const tool of tools) {
     if (tool.type !== 'mcp') { result.push(tool); continue; }
-    const headers = Object.fromEntries(new Headers(await headersFor(tool.server_url, tool.server_label)));
+    const headers = Object.fromEntries(new Headers(await headersFor(tool.server_url, tool.server_label, tool.execution !== 'server')));
     result.push(Object.keys(headers).length ? { ...tool, headers } : tool);
   }
   return result;

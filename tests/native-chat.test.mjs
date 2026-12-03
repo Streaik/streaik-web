@@ -465,12 +465,47 @@ for (const endpoint of gatewayChatEndpoints) test(`Gateway sends named hosted sk
   assert.equal(body.hostedSkills, undefined);
   assert.equal(body.tools[0].name ?? body.tools[0].function.name, 'lookup');
   assert.deepEqual(body.tools[1], api ? { name: 'skills', inputSchema: { type: 'object', skills: { skills: hostedSkills } } }
-    : { type: 'skills', name: 'skills', skills: hostedSkills });
+    : endpoint === messagesApi ? { name: 'skills', input_schema: { type: 'object', skills: { skills: hostedSkills } } }
+    : endpoint === responses ? { type: 'skills', name: 'skills', skills: hostedSkills }
+    : { type: 'function', function: { name: 'skills', parameters: { type: 'object', skills: { skills: hostedSkills } } } });
   assert.deepEqual(api ? body.toolChoice : body.tool_choice, endpoint === messagesApi ? { type: 'none' } : 'none');
   assert.equal(headers.get('authorization'), 'Bearer model-key');
   assert.equal(headers.get(`x-${skillProvider}-key`), 'scoped-skill-key');
   assert.equal(headers.has('x-unrelated-key'), false);
   assert.deepEqual(authRequests, [{ kind: 'chat', provider: modelProvider }, { kind: 'skill', provider: skillProvider }]);
+});
+
+for (const endpoint of ['/v1/messages', '/v1/chat/completions']) test(`Gateway serializes hosted MCP and search with no client functions on ${endpoint}`, async () => {
+  const messagesRoute = endpoint === messagesApi;
+  const model = messagesRoute ? 'anthropic/claude-sonnet-4-6' : 'openai/gpt-4.1-mini';
+  const modelProvider = model.split('/')[0];
+  const options = { server_label: 'Inventory', server_url: 'https://inventory.example.test/mcp', headers: { authorization: 'Bearer mcp-fixture' }, require_approval: 'never' };
+  const search = { model: 'google/test' };
+  const authRequests = [];
+  const observed = [];
+  const gateway = createGateway(root, auth => {
+    authRequests.push(auth);
+    return auth.kind === 'decision' ? { 'x-google-key': 'search-key' } : { authorization: 'Bearer model-key' };
+  }, async (url, init) => {
+    const body = JSON.parse(init.body);
+    observed.push({ url, body, headers: new Headers(init.headers) });
+    return response(endpoint, body.model);
+  });
+  const chunks = await send(gateway.chatTransport(endpoint), model, { body: { model, toolChoice: 'required', hostedMcp: [
+    { type: 'mcp', ...options }, { type: 'tool_search', ...search }, { type: 'resource_search' },
+  ] } });
+  assert.equal(observed.length, 1);
+  const [{ url, body, headers }] = observed;
+  assert.equal(url, new URL(endpoint.slice(1), root).href);
+  const wrap = (name, value) => messagesRoute ? { name, input_schema: { type: 'object', [name]: value } }
+    : { type: 'function', function: { name, parameters: { type: 'object', [name]: value } } };
+  assert.deepEqual(body.tools, [wrap('mcp', options), wrap('tool_search', search), wrap('resource_search', {})]);
+  assert.deepEqual(body.tool_choice, messagesRoute ? { type: 'any' } : 'required');
+  assert.equal(headers.get('authorization'), 'Bearer model-key');
+  assert.equal(headers.get('x-google-key'), 'search-key');
+  assert.doesNotMatch(JSON.stringify(body.messages), /mcp-fixture|search-key/);
+  assert.deepEqual(chunks.filter(chunk => chunk.type === 'error'), []);
+  assert.deepEqual(authRequests, [{ kind: 'chat', provider: modelProvider }, { kind: 'decision', provider: 'google' }]);
 });
 
 for (const endpoint of nativeChatEndpoints) test(`Direct never serializes hosted skills on ${endpoint}`, async () => {

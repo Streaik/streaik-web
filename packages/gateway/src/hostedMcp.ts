@@ -1,4 +1,6 @@
 import { asRecord } from './directMetrics.ts';
+import { nativeHostedTool, nativeHostedToolChoice } from './nativeHostedTool.ts';
+import type { NativeChatEndpoint } from './index.ts';
 
 type McpToolFilter = { tool_names?: readonly string[]; read_only?: boolean };
 
@@ -32,10 +34,15 @@ export function apiChatHostedSearchProviders(tools: unknown) {
 }
 
 export function withResponsesHostedMcp(body: RequestInit['body'], hostedMcp: readonly HostedMcpTool[], toolChoice: unknown) {
+  return withNativeHostedMcp(body, '/v1/responses', hostedMcp, toolChoice);
+}
+
+export function withNativeHostedMcp(body: RequestInit['body'], endpoint: NativeChatEndpoint, hostedMcp: readonly HostedMcpTool[], toolChoice: unknown) {
   if (!hostedMcp.length || typeof body !== 'string') return body;
   const request = asRecord(JSON.parse(body));
   if (!request) return body;
   const tools = Array.isArray(request.tools) ? request.tools : [];
-  return JSON.stringify({ ...request, tools: [...tools, ...hostedMcp.map(({ type, ...options }) => ({ type, name: type, ...options }))],
-    ...(toolChoice === 'none' && { tool_choice: 'none' }) });
+  const choice = nativeHostedToolChoice(endpoint, toolChoice);
+  return JSON.stringify({ ...request, tools: [...tools, ...hostedMcp.map(({ type, ...options }) => nativeHostedTool(endpoint, type, options))],
+    ...(choice && { tool_choice: choice }) });
 }

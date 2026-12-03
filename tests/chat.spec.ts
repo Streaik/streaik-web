@@ -2971,6 +2971,57 @@ test('Entra app-managed MCP keeps RESTCountries anonymous in Hosted chat and sen
   expect(mcpCalls).toBe(browserCalls);
 });
 
+for (const path of ['/v1/messages', '/v1/chat/completions'] as const) test(`Chat settings can send Hosted MCP through Gateway ${path}`, async ({ page }) => {
+  await mockModels(page);
+  await page.route('**/native-hosted-mcp-fixture', route => {
+    const { id, method } = route.request().postDataJSON();
+    const result = method === 'server/discover' ? { supportedVersions: ['2026-07-28'], capabilities: { tools: {} } }
+      : { resultType: 'complete', ttlMs: 0, cacheScope: 'private', tools: [{ name: 'lookup', inputSchema: { type: 'object' } }] };
+    return route.fulfill({ json: { jsonrpc: '2.0', id, result } });
+  });
+  let url: string;
+  await page.route(`**/gateway${path}`, route => {
+    const body = route.request().postDataJSON();
+    const wrap = (name: string, value: object) => path === '/v1/messages' ? { name, input_schema: { type: 'object', [name]: value } }
+      : { type: 'function', function: { name, parameters: { type: 'object', [name]: value } } };
+    expect(body.tools).toEqual([
+      wrap('mcp', { server_label: 'Native fixture', server_url: url, require_approval: 'never' }),
+      wrap('resource_search', {}),
+    ]);
+    return route.fulfill({ contentType: 'text/event-stream', body: nativeToolSse(path, model, [], 'Native Hosted MCP reply') });
+  });
+
+  await page.goto('/');
+  await showSettings(page); await addKey(page); await closeSettings(page);
+  await chooseChatModel(page);
+  await openRoute(page, 'Gateway');
+  await page.getByRole('menuitemradio', { name: path, exact: true }).click();
+  url = new URL('/native-hosted-mcp-fixture', page.url()).href;
+  await page.getByRole('button', { name: 'Add to message', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Model Context', exact: true }).click();
+  const context = page.getByRole('dialog', { name: 'Model Context', exact: true });
+  await context.getByRole('tab', { name: 'Installed', exact: true }).click();
+  await context.getByRole('button', { name: 'Add by URL', exact: true }).click();
+  const editor = page.getByRole('dialog', { name: 'Add MCP server' });
+  await editor.getByLabel('Name', { exact: true }).fill('Native fixture');
+  await editor.getByLabel('URL', { exact: true }).fill(url);
+  await editor.getByRole('button', { name: 'Save', exact: true }).click();
+  await context.getByRole('switch', { name: 'Native fixture', exact: true }).check();
+  await expect(context.getByRole('status')).toHaveText('1 tools available');
+  await context.getByRole('button', { name: 'Close', exact: true }).click();
+
+  await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+  await settings.getByRole('tab', { name: 'Model Context', exact: true }).click();
+  await selectOptionByName(page, settings.getByRole('combobox', { name: 'Execution', exact: true }), 'Hosted');
+  await selectOptionByName(page, settings.getByRole('combobox', { name: 'Require approval', exact: true }), 'Never');
+  await settings.getByRole('switch', { name: 'Resource search', exact: true }).check();
+  await settings.getByRole('button', { name: 'Close', exact: true }).click();
+  const composer = page.getByRole('textbox', { name: 'Message', exact: true });
+  await composer.fill('Use hosted resources'); await composer.press('Enter');
+  await expect(page.getByText('Native Hosted MCP reply', { exact: true })).toBeVisible();
+});
+
 test('chat Model Context opts into Gateway-hosted MCP and preserves per-route approvals', async ({ page }) => {
   await mockModels(page);
   const methods: string[] = [];
@@ -3003,7 +3054,7 @@ test('chat Model Context opts into Gateway-hosted MCP and preserves per-route ap
   const nativeApproval = { type: 'mcp_approval_request', id: 'mcpr_inventory', name: 'lookup', server_label: 'Inventory fixture', arguments: '{"item":"xyz"}' };
   const nativeResult = { type: 'mcp_call', id: 'mcp_streaik_inventory', name: 'lookup', server_label: 'Inventory fixture', arguments: '{"item":"xyz"}',
     approval_request_id: nativeApproval.id, status: 'completed', output: '{"content":[{"type":"text","text":"Found"}]}' };
-  const hostedActivity = { name: 'streaik_search_resources', callId: 'hosted-resource-fixture', input: { server_label: 'Inventory fixture', query: 'widget' } };
+  const hostedActivity = { name: 'search_resources', callId: 'hosted-resource-fixture', input: { server_label: 'Inventory fixture', query: 'widget' } };
   await page.route('**/gateway/v1/responses', route => {
     expect(route.request().headers()['x-streaik-hosted-tool-activity']).toBe('1');
     responsesRequests.push(route.request().postDataJSON());

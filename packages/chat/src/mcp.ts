@@ -19,7 +19,7 @@ export type McpAppAuth = {
   /** This adapter can authenticate a catalog remote without an install or interactive sign-in. */
   autoConnect?: boolean;
   /** Override descriptor credentials, or opt in for a challenge-only adapter. */
-  descriptorHeaders?: (signal?: AbortSignal, anonymousDiscovery?: boolean) => ReturnType<RequestHeaders>;
+  descriptorHeaders?: (signal?: AbortSignal, anonymousDiscovery?: boolean, probeAnonymous?: boolean) => ReturnType<RequestHeaders>;
 };
 export type McpOptions = {
   base?: URL;
@@ -29,7 +29,7 @@ export type McpOptions = {
   /** Adapter for explicitly configured endpoints outside the standalone runtime base. Must match full URLs. */
   headersForExactEndpoint?: (headers: readonly McpRemoteHeader[], endpoint: string) => McpAppAuth | undefined;
   /** Opt in to wire-only credentials for an uninstalled endpoint on the trusted runtime. */
-  descriptorHeadersForEndpoint?: (endpoint: string, signal?: AbortSignal) => ReturnType<RequestHeaders> | undefined;
+  descriptorHeadersForEndpoint?: (endpoint: string, signal?: AbortSignal, probeAnonymous?: boolean) => ReturnType<RequestHeaders> | undefined;
 };
 export type McpServer = Pick<McpServerRecord, 'id' | 'title' | 'endpoint'> & {
   requestHeaders: RequestHeaders;
@@ -95,11 +95,11 @@ export function agentCatalogMcpAuth(options: McpOptions | undefined, item: McpCa
 
 export class McpDescriptorAuthUnsupported extends Error {}
 
-export function mcpAppDescriptorHeaders(options: McpOptions | undefined, server: McpServerRecord, signal?: AbortSignal, anonymousDiscovery?: boolean) {
+export function mcpAppDescriptorHeaders(options: McpOptions | undefined, server: McpServerRecord, signal?: AbortSignal, anonymousDiscovery?: boolean, probeAnonymous?: boolean) {
   if (server.auth !== 'app') return;
   const auth = mcpAppAuth(options, server);
   if (!auth?.ready) return;
-  if (auth.descriptorHeaders) return auth.descriptorHeaders(signal, anonymousDiscovery);
+  if (auth.descriptorHeaders) return auth.descriptorHeaders(signal, anonymousDiscovery, probeAnonymous);
   // The existing adapter already supplies headers for this registry server. Do not
   // bypass an adapter that requires a challenge before releasing its credentials.
   if (auth.challengeOnly) throw new McpDescriptorAuthUnsupported();
@@ -216,6 +216,19 @@ async function withClient<T>(server: McpServer, signal: AbortSignal, action: (cl
     if (client.getNegotiatedProtocolVersion() !== revision) throw new Error('The required MCP revision is unavailable.');
     return await action(client, !sendCredentials);
   } finally { await client.close(); }
+}
+
+/** Prove anonymous discovery without loading catalogs, invoking tools, sending credentials or following redirects. */
+export async function probeAnonymousMcp(endpoint: string, signal?: AbortSignal): Promise<boolean> {
+  const timeout = AbortSignal.timeout(5_000);
+  const bounded = signal ? AbortSignal.any([signal, timeout]) : timeout;
+  try {
+    return await withClient({ id: '', title: '', endpoint, requestHeaders: () => ({}) }, bounded, () => Promise.resolve(true));
+  } catch {
+    signal?.throwIfAborted();
+    // Not proof of anonymous access. Let the configured auth adapter resolve credentials.
+    return false;
+  }
 }
 
 async function listMcpEntries<T>(fetchPage: (cursor?: string) => Promise<readonly [readonly T[], string?]>,
