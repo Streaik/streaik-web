@@ -6,8 +6,9 @@ export type NativeValue = string | number | boolean | null | NativeOptions | rea
 export type NativeOptions = { readonly [key: string]: NativeValue | undefined };
 
 export const supportsGptOssEffort = (id: string) => /(?:^|\/)gpt-oss-(?:20b|120b)(?:-|$)/i.test(id);
+export const isGoogleAgentModel = (id: string) => /^google\/(?:agents\/|deep-research|antigravity|code-mender)/i.test(id);
 
-function reasoningForModel(options: NativeOptions, key: string, supported: boolean): NativeOptions {
+function optionForModel(options: NativeOptions, key: string, supported: boolean): NativeOptions {
   if (supported || !(key in options)) return options;
   const { [key]: _unsupported, ...rest } = options;
   return rest;
@@ -18,8 +19,9 @@ function reasoningForModel(options: NativeOptions, key: string, supported: boole
 export const chatProviders = {
   openai: { label: 'OpenAI', options: (value: NativeOptions) => openAIChatOptions(value), headers: openAIChatHeaders, persist: persistOpenAIOptions },
   anthropic: { label: 'Anthropic', options: anthropicChatOptions, headers: anthropicChatHeaders },
-  cerebras: { label: 'Cerebras', options: (value, id) => reasoningForModel(value, 'reasoning_effort', supportsGptOssEffort(id)) },
-  together: { label: 'Together AI', options: (value, id) => reasoningForModel(value, 'reasoning_effort', supportsGptOssEffort(id)) },
+  google: { label: 'Google', options: (value, id) => optionForModel(value, 'agent_config', isGoogleAgentModel(id)) },
+  cerebras: { label: 'Cerebras', options: (value, id) => optionForModel(value, 'reasoning_effort', supportsGptOssEffort(id)) },
+  together: { label: 'Together AI', options: (value, id) => optionForModel(value, 'reasoning_effort', supportsGptOssEffort(id)) },
 } satisfies Record<string, { label: string; options: (value: NativeOptions, modelId: string) => NativeOptions;
   headers?: (value: NativeOptions, body: NativeOptions) => Record<string, string> | undefined; persist?: (value: NativeOptions) => NativeOptions }>;
 

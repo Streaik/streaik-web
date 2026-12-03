@@ -141,11 +141,19 @@ function patchOptionList(field: string, saved?: NativeValue, before?: NativeValu
 
 /** Replay only the edited options against each model's own data. */
 export function patchAgentProviderModels(models: readonly AgentModel[], provider: ChatProviderId, previous: NativeOptions, next: NativeOptions) {
+  // Google uses one object for multiple cards, so removing its last shared field must not clear per-model fields.
+  const clearSharedGeneration = provider === 'google' && !!nativeObject(previous.generation_config) && next.generation_config === undefined;
+  const change = clearSharedGeneration ? { ...next, generation_config: {} } : next;
   return models.map(model => {
     if (chatProviderForModel(model.id) !== provider) return model;
     const current = agentProviderOptions(model) ?? {};
-    const updated = patchOptions(current, previous, next, 'provider');
-    return updated === current ? model : withAgentProviderOptions(model, updated);
+    const updated = patchOptions(current, previous, change, 'provider');
+    if (updated === current) return model;
+    if (clearSharedGeneration && !Object.values(nativeObject(updated.generation_config) ?? {}).some(value => value !== undefined)) {
+      const { generation_config: _cleared, ...rest } = updated;
+      return withAgentProviderOptions(model, rest);
+    }
+    return withAgentProviderOptions(model, updated);
   });
 }
 

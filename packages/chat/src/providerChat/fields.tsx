@@ -3,6 +3,7 @@ import { Switch } from '@streaik/themes';
 import { useId, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useAppTranslation } from '../i18n';
+import { nativeObject } from './settings';
 import type { NativeOptions, NativeValue } from './settings';
 
 export type ProviderFormProps = { value: NativeOptions; onChange: (value: NativeOptions) => void; models: readonly ChatModel[] };
@@ -47,15 +48,34 @@ export function Toggle({ label, checked, onChange, disabled }: {
   return <Switch label={t(label)} checked={checked} disabled={disabled} onCheckedChange={onChange} />;
 }
 
-export function Integer({ label, value, min, max, onChange, disabled }: Field & { min?: number; max?: number; onChange: (value?: number) => void }) {
+export function OptionalCard({ title, enabled, onToggle, children, disabled }: {
+  title: string; enabled: boolean; onToggle: (enabled: boolean) => void; children?: ReactNode; disabled?: boolean;
+}) {
+  return <Card title={title}>
+    <Toggle label={`Enable ${title}`} checked={enabled} onChange={onToggle} disabled={disabled} />
+    {enabled && children}
+  </Card>;
+}
+
+type NumberField = Field & { min?: number; max?: number; onChange: (value?: number) => void };
+
+export function Integer(props: NumberField) {
+  return <NumberInput {...props} integer />;
+}
+
+export function Decimal(props: NumberField) {
+  return <NumberInput {...props} />;
+}
+
+function NumberInput({ label, value, min, max, onChange, disabled, integer }: NumberField & { integer?: boolean }) {
   const { t } = useAppTranslation();
   const [input, setInput] = useState<string>();
-  return <label>{t(label)}<input type="number" step={1} min={min} max={max} disabled={disabled}
+  return <label>{t(label)}<input type="number" step={integer ? 1 : 'any'} min={min} max={max} disabled={disabled}
     value={input ?? (typeof value === 'number' ? value : '')} onBlur={() => setInput(undefined)} onChange={event => {
       const { value, valueAsNumber, validity } = event.currentTarget;
       setInput(value);
       if (!value && !validity.badInput) onChange();
-      else if (validity.valid && Number.isSafeInteger(valueAsNumber)) onChange(valueAsNumber);
+      else if (validity.valid && (integer ? Number.isSafeInteger(valueAsNumber) : Number.isFinite(valueAsNumber))) onChange(valueAsNumber);
     }} /></label>;
 }
 
@@ -64,6 +84,30 @@ export function Text({ label, value, multiline, onChange, disabled }: Field & { 
   const props = { value: asText(value), disabled, onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
     onChange(event.currentTarget.value || undefined) };
   return <label>{t(label)}{multiline ? <textarea rows={3} {...props} /> : <input type="text" {...props} />}</label>;
+}
+
+export function JsonField({ label, value, onChange, shape }: {
+  label: string; value?: NativeValue; onChange: (value?: NativeValue) => void; shape: 'object' | 'array';
+}) {
+  const { t } = useAppTranslation();
+  const id = useId();
+  const [draft, setDraft] = useState<string>();
+  const [invalid, setInvalid] = useState(false);
+  return <label>{t(label)}<textarea rows={4} aria-invalid={invalid} aria-describedby={invalid ? id : undefined}
+    value={draft ?? (value === undefined ? '' : JSON.stringify(value, null, 2))}
+    onBlur={() => { if (!invalid) setDraft(undefined); }} onChange={event => {
+      const input = event.currentTarget.value;
+      setDraft(input);
+      try {
+        const parsed = input.trim() ? JSON.parse(input) as NativeValue : undefined;
+        if (parsed !== undefined && !(shape === 'array' ? Array.isArray(parsed) : nativeObject(parsed))) {
+          setInvalid(true);
+          return;
+        }
+        setInvalid(false);
+        onChange(parsed);
+      } catch { setInvalid(true); }
+    }} />{invalid && <span id={id} role="alert">{t(shape === 'array' ? 'Enter a valid JSON array.' : 'Enter a valid JSON object.')}</span>}</label>;
 }
 
 export function ListField({ label, value, onChange }: Field & { onChange: (value?: string[]) => void }) {

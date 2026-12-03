@@ -6121,6 +6121,82 @@ test('native provider settings match active chat models and send only the Decisi
   await expect(settings.getByRole('tab', { name: 'Together AI', exact: true })).toHaveCount(0);
 });
 
+test('Google settings are opt-in, persist native values, and clear independently', async ({ page }) => {
+  const gemini = 'google/gemini-3.8-flash';
+  const requests: { model: string; providerMetadata?: unknown }[] = [];
+  await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [{ id: gemini, type: 'language' }] } }));
+  await page.route('**/gateway/api/chat', route => {
+    requests.push(route.request().postDataJSON());
+    return route.fulfill({ headers: { 'content-type': 'text/event-stream', 'x-vercel-ai-ui-message-stream': 'v1' },
+      body: sse(`Gemini reply ${requests.length}`, requests.length, gemini) });
+  });
+  const addGoogleKey = async () => {
+    await showSettings(page); await addKey(page, 'Google Gemini', 'google-fixture-key'); await closeSettings(page);
+  };
+  await page.goto('/');
+  await addGoogleKey();
+  await chooseModel(page, 'gemini-3.8-flash');
+  const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
+  const openGoogle = async () => {
+    await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
+    await dialog.getByRole('tab', { name: 'Google', exact: true }).click();
+  };
+  const toggle = (name: string) => dialog.getByRole('switch', { name, exact: true });
+  const save = dialog.getByRole('button', { name: 'Save', exact: true });
+  const send = async (count: number) => {
+    const composer = page.getByRole('textbox', { name: 'Message', exact: true });
+    await composer.fill(`Request ${count}`); await composer.press('Enter');
+    await expect(page.getByText(`Gemini reply ${count}`, { exact: true })).toBeVisible();
+    expect(requests[count - 1].model).toBe(gemini);
+    return requests[count - 1].providerMetadata;
+  };
+
+  await openGoogle();
+  await expect(toggle('Enable Thinking')).not.toBeChecked();
+  await expect(toggle('Enable Google Search')).not.toBeChecked();
+  await toggle('Enable Thinking').check();
+  await expect(dialog.getByLabel('Thinking level', { exact: true })).toHaveValue('');
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+  expect(await send(1)).toBeUndefined();
+
+  await openGoogle();
+  await toggle('Enable Thinking').check();
+  await dialog.getByLabel('Thinking level', { exact: true }).selectOption('low');
+  await toggle('Enable Generation settings').check();
+  await dialog.getByRole('spinbutton', { name: 'Seed', exact: true }).fill('0');
+  await toggle('Enable Google Search').check();
+  await toggle('Image search').check();
+  await toggle('Enable Google Maps').check();
+  await toggle('Enable Maps widget').check();
+  await toggle('Enable Maps widget').uncheck();
+  await dialog.getByRole('spinbutton', { name: 'Latitude', exact: true }).fill('0');
+  await dialog.getByRole('spinbutton', { name: 'Longitude', exact: true }).fill('4.8');
+  await toggle('Enable URL context').check();
+  await save.click();
+  const search = { type: 'google_search', search_types: ['web_search', 'image_search'] };
+  const url = { type: 'url_context' };
+  expect(await send(2)).toEqual({ google: { generation_config: { thinking_level: 'low', seed: 0 },
+    tools: [search, { type: 'google_maps', enable_widget: false, latitude: 0, longitude: 4.8 }, url] } });
+
+  await expect(page).toHaveURL(/\/c\/[0-9a-f-]{36}$/);
+  await page.reload();
+  await addGoogleKey();
+  await openGoogle();
+  await expect(dialog.getByLabel('Thinking level', { exact: true })).toHaveValue('low');
+  await expect(dialog.getByRole('spinbutton', { name: 'Longitude', exact: true })).toHaveValue('4.8');
+  await toggle('Enable Thinking').uncheck();
+  await toggle('Enable Google Maps').uncheck();
+  await save.click();
+  expect(await send(3)).toEqual({ google: { generation_config: { seed: 0 }, tools: [search, url] } });
+
+  await openGoogle();
+  await dialog.getByRole('button', { name: 'Reset provider settings', exact: true }).click();
+  await expect(toggle('Enable Google Search')).not.toBeChecked();
+  await expect(toggle('Enable Generation settings')).not.toBeChecked();
+  await save.click();
+  expect(await send(4)).toBeUndefined();
+});
+
 test('invalid or stopped decisions do not submit a chat request', async ({ page }) => {
   await page.addInitScript(() => {
     const fetch = window.fetch;

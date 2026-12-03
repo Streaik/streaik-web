@@ -5,12 +5,14 @@ import { CerebrasChatConfigForm } from './cerebras/CerebrasChatConfigForm';
 import { TogetherChatConfigForm } from './together/TogetherChatConfigForm';
 import { OpenAIChatConfigForm } from './openai/OpenAIChatConfigForm';
 import { AnthropicChatConfigForm } from './anthropic/AnthropicChatConfigForm';
+import { GoogleChatConfigForm } from './google/GoogleChatConfigForm';
 import type { ShellSkillCatalog } from './openai/ShellSkillPicker';
 
 const forms: Record<Exclude<ChatProviderId, 'openai'>, ComponentType<ProviderFormProps>> = {
   cerebras: CerebrasChatConfigForm,
   together: TogetherChatConfigForm,
   anthropic: AnthropicChatConfigForm,
+  google: GoogleChatConfigForm,
 };
 
 export function ProviderChatForm({ provider, shellSkills, ...props }: ProviderFormProps & { provider: ChatProviderId; shellSkills?: ShellSkillCatalog }) {
