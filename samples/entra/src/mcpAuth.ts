@@ -20,9 +20,19 @@ export function acceptsManagedEntraMcpToken(headers: readonly McpRemoteHeader[])
   return token?.isSecret === true && token.isRequired === true && token.default === undefined && token.choices === undefined;
 }
 
+function isPinnedCustomPath(path: string) {
+  const match = /^custom\/([a-z0-9]+(?:[-_.][a-z0-9]+)*)\/((?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))$/.exec(path);
+  return match !== null && match[1]!.length <= 80 && match[2]!.length <= 32;
+}
+
 export function withEntraMcpAuth(config: McpOptions | undefined, auth: Auth, clientId: string): McpOptions | undefined {
   if (!config?.base) return config;
   const headersFor = createEntraMcpHeaders(config.base, auth, clientId);
+  const prefix = config.base.pathname.replace(/\/+$/, '') + '/';
+  const managedManualEndpoint = (endpoint: string) => {
+    const { pathname } = new URL(endpoint);
+    return pathname.startsWith(prefix) && isPinnedCustomPath(pathname.slice(prefix.length));
+  };
   const descriptorHeadersForEndpoint = (endpoint: string, signal?: AbortSignal, probeAnonymous?: boolean) =>
     auth.getAccount() ? headersFor(endpoint, signal, true, probeAnonymous) : undefined;
   return { ...config, headersForRemote: (headers, endpoint) => acceptsManagedEntraMcpToken(headers)
@@ -31,7 +41,7 @@ export function withEntraMcpAuth(config: McpOptions | undefined, auth: Auth, cli
         // discovery of this installed endpoint distinguishes them without probing OAuth metadata.
         descriptorHeaders: (signal, anonymousDiscovery, probeAnonymous) => !headers.length && anonymousDiscovery ? {}
           : headersFor(endpoint, signal, !headers.length, !headers.length && probeAnonymous) } : undefined,
-    descriptorHeadersForEndpoint };
+    descriptorHeadersForEndpoint, managedManualEndpoint };
 }
 
 function json(url: string, init: RequestInit): Promise<Record<string, unknown>>;
@@ -64,8 +74,10 @@ export function createEntraMcpHeaders(base: URL, auth: Auth, clientId: string) {
     }
     active();
     const url = new URL(endpoint);
+    const path = url.pathname.slice(prefix.length + 1);
+    const supported = /^[a-z0-9-]+$/.test(path) || isPinnedCustomPath(path);
     if (url.origin !== origin || url.username || url.password || url.search || url.hash || endpoint !== url.href ||
-      !url.pathname.startsWith(`${prefix}/`) || !/^[a-z0-9-]+$/.test(url.pathname.slice(prefix.length + 1))) {
+      !url.pathname.startsWith(`${prefix}/`) || !supported) {
       throw new Error('The MCP endpoint is outside the configured Entra host.');
     }
     const saved = cache.get(endpoint);

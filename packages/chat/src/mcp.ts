@@ -27,6 +27,8 @@ export type McpOptions = {
   registryUrl?: URL;
   filterRegistryRemote?: (name: string, remote: McpCatalogServer['remotes'][number]) => boolean;
   headersForRemote?: (headers: readonly McpRemoteHeader[], endpoint: string) => McpAppAuth | undefined;
+  /** Allow app authentication for specific manually added endpoints on the configured runtime. */
+  managedManualEndpoint?: (endpoint: string) => boolean;
   /** Adapter for explicitly configured endpoints outside the standalone runtime base. Must match full URLs. */
   headersForExactEndpoint?: (headers: readonly McpRemoteHeader[], endpoint: string) => McpAppAuth | undefined;
   /** Opt in to wire-only credentials for an uninstalled endpoint on the trusted runtime. */
@@ -81,7 +83,11 @@ export function isMcpRuntime(endpoint: string, base?: URL) {
 }
 
 export function mcpAppAuth(options: McpOptions | undefined, server: Pick<McpServerRecord, 'source' | 'endpoint' | 'declarations'>) {
-  if (server.source !== 'registry' || server.declarations.some(header => header.manualOnly)) return;
+  if (server.declarations.some(header => header.manualOnly)) return;
+  if (server.source === 'manual') {
+    if (server.declarations.length || !isMcpRuntime(server.endpoint, options?.base) || !options?.managedManualEndpoint?.(server.endpoint)) return;
+    return options.headersForRemote?.([], server.endpoint);
+  }
   return trustedMcpAuth(options, server.endpoint, server.declarations);
 }
 
@@ -352,11 +358,12 @@ export function discoverMcpServer(server: McpServer, signal: AbortSignal) {
 
 async function mcpModelToolName(serverId: string, toolName: string) {
   const name = `mcp_${serverId}_${toolName}`;
-  if (name.length <= 64) return name;
-  // Bound the provider-facing alias without dropping valid MCP tools or changing their wire names.
+  const prefix = name.replace(/[^A-Za-z0-9_-]/g, '_');
+  if (prefix === name && name.length <= 64) return name;
+  // Hash the original pair so IDs with the same sanitized prefix still get distinct aliases.
   const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify([serverId, toolName])));
   const suffix = Array.from(new Uint8Array(hash, 0, 8), byte => byte.toString(16).padStart(2, '0')).join('');
-  return `${name.slice(0, 47)}_${suffix}`;
+  return `${prefix.slice(0, 64 - suffix.length - 1)}_${suffix}`;
 }
 
 export type McpDiscovery = Awaited<ReturnType<typeof discoverMcpServer>>;

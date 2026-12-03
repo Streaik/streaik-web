@@ -74,14 +74,15 @@ export function McpServerEditor({ target, options, store, close }: { target: Mcp
   const { record, installing } = target;
   const existing = record && store.credentials(record.id);
   const declarations = record?.declarations ?? [];
-  const appAuth = record && mcpAppAuth(options, record);
-  const [auth, setAuth] = useState(record?.auth ?? 'manual');
+  const [selectedAuth, setAuth] = useState(record?.auth);
   const [title, setTitle] = useState(record?.title ?? '');
   const [url, setUrl] = useState(record?.endpoint ?? '');
   const [fields, setFields] = useState(existing?.fields ?? new Map<string, string>());
   const [rows, setRows] = useState<readonly McpHeaderRow[]>(existing?.rows ?? (record?.extraNames ?? []).map(name => ({ name, value: '' })));
   const [error, setError] = useState('');
   const endpoint = mcpEndpoint(url);
+  const appAuth = endpoint ? mcpAppAuth(options, { source: record?.source ?? 'manual', endpoint, declarations }) : undefined;
+  const auth = selectedAuth ?? (appAuth?.ready ? 'app' : 'manual');
   const id = useId();
 
   function submit(event: FormEvent<HTMLFormElement>, closeDialog: () => void) {

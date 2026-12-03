@@ -145,7 +145,8 @@ export function parseMcpServer(value: unknown): McpServerRecord | undefined {
   if (!isObject(value) || typeof value.id !== 'string' || !/^[\w.-]{1,80}$/.test(value.id) || typeof value.endpoint !== 'string' ||
       typeof value.title !== 'string' || !value.title.trim() || value.title.length > 160 ||
       (value.source !== 'registry' && value.source !== 'manual') || (value.auth !== 'manual' && value.auth !== 'app') ||
-      (value.auth === 'app' && value.source !== 'registry') || !Array.isArray(value.extraNames) || value.extraNames.length > maxHeaders ||
+      !Array.isArray(value.extraNames) || value.extraNames.length > maxHeaders ||
+      (value.auth === 'app' && value.source === 'manual' && (value.extraNames.length > 0 || value.needsSession === true)) ||
       !value.extraNames.every(name => typeof name === 'string' && validMcpHeaderName(name))) return;
   const endpoint = mcpEndpoint(value.endpoint);
   const declarations = mcpDeclarations(value.declarations);
