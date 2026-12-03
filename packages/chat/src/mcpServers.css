@@ -9,16 +9,20 @@
 .mcp-page .mcp-registry-toolbar { flex-wrap: nowrap; align-items: center; }
 .mcp-page .mcp-registry-toolbar input { flex: 1; }
 .mcp-dialog.mcp-catalog-dialog { width: min(54rem, 100vw - 1.5rem); }
+.mcp-catalog-dialog .mcp-dialog-search { margin-block: .65rem .85rem; }
+.mcp-catalog-dialog > [role=tabpanel] { container-type: inline-size; }
 .mcp-dialog p, .mcp-catalog-dialog .mcp-section-heading h2 { margin-block: .4rem; }
-.mcp-list { list-style: none; margin: 0; padding: 0; }
-.mcp-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .25rem .5rem; padding: .55rem 0; border-bottom: 1px solid var(--border); }
-.mcp-row small { grid-column: 1 / -1; color: var(--muted); }
 .mcp-endpoint { min-width: 0; overflow-wrap: anywhere; }
+.mcp-card-header { display: flex; justify-content: space-between; align-items: flex-start; gap: .75rem; }
+.mcp-card-header .catalog-card-title { min-width: 0; }
+.mcp-card-toggle { flex: none; align-self: flex-start; margin-block: .25rem; }
+.mcp-card-toggle:has(:focus-visible) { outline: 2px solid var(--focus); outline-offset: 3px; border-radius: var(--radius); }
 .mcp-card .catalog-card-title :is(h2, h3) { font-size: 1.06rem; line-height: 1.25; margin: 0; overflow-wrap: anywhere; }
 .mcp-card-title-details { display: grid; justify-items: start; gap: .2rem; min-width: 0; }
 .mcp-card p { margin: 0; }
 .mcp-card small, .mcp-form small { color: var(--muted); }
 .mcp-card-footer { display: grid; gap: .75rem; margin-block-start: auto; }
+.mcp-card-connection { display: grid; gap: .25rem; min-width: 0; }
 .mcp-card .mcp-actions { min-block-size: 2.25rem; }
 .mcp-card .mcp-actions [role=status]:first-child { margin-inline-end: auto; }
 .mcp-card-link { display: inline-grid; place-items: center; width: 2.25rem; height: 2.25rem; color: var(--foreground); border-radius: var(--radius); }
