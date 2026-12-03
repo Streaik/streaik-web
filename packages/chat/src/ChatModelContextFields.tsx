@@ -38,7 +38,6 @@ export function ChatModelContextFields({ servers, registry, descriptions, route,
     <section className="chat-tool-card">
       <ChatExecutionField value={hosted || provider || value?.execution === 'client' ? value?.execution : undefined}
         disabled={locked} hostedSupported={!!route} providerSupported={providerSupported} onChange={execution => change({ execution })} />
-      {hosted && !providerSupported && <p>{t('This route cannot resume hosted MCP approvals. Use Responses for tools that require approval.')}</p>}
     </section>
     {!hosted && !provider && <McpPolicyCard policy={policy} onChange={locked ? undefined : (flag, checked) => change({ policy: { ...policy, [flag]: checked } })} />}
     {servers.map(({ record, discovery }) => {
@@ -58,7 +57,7 @@ export function ChatModelContextFields({ servers, registry, descriptions, route,
         <div className="agent-mcp-columns">
           <McpAllowedToolsField available={discovery?.tools.map(tool => tool.remoteName) ?? options?.allowedTools ?? []} names={options?.allowedTools} disabled={locked || !discovery}
             onChange={allowedTools => changeServer(endpoint, { allowedTools })} />
-          <McpApprovalField approval={options?.requireApproval} disabled={locked || !(hosted || provider)}
+          <McpApprovalField approval={options?.requireApproval} disabled={locked || !(provider || (hosted && providerSupported))}
             onChange={requireApproval => changeServer(endpoint, { requireApproval })} />
         </div>
       </McpServerCard>;

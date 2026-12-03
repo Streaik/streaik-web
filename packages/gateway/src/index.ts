@@ -131,6 +131,7 @@ function apiChatProvider(id: string): string | undefined {
 
 export function isTextModel(provider: string, nativeId: string, type: string | undefined) {
   // Catalog classification is not a promise that /api/chat supports the model.
+  if (provider === 'openai' && nativeId === 'chat-latest') return type === 'language';
   if (provider === 'openai' && /(?:^|[-_.])(audio|realtime|tts|transcribe|transcription|image|video|vision|search|embedding|chat|moderation)(?:[-_.]|$)/i.test(nativeId)) return false;
   if (provider === 'google' && (!/^gemini-/i.test(nativeId) || /(?:^|[-_.])(embedding|tts|audio|image)(?:[-_.]|$)/i.test(nativeId))) return false;
   if (provider === 'xai' && (!/^grok-/i.test(nativeId) || /(?:^|[-_.])(voice|image|video|imagine|tts|stt|audio)(?:[-_.]|$)/i.test(nativeId))) return false;
