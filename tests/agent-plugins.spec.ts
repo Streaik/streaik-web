@@ -11,6 +11,39 @@ async function openPluginSettings(page: Page) {
   return dialog;
 }
 
+test('gateway Hosted setting keeps enabled plugin archives out of browser execution and the context viewer', async ({ page }) => {
+  const plugin = await loadPlugin([
+    { path: 'plugin.json', data: new Blob([JSON.stringify({ $schema: pluginSchema, name: 'hosted-digest' })]) },
+    { path: 'skills/digest/SKILL.md', data: new Blob(['---\nname: digest\ndescription: Summarize notes.\n---\nPrivate package content.']) },
+  ]);
+  const archive = Buffer.from(await (await exportPluginZip(plugin)).arrayBuffer());
+  await page.goto('/plugins');
+  await page.getByLabel('Plugin ZIP').setInputFiles({ name: 'hosted-digest.zip', mimeType: 'application/zip', buffer: archive });
+  await expect(page.getByRole('article', { name: 'hosted-digest' })).toBeVisible();
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Account menu', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
+  const general = page.getByRole('dialog', { name: 'Settings', exact: true });
+  await general.getByRole('tab', { name: 'Plugins', exact: true }).click();
+  const execution = general.getByRole('combobox', { name: 'Execution', exact: true });
+  await expect(execution).toHaveText('Client');
+  await execution.click();
+  await page.getByRole('option', { name: 'Hosted', exact: true }).click();
+  await page.keyboard.press('Escape');
+  const chatSettings = await openPluginSettings(page);
+  await chatSettings.getByRole('switch', { name: 'hosted-digest', exact: true }).check();
+  await chatSettings.getByRole('button', { name: 'Close chat settings' }).click();
+  await page.getByRole('button', { name: 'View context', exact: true }).click();
+  const context = page.getByRole('dialog', { name: 'Context', exact: true });
+  await expect(context.getByRole('tab', { name: 'Skills', exact: true })).toHaveCount(0);
+  await context.getByRole('tab', { name: /^Tools/ }).click();
+  const card = context.locator('.chat-tool-card').filter({ has: context.getByRole('heading', { name: 'Plugins', exact: true }) });
+  await card.getByText('Tool contract', { exact: true }).click();
+  await expect(card).toContainText('hosted-digest');
+  await expect(card).not.toContainText(archive.toString('base64'));
+  await expect(card).not.toContainText('Private package content.');
+});
+
 test('creates, edits, exports and imports a self-contained plugin ZIP', async ({ page, browser }) => {
   const skill = new ZipWriter(new BlobWriter('application/zip'));
   await skill.add('digest/SKILL.md', new TextReader('---\nname: digest\ndescription: Summarize notes\n---\nRead references/guide.md.'), { useWebWorkers: false });

@@ -35,6 +35,29 @@ async function create(page: Page, name: string) {
   return editor;
 }
 
+test('legacy agent JSON file opens a converted draft and saves canonical tools', async ({ page }) => {
+  const archive = { type: 'base64', media_type: 'application/zip', data: 'UEsDBA==' };
+  const name = 'Imported fixture';
+  const definition = { name, description: 'Imported from JSON.', instructions: 'Summarize reports.',
+    mcpServers: { reports: { type: 'http', url: 'https://example.test/mcp' } },
+    skills: [{ type: 'skill_reference', skill_id: 'anthropic/report' }], plugins: [archive] };
+  await page.goto('/');
+  await agents(page).click();
+  await page.getByLabel('Agent JSON file').setInputFiles({ name: 'agent.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(definition)) });
+  const editor = page.getByRole('dialog', { name: 'Create agent', exact: true });
+  await expect(editor.getByLabel('Name', { exact: true })).toHaveValue(name);
+  await editor.getByRole('button', { name: 'Create', exact: true }).click();
+  await expect(card(page, name)).toBeVisible();
+  const saved = await page.evaluate(agentName => Object.entries(localStorage).filter(([key]) => key.startsWith('streaik.agents.v1:'))
+    .flatMap(([, value]) => JSON.parse(value).local).find(item => item.definition.name === agentName)?.definition, name);
+  expect(saved.tools).toEqual([
+    { type: 'mcp', server_label: 'reports', server_url: 'https://example.test/mcp' },
+    { type: 'skills', skills: [{ type: 'skill_reference', skill_id: 'anthropic/report' }] },
+    { type: 'plugins', plugins: [archive] },
+  ]);
+  for (const key of ['mcpServers', 'skills', 'plugins']) expect(saved).not.toHaveProperty(key);
+});
+
 test('agent Details shows raw routes and saves or clears transport', async ({ page }) => {
   const name = 'Routed agent';
   await page.goto('/');
