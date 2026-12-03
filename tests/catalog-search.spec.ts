@@ -166,9 +166,16 @@ test('composer Model Context search follows the active tab and enriches Installe
   const registryTab = dialog.getByRole('tab', { name: 'Registry', exact: true });
   const installed = dialog.getByRole('tabpanel', { name: 'Installed', exact: true });
   const registry = dialog.getByRole('tabpanel', { name: 'Registry', exact: true });
+  const tabsRow = dialog.locator('.mcp-dialog-tabs');
+  const add = tabsRow.getByRole('button', { name: 'Add by URL', exact: true });
+  const refresh = tabsRow.getByRole('button', { name: 'Refresh registry', exact: true });
   await installedTab.click();
+  await expect(tabsRow.getByRole('tablist', { name: 'Model Context' })).toBeVisible();
+  await expect(add.locator('svg')).toBeVisible();
+  await expect(refresh).toHaveCount(0);
+  await expect(installed.getByRole('heading', { name: 'Installed', exact: true })).toHaveCount(0);
   for (const [name, url] of [[title, endpoint], [manualTitle, manualEndpoint]]) {
-    await installed.getByRole('button', { name: 'Add by URL', exact: true }).click();
+    await add.click();
     const editor = page.getByRole('dialog', { name: 'Add MCP server', exact: true });
     await editor.getByLabel('Name', { exact: true }).fill(name);
     await editor.getByLabel('URL', { exact: true }).fill(url);
@@ -199,11 +206,15 @@ test('composer Model Context search follows the active tab and enriches Installe
   }
   await expect(matched.getByText(description, { exact: true })).toBeVisible();
   await expect(matched.locator('.catalog-mark img')).toHaveAttribute('src', icon);
-  await expect(matched.getByText(endpoint, { exact: true })).toBeVisible();
+  await expect(matched.getByText(endpoint, { exact: true })).toHaveCount(0);
+  await expect(matched.locator('.mcp-card-footer').getByRole('button', { name: 'Copy server URL', exact: true })).toBeVisible();
   await expect(matched.getByRole('img', { name: 'Version 2.0.0' })).toHaveCount(0);
   await expect.poll(() => cursors).toEqual([null, 'page-2', 'page-3']);
 
   await registryTab.click();
+  await expect(add).toHaveCount(0);
+  await expect(refresh).toBeVisible();
+  await expect(registry.getByRole('heading', { name: 'Registry', exact: true })).toHaveCount(0);
   await expect(search).toHaveValue('monthly digests');
   await expect(registry.getByText('No matching MCP servers.')).toBeVisible();
   await registry.getByRole('button', { name: 'Load more servers', exact: true }).click();
@@ -213,11 +224,15 @@ test('composer Model Context search follows the active tab and enriches Installe
   await installedTab.click();
   await expect(search).toHaveValue('weather');
   await expect(installed.getByText('No matching MCP servers.')).toBeVisible();
+  await search.fill('local.example.test');
+  await expect(manual).toBeVisible();
+  await expect(matched).toHaveCount(0);
   await search.clear();
 
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(manual.locator('.catalog-mark svg')).toBeVisible();
-  await expect(manual.getByText(manualEndpoint, { exact: true })).toBeVisible();
+  await expect(manual.getByText(manualEndpoint, { exact: true })).toHaveCount(0);
+  await expect(manual.getByRole('button', { name: 'Copy server URL', exact: true })).toBeVisible();
   await expect(manual.getByRole('switch', { name: manualTitle, exact: true })).toBeEnabled();
   await expect(manual.getByRole('button', { name: `Configure ${manualTitle}`, exact: true })).toBeVisible();
   await expect(installed.locator('.catalog-grid')).toHaveCSS('grid-template-columns', /^[\d.]+px$/);

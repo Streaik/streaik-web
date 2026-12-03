@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import type { TokenRates } from '@streaik/gateway';
 import { readFileSync } from 'node:fs';
 import { BlobWriter, TextReader, ZipWriter } from '@zip.js/zip.js';
@@ -48,6 +48,14 @@ async function showChatSkills(page: Page) {
   const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
   await dialog.getByRole('tab', { name: 'Skills', exact: true }).click();
   return dialog;
+}
+
+async function expectMcpConnected(dialog: Locator, ...names: string[]) {
+  for (const name of names) {
+    const toggle = dialog.getByRole('switch', { name, exact: true });
+    await expect(toggle).toBeChecked();
+    await expect(toggle).not.toHaveAttribute('aria-describedby');
+  }
 }
 
 function pluginResponse(round: number, call?: { name: string; input: object; answerModel?: string }, text?: string) {
@@ -2876,7 +2884,7 @@ test('BYOK app-managed and public MCP reach both Gateway transports', async ({ p
   await setExecution('Client');
   await openMcp();
   await mcp.getByRole('tab', { name: 'Installed', exact: true }).click();
-  await expect(mcp.getByRole('status').filter({ hasText: '1 tools available' })).toHaveCount(2);
+  await expectMcpConnected(mcp, 'BYOK Images', 'Public Countries');
   expect(discoveries).toEqual(expect.arrayContaining([appEndpoint, publicEndpoint]));
   await mcp.getByRole('button', { name: 'Close', exact: true }).click();
   await setExecution('Hosted');
@@ -2984,7 +2992,7 @@ test('Entra app-managed MCP keeps RESTCountries anonymous in Hosted chat and sen
   await mcp.getByRole('button', { name: 'Install RESTCountries', exact: true }).click();
   await mcp.getByRole('tab', { name: 'Installed', exact: true }).click();
   await mcp.getByRole('switch', { name: 'RESTCountries', exact: true }).check();
-  await expect(mcp.getByRole('status')).toHaveText('1 tools available');
+  await expectMcpConnected(mcp, 'RESTCountries');
   await mcp.getByRole('button', { name: 'Close', exact: true }).click();
   const setExecution = async (mode: string) => {
     await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
@@ -3005,7 +3013,7 @@ test('Entra app-managed MCP keeps RESTCountries anonymous in Hosted chat and sen
   };
   await openMcp();
   await mcp.getByRole('switch', { name: 'Entra images', exact: true }).check();
-  await expect(mcp.getByRole('status').filter({ hasText: '1 tools available' })).toHaveCount(2);
+  await expectMcpConnected(mcp, 'RESTCountries', 'Entra images');
   const browserCalls = mcpCalls;
   await mcp.getByRole('button', { name: 'Close', exact: true }).click();
   await composer.fill('Call hosted image tool'); await composer.press('Enter');
@@ -3059,7 +3067,7 @@ for (const path of ['/v1/messages', '/v1/chat/completions'] as const) test(`Chat
   await editor.getByLabel('URL', { exact: true }).fill(url);
   await editor.getByRole('button', { name: 'Save', exact: true }).click();
   await context.getByRole('switch', { name: 'Native fixture', exact: true }).check();
-  await expect(context.getByRole('status')).toHaveText('1 tools available');
+  await expectMcpConnected(context, 'Native fixture');
   await context.getByRole('button', { name: 'Close', exact: true }).click();
 
   await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
@@ -3168,7 +3176,7 @@ test('chat Model Context opts into Gateway-hosted MCP and preserves per-route ap
   await editor.getByLabel('URL', { exact: true }).fill(endpoint);
   await editor.getByRole('button', { name: 'Save', exact: true }).click();
   await context.getByRole('switch', { name: 'Inventory fixture', exact: true }).check();
-  await expect(context.getByRole('status')).toHaveText('2 tools available');
+  await expectMcpConnected(context, 'Inventory fixture');
   await context.getByRole('button', { name: 'Close', exact: true }).click();
 
   await openContext();
@@ -3630,7 +3638,7 @@ test('MCP Tool output preferences filter approved requests and replay without ch
   await editor.getByLabel('URL', { exact: true }).fill(new URL('/mcp-output-fixture', page.url()).href);
   await editor.getByRole('button', { name: 'Save', exact: true }).click();
   await context.getByRole('switch', { name: 'Output fixture' }).check();
-  await expect(context.getByRole('status')).toHaveText('1 tools available');
+  await expectMcpConnected(context, 'Output fixture');
   await context.getByRole('button', { name: 'Close', exact: true }).click();
   const composer = page.getByRole('textbox', { name: 'Message', exact: true });
   await composer.fill('Run the MCP fixture'); await composer.press('Enter');
@@ -3783,7 +3791,7 @@ test('MCP execution approval comes before elicitation and the tool continuation'
   await editor.getByLabel('URL', { exact: true }).fill(new URL('/mcp-elicitation-fixture', page.url()).href);
   await editor.getByRole('button', { name: 'Save', exact: true }).click();
   await context.getByRole('switch', { name: 'Elicitation fixture' }).check();
-  await expect(context.getByRole('status')).toHaveText('1 tools available');
+  await expectMcpConnected(context, 'Elicitation fixture');
   await context.getByRole('button', { name: 'Close', exact: true }).click();
   const composer = page.getByRole('textbox', { name: 'Message', exact: true });
   await composer.fill('Run the elicitation fixture'); await composer.press('Enter');
@@ -6671,7 +6679,7 @@ for (const { mode, endpoint } of browserToolRoutes) test(`${mode} ${endpoint} ru
     await editor.getByLabel('URL', { exact: true }).fill(new URL('/mcp-browser-tool-fixture', page.url()).href);
     await editor.getByRole('button', { name: 'Save', exact: true }).click();
     await context.getByRole('switch', { name: 'Browser fixture' }).check();
-    await expect(context.getByRole('status')).toHaveText('1 tools available');
+    await expectMcpConnected(context, 'Browser fixture');
     await context.getByRole('button', { name: 'Close', exact: true }).click();
   }
   const composer = page.getByRole('textbox', { name: 'Message', exact: true });

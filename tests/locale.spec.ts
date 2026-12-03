@@ -223,6 +223,13 @@ test('localizes the MCP overview tabs and uses matching cards for registry and i
   await pickerInstalledTab.click();
   await expect(pickerSearch).toHaveValue(description);
   await expect(picker.getByRole('switch', { name: 'Fixture Tools', exact: true })).toBeVisible();
+  await expect(pickerCard.getByText(endpoint, { exact: true })).toHaveCount(0);
+  await page.evaluate(url => navigator.clipboard.writeText(url), alternate);
+  await pickerCopy.hover();
+  await expect(picker.getByRole('tooltip', { name: endpoint, exact: true })).toBeVisible();
+  await pickerCopy.click();
+  await expect(pickerCard.getByRole('status')).toHaveText('Gekopieerd');
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(endpoint);
   await expect(picker.getByText(/Schakel alleen servers in die u vertrouwt/)).toHaveCount(0);
   await picker.getByRole('tab', { name: 'Register', exact: true }).click();
   await pickerRemove.click();

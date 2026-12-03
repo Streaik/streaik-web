@@ -47,13 +47,13 @@ async function openModelContext(page: Page) {
   return page.getByRole('dialog', { name: 'Model Context' });
 }
 
-async function selectServer(page: Page, name: string, count: number) {
+async function selectServer(page: Page, name: string) {
   const picker = await openModelContext(page);
   await expect(picker.getByRole('tab', { name: 'Installed' })).toHaveAttribute('aria-selected', 'true');
   const toggle = picker.getByRole('switch', { name, exact: true });
   await expect(toggle).not.toBeChecked();
   await toggle.check();
-  await expect(picker.getByText(`${count} tools available`)).toBeVisible();
+  await expect(toggle).not.toHaveAttribute('aria-describedby');
   await picker.getByRole('button', { name: 'Close' }).click();
 }
 
@@ -166,7 +166,7 @@ async function exerciseChat(page: Page, approve: boolean, manual = false, reject
     await page.getByRole('option', { name: 'gpt-5-nano', exact: true }).click();
     await page.keyboard.press('Escape');
   }
-  await selectServer(page, manual ? 'Manual images' : 'OpenAI Images', 3);
+  await selectServer(page, manual ? 'Manual images' : 'OpenAI Images');
   await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Create a tiny landscape.');
   await page.getByRole('button', { name: 'Send', exact: false }).click();
   const review = page.getByRole('dialog', { name: 'Approve tool execution' });
@@ -248,7 +248,7 @@ for (const approve of [true, false]) {
     await page.getByRole('menuitem', { name: 'Route', exact: true }).press('ArrowRight');
     await page.getByRole('menuitem', { name: 'Gateway', exact: true }).press('ArrowRight');
     await page.getByRole('menuitemradio', { name: '/v1/chat/completions', exact: true }).click();
-    await selectServer(page, 'Native images', 3);
+    await selectServer(page, 'Native images');
     const review = page.getByRole('dialog', { name: 'Approve tool execution' });
     const composer = page.getByRole('textbox', { name: 'Message', exact: true });
     try {
@@ -320,7 +320,7 @@ test('approved REST Countries structured data reaches the next chat request', as
   await page.getByRole('tab', { name: 'Registry', exact: true }).click();
   await page.getByRole('button', { name: 'Install GitHub RESTCountries.NET', exact: true }).click();
   await page.getByRole('button', { name: 'New chat', exact: true }).click();
-  await selectServer(page, 'GitHub RESTCountries.NET', 3);
+  await selectServer(page, 'GitHub RESTCountries.NET');
   await page.getByRole('textbox', { name: 'Message', exact: true }).fill('What is the capital of Poland?');
   await page.getByRole('button', { name: 'Send', exact: false }).click();
   const review = page.getByRole('dialog', { name: 'Approve tool execution' });
@@ -362,7 +362,7 @@ test('the registry controls which servers appear in chat and receives no credent
   await catalog.getByRole('button', { name: 'Close' }).click();
   await expect(draft).toHaveValue('Keep this draft while browsing');
   await expect(page).toHaveURL(new URL('/', page.url()).href);
-  await selectServer(page, 'Images from the configured registry', 3);
+  await selectServer(page, 'Images from the configured registry');
   expect([...new Set(discovery)]).toEqual([`${mcp}/openai-images`]);
   expect(listings).toBe(1);
 });
@@ -405,7 +405,7 @@ test('registry install renders secret template fields when an app credential is 
   await expect(page.getByRole('tabpanel', { name: 'Installed' }).getByRole('heading', { name: 'OpenAI Images', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'New chat' }).click();
   const listed = page.waitForRequest(request => request.url() === `${mcp}/openai-images` && request.method() === 'POST');
-  await selectServer(page, 'OpenAI Images', 3);
+  await selectServer(page, 'OpenAI Images');
   expect((await (await listed).allHeaders()).authorization).toBe('Bearer manual-test-key');
 });
 

@@ -107,10 +107,14 @@ for (const theme of themes) {
   });
 
   test(`${theme} toggles an Installed Model Context card from its header`, async ({ page }) => {
+    const releaseConnection = Promise.withResolvers<void>();
     await page.addInitScript(theme => localStorage.setItem('streaik.theme', theme), theme);
     await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [] } }));
     await page.route('**/test-mcp-registry*', route => route.fulfill({ json: { servers: [] } }));
-    await page.route('**/test-mcp-theme', route => route.fulfill({ status: 503, body: 'Server unavailable' }));
+    await page.route('**/test-mcp-theme', async route => {
+      await releaseConnection.promise;
+      await route.fulfill({ status: 503, body: 'Server unavailable' });
+    });
     await page.goto('http://localhost:15175/');
 
     await page.getByRole('button', { name: 'Add to message', exact: true }).click();
@@ -118,7 +122,7 @@ for (const theme of themes) {
     const dialog = page.getByRole('dialog', { name: 'Model Context', exact: true });
     await dialog.getByRole('tab', { name: 'Installed', exact: true }).click();
     const installed = dialog.getByRole('tabpanel', { name: 'Installed', exact: true });
-    await installed.getByRole('button', { name: 'Add by URL', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Add by URL', exact: true }).click();
     const editor = page.getByRole('dialog', { name: 'Add MCP server', exact: true });
     const title = 'Theme MCP fixture';
     await editor.getByLabel('Name', { exact: true }).fill(title);
@@ -133,10 +137,18 @@ for (const theme of themes) {
     await expectThemedSwitch(control, theme);
     if (theme === 'fluent') await expect(header.locator('.fui-Switch__indicator')).toBeVisible();
     await expect(control).not.toBeChecked();
-    await control.press('Space');
-    await expect(control).toBeFocused();
-    await expect(control).toBeChecked();
+    const spinner = installed.locator('.mcp-card-footer .chat-spinner');
+    try {
+      await control.press('Space');
+      await expect(control).toBeFocused();
+      await expect(control).toBeChecked();
+      await expect(control).toHaveAccessibleDescription('Connecting…');
+      await expect(spinner).toBeVisible();
+    } finally {
+      releaseConnection.resolve();
+    }
     await expect(control).toHaveAccessibleDescription('Could not connect. Turn the server off and back on to retry.');
+    await expect(spinner).toHaveCount(0);
     await control.click();
     await expect(control).not.toBeChecked();
     await expect(control).not.toHaveAttribute('aria-describedby');
