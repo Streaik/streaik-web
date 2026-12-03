@@ -20,15 +20,49 @@ test('creates, edits, exports and imports a self-contained plugin ZIP', async ({
   await expect(page.getByRole('article', { name: 'digest' })).toBeVisible();
 
   await page.goto('/plugins');
+  await expect(page.getByText('Drop a plugin ZIP here or use the add menu.')).toHaveCount(0);
+  const navigation = page.getByRole('navigation', { name: 'Chat navigation' });
+  const pluginIcon = navigation.getByRole('button', { name: 'Plugins', exact: true }).locator('svg');
+  const mcpIcon = navigation.getByRole('button', { name: 'Model Context', exact: true }).locator('svg');
+  expect(await pluginIcon.innerHTML()).not.toBe(await mcpIcon.innerHTML());
   await page.getByRole('button', { name: 'Add plugin', exact: true }).click();
   await page.getByRole('menuitem', { name: 'New', exact: true }).click();
   const create = page.getByRole('dialog', { name: 'Create plugin' });
+  const tab = (name: string) => create.getByRole('tab', { name, exact: true });
+  await expect(create.getByRole('tab')).toHaveText(['General', 'Author', 'Keywords', 'Skills', 'Model Context', 'Files']);
+  await expect(tab('General')).toHaveAttribute('aria-selected', 'true');
   await create.getByLabel('Name', { exact: true }).fill('team-digest');
-  await create.getByLabel('Description', { exact: true }).fill('An internal reporting bundle');
+  await create.getByRole('textbox', { name: 'Description', exact: true }).fill('An internal reporting bundle');
+  await create.getByLabel('Homepage').fill('https://docs.example.test');
+  await tab('General').press('ArrowRight');
+  await expect(tab('Author')).toBeFocused();
+  await tab('Author').press('Enter');
+  await create.getByLabel('Author name').fill('Reporting Team');
+  await create.getByLabel('Author email').fill('reports@example.test');
+  await tab('Keywords').click();
+  await create.getByLabel('Keyword', { exact: true }).fill('reporting');
+  await create.getByLabel('Keyword', { exact: true }).press('Enter');
+  await expect(create.getByRole('button', { name: 'Remove reporting' })).toBeVisible();
+  await tab('Skills').click();
   await create.getByLabel('Local skill').selectOption({ label: 'digest' });
+  await expect(create.getByLabel('Skill version')).toHaveValue('1');
   await create.getByRole('button', { name: 'Add skill', exact: true }).click();
+  await tab('Model Context').click();
+  await expect(create.getByLabel('MCP servers JSON')).toHaveCount(0);
   await create.getByLabel('Server name').fill('reports');
+  await create.getByLabel('Endpoint URL').fill('https://reports.example.test/mcp?api_key=not-portable');
+  await tab('Files').click();
+  await create.getByRole('button', { name: 'Create', exact: true }).click();
+  await expect(tab('Model Context')).toHaveAttribute('aria-selected', 'true');
+  await expect(create.getByRole('alert')).toContainText('Do not include credentials');
   await create.getByLabel('Endpoint URL').fill('https://reports.example.test/mcp');
+  await tab('Files').click();
+  await create.getByLabel('Destination folder (optional)').fill('docs');
+  await create.getByLabel('Package attachments').setInputFiles({ name: 'usage.txt', mimeType: 'text/plain', buffer: Buffer.from('How to use this bundle') });
+  await expect(create.getByText('docs/usage.txt', { exact: true })).toBeVisible();
+  await tab('General').click();
+  await expect(create.getByRole('textbox', { name: 'Description', exact: true })).toHaveValue('An internal reporting bundle');
+  await tab('Files').click();
   await create.getByRole('button', { name: 'Create', exact: true }).click();
   const card = page.getByRole('article', { name: 'team-digest' });
   await expect(card).toContainText('Skills: 1');
@@ -43,6 +77,10 @@ test('creates, edits, exports and imports a self-contained plugin ZIP', async ({
   const bytes = await readFile((await (await download).path())!);
   const portable = await importPluginZip(new Blob([new Uint8Array(bytes)]));
   expect(portable.manifest.version).toBe('1.2.0');
+  expect(portable.manifest.homepage).toBe('https://docs.example.test');
+  expect(portable.manifest.author).toEqual({ name: 'Reporting Team', email: 'reports@example.test' });
+  expect(portable.manifest.keywords).toEqual(['reporting']);
+  expect(await portable.files.find(file => file.path === 'docs/usage.txt')?.data.text()).toBe('How to use this bundle');
   expect(await portable.skills[0].files[0].data.text()).toBe('Use three bullets.');
   expect(portable.servers[0][1]).toEqual({ type: 'streamable-http', url: 'https://reports.example.test/mcp' });
 
@@ -79,6 +117,44 @@ test('creates, edits, exports and imports a self-contained plugin ZIP', async ({
     await viewContext.click();
     await expect(skills).toHaveCount(0);
   } finally { await fresh.close(); }
+});
+
+test('edits imported endpoints and attachments without dropping unexposed package settings', async ({ page }) => {
+  const extensions = { 'com.example.settings': { color: 'blue' } };
+  const server = { type: 'streamable-http', url: 'https://example.test/mcp', headers: { 'X-Tenant': 'demo' } };
+  const sse = { type: 'sse', url: 'https://example.test/events' };
+  const stdio = { type: 'stdio', command: './bin/tool', args: ['--demo'] };
+  const plugin = await loadPlugin([
+    { path: 'plugin.json', data: new Blob([JSON.stringify({ $schema: pluginSchema, name: 'portable', extensions })]) },
+    { path: 'mcp.json', data: new Blob([JSON.stringify({ $schema: pluginMcpSchema, mcpServers: { remote: server, legacy: sse, local: stdio } })]) },
+    { path: 'instructions.txt', data: new Blob(['Download this']) },
+  ]);
+  await page.goto('/plugins');
+  await page.getByLabel('Plugin ZIP').setInputFiles({ name: 'portable.zip', mimeType: 'application/zip', buffer: Buffer.from(await (await exportPluginZip(plugin)).arrayBuffer()) });
+  const card = page.getByRole('article', { name: 'portable' });
+  await card.getByRole('button', { name: 'Edit', exact: true }).click();
+  const edit = page.getByRole('dialog', { name: 'Edit plugin' });
+  await edit.getByRole('tab', { name: 'Model Context' }).click();
+  await expect(edit.getByText('stdio is not supported in the browser.')).toBeVisible();
+  await edit.getByRole('button', { name: 'Edit remote' }).click();
+  await edit.getByLabel('Endpoint URL').fill('https://example.test/mcp/v2');
+  await edit.getByRole('button', { name: 'Update server' }).click();
+  await edit.getByRole('tab', { name: 'Files' }).click();
+  await expect(edit.getByRole('listitem')).toHaveText('instructions.txt');
+  const attachment = page.waitForEvent('download');
+  await edit.getByRole('button', { name: 'Download instructions.txt' }).click();
+  expect(await readFile((await (await attachment).path())!, 'utf8')).toBe('Download this');
+  await edit.getByRole('button', { name: 'Remove instructions.txt' }).click();
+  await expect(edit.getByText('No package attachments.')).toBeVisible();
+  await edit.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(edit).toBeHidden();
+  const download = page.waitForEvent('download');
+  await card.getByRole('button', { name: 'Download ZIP' }).click();
+  const bytes = await readFile((await (await download).path())!);
+  const imported = await importPluginZip(new Blob([new Uint8Array(bytes)]));
+  expect(imported.manifest.extensions).toEqual(extensions);
+  expect(Object.fromEntries(imported.servers)).toEqual({ remote: { ...server, url: 'https://example.test/mcp/v2' }, legacy: sse, local: stdio });
+  expect(imported.files.map(file => file.path)).not.toContain('instructions.txt');
 });
 
 async function legacyMcp(route: Route, auth?: string) {

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { BlobWriter, TextReader, ZipWriter } from '@zip.js/zip.js';
 import { editPlugin, embeddedPluginSkills, exportPluginZip, importPluginFolder, importPluginZip, loadPlugin,
-  parsePluginManifest, pluginMcpSchema, pluginRemoteUrl, pluginSchema, validatePluginServer } from '../packages/chat/src/agentPlugins.ts';
+  parsePluginManifest, pluginAttachments, pluginMcpSchema, pluginRemoteUrl, pluginSchema, validatePluginAttachments, validatePluginServer } from '../packages/chat/src/agentPlugins.ts';
 import { resolveSkillTool } from '../packages/chat/src/skillTools.ts';
 import { normalizeChatPreferences } from '../packages/chat/src/chatPreferences.ts';
 import { discoverMcpServer, pluginMcpManagedAuth } from '../packages/chat/src/mcp.ts';
@@ -62,6 +62,27 @@ test('snapshots skills into a distributable package and resolves their tools wit
   assert.match(JSON.stringify(await resolveSkillTool('read_skill_resource', { skill_id: id, path: 'references/guide.md' }, skills)), /The bundled guide/);
   assert.equal((await resolveSkillTool('activate_skill', { skill_id: id }, [])).isError, true);
   assert.ok(imported.files.some(file => file.path === 'notes.txt'));
+});
+
+test('updates package attachments without replacing generated files or embedded skill resources', async () => {
+  const mcp = { $schema: pluginMcpSchema, mcpServers: { local: { type: 'stdio', command: './bin/tools' } } };
+  const source = await loadPlugin([text('plugin.json', manifest), text('mcp.json', mcp), skill, guide,
+    text('notes.txt', 'remove'), text('README.md', 'keep')], ['docs', 'empty']);
+  assert.deepEqual(pluginAttachments(source).map(file => file.path), ['notes.txt', 'README.md']);
+  const attachments = [...pluginAttachments(source).filter(file => file.path !== 'notes.txt'), text('docs/guide.md', 'add')];
+  const edited = await editPlugin(manifest, source.skills, mcp, source, attachments);
+  const imported = await importPluginZip(await exportPluginZip(edited));
+  assert.deepEqual(imported.servers, source.servers);
+  assert.deepEqual(imported.directories, ['docs', 'empty']);
+  assert.deepEqual(pluginAttachments(imported).map(file => file.path), ['README.md', 'docs/guide.md']);
+  assert.equal(await imported.skills[0].files[0].data.text(), 'The bundled guide');
+  assert.equal(await pluginAttachments(imported)[1].data.text(), 'add');
+  for (const file of ['Plugin.json', 'mcp.json', 'Skills/extra/SKILL.md']) {
+    await assert.rejects(editPlugin(manifest, [], undefined, undefined, [text(file, 'reserved')]), /managed in their own tabs/);
+  }
+  for (const file of ['../escape', 'docs', 'readme.md', 'Docs/conflict.txt']) {
+    assert.throws(() => validatePluginAttachments([...attachments, text(file, 'invalid')], source), /unsafe path|duplicate paths|conflicting paths/);
+  }
 });
 
 test('handles one wrapper or selected folder and rejects traversal, collisions and unrelated roots', async () => {
