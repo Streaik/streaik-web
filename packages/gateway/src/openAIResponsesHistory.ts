@@ -4,6 +4,7 @@ import { asRecord } from './directMetrics.ts';
 import { isContainerDownload } from './hostedActivity.ts';
 import { GatewayError } from './index.ts';
 import type { ChatMessage } from './index.ts';
+import { copilotModel, isCopilotCreationPart } from './copilotHistory.ts';
 
 type Part = ChatMessage['parts'][number];
 type Chunk = InferUIMessageChunk<ChatMessage>;
@@ -32,6 +33,7 @@ export function apiChatResponsesHistory(messages: ChatMessage[], model: unknown,
   return messages.flatMap(message => {
     const parts = message.parts.flatMap((part): Part[] => {
       if (part.type.startsWith('data-') || message.role === 'assistant' && isContainerDownload(part)) return [];
+      if (isCopilotCreationPart(part) && (model !== copilotModel || message.role !== 'assistant' || message.metadata?.model !== copilotModel)) return [];
       const replay = readReplay(part);
       if (isOpenAIHostedTool(part)) return compatible && (!replay || replay.model === model) ? [part] : [];
       if (replay && (!compatible || replay.model !== model) && (part.type === 'text' || part.type === 'reasoning')) {
