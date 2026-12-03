@@ -7717,7 +7717,16 @@ test('signed-in Entra can chat with Mistral on a gateway route, browse live mode
   const mistralModels = page.getByRole('group', { name: 'Mistral', exact: true }).getByRole('option');
   await expect(mistralModels).toHaveText(['mistral-small-latest']);
   await page.keyboard.press('Escape');
-  await openRoute(page);
+  await page.getByRole('button', { name: 'Account menu', exact: true }).click();
+  await expect(page.getByRole('menu')).toMatchAriaSnapshot(`
+    - menu:
+      - /children: equal
+      - menuitem "Settings"
+      - menuitem "Providers"
+      - menuitem "Route"
+      - menuitem "Log out"
+  `);
+  await page.getByRole('menuitem', { name: 'Route', exact: true }).press('ArrowRight');
   await expect(page.getByRole('menuitem', { name: 'Direct', exact: true })).toHaveCount(0);
   await expect(page.getByRole('menuitemradio')).toHaveCount(4);
   await expect(page.getByRole('menuitemradio', { name: '/api/chat', exact: true })).toHaveAttribute('aria-checked', 'true');
