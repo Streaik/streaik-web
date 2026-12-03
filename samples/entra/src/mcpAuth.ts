@@ -20,19 +20,21 @@ export function acceptsManagedEntraMcpToken(headers: readonly McpRemoteHeader[])
   return token?.isSecret === true && token.isRequired === true && token.default === undefined && token.choices === undefined;
 }
 
-function isPinnedCustomPath(path: string) {
-  const match = /^custom\/([a-z0-9]+(?:[-_.][a-z0-9]+)*)\/((?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))$/.exec(path);
-  return match !== null && match[1]!.length <= 80 && match[2]!.length <= 32;
+function isEntraMcpEndpoint(base: URL, endpoint: string) {
+  const url = new URL(endpoint);
+  const prefix = base.pathname.replace(/\/+$/, '') + '/';
+  const id = url.pathname.slice(prefix.length);
+  return url.origin === base.origin && !url.username && !url.password && !url.search && !url.hash && endpoint === url.href &&
+    url.pathname.startsWith(prefix) && id.length <= 80 && /^[a-z0-9]+(?:[-_.][a-z0-9]+)*$/.test(id) &&
+    id !== 'custom' && id !== 'oauth' && id !== 'v0.1';
 }
 
 export function withEntraMcpAuth(config: McpOptions | undefined, auth: Auth, clientId: string): McpOptions | undefined {
   if (!config?.base) return config;
-  const headersFor = createEntraMcpHeaders(config.base, auth, clientId);
-  const prefix = config.base.pathname.replace(/\/+$/, '') + '/';
-  const managedManualEndpoint = (endpoint: string) => {
-    const { pathname } = new URL(endpoint);
-    return pathname.startsWith(prefix) && isPinnedCustomPath(pathname.slice(prefix.length));
-  };
+  const base = config.base;
+  const headersFor = createEntraMcpHeaders(base, auth, clientId);
+  // Root-level custom and built-in IDs share the same URL shape. Require the existing bearer challenge.
+  const managedManualEndpoint = (endpoint: string) => isEntraMcpEndpoint(base, endpoint);
   const descriptorHeadersForEndpoint = (endpoint: string, signal?: AbortSignal, probeAnonymous?: boolean) =>
     auth.getAccount() ? headersFor(endpoint, signal, true, probeAnonymous) : undefined;
   return { ...config, headersForRemote: (headers, endpoint) => acceptsManagedEntraMcpToken(headers)
@@ -73,13 +75,10 @@ export function createEntraMcpHeaders(base: URL, auth: Auth, clientId: string) {
       if (!auth.getAccount() || revision !== auth.sessionVersion()) throw new Error('Microsoft sign-in changed.');
     }
     active();
-    const url = new URL(endpoint);
-    const path = url.pathname.slice(prefix.length + 1);
-    const supported = /^[a-z0-9-]+$/.test(path) || isPinnedCustomPath(path);
-    if (url.origin !== origin || url.username || url.password || url.search || url.hash || endpoint !== url.href ||
-      !url.pathname.startsWith(`${prefix}/`) || !supported) {
+    if (!isEntraMcpEndpoint(base, endpoint)) {
       throw new Error('The MCP endpoint is outside the configured Entra host.');
     }
+    const url = new URL(endpoint);
     const saved = cache.get(endpoint);
     if (saved && saved.expiresAt > Date.now()) return { Authorization: `Bearer ${saved.token}` };
 

@@ -113,27 +113,30 @@ test('rejects out-of-base routes and spoofed token endpoints before acquiring an
   assert.deepEqual(calls, []);
 });
 
-test('uses the same MCP sign-in scope for a pinned custom release and rejects malformed versions', async t => {
-  const pinned = new URL('custom/sales.example/1.0.0', base).href;
-  const discovery = `${base.origin}/.well-known/oauth-protected-resource${new URL(pinned).pathname}`;
+test('exchanges for the exact root-level custom endpoint and rejects old versioned and noncanonical URLs', async t => {
+  const stable = new URL('sales.example', base).href;
+  const discovery = `${base.origin}/.well-known/oauth-protected-resource${new URL(stable).pathname}`;
   const requests = mockFetch(t, (url, init) => {
-    if (url === discovery) return Response.json({ resource: pinned, authorization_servers: [issuer], scopes_supported: [scope] });
+    if (url === discovery) return Response.json({ resource: stable, authorization_servers: [issuer], scopes_supported: [scope] });
     if (url === `${issuer}/token`) {
-      assert.equal(init.body.get('resource'), pinned);
+      assert.equal(init.body.get('resource'), stable);
       return Response.json({ token_type: 'Bearer', access_token: 'mcp1.custom', expires_in: 120, issued_token_type: accessTokenType });
     }
   });
   const { auth, calls } = mockAuth();
   const headersFor = createEntraMcpHeaders(base, auth, 'spa-client-id');
   const options = withEntraMcpAuth({ base }, auth, 'spa-client-id');
-  const record = parseMcpServer({ id: 'sales', title: 'Sales', endpoint: pinned, source: 'manual', auth: 'app', declarations: [], extraNames: [] });
+  const record = parseMcpServer({ id: 'sales', title: 'Sales', endpoint: stable, source: 'manual', auth: 'app', declarations: [], extraNames: [] });
   assert.ok(record);
   assert.equal((await mcpAppAuth(options, record).headers()).Authorization, 'Bearer mcp1.custom');
-  assert.equal(mcpAppAuth(options, { ...record, endpoint }), undefined);
-  assert.equal(mcpAppAuth(options, { ...record, endpoint: pinned.replace(base.origin, 'https://untrusted.example') }), undefined);
-  await assert.rejects(headersFor(new URL('custom/sales.example/latest', base).href));
-  await assert.rejects(headersFor(new URL('custom/sales.example/01.0.0', base).href));
-  await assert.rejects(headersFor(new URL('custom/sales.example/1.0.0/another', base).href));
+  assert.ok(mcpAppAuth(options, { ...record, endpoint }).challengeOnly);
+  for (const invalid of ['custom/sales.example/1.0.0', 'custom/sales.example', 'sales.example/1.0.0',
+    'sales.example/', 'sales.example?x=1', 'sales.example#x', 'sales%2eexample', 'Sales.example', 'x'.repeat(81),
+    stable.replace(base.origin, 'https://untrusted.example')]) {
+    const url = new URL(invalid, base).href;
+    assert.equal(mcpAppAuth(options, { ...record, endpoint: url }), undefined);
+    await assert.rejects(headersFor(url), /outside the configured Entra host/);
+  }
   assert.deepEqual(requests.map(([url]) => url), [discovery, issuerDocument, `${issuer}/token`]);
   assert.deepEqual(calls, ['images']);
 });
@@ -233,7 +236,7 @@ test('managed descriptors leave public servers credential-free and do not fall b
   const plan = chatHostedMcp({ execution: 'provider' }, [{ record }]);
   assert.deepEqual(await withMcpHeaders(plan, () => mcpAppDescriptorHeaders(options, record)), plan);
   assert.equal(mcpAppDescriptorHeaders(options, { ...record, endpoint: 'https://other.example.test/github-rest-countries' }), undefined);
-  assert.equal(mcpAppDescriptorHeaders(options, { ...managedServer, source: 'manual' }), undefined);
+  assert.equal(mcpAppDescriptorHeaders(options, { ...managedServer, source: 'manual', declarations: bearerForm }), undefined);
   assert.throws(() => mcpAppDescriptorHeaders({ base, headersForRemote: () => ({ ready: true, challengeOnly: true,
     headers: () => assert.fail('Browser-only credentials must not be copied') }) }, managedServer), McpDescriptorAuthUnsupported);
   assert.deepEqual(calls, []);
