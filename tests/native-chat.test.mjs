@@ -62,18 +62,21 @@ for (const endpoint of nativeChatEndpoints) test(`Copilot projects grounding sou
   const model = 'copilot/copilot';
   const url = 'https://contoso.sharepoint.com/plan.docx';
   const copilot = { continuation: 'protected-reference', sources: [{ url, title: 'Plan' }] };
-  const previous = { ...messages[1], metadata: { model, providerMetadata: { copilot: { continuation: 'previous-reference' } } } };
-  const history = [messages[0], previous, messages[2]];
+  const toolCallId = 'copilot_create_fixture';
+  const activity = { call_id: toolCallId, provider_executed: true, name: 'create_conversation', input: {}, output: { continuation: 'initial-reference' } };
+  const posted = [];
   const gateway = createGateway(root, () => ({ Authorization: 'Bearer gateway-token' }), async (_url, init) => {
     assert.equal(new Headers(init.headers).get('authorization'), 'Bearer gateway-token');
-    assert.deepEqual(JSON.parse(init.body).copilot, { continuation: 'previous-reference', timeZone: 'Europe/Amsterdam' });
+    posted.push(JSON.parse(init.body));
+    const creation = posted.length === 1 ? { streaik_copilot_activity: activity } : {};
     if (endpoint === chat) return sse([
-      { id: 'c1', object: 'chat.completion.chunk', created: 1, model, choices: [{ index: 0, delta: { role: 'assistant', content: 'Grounded' } }] },
+      { id: 'c1', object: 'chat.completion.chunk', created: 1, model, choices: [{ index: 0, delta: { role: 'assistant' } }], ...creation },
+      { id: 'c1', object: 'chat.completion.chunk', created: 1, model, choices: [{ index: 0, delta: { content: 'Grounded' } }] },
       { id: 'c1', object: 'chat.completion.chunk', created: 1, model, choices: [{ index: 0, delta: {}, finish_reason: 'stop' }], copilot },
       '[DONE]',
     ]);
     if (endpoint === messagesApi) return sse([
-      { type: 'message_start', message: { type: 'message', id: 'm1', model, role: 'assistant', content: [], usage: { input_tokens: 0, output_tokens: 0 } } },
+      { type: 'message_start', message: { type: 'message', id: 'm1', model, role: 'assistant', content: [], usage: { input_tokens: 0, output_tokens: 0 }, ...creation } },
       { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
       { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Grounded' } },
       { type: 'content_block_stop', index: 0 },
@@ -83,20 +86,40 @@ for (const endpoint of nativeChatEndpoints) test(`Copilot projects grounding sou
     const response = { id: 'r1', created_at: 1, model };
     const item = { id: 'm1', type: 'message', role: 'assistant', status: 'in_progress', content: [] };
     return sse([
-      { type: 'response.created', response },
+      { type: 'response.created', response: { ...response, ...creation } },
       { type: 'response.output_item.added', output_index: 0, item },
       { type: 'response.output_text.delta', output_index: 0, content_index: 0, item_id: 'm1', delta: 'Grounded' },
       { type: 'response.output_item.done', output_index: 0, item: { ...item, status: 'completed', content: [{ type: 'output_text', text: 'Grounded', annotations: [] }] } },
       { type: 'response.completed', response: { ...response, copilot } },
     ]);
   });
-  const parts = await send(gateway.chatTransport(endpoint), model, {
-    messages: history, body: { model, providerMetadata: { copilot: { timeZone: 'Europe/Amsterdam' } } },
-  });
+  const transport = gateway.chatTransport(endpoint);
+  const parts = await send(transport, model, { messages: [messages[0]] });
   assert.deepEqual(parts.filter(part => part.type === 'error'), []);
   assert.equal(parts.find(part => part.type === 'text-delta').delta, 'Grounded');
   assert.deepEqual(parts.find(part => part.type === 'finish')?.messageMetadata.providerMetadata.copilot, copilot);
   assert.equal(parts.find(part => part.type === 'source-url')?.url, url);
+  const inputs = parts.filter(part => part.type === 'tool-input-available');
+  const outputs = parts.filter(part => part.type === 'tool-output-available');
+  assert.equal(inputs.length, 1);
+  assert.equal(inputs[0].toolName, 'create_conversation');
+  assert.equal(inputs[0].providerExecuted, true);
+  assert.equal(outputs.length, 1);
+  assert.equal(outputs[0].toolCallId, toolCallId);
+  assert.equal(outputs[0].providerExecuted, true);
+  assert.ok(parts.indexOf(outputs[0]) < parts.findIndex(part => part.type === 'text-delta'));
+
+  const stream = new ReadableStream({ start(controller) { for (const part of parts) controller.enqueue(part); controller.close(); } });
+  const previous = (await Array.fromAsync(readUIMessageStream({ stream }))).at(-1);
+  assert.equal(previous.parts.find(part => part.toolCallId === toolCallId)?.state, 'output-available');
+  for (const metadata of [{ model }, previous.metadata]) {
+    const continued = await send(transport, model, { messages: [messages[0], { ...previous, metadata }, messages[2]],
+      body: { model, providerMetadata: { copilot: { timeZone: 'Europe/Amsterdam' } } } });
+    assert.ok(!continued.some(part => part.type === 'tool-input-available' || part.type === 'tool-output-available'));
+    assert.equal(posted.at(-1).copilot.continuation, metadata === previous.metadata ? copilot.continuation : 'initial-reference');
+    assert.equal(posted.at(-1).copilot.timeZone, 'Europe/Amsterdam');
+    assert.doesNotMatch(JSON.stringify(posted.at(-1).input ?? posted.at(-1).messages), /initial-reference|create_conversation/);
+  }
 });
 
 test('hosted Responses selection preserves tools, scopes credentials and reports the chosen model', async () => {

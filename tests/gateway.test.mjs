@@ -173,8 +173,10 @@ test('catalog keeps valid USD-per-token prices isolated by model type and preser
 test('Copilot is selectable from the authenticated gateway catalog and API Chat replays its metadata', async () => {
   const model = 'copilot/copilot';
   const metadata = { model, providerMetadata: { copilot: { continuation: 'protected-copilot-reference' } } };
+  const receipt = { type: 'dynamic-tool', toolName: 'create_conversation', toolCallId: 'copilot_create_test',
+    providerExecuted: true, state: 'output-available', input: {}, output: { continuation: 'initial-copilot-reference' } };
   const messages = [
-    { id: 'a', role: 'assistant', parts: [{ type: 'text', text: 'Earlier reply' }], metadata },
+    { id: 'a', role: 'assistant', parts: [receipt, { type: 'text', text: 'Earlier reply' }], metadata },
     { id: 'u', role: 'user', parts: [{ type: 'text', text: 'Follow-up' }] },
   ];
   const gateway = createGateway(root, () => ({ Authorization: 'Bearer fixture-gateway-token' }), async (url, init) => {
@@ -182,7 +184,10 @@ test('Copilot is selectable from the authenticated gateway catalog and API Chat 
     if (url.endsWith('/v1/models')) return Response.json({ data: [{ id: model, type: 'language', name: 'Microsoft 365 Copilot' }] });
     assert.equal(url, new URL('api/chat', root).href);
     assert.equal(init.headers.get('x-copilot-key'), null);
-    assert.deepEqual(JSON.parse(init.body).messages[0].metadata, metadata);
+    const body = JSON.parse(init.body);
+    assert.deepEqual(body.messages[0].metadata, metadata);
+    assert.equal(body.messages[0].parts.some(part => part.toolName === receipt.toolName), body.model === model);
+    assert.equal(body.tools, undefined);
     return new Response('data: {"type":"finish"}\n\ndata: [DONE]\n\n', {
       headers: { 'Content-Type': 'text/event-stream', 'x-vercel-ai-ui-message-stream': 'v1' },
     });
@@ -191,6 +196,8 @@ test('Copilot is selectable from the authenticated gateway catalog and API Chat 
   assert.deepEqual(pickChatModels(readModelCatalog({ data: [] })), []);
   const stream = await gateway.chatTransport().sendMessages({ chatId: 'local', messages, body: { model }, trigger: 'submit-message' });
   assert.equal((await Array.fromAsync(stream)).at(-1).type, 'finish');
+  await Array.fromAsync(await gateway.chatTransport().sendMessages({ chatId: 'local', messages,
+    body: { model: 'openai/gpt-4.1-mini' }, trigger: 'submit-message' }));
 });
 
 test('model listing gets both headers; chat gets only the selected provider and inline history', async () => {
