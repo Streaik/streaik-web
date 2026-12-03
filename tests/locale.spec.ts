@@ -51,6 +51,23 @@ test('localizes the Skills overview search placeholder', async ({ page }) => {
   await expect(page.getByRole('searchbox', { name: 'Skills zoeken', exact: true })).toHaveAttribute('placeholder', 'Zoeken...');
 });
 
+for (const [path, title, label] of [
+  ['/models', 'Modellen', 'Modellen zoeken'],
+  ['/providers', 'Providers', 'Providers zoeken'],
+] as const) {
+  test(`${title} overview has a left-aligned title and a localized search placeholder`, async ({ page }) => {
+    await page.goto(path);
+    const main = page.getByRole('main');
+    const heading = page.getByRole('heading', { name: title, level: 1, exact: true });
+    const header = main.locator('header').filter({ has: heading });
+    const search = main.getByRole('searchbox', { name: label, exact: true });
+    await expect(heading).toBeVisible();
+    await expect(header).toHaveText(title);
+    await expect(search).toHaveAttribute('placeholder', 'Zoeken...');
+    expect((await heading.boundingBox())!.x).toBeCloseTo((await search.boundingBox())!.x, 0);
+  });
+}
+
 test('localizes the API key editor labels for adding and replacing keys', async ({ page }) => {
   await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [] } }));
   await page.goto('/');

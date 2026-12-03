@@ -376,6 +376,28 @@ async function mockModels(page: Page) {
   });
 }
 
+test('new chat shows a skeleton instead of the model picker while models load', async ({ page }) => {
+  const modelsResponse = Promise.withResolvers<void>();
+  await page.route('**/gateway/v1/models', async route => {
+    await modelsResponse.promise;
+    await route.fulfill({ json: { data: [{ id: model, type: 'language', name: 'Fixture Chat Model' }] } });
+  });
+  const skeleton = page.getByRole('status', { name: 'Loading models...', exact: true });
+  const picker = page.getByRole('button', { name: 'Model', exact: true });
+  try {
+    await page.goto('/');
+    await showSettings(page); await addKey(page); await closeSettings(page);
+    await expect(skeleton).toBeVisible();
+    await expect(picker).toHaveCount(0);
+    await expect(page.getByRole('main').getByText(/^Loading models/)).toHaveCount(0);
+  } finally { modelsResponse.resolve(); }
+
+  await expect(skeleton).toHaveCount(0);
+  await expect(picker).toBeEnabled();
+  await picker.click();
+  await expect(page.getByRole('option', { name: /Fixture Chat Model/ })).toBeVisible();
+});
+
 const launchModels = [
   { id: model, type: 'language', name: 'Linked Chat', path: '/' },
   { id: 'openai/gpt-image-1', type: 'image', name: 'Linked Image', path: '/images' },
@@ -7265,7 +7287,6 @@ test.describe('Dutch regional settings with English interface', () => {
     await page.goto('/');
     await showSettings(page); await addKey(page); await closeSettings(page);
     await openCatalog(page, 'Models');
-    await expect(page.getByText('Explore 1.234 models available from your gateway, grouped by capability.')).toBeVisible();
 
     const tabs = page.getByRole('tablist', { name: 'Model capabilities' });
     await expect(tabs.getByRole('tab', { name: 'All (1.234)', exact: true })).toBeVisible();
