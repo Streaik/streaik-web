@@ -23,6 +23,7 @@ export const agentMessages = {
   'The central agent is no longer available.': ['De centrale agent is niet meer beschikbaar.', 'El agente central ya no está disponible.'],
   'Agent management access denied.': ['Geen toegang tot agentbeheer.', 'Acceso denegado a la gestión de agentes.'],
   'Agent management is unavailable.': ['Agentbeheer is niet beschikbaar.', 'La gestión de agentes no está disponible.'],
+  'The agent backend timed out. Try again.': ['De agentserver reageerde niet op tijd. Probeer het opnieuw.', 'El servidor de agentes no respondió a tiempo. Inténtalo de nuevo.'],
   'Could not save changes to Central.': ['Kan wijzigingen niet centraal opslaan.', 'No se pudieron guardar los cambios en el catálogo central.'],
   'Restore {{name}} to the sample definition? Its role assignments will stay in place.': ['{{name}} terugzetten naar de voorbeelddefinitie? Roltoewijzingen aan deze agent blijven behouden.', '¿Restaurar la definición de ejemplo de {{name}}? Se conservarán las asignaciones de roles a este agente.'],
   'Delete {{name}} from this browser? Any role assignments to it will show as unavailable.': ['{{name}} verwijderen uit deze browser? Toewijzingen aan deze agent worden als niet beschikbaar weergegeven.', '¿Eliminar {{name}} de este navegador? Las asignaciones a este agente aparecerán como no disponibles.'],

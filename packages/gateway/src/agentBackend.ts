@@ -44,11 +44,14 @@ export function createAgentBackend(base: URL, credentials: AgentBackendCredentia
   const root = normalizeGatewayBase(base.href, base.href);
   const modelsUrl = new URL('v1/models', root).href;
   const managementUrl = new URL('api/agents', root).href;
+  const namesUrl = `${managementUrl}?namesOnly=true`;
 
   async function agentRequest(url: string, signal?: AbortSignal, init: RequestInit = {}) {
-    const timeout = AbortSignal.timeout(init.method ? 30000 : 5000);
-    const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
+    signal?.throwIfAborted();
     const headers = await credentials({ kind: 'catalog' });
+    // Token acquisition is not part of the backend request deadline. A cold blob catalog can take time.
+    const timeout = AbortSignal.timeout(init.method ? 60000 : 30000);
+    const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
     return requestHttp(url, headers, { ...init, signal: requestSignal }, fetcher, 'agent backend');
   }
 
@@ -85,7 +88,7 @@ export function createAgentBackend(base: URL, credentials: AgentBackendCredentia
       return asRecord(await (await agentRequest(`${modelsUrl}/${encodeURIComponent(id)}`, signal)).json())?.agent;
     },
     async listManagedAgentNames(signal?: AbortSignal): Promise<ReadonlySet<string>> {
-      const list = asRecord(await (await agentRequest(managementUrl, signal)).json());
+      const list = asRecord(await (await agentRequest(namesUrl, signal)).json());
       if (list?.object !== 'list' || !Array.isArray(list.data)) throw new GatewayError('The agent backend returned an invalid agent list.');
       return new Set(list.data.map(value => asRecord(value)?.name).filter(validAgentName));
     },

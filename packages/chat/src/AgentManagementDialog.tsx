@@ -61,7 +61,9 @@ export function AgentManagementDialog({ action, management, local, onClose }: {
       if (!request.signal.aborted) {
         const status = failure instanceof GatewayError ? failure.httpStatus : undefined;
         setError(status === 409 ? kind === 'upload' ? 'An agent with this name already exists.' : 'The central agent changed. Try again.'
-          : status === 400 ? 'Invalid agent definition.' : status === 404 ? 'The central agent is no longer available.'
+          : status === 400 ? 'Invalid agent definition.' : status === 404 && kind !== 'upload' ? 'The central agent is no longer available.'
+          : status === 404 || status === 405 || status === 501 ? 'Agent management is unavailable.'
+          : status === 408 || status === 504 || (failure instanceof DOMException && failure.name === 'TimeoutError') ? 'The agent backend timed out. Try again.'
           : status === 401 || status === 403 ? 'Agent management access denied.' : 'Could not save changes to Central.');
         if (status === 404 && kind !== 'upload') management.refresh();
       }

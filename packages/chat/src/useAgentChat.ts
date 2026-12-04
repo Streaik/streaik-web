@@ -1,3 +1,4 @@
+import { GatewayError } from '@streaik/gateway';
 import type { AgentBackend, HostedAgent, NativeChatEndpoint } from '@streaik/gateway';
 import { useEffect, useState } from 'react';
 import { resolveAgentChatRoute } from './agentChat';
@@ -9,6 +10,7 @@ import type { AgentDefinition } from './agentDefinition';
 
 export type AgentDirectoryStatus = 'offline' | 'loading' | 'ready' | 'error';
 export type AgentManagement = { backend: AgentBackend; names: ReadonlySet<string>; refresh: () => void };
+const noManagedNames: ReadonlySet<string> = new Set<string>();
 
 export function useAgentChat({ active, browse, backend, ready, scope, revision, entries, gateway, direct, deciding, workflow, winner }: {
   active: boolean; browse: boolean; backend?: AgentBackend; ready: boolean; scope?: string; revision: number;
@@ -19,7 +21,7 @@ export function useAgentChat({ active, browse, backend, ready, scope, revision, 
   const [requested, setRoute] = useState<AgentChatRoute>();
   const [keys, select] = useState<string[]>([]);
   const [probe, setProbe] = useState<{ backend: AgentBackend; stamp: string; agents?: HostedAgent[] }>();
-  const [managed, setManaged] = useState<{ backend: AgentBackend; stamp: string; names?: ReadonlySet<string> }>();
+  const [managed, setManaged] = useState<{ backend: AgentBackend; stamp: string; names?: ReadonlySet<string>; unsupported?: boolean }>();
   const [refresh, setRefresh] = useState(0);
   const detailStamp = JSON.stringify([stamp, refresh]);
   const [details, setDetails] = useState<{ backend: AgentBackend; stamp: string; values: ReadonlyMap<string, AgentDefinition | undefined> }>();
@@ -38,15 +40,21 @@ export function useAgentChat({ active, browse, backend, ready, scope, revision, 
     const controller = new AbortController();
     void backend.listManagedAgentNames(controller.signal).then(
       names => { if (!controller.signal.aborted) setManaged({ backend, stamp, names }); },
-      () => { if (!controller.signal.aborted) setManaged({ backend, stamp }); },
+      error => {
+        if (controller.signal.aborted) return;
+        const status = error instanceof GatewayError ? error.httpStatus : undefined;
+        setManaged({ backend, stamp, unsupported: status === 404 || status === 405 || status === 501 });
+      },
     );
     return () => controller.abort();
   }, [browse, backend, ready, stamp, refresh]);
   const current = ready && probe?.backend === backend && probe?.stamp === stamp ? probe : undefined;
   const remote = current?.agents;
   const hosted = !!remote;
-  const names = ready && managed?.backend === backend && managed?.stamp === stamp ? managed.names : undefined;
-  const management: AgentManagement | undefined = backend && names ? { backend, names, refresh: () => setRefresh(value => value + 1) } : undefined;
+  const shared = managed?.backend === backend && managed?.stamp === stamp ? managed : undefined;
+  // Upload creates an agent and doesn't need the list. Update/Delete still require a confirmed shared name.
+  const management: AgentManagement | undefined = ready && backend && !shared?.unsupported
+    ? { backend, names: shared?.names ?? noManagedNames, refresh: () => setRefresh(value => value + 1) } : undefined;
   const cached = details?.backend === backend && details?.stamp === detailStamp ? details.values : undefined;
   const remoteOptions = (remote ?? []).map(agent => ({ ...agent, key: remoteAgentKey(agent.id), hosted: true,
     definition: cached?.get(agent.id) }));
