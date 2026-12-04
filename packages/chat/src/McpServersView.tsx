@@ -314,9 +314,8 @@ function McpRegistry({ management, picker, options, inDialog, active, registry, 
   const [error, setError] = useState('');
   const [localQuery, setLocalQuery] = useState('');
   const query = sharedQuery ?? localQuery;
-  const registryUrl = options?.registryUrl;
   const installed = new Map(management?.store.records.map(record => [record.endpoint, record.id]));
-  const { results, message: searchMessage } = useCatalogSearch(registry.servers, active && registryUrl ? query : '', registrySearchDocument);
+  const { results, message: searchMessage } = useCatalogSearch(registry.servers, active && registry.configured ? query : '', registrySearchDocument);
   const disabled = !!management && (management.locked || !management.store.available);
 
   function install(item: McpCatalogServer, remote: McpCatalogServer['remotes'][number]) {
@@ -340,18 +339,18 @@ function McpRegistry({ management, picker, options, inDialog, active, registry, 
     catch { setError('Could not remove this MCP server.'); }
   }
 
-  const refresh = registryUrl && <RefreshRegistry registry={registry} />;
+  const refresh = registry.configured && <RefreshRegistry registry={registry} />;
   return <section aria-label={t('MCP registry')}>
     {picker && <div className="mcp-section-heading"><h2>{t('Registry')}</h2>{refresh}</div>}
     {error && <p role="alert" className="chat-error">{t(error)}</p>}
-      {!registryUrl ? <p>{t('No MCP registry is configured. You can still add servers by URL.')}</p> : <>
+      {!registry.configured ? <p>{t('No MCP registry is configured. You can still add servers by URL.')}</p> : <>
         {sharedQuery === undefined && <div className="catalog-filters">
           <input type="search" aria-label={t('Search MCP servers')} placeholder={t('Search...')}
             value={query} onChange={event => setLocalQuery(event.currentTarget.value)} />
         </div>}
         {registry.loading && <p role="status">{t('Loading MCP servers…')}</p>}
         {registry.error && <p role="alert" className="chat-error">{t('Could not load the MCP registry.')}</p>}
-        {results.length ? <div className="catalog-grid">{results.map(item => <CatalogCard key={item.name} item={item} installed={installed}
+        {results.length ? <div className="catalog-grid">{results.map(item => <CatalogCard key={JSON.stringify([item.name, item.remotes[0]?.endpoint])} item={item} installed={installed}
           disabled={disabled} options={options} install={install} remove={remove} picker={picker} inDialog={inDialog} />)}</div>
           : !registry.loading && !registry.error && <p role="status">{t(searchMessage ?? (query.trim() ? 'No matching MCP servers.' : 'No MCP servers found in the registry.'))}</p>}
         {registry.hasMore && <Button type="button" className="catalog-more" disabled={registry.loading} onClick={registry.loadMore}>{t('Load more servers')}</Button>}
@@ -378,14 +377,14 @@ function McpServerTabs({ selection, ...props }: ServerSectionsProps & { selectio
       <input type="search" className={selection ? undefined : 'ui-input agent-input'} aria-label={t('Search MCP servers')} placeholder={t('Search...')}
         value={searchRegistry ? registryQuery : query}
         onChange={event => (searchRegistry ? setRegistryQuery : setQuery)(event.currentTarget.value)} />
-      {searchRegistry && props.options?.registryUrl && <RefreshRegistry registry={registry} />}
+      {searchRegistry && registry.configured && <RefreshRegistry registry={registry} />}
     </div>
     {selection ? <div className="mcp-dialog-tabs">
       {tabs}
       {tab === 'installed' ? <Tooltip content={addLabel}>
         <Button type="button" variant="subtle" className="chat-composer-icon" aria-label={addLabel} aria-haspopup="dialog"
           disabled={props.locked || !props.store.available} onClick={() => props.onEdit({})}><ChatIcon name="add" /></Button>
-      </Tooltip> : props.options?.registryUrl && <RefreshRegistry registry={registry} />}
+      </Tooltip> : registry.configured && <RefreshRegistry registry={registry} />}
     </div> : tabs}
     <div id={`${id}-installed-panel`} aria-labelledby={`${id}-installed-tab`} role="tabpanel" tabIndex={0} hidden={tab !== 'installed'}>
       <InstalledServers {...props} selection={selection} active={tab === 'installed'} byEndpoint={registry.byEndpoint} query={query} />

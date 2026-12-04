@@ -62,3 +62,38 @@ test('Gateway JWT is sent only after a challenge and never follows a redirect', 
     challengeOnly: adapter.challengeOnly, requestHeaders: adapter.headers }, new AbortController().signal));
   assert.deepEqual(calls, [['/mcp/ai-images', undefined], ['/mcp/ai-images', 'Bearer gateway-fixture']]);
 });
+
+test('host-local telemetry discovery uses each exact endpoint and its own challenged token', async t => {
+  const calls = [];
+  const server = createServer((request, response) => {
+    request.resume();
+    calls.push([request.url, request.headers.authorization]);
+    if (!request.headers.authorization) return response.writeHead(401, { 'WWW-Authenticate': 'Bearer' }).end();
+    // Redirects must be rejected even when they target the other trusted host base.
+    return response.writeHead(307, { Location: `${request.url.startsWith('/agents') ? '/gateway' : '/agents'}/mcp/ai-telemetry` }).end();
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  const gateway = new URL(`${origin}/gateway/`);
+  const agents = new URL(`${origin}/agents/`);
+  const options = withEntraGatewayMcpAuth(undefined, gateway, {
+    getAccount: () => ({}), sessionVersion: () => 0, headers: () => ({ Authorization: 'Bearer gateway-fixture' }),
+  }, { base: agents, headers: () => ({ Authorization: 'Bearer agents-fixture' }) });
+  assert.deepEqual(options.hostRegistryUrls.map(String), [`${gateway}v0.1/servers`, `${agents}v0.1/servers`]);
+  assert.equal(mcpAppAuth(options, record(`${agents}mcp/ai-responses`, bearerForm)), undefined);
+  assert.equal(mcpAppAuth(options, record(`${agents}mcp/ai-telemetry?extra=1`, bearerForm)), undefined);
+
+  for (const base of [gateway, agents]) {
+    const endpoint = `${base}mcp/ai-telemetry`;
+    const entry = record(endpoint, bearerForm);
+    const adapter = mcpAppAuth(options, entry);
+    assert.ok(adapter.ready && adapter.challengeOnly);
+    assert.throws(() => mcpAppDescriptorHeaders(options, entry), McpDescriptorAuthUnsupported);
+    await assert.rejects(discoverMcpServer({ id: 'ai_telemetry', title: 'AI Telemetry', endpoint,
+      challengeOnly: adapter.challengeOnly, requestHeaders: adapter.headers }, new AbortController().signal));
+  }
+  assert.deepEqual(calls, ['/gateway', '/agents'].flatMap(base => [
+    [`${base}/mcp/ai-telemetry`, undefined], [`${base}/mcp/ai-telemetry`, `Bearer ${base.slice(1)}-fixture`],
+  ]));
+});

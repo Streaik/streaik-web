@@ -20,8 +20,9 @@ export function EntraApp({ appName, base, agentBase, contentBase, auth, mcpConfi
   const working = useRef(false);
   const [gateway] = useState(() => createGateway(base, auth.headers));
   const [agentBackend] = useState(() => agentBase && auth.hasAgentScope ? createAgentBackend(agentBase, auth.agentHeaders) : undefined);
-  const [mcp] = useState<McpOptions | undefined>(() => withEntraGatewayMcpAuth(
-    auth.hasMcpScope ? withEntraMcpAuth(mcpConfig, auth, auth.clientId) : mcpConfig, base, auth));
+  const [mcp] = useState<McpOptions>(() => withEntraGatewayMcpAuth(
+    auth.hasMcpScope ? withEntraMcpAuth(mcpConfig, auth, auth.clientId) : mcpConfig, base, auth,
+    agentBase ? { base: agentBase, headers: auth.hasAgentScope ? auth.agentHeaders : undefined } : undefined));
   const cloudContent = useMemo(() => {
     if (!account || !contentBase || !auth.hasContentScopes) return;
     const session = auth.sessionVersion();

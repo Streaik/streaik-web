@@ -25,6 +25,8 @@ export type McpAppAuth = {
 export type McpOptions = {
   base?: URL;
   registryUrl?: URL;
+  /** Additional, unpaged catalogs published by configured application hosts. */
+  hostRegistryUrls?: readonly URL[];
   filterRegistryRemote?: (name: string, remote: McpCatalogServer['remotes'][number]) => boolean;
   headersForRemote?: (headers: readonly McpRemoteHeader[], endpoint: string) => McpAppAuth | undefined;
   /** Allow app authentication for specific manually added endpoints on the configured runtime. */
@@ -143,6 +145,25 @@ export function filterMcpCatalog(servers: McpCatalogServer[], filter: McpOptions
     const remotes = server.remotes.filter(remote => filter(server.name, remote));
     return remotes.length ? [{ ...server, remotes }] : [];
   }) : servers;
+}
+
+/** Prefer earlier catalogs for duplicate transports, even when registries use different server names. */
+export function mergeMcpCatalogs(...catalogs: McpCatalogServer[][]): McpCatalogServer[] {
+  const endpoints = new Set<string>();
+  const withoutRemotes = new Set<string>();
+  return catalogs.flatMap(catalog => catalog.flatMap(server => {
+    if (!server.remotes.length) {
+      if (withoutRemotes.has(server.name)) return [];
+      withoutRemotes.add(server.name);
+      return [server];
+    }
+    const remotes = server.remotes.filter(remote => {
+      if (endpoints.has(remote.endpoint)) return false;
+      endpoints.add(remote.endpoint);
+      return true;
+    });
+    return remotes.length ? [{ ...server, remotes }] : [];
+  }));
 }
 
 export async function fetchMcpCatalog(registryUrl: URL, signal: AbortSignal, cursor?: string) {
