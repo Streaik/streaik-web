@@ -3144,6 +3144,12 @@ test('Provider Model Context sends authenticated MCP upstream without browser di
   await openMcp();
   await context.getByRole('switch', { name: 'Provider fixture', exact: true }).check();
   await context.getByRole('button', { name: 'Close', exact: true }).click();
+  await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
+  await settings.getByRole('tab', { name: 'Model Context', exact: true }).click();
+  const readOnly = settings.getByRole('switch', { name: 'Read-only', exact: true });
+  await expect(readOnly).not.toBeChecked();
+  await readOnly.check();
+  await settings.getByRole('button', { name: 'Close', exact: true }).click();
   const composer = page.getByRole('textbox', { name: 'Message', exact: true });
   await composer.fill('Call provider MCP'); await composer.press('Enter');
   const approval = page.getByRole('dialog', { name: 'Approve tool execution', exact: true });
@@ -3155,7 +3161,7 @@ test('Provider Model Context sends authenticated MCP upstream without browser di
   await expect(replies).toHaveCount(2);
   await expect(replies.last().getByText('Provider MCP reply', { exact: true })).toBeVisible();
   await expect(firstBody).toHaveText(['I will look that up.', /Run MCP tool: lookup/]);
-  const descriptor = { server_label: expect.stringMatching(/^[A-Za-z][A-Za-z0-9_-]*$/), server_url: endpoint, execution: 'server',
+  const descriptor = { server_label: expect.stringMatching(/^[A-Za-z][A-Za-z0-9_-]*$/), server_url: endpoint, execution: 'server', allowed_tools: { read_only: true },
     headers: { authorization: 'Bearer provider-mcp-fixture-token' } };
   expect(requests).toHaveLength(2);
   expect(requests[1].tools).toEqual(requests[0].tools);
@@ -3480,7 +3486,7 @@ test('chat Model Context opts into Gateway-hosted MCP and preserves per-route ap
       { type: 'start', messageId: 'hosted-inventory-reply' }, { type: 'start-step' },
       { type: 'tool-input-available', toolCallId: 'hosted-approval', toolName: 'streaik_hosted_mcp_approval', input: { item: 'abc' },
         providerExecuted: true, dynamic: true },
-      { type: 'tool-approval-request', toolCallId: 'hosted-approval', approvalId: 'hosted-approval', approvalDescriptor: { server: 'Inventory fixture', name: 'update' } },
+      { type: 'tool-approval-request', toolCallId: 'hosted-approval', approvalId: 'hosted-approval', approvalDescriptor: { server: 'Inventory fixture', name: 'lookup' } },
       { type: 'finish-step' }, { type: 'finish', finishReason: 'tool-calls' },
     ];
     return route.fulfill({ headers: { 'content-type': 'text/event-stream', 'x-vercel-ai-ui-message-stream': 'v1' },
@@ -3579,12 +3585,14 @@ test('chat Model Context opts into Gateway-hosted MCP and preserves per-route ap
   await openContext();
   await selectOptionByName(page, execution, 'Hosted');
   await expect(panel.getByRole('heading', { name: 'Policy', exact: true })).toHaveCount(0);
+  await expect(readOnly).not.toBeChecked();
+  await readOnly.check();
   await expect(panel.getByText('Select Always to review hosted tool results before sharing them with the model.')).toHaveCount(0);
   await expect(callers).toBeVisible();
   await expect(serverSearch).not.toBeChecked();
   await expect(panel.getByRole('switch', { name: 'Namespace', exact: true })).toHaveCount(0);
   await selectOptionByName(page, approval, 'Always');
-  await selectOptionByName(page, allowed, 'update');
+  await selectOptionByName(page, allowed, 'lookup');
   await page.keyboard.press('Escape');
   await selectOptionByName(page, callers, 'Programmatic');
   await page.keyboard.press('Escape');
@@ -3628,7 +3636,7 @@ test('chat Model Context opts into Gateway-hosted MCP and preserves per-route ap
   const review = page.getByRole('dialog', { name: 'Approve tool execution', exact: true });
   await expect(review).toContainText('abc');
   expect(requests).toHaveLength(3);
-  const descriptor = { server_label: 'Inventory fixture', server_url: endpoint, allowed_tools: ['update'], allowed_callers: ['direct'] };
+  const descriptor = { server_label: 'Inventory fixture', server_url: endpoint, allowed_tools: { read_only: true, tool_names: ['lookup'] }, allowed_callers: ['direct'] };
   const searches = ['tool_search', 'resource_search'];
   const expectedTools = [expect.objectContaining({ name: 'local_chart_instructions' }),
     { name: 'mcp', inputSchema: { type: 'object', mcp: { ...descriptor, defer_loading: true, require_approval: 'always' } } },
@@ -3663,6 +3671,7 @@ test('chat Model Context opts into Gateway-hosted MCP and preserves per-route ap
     { type: 'mcp_approval_response', approval_request_id: nativeApproval.id, approve: true }]));
   expect(responsesRequests[1].streaik_mcp_approvals).toEqual({ [nativeApproval.id]: 'gateway-proof' });
   await openContext();
+  await expect(readOnly).toBeChecked();
   await selectOptionByName(page, approval, 'Never');
   await serverSearch.uncheck();
   await expect(toolSearch).toBeChecked();

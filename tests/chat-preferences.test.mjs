@@ -185,6 +185,23 @@ test('provider MCP survives preference normalization and sends only the MCP desc
   assert.deepEqual(JSON.parse(withResponsesHostedMcp('{}', wire)).tools, [{ type: 'mcp', name: 'mcp', ...descriptor, headers }]);
 });
 
+test('hosted and provider MCP serialize read-only only when enabled and keep the name restriction', () => {
+  const endpoint = 'https://inventory.example/mcp';
+  const servers = [{ record: { id: 'inventory', title: 'Inventory', endpoint } }];
+  for (const execution of ['hosted', 'provider']) {
+    for (const allowedTools of [undefined, [], ['lookup']]) {
+      for (const readOnly of [undefined, false, true]) {
+        const { modelContext } = normalizeChatPreferences({ modelContext: { execution, servers: { [endpoint]: { allowedTools, readOnly } } } });
+        const [tool] = chatHostedMcp(modelContext, servers);
+        assert.equal(modelContext.servers?.[endpoint]?.readOnly, readOnly === true ? true : undefined);
+        assert.equal(Object.hasOwn(tool, 'allowed_tools'), readOnly === true || allowedTools !== undefined);
+        assert.deepEqual(tool.allowed_tools, readOnly === true
+          ? { read_only: true, ...(allowedTools !== undefined && { tool_names: allowedTools }) } : allowedTools);
+      }
+    }
+  }
+});
+
 test('provider MCP disambiguates normalized names and falls back to saved IDs, without changing hosted titles', () => {
   const servers = [
     { id: 'countries', title: 'Country Catalog', registryName: 'net.streaik.mcp/rest-countries' },

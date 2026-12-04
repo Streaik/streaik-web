@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createAgentDraft, saveAgentDraft } from '../packages/chat/src/agentDraft.ts';
 import { agentMcpClientSettings, setAgentElicitation, setAgentMcpPolicy } from '../packages/chat/src/agentMcpClient.ts';
-import { agentMcpServers, patchAgentMcp } from '../packages/chat/src/agentTools.ts';
+import { agentMcpAllowsDiscoveredTool, agentMcpServers, editAgentMcpAllowedTools, patchAgentMcp } from '../packages/chat/src/agentTools.ts';
 import { agentHostedMcp, withMcpHeaders } from '../packages/chat/src/chatModelContext.ts';
 import { apiChatHostedMcp, withResponsesHostedMcp } from '../packages/gateway/src/hostedMcp.ts';
 
@@ -65,6 +65,33 @@ test('agent MCP saves under tools, strips legacy flags, and only omits approval 
       allowed_callers: ['direct'], defer_loading: true, ...(require_approval && { require_approval }) });
     assert.equal(saved.tools[1], search);
   }
+});
+
+test('agent MCP read-only and the selected names can be edited independently and saved', () => {
+  for (const execution of ['server', 'provider']) {
+    const source = { ...base, tools: [{ type: 'mcp', server_label: 'Inventory', server_url: endpoint, execution, require_approval: 'always' }] };
+    const draft = createAgentDraft(source);
+    const edit = (tools, patch) => patchAgentMcp(tools, 'Inventory', {
+      allowed_tools: editAgentMcpAllowedTools(tools[0], patch),
+    });
+    const readOnly = edit(draft.tools, { readOnly: true });
+    assert.deepEqual(readOnly[0].allowed_tools, { read_only: true });
+    const named = edit(readOnly, { names: ['lookup'] });
+    assert.deepEqual(saveAgentDraft({ ...draft, tools: named }, source).tools[0], {
+      ...source.tools[0], allowed_tools: { read_only: true, tool_names: ['lookup'] },
+    });
+    assert.deepEqual(edit(named, { readOnly: false })[0].allowed_tools, ['lookup']);
+    assert.deepEqual(edit(named, { names: undefined })[0].allowed_tools, { read_only: true });
+    const none = edit(named, { names: [] });
+    assert.deepEqual(none[0].allowed_tools, { read_only: true, tool_names: [] });
+    assert.deepEqual(edit(none, { readOnly: false })[0].allowed_tools, []);
+    assert.equal(Object.hasOwn(edit(readOnly, { readOnly: false })[0], 'allowed_tools'), false);
+    assert.equal(agentMcpAllowsDiscoveredTool(named[0], 'lookup', true), true);
+    assert.equal(agentMcpAllowsDiscoveredTool(named[0], 'lookup', false), false);
+    assert.equal(agentMcpAllowsDiscoveredTool(named[0], 'other', true), false);
+  }
+  const custom = { allowed_tools: { read_only: false, tool_names: ['update'] } };
+  assert.deepEqual(editAgentMcpAllowedTools(custom, { names: undefined }), { read_only: false });
 });
 
 test('new malformed MCP endpoints are reported on the Model Context tab', () => {

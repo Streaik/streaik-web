@@ -379,9 +379,13 @@ test('agent Model Context saves portable settings and catalog selections only on
   await expect(server).toContainText('Find inventory in a catalog.');
   await server.getByRole('switch', { name: 'Namespace', exact: true }).check();
   const execution = server.getByRole('combobox', { name: 'Execution', exact: true });
+  const readOnly = server.getByRole('switch', { name: 'Read-only', exact: true });
   await expect(execution).toHaveText('Default');
+  await expect(readOnly).toHaveCount(0);
   await execution.click();
   await page.getByRole('option', { name: 'Hosted', exact: true }).click();
+  await readOnly.check();
+  await expect(server.getByRole('button', { name: 'Allowed tools', exact: true })).toHaveText('All tools');
   const approval = server.getByRole('combobox', { name: 'Require approval', exact: true });
   await expect(approval).toHaveText('Default');
   await approval.click();
@@ -396,6 +400,7 @@ test('agent Model Context saves portable settings and catalog selections only on
   await expect(item).toBeVisible();
   expect(await saved()).toMatchObject({ mcpClient: { policy: { openWorldHint: true }, capabilities: { elicitation: { form: {} } } }, tools: [{
     type: 'mcp', server_label: 'Catalog Inventory', server_url: endpoint, namespace: true, require_approval: 'always', execution: 'server',
+    allowed_tools: { read_only: true },
   }] });
   expect((await saved()).tools[0]).not.toHaveProperty('headers');
 
@@ -403,9 +408,13 @@ test('agent Model Context saves portable settings and catalog selections only on
   const reopened = page.getByRole('dialog', { name: 'Agent', exact: true });
   await reopened.getByRole('tab', { name: 'Model Context', exact: true }).click();
   const reopenedExecution = reopened.getByRole('combobox', { name: 'Execution', exact: true });
+  const reopenedReadOnly = reopened.getByRole('article').filter({ hasText: 'Catalog Inventory' }).getByRole('switch', { name: 'Read-only', exact: true });
   await expect(reopenedExecution).toHaveText('Hosted');
+  await expect(reopenedReadOnly).toBeChecked();
+  await reopenedReadOnly.uncheck();
   await reopenedExecution.click();
   await page.getByRole('option', { name: 'Default', exact: true }).click();
+  await expect(reopenedReadOnly).toHaveCount(0);
   const reopenedApproval = reopened.getByRole('combobox', { name: 'Require approval', exact: true });
   await expect(reopenedApproval).toHaveText('Always');
   await reopenedApproval.click();
@@ -414,6 +423,7 @@ test('agent Model Context saves portable settings and catalog selections only on
   await expect(reopened).toBeHidden();
   expect((await saved()).tools[0]).not.toHaveProperty('require_approval');
   expect((await saved()).tools[0]).not.toHaveProperty('execution');
+  expect((await saved()).tools[0]).not.toHaveProperty('allowed_tools');
 });
 
 test('agent Tools cards show per-search Execution only when enabled and omit Default', async ({ page }) => {
