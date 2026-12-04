@@ -129,6 +129,7 @@ export function ByokApp({ appName, base, agentBase, mcpConfig, enableKeylessEcho
   // The vault protects provider keys, not the local BYOK profile or its content.
   return <ChatApp appName={appName} gateway={gateway} agents={appAgents} connection={{
     historyProfile: 'byok',
+    skillUploadProviderIds: locked ? [] : [...configured].sort(),
     ready: !locked && (configured.length > 0 || (enableKeylessEcho && !!base)), modelRevision: revision, mcp, direct, mcpSession: !locked,
     agentBackend: locked ? undefined : agentBackend,
     emptyMessage: t(locked ? 'Unlock your provider keys in Settings to start chatting.' : 'Add a provider key in Settings to start chatting.'),

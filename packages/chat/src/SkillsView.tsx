@@ -1,6 +1,6 @@
 import * as Menu from '@radix-ui/react-dropdown-menu';
 import { Button, Tooltip } from '@streaik/themes';
-import type { Gateway, RemoteSkill } from '@streaik/gateway';
+import type { Gateway, RemoteSkill, SkillUploadTargets } from '@streaik/gateway';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { CatalogMark } from './CatalogMark';
@@ -56,8 +56,8 @@ function SkillCardMenu({ name, container, actions, onAction }: {
   </Menu.Root>;
 }
 
-export function SkillsView({ store, gateway, remote, toolbar, menuContainer }: {
-  store: LocalSkills; gateway: Gateway; remote: RemoteSkills;
+export function SkillsView({ store, gateway, remote, uploadTargets, toolbar, menuContainer }: {
+  store: LocalSkills; gateway: Gateway; remote: RemoteSkills; uploadTargets: SkillUploadTargets;
   toolbar: HTMLDivElement | null; menuContainer: HTMLDivElement | null;
 }) {
   const { t } = useAppTranslation();
@@ -212,7 +212,7 @@ export function SkillsView({ store, gateway, remote, toolbar, menuContainer }: {
     {action?.kind === 'remote-details' && online && <RemoteSkillDetails key={action.skill.id} skill={action.skill} gateway={gateway}
       onClose={close} onImport={bundle => { save(bundle, undefined, true); close(); }}
       onUpload={version => setAction({ kind: 'upload', source: { remote: action.skill, version } })} />}
-    {action?.kind === 'upload' && online && <SkillUploadDialog source={action.source} gateway={gateway} onClose={close} onUploaded={skill => {
+    {action?.kind === 'upload' && online && <SkillUploadDialog source={action.source} gateway={gateway} targets={uploadTargets} onClose={close} onUploaded={skill => {
       setMessage(t('Uploaded {{name}} as {{id}}.', { name: skill.name, id: skill.id }));
       remote.upsert(skill); close();
     }} />}

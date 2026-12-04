@@ -408,16 +408,8 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
       const base = version === undefined ? path : skillVersionPath(path, version);
       return readSkillZip(await skillRequest(`${base}/content`, { kind: 'skill', provider }, { headers: { accept: 'application/zip' }, signal }));
     },
-    async skillUploadTargets(signal?: AbortSignal): Promise<SkillUploadTargets> {
-      const targets = await (await skillRequest('v1/skills/providers', { kind: 'models' }, { signal })).json();
-      if (!targets || !(targets.auth === 'provider-key' || targets.auth === 'provider-header') ||
-          !Array.isArray(targets.providers) || !targets.providers.every((id: unknown) => typeof id === 'string' && validSkillProvider(id))) {
-        throw new GatewayError('The gateway returned invalid skill destinations.');
-      }
-      return targets;
-    },
     async uploadSkill(provider: string, archive: Blob, targets: SkillUploadTargets, signal?: AbortSignal): Promise<RemoteSkill> {
-      if (!validSkillProvider(provider) || !targets.providers.includes(provider)) throw new GatewayError('Choose a supported skill destination.');
+      if (!validSkillProvider(provider) || !targets.providers.includes(provider)) throw new GatewayError('Choose an available skill destination.');
       if (!archive.size || archive.size > maxSkillZipBytes) throw new GatewayError('The skill ZIP must be between 1 byte and 16 MiB.');
       if (!root) throw new GatewayError('No gateway is configured.');
       const headers = new Headers(await credentials({ kind: 'skill', provider }));

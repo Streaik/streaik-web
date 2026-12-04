@@ -2,7 +2,7 @@ import { useChat } from '@ai-sdk/react';
 import { GatewayError, gatewayChatEndpoints, isSpeechCatalogModel, isVoiceCatalogModel, nativeChatEndpoints, voiceProtocolForModel, pickChatCatalogModels,
   managedAgentProvider, managedSessionReference, scopeManagedHistory } from '@streaik/gateway';
 import type { AgentBackend, ChatRoute, DirectChat, GatewayChatEndpoint, HostedAgentSelection, HostedMcpTool } from '@streaik/gateway';
-import type { CatalogModel, ChatMessage, ChatReasoning, ChatToolChoice, DecisionChoiceResult, Gateway } from '@streaik/gateway';
+import type { CatalogModel, ChatMessage, ChatReasoning, ChatToolChoice, DecisionChoiceResult, Gateway, SkillUploadTargets } from '@streaik/gateway';
 import { Button, ThemeRoot, useColorScheme } from '@streaik/themes';
 import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
@@ -163,6 +163,8 @@ type Connection = {
   /** Host-selected stable account/profile ID, never an auth token or key. Omit to disable persistence. */
   historyProfile?: string;
   modelRevision?: number;
+  /** BYOK provider IDs with configured keys. Otherwise use the authenticated gateway's model catalog. */
+  skillUploadProviderIds?: string[];
   emptyMessage: string;
   account?: ChatAccount;
   /** Optional identity shared with the model in the main chat's user context. */
@@ -810,7 +812,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const speechAgent = assignedAgent(agents, 'speech');
   const transcriptionModelIds = dictateView ? defaultAgentModelIds(transcriptionAgent) : [];
   const speechModelIds = defaultAgentModelIds(speechAgent);
-  const fetchGatewayModels = route.mode === 'direct' && (view === 'agents' ||
+  const fetchGatewayModels = route.mode === 'direct' && (view === 'agents' || (view === 'skills' && !connection.skillUploadProviderIds) ||
     hasGateway && (mediaView || transcriptionModelIds.length > 0 || view === 'chat' && !locationIssue &&
       (agentMode || speechModelIds.length > 0 || !!defaultChatAgent?.transcription || !!transcriptionAgent)));
   const gatewayModels = useModels(gateway, connection.ready && fetchGatewayModels, connection.modelRevision ?? 0, scope);
@@ -1624,6 +1626,9 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const progress = busy ? deciding === 'agent' ? t('Choosing an agent…') : deciding ? t('Choosing a model…') : t('Assistant is responding…')
     : toolBusy && turn ? t('Running tool…') : undefined;
   const agentModels = route.mode === 'direct' ? gatewayModels.result : result;
+  const skillUploadTargets: SkillUploadTargets = connection.skillUploadProviderIds
+    ? { auth: 'provider-key', providers: connection.skillUploadProviderIds }
+    : { auth: 'provider-header', providers: [...new Set(agentModels?.catalog.map(model => model.provider))].sort() };
   const mediaModels = hasGateway ? agentModels : undefined;
   const microphone = typeof globalThis.navigator?.mediaDevices?.getUserMedia === 'function';
   const capture = { socket: typeof WebSocket !== 'undefined' && typeof AudioContext !== 'undefined' && typeof AudioWorkletNode !== 'undefined',
@@ -2237,7 +2242,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
           ? <AgentsView catalog={agentModels?.catalog ?? []} catalogStatus={agentModelStatus} mcpOptions={connection.mcp} {...{ mcpServers, localSkills, remoteSkills, gateway }}
             toolbar={catalogToolbar} menuContainer={menuContainer} favorites={agentFavorites} onToggleFavorite={toggleAgentFavorite}
             central={agentChat.directory} centralStatus={agentChat.directoryStatus} /> : view === 'skills'
-          ? <SkillsView store={localSkills} gateway={gateway} remote={remoteSkills} toolbar={catalogToolbar} menuContainer={menuContainer} />
+          ? <SkillsView store={localSkills} gateway={gateway} remote={remoteSkills} uploadTargets={skillUploadTargets} toolbar={catalogToolbar} menuContainer={menuContainer} />
           : view === 'plugins' ? <PluginsView store={agentPlugins} skills={localSkills.skills} installedMcp={mcpServers.records}
             toolbar={catalogToolbar} menuContainer={menuContainer} onChanged={disableAgentPlugin} />
           : <ProvidersView />}

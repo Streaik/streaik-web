@@ -132,37 +132,28 @@ function useSkillAction() {
 }
 
 type TransferSource = { local: SkillVersion } | { remote: RemoteSkill; version?: string };
-export function SkillUploadDialog({ source, gateway, onClose, onUploaded }: {
-  source: TransferSource; gateway: Gateway; onClose: () => void; onUploaded: (skill: RemoteSkill) => void;
+export function SkillUploadDialog({ source, gateway, targets, onClose, onUploaded }: {
+  source: TransferSource; gateway: Gateway; targets: SkillUploadTargets; onClose: () => void; onUploaded: (skill: RemoteSkill) => void;
 }) {
   const { t } = useAppTranslation();
-  const [targets, setTargets] = useState<SkillUploadTargets>();
-  const [provider, setProvider] = useState('');
-  const [failure, setFailure] = useState('');
+  const [selection, setSelection] = useState('');
+  const provider = targets.providers.includes(selection) ? selection : '';
   const { busy, error, run } = useSkillAction();
   const name = 'local' in source ? source.local.metadata.name : source.remote.name;
-  useEffect(() => {
-    const controller = new AbortController();
-    void gateway.skillUploadTargets(controller.signal).then(result => { if (!controller.signal.aborted) setTargets(result); },
-      error => { if (!controller.signal.aborted) setFailure(skillError(error)); });
-    return () => controller.abort();
-  }, [gateway]);
   return <SkillDialog title={t('Upload skill')} onClose={onClose}>
     <div className="skill-panel skill-fields">
       <p>{t('Upload a copy of {{name}}, including its bundled files, to the selected provider.', { name })}</p>
       {'remote' in source && <p className="agent-hint">{source.remote.id} · {source.version ?? t('Default version')}</p>}
-      {!targets && !failure && <p role="status">{t('Loading destinations…')}</p>}
-      {targets?.providers.length === 0 && <p role="status">{t('No configured providers accept skill uploads.')}</p>}
-      {!!targets?.providers.length && <label>{t('Destination provider')}<select value={provider} disabled={busy}
-        onChange={event => setProvider(event.currentTarget.value)}>
+      {targets.providers.length === 0 && <p role="status">{t('No providers are available.')}</p>}
+      {!!targets.providers.length && <label>{t('Destination provider')}<select value={provider} disabled={busy}
+        onChange={event => setSelection(event.currentTarget.value)}>
         <option value="">{t('Select provider')}</option>
         {targets.providers.map(id => <option key={id} value={id}>{id}</option>)}
       </select></label>}
-      {(failure || error) && <p className="chat-error" role="alert">{t(failure || error)}</p>}
+      {error && <p className="chat-error" role="alert">{t(error)}</p>}
     </div>
     <div className="agent-actions"><Button onClick={onClose}>{t('Cancel')}</Button>
-      <Button variant="primary" disabled={!provider || !targets || busy} onClick={() => {
-        if (!targets) return;
+      <Button variant="primary" disabled={!provider || busy} onClick={() => {
         void run(async signal => {
           const snapshot = 'local' in source ? source.local : await importSkillZip(await gateway.downloadSkill(source.remote.id, source.version, signal));
           signal.throwIfAborted();
