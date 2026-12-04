@@ -1,5 +1,7 @@
+import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page, WebSocketRoute } from '@playwright/test';
+import { iconResponse, openAiFavicon } from './icon-fixtures';
 import { selectKeyProvider } from './provider-key-picker';
 
 const batchModel = 'openai/gpt-4o-transcribe';
@@ -13,6 +15,8 @@ const assemblyAISocket = 'wss://streaming.assemblyai.com/v3/ws?sample_rate=16000
 const file = { name: 'interview.wav', mimeType: 'audio/wav', buffer: Buffer.from('audio fixture') };
 const start = (page: Page) => page.getByRole('button', { name: 'Real-time', exact: true });
 const stop = (page: Page) => page.getByRole('button', { name: 'Stop Real-time', exact: true });
+const mute = (page: Page) => page.getByRole('button', { name: 'Mute microphone', exact: true });
+const unmute = (page: Page) => page.getByRole('button', { name: 'Unmute microphone', exact: true });
 const preview = (page: Page) => page.getByRole('article', { name: 'Streaming transcript' });
 
 async function expectIconOnly(control: Locator) {
@@ -187,7 +191,7 @@ test('settings split a 100 MB WAV in the browser and save one merged transcript'
   await composer.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(page.getByText('First shared phrase part 2 shared phrase part 3 shared phrase part 4 shared phrase', { exact: true })).toBeVisible({ timeout: 60_000 });
   await expect(page.locator('html')).toHaveAttribute('data-chunks', '4');
-  await expect(page.getByRole('heading', { name: 'long-meeting.wav' })).toHaveCount(1);
+  await expect(page.getByRole('article').getByRole('heading', { name: /gpt-4o-transcribe$/ })).toHaveCount(1);
 });
 
 const composerModel = 'openai/gpt-transcribe';
@@ -631,7 +635,9 @@ test('AssemblyAI waits for Begin, accepts formatted turns through Termination, a
 
 test('all file routes, drag and drop, interrupted SSE, and scoped finished cards', async ({ page }) => {
   const paths: string[] = [];
+  const finalText = 'Final stream transcript\nSecond line\nThird line\nFourth line\nFifth line';
   let streamingAttempt = 0;
+  await page.route(openAiFavicon, route => route.fulfill(iconResponse));
   await page.route(/\/gateway\/(api\/transcriptions(?:\/stream)?|v1\/audio\/transcriptions)$/, async route => {
     const request = route.request();
     const path = new URL(request.url()).pathname.split('/gateway')[1];
@@ -651,9 +657,10 @@ test('all file routes, drag and drop, interrupted SSE, and scoped finished cards
     }
     expect(request.postDataJSON().inputAudioFormat).toEqual({ type: 'audio/wav' });
     return route.fulfill({ contentType: 'text/event-stream', body: 'data: {"type":"transcript-delta","delta":"Incoming transcript"}\r\n\r\n' +
-      (++streamingAttempt > 1 ? 'data: {"type":"finish","text":"Final stream transcript"}\n\n' : '') });
+      (++streamingAttempt > 1 ? `data: ${JSON.stringify({ type: 'finish', text: finalText })}\n\n` : '') });
   });
   await openTranscriptions(page);
+  await page.clock.setFixedTime(new Date('2026-01-02T03:04:00Z'));
   const composer = page.getByRole('form', { name: 'Transcription composer' });
   await expectIconOnly(composer.getByRole('button', { name: 'Dictate', exact: true }));
   await expectIconOnly(start(page));
@@ -677,15 +684,24 @@ test('all file routes, drag and drop, interrupted SSE, and scoped finished cards
   await expect(preview(page)).toContainText('Incoming transcript');
   await expect(composer.getByRole('alert')).toContainText('ended before a final transcript');
   await send.click(); // Failed item remains queued and can be retried.
-  await expect(preview(page)).toContainText('Final stream transcript');
+  await expect(preview(page).getByRole('heading', { name: 'gpt-4o-transcribe', exact: true })).toBeVisible();
+  await expect(preview(page).locator('.transcription-copy')).toHaveCSS('-webkit-line-clamp', 'none');
+  await expect(preview(page)).toContainText(finalText);
   await page.getByRole('tab', { name: 'Finished', exact: true }).click();
   await expect(page.getByRole('tabpanel', { name: 'Finished' }).getByRole('article')).toHaveCount(3);
   expect(paths).toEqual(['/api/transcriptions', '/v1/audio/transcriptions', '/api/transcriptions/stream', '/api/transcriptions/stream']);
+  await page.clock.setFixedTime(new Date('2026-01-02T03:09:00Z'));
   await page.reload();
   await page.getByRole('button', { name: 'Transcriptions', exact: true }).click();
   const cards = page.getByRole('tabpanel', { name: 'Finished' }).getByRole('article');
   await expect(cards).toHaveCount(3);
   const card = cards.filter({ hasText: 'Final stream transcript' });
+  const heading = card.getByRole('heading', { name: 'gpt-4o-transcribe', exact: true });
+  await expect(heading.locator('.chat-provider-logo')).toBeVisible();
+  const badge = card.locator('header time.chat-badge');
+  await expect(badge).toHaveText('5 minutes ago');
+  await expect(badge).toHaveAttribute('datetime', '2026-01-02T03:04:00.000Z');
+  await expect(card.locator('.transcription-copy')).toHaveCSS('-webkit-line-clamp', '3');
   const copy = card.getByRole('button', { name: 'Copy', exact: true });
   const download = card.getByRole('button', { name: 'Download', exact: true });
   const more = card.locator('header').getByRole('button', { name: 'More actions for interview.wav', exact: true });
@@ -695,10 +711,12 @@ test('all file routes, drag and drop, interrupted SSE, and scoped finished cards
 
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
   await copy.click();
-  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('Final stream transcript');
+  await expect.poll(async () => (await page.evaluate(() => navigator.clipboard.readText())).replace(/\r\n/g, '\n')).toBe(finalText);
   const downloaded = page.waitForEvent('download');
   await download.click();
-  expect((await downloaded).suggestedFilename()).toBe('interview.txt');
+  const output = await downloaded;
+  expect(output.suggestedFilename()).toBe('interview.txt');
+  expect(await readFile(await output.path(), 'utf8')).toBe(finalText);
 
   await expect(card.getByRole('button', { name: 'Delete', exact: true })).toHaveCount(0);
   await expect(deleteAction).toBeHidden();
@@ -711,9 +729,10 @@ test('all file routes, drag and drop, interrupted SSE, and scoped finished cards
   await expect(cards).toHaveCount(2);
 });
 
-test('Finished searches transcript text and filenames, including when new results arrive', async ({ page }) => {
+test('Finished searches transcript text, models, and filenames, including when new results arrive', async ({ page }) => {
   const texts = ['The café migration plan.', 'We discussed the budget.'];
   let uploaded = 0;
+  await page.route(openAiFavicon, route => route.abort());
   await page.route('**/gateway/api/transcriptions', route => route.fulfill({ json: { text: texts[uploaded++] } }));
   await openTranscriptions(page);
   const composer = page.getByRole('form', { name: 'Transcription composer' });
@@ -725,33 +744,37 @@ test('Finished searches transcript text and filenames, including when new result
   };
   const finished = page.getByRole('tabpanel', { name: 'Finished', exact: true });
   const search = finished.getByRole('searchbox', { name: 'Search transcriptions', exact: true });
-  const titles = finished.getByRole('article').getByRole('heading');
+  const cards = finished.getByRole('article');
+  const transcripts = cards.locator('.transcription-copy');
   await expect(search).toHaveAttribute('placeholder', 'Search transcriptions…');
   await expect(finished.getByRole('status')).toHaveText('No finished transcriptions yet.');
 
   await upload('interview.wav');
-  await expect(titles).toHaveText(['interview.wav']);
+  await expect(cards.getByRole('heading', { name: batchModel, exact: true })).toBeVisible();
+  await expect(cards.locator('.chat-provider-logo')).toHaveCount(0);
   await search.fill('budget');
   await expect(finished.getByRole('status')).toHaveText('No matching transcriptions.');
-  await expect(titles).toHaveCount(0);
+  await expect(cards).toHaveCount(0);
   await upload('roadmap.wav');
-  await expect(titles).toHaveText(['roadmap.wav']);
+  await expect(transcripts).toHaveText([texts[1]]);
   await search.clear();
-  await expect(titles).toHaveText(['roadmap.wav', 'interview.wav']);
+  await expect(transcripts).toHaveText([texts[1], texts[0]]);
 
   await page.reload();
   await page.getByRole('button', { name: 'Transcriptions', exact: true }).click();
-  await expect(titles).toHaveCount(2);
+  await expect(cards).toHaveCount(2);
+  await search.fill('gpt-4o-transcribe');
+  await expect(transcripts).toHaveText([texts[1], texts[0]]);
   await search.fill('CAFÉ migr');
-  await expect(titles).toHaveText(['interview.wav']);
+  await expect(transcripts).toHaveText([texts[0]]);
   await search.fill('roadmap');
-  await expect(titles).toHaveText(['roadmap.wav']);
+  await expect(transcripts).toHaveText([texts[1]]);
   await page.getByRole('tab', { name: 'Streaming', exact: true }).click();
   await expect(page.getByRole('searchbox')).toHaveCount(0);
   await expect(preview(page)).toBeVisible();
   await page.getByRole('tab', { name: 'Finished', exact: true }).click();
   await expect(search).toHaveValue('roadmap');
-  await expect(titles).toHaveText(['roadmap.wav']);
+  await expect(transcripts).toHaveText([texts[1]]);
 });
 
 test.describe('Dutch regional settings with English interface', () => {
@@ -818,6 +841,7 @@ async function mockAudio(page: Page) {
       if (document.documentElement.dataset.denyMic) throw new DOMException('Denied', 'NotAllowedError');
       await active.resume();
       const stream = output.stream.clone();
+      Object.assign(window, { fixtureMicTracks: stream.getAudioTracks() });
       document.documentElement.dataset.track = 'active';
       for (const track of stream.getTracks()) {
         const stop = track.stop.bind(track);
@@ -826,6 +850,10 @@ async function mockAudio(page: Page) {
       return stream;
     } });
   });
+}
+
+function microphoneTracks(page: Page) {
+  return page.evaluate(() => (window as Window & { fixtureMicTracks?: MediaStreamTrack[] }).fixtureMicTracks?.map(track => track.enabled));
 }
 
 test('Chat voice sends only completed turns through ordinary chat and falls back to gateway speech', async ({ page }) => {
@@ -1007,13 +1035,23 @@ for (const model of [liveModel, composerModel]) test(`${model} microphone uses o
   await expect(start(page)).toBeDisabled();
   await chooseModel(page, model);
   await start(page).click();
-  await expect(page.getByText('Listening…', { exact: true })).toBeVisible();
+  await expect(mute(page)).toBeEnabled();
+  await expect(page.getByText('Listening…', { exact: true })).toHaveCount(0);
+  await expect(dictateButton(transcriptionComposer(page))).toHaveCount(0);
+  await expectIconOnly(mute(page));
+  await mute(page).click();
+  await expect(unmute(page).locator('svg.lucide-mic-off')).toBeVisible();
+  await expect.poll(() => microphoneTracks(page)).toEqual([false]);
+  await unmute(page).click();
+  await expect.poll(() => microphoneTracks(page)).toEqual([true]);
   async function event(type: string, fields: Record<string, string>) {
     await page.evaluate(detail => window.dispatchEvent(new CustomEvent('fixture-openai', { detail })), { type, ...fields });
   }
   await event('conversation.item.input_audio_transcription.delta', { item_id: 'one', delta: 'Draft words' });
   await expect(preview(page)).toContainText('Draft words');
   await event('conversation.item.input_audio_transcription.completed', { item_id: 'one', transcript: 'Confirmed words' });
+  await mute(page).click();
+  await expect(unmute(page)).toBeEnabled();
   await expectIconOnly(stop(page));
   await stop(page).click();
   await expect(page.locator('html')).toHaveAttribute('data-track', 'stopped');
@@ -1038,13 +1076,14 @@ test('Gladia consumes the gateway session URL, streams PCM and drains the final 
     expect(route.request().postDataJSON()).toMatchObject({ sessionConfig: { providerOptions: { gladia: { sample_rate: 16000, channels: 1, bit_depth: 16 } } } });
     await route.fulfill({ json: { url: 'wss://api.gladia.io/v2/live?token=fixture-ephemeral', token: 'fixture-session' } });
   });
-  let pcm = false, closeSocket: (() => void) | undefined;
+  let voicedFrames = 0, silentFrames = 0, closeSocket: (() => void) | undefined;
   await page.routeWebSocket('wss://api.gladia.io/v2/live?token=fixture-ephemeral', socket => {
     closeSocket = () => socket.close({ code: 1011 });
     let previewSent = false;
     socket.onMessage(body => {
       if (typeof body !== 'string') {
-        pcm = true;
+        if (body.some(byte => byte !== 0)) voicedFrames++;
+        else silentFrames++;
         if (!previewSent) socket.send(JSON.stringify({ type: 'transcript', data: { is_final: false, utterance: { text: 'Gladia draft' } } }));
         previewSent = true;
       } else if (JSON.parse(body).type === 'stop_recording') {
@@ -1057,19 +1096,27 @@ test('Gladia consumes the gateway session URL, streams PCM and drains the final 
   await chooseModel(page, 'gladia/solaria-1');
   await start(page).click();
   await expect(preview(page)).toContainText('Gladia draft');
-  expect(pcm).toBe(true);
+  await expect.poll(() => voicedFrames).toBeGreaterThan(0);
+  const silenceBeforeMute = silentFrames;
+  await mute(page).click();
+  await expect.poll(() => silentFrames).toBeGreaterThan(silenceBeforeMute);
+  const voiceBeforeUnmute = voicedFrames;
+  await unmute(page).click();
+  await expect.poll(() => voicedFrames).toBeGreaterThan(voiceBeforeUnmute);
+  await mute(page).click();
   await stop(page).click();
   await expect(preview(page)).toContainText('Gladia final');
   await expect(page.locator('html')).toHaveAttribute('data-track', 'stopped');
   await page.getByRole('tab', { name: 'Finished', exact: true }).click();
   await expect(page.getByRole('article').filter({ hasText: 'Gladia final' })).toHaveCount(1);
   await start(page).click();
-  await expect(page.getByText('Listening…', { exact: true })).toBeVisible();
+  await expect(mute(page)).toBeEnabled();
+  await expect.poll(() => microphoneTracks(page)).toEqual([true]);
   closeSocket?.();
   await expect(page.getByRole('alert')).toContainText('Gladia microphone transcription disconnected');
   await expect(page.locator('html')).toHaveAttribute('data-track', 'stopped');
   await start(page).click();
-  await expect(page.getByText('Listening…', { exact: true })).toBeVisible();
+  await expect(mute(page)).toBeEnabled();
   await page.getByRole('button', { name: 'Images', exact: true }).click();
   await expect(page.locator('html')).toHaveAttribute('data-track', 'stopped');
 });
