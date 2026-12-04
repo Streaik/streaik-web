@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { callMcpTool, completeMcpArgument, discoverMcpServer, mcpAppAuth } from '../packages/chat/src/mcp.ts';
 import { mcpDeclarations, mcpEndpoint, mcpHeaderFields, parseMcpServer, resolveMcpHeaders } from '../packages/chat/src/mcpConfiguration.ts';
-import { byokMcpProvider } from '../samples/shared/mcpConfig.ts';
+import { acceptsEntraMcpToken, byokMcpProvider } from '../samples/shared/mcpConfig.ts';
 
 test('MCP endpoints accept HTTPS and local HTTP without credentials or ambiguous paths', () => {
   assert.equal(mcpEndpoint(' HTTPS://mcp.example.org:443/tools '), 'https://mcp.example.org/tools');
@@ -44,6 +44,27 @@ test('installed records discard secrets and unsafe auth declarations cannot requ
   assert.equal(mcpAppAuth(options, record), undefined);
   assert.equal(mcpAppAuth(options, { source: 'registry', endpoint: 'https://mcp.example.org/tools-elsewhere/images', declarations: [] }), undefined);
   assert.equal(mcpAppAuth(options, { source: 'manual', endpoint, declarations: [] }), undefined);
+});
+
+test('Unsplash Client-ID templates fill a manual secret and never request an app token', () => {
+  const declarations = mcpDeclarations([{
+    name: 'Authorization', value: 'Client-ID {unsplash_access_key}', isRequired: true, isSecret: true,
+    variables: { unsplash_access_key: { isSecret: true, isRequired: true } },
+  }]);
+  const [field] = mcpHeaderFields(declarations, new Map());
+  assert.equal(field.id, 'authorization:unsplash_access_key');
+  assert.equal(field.isSecret, true);
+  assert.equal(field.value, '');
+  assert.equal(byokMcpProvider(declarations), undefined);
+  assert.equal(acceptsEntraMcpToken(declarations), false);
+  assert.throws(() => resolveMcpHeaders(declarations, new Map(), []), /required/);
+  const headers = resolveMcpHeaders(declarations, new Map([[field.id, 'fixture-key']]), []);
+  assert.equal(headers.get('Authorization'), 'Client-ID fixture-key');
+  for (const [name, value] of [['Authorization', 'Client-ID untrusted-secret'], ['X-Api-Key', 'Client-ID {untrusted_key}']]) {
+    const [rejected] = mcpDeclarations([{ name, value, isSecret: true }]);
+    assert.equal(rejected.value, undefined);
+    assert.equal(rejected.manualOnly, true);
+  }
 });
 
 test('Rijksoverheid MCPs use manual Omgevingswet keys, not the Anthropic key', async () => {

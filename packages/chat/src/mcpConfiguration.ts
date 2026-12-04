@@ -77,8 +77,9 @@ export function mcpDeclarations(value: unknown): McpRemoteHeader[] | undefined {
     const keys = raw ? [...new Set([...raw.matchAll(templateToken)].map(match => match[1]!))] : [];
     if (keys.length > maxHeaders) return;
     const template = !!keys.length && !!raw && !/[{}]/.test(raw.replace(templateToken, ''));
-    // Secret templates may declare a variable or a standard Bearer prefix, never a literal secret.
-    const safeTemplate = template && (!secret || /^(?:Bearer )?\{[\w.-]+\}$/i.test(raw!));
+    // Secret templates may declare a variable or a known scheme, never a literal secret.
+    const safeTemplate = template && (!secret || /^(?:Bearer )?\{[\w.-]+\}$/i.test(raw!) ||
+      (name.toLowerCase() === 'authorization' && /^Client-ID \{[\w.-]+\}$/i.test(raw!)));
     const variables = safeTemplate ? Object.fromEntries(keys.map(key => {
       const definition = isObject(item.variables) && Object.hasOwn(item.variables, key) && isObject(item.variables[key]) ? item.variables[key] : {};
       return [key, input(definition, secret || definition.isSecret === true)];
