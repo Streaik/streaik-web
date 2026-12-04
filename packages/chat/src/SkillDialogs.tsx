@@ -1,5 +1,6 @@
-import { Button, TabList } from '@streaik/themes';
-import type { Gateway, RemoteSkill, RemoteSkillVersion, SkillUploadTargets } from '@streaik/gateway';
+import { Button, TabList, Tooltip } from '@streaik/themes';
+import type { IconName } from '@streaik/themes';
+import type { Gateway, RemoteSkill, SkillUploadTargets } from '@streaik/gateway';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { ChatIcon } from './ChatIcon';
@@ -17,32 +18,49 @@ export function downloadSkillZip(zip: Blob, name: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
 }
 
-export function SkillTabs({ label, tabs, onChange }: {
-  label: string; tabs: readonly { title: string; panel: ReactNode }[]; onChange?: (index: number) => void;
+export function SkillTabs({ label, tabs, onChange, initialTab = 0 }: {
+  label: string; tabs: readonly { title: string; panel: ReactNode }[]; onChange?: (index: number) => void; initialTab?: number;
 }) {
   const { t } = useAppTranslation();
   const id = useId();
-  const [active, setActive] = useState(0);
+  const [active, setActive] = useState(initialTab);
   function select(index: number) { setActive(index); onChange?.(index); }
   return <>
-    <TabList className="catalog-tabs" label={label} moreLabel={t('More tabs')} value={String(active)} onValueChange={key => select(Number(key))}
+    <TabList className="catalog-tabs skill-tabs" label={label} moreLabel={t('More tabs')} value={String(active)} onValueChange={key => select(Number(key))}
       items={tabs.map(({ title }, index) => ({ value: String(index), id: `${id}-tab-${index}`, panelId: `${id}-panel-${index}`, label: title }))} />
     {tabs.map(({ panel }, index) => <section key={index} className="skill-panel" role="tabpanel" id={`${id}-panel-${index}`}
       aria-labelledby={`${id}-tab-${index}`} hidden={index !== active}>{panel}</section>)}
   </>;
 }
 
-export function SkillDialog({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+export function SkillDialog({ title, onClose, children, pending }: { title: string; onClose: () => void; children: ReactNode; pending?: boolean }) {
   const { t } = useAppTranslation();
   const id = useId();
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => { if (ref.current && !ref.current.open) ref.current.showModal(); }, []);
-  return <dialog ref={ref} aria-labelledby={id} onClose={onClose} className="chat-settings agent-dialog skill-dialog">
+  return <dialog ref={ref} aria-labelledby={id} onClose={onClose} className="chat-settings agent-dialog skill-dialog"
+    onCancel={event => { if (pending) event.preventDefault(); }}>
     <header className="chat-settings-header"><h2 id={id}>{title}</h2>
-      <Button variant="subtle" className="chat-close" aria-label={t('Close')} onClick={() => ref.current?.close()}><ChatIcon name="close" /></Button>
+      <Button variant="subtle" className="chat-close" aria-label={t('Close')} disabled={pending} onClick={() => ref.current?.close()}><ChatIcon name="close" /></Button>
     </header>
     {children}
   </dialog>;
+}
+
+export function SkillIconButton({ label, icon, onClick, disabled, type = 'button' }: {
+  label: string; icon: IconName; onClick?: () => void; disabled?: boolean; type?: 'button' | 'submit';
+}) {
+  return <Tooltip content={label} visualOnly><Button type={type} className="skill-icon-button" variant="subtle" aria-label={label}
+    disabled={disabled} onClick={onClick}><ChatIcon name={icon} /></Button></Tooltip>;
+}
+
+export function SkillSummary({ description, metadata }: { description: string; metadata?: [string, ReactNode][] }) {
+  return <div className="skill-summary">
+    {description && <p>{description}</p>}
+    {!!metadata?.length && <dl className="skill-metadata">{metadata.map(([label, value]) => <div key={label}>
+      <dt>{label}</dt><dd>{value}</dd>
+    </div>)}</dl>}
+  </div>;
 }
 
 export function SkillEditor({ skill, onSave, onClose }: { skill?: LocalSkill; onSave: (skill: SkillBundle) => void; onClose: () => void }) {
@@ -116,19 +134,20 @@ export function SkillEditor({ skill, onSave, onClose }: { skill?: LocalSkill; on
   </SkillDialog>;
 }
 
-function useSkillAction() {
+export function useSkillAction() {
   const active = useRef<AbortController | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [writing, setWriting] = useState(false);
   useEffect(() => () => { active.current?.abort(); active.current = null; }, []);
-  async function run(action: (signal: AbortSignal) => Promise<void>) {
+  async function run(action: (signal: AbortSignal) => Promise<void>, write = false) {
     if (active.current) return;
-    const controller = new AbortController(); active.current = controller; setBusy(true); setError('');
+    const controller = new AbortController(); active.current = controller; setBusy(true); setWriting(write); setError('');
     try { await action(controller.signal); }
     catch (error) { if (!controller.signal.aborted) setError(skillError(error)); }
-    finally { if (active.current === controller) { active.current = null; setBusy(false); } }
+    finally { if (active.current === controller) { active.current = null; setBusy(false); setWriting(false); } }
   }
-  return { run, busy, error };
+  return { run, busy, writing, error, clearError: () => setError('') };
 }
 
 type TransferSource = { local: SkillVersion } | { remote: RemoteSkill; version?: string };
@@ -138,31 +157,34 @@ export function SkillUploadDialog({ source, gateway, targets, onClose, onUploade
   const { t } = useAppTranslation();
   const [selection, setSelection] = useState('');
   const provider = targets.providers.includes(selection) ? selection : '';
-  const { busy, error, run } = useSkillAction();
-  const name = 'local' in source ? source.local.metadata.name : source.remote.name;
-  return <SkillDialog title={t('Upload skill')} onClose={onClose}>
-    <div className="skill-panel skill-fields">
-      <p>{t('Upload a copy of {{name}}, including its bundled files, to the selected provider.', { name })}</p>
-      {'remote' in source && <p className="agent-hint">{source.remote.id} · {source.version ?? t('Default version')}</p>}
-      {targets.providers.length === 0 && <p role="status">{t('No providers are available.')}</p>}
-      {!!targets.providers.length && <label>{t('Destination provider')}<select value={provider} disabled={busy}
-        onChange={event => setSelection(event.currentTarget.value)}>
-        <option value="">{t('Select provider')}</option>
-        {targets.providers.map(id => <option key={id} value={id}>{id}</option>)}
-      </select></label>}
-      {error && <p className="chat-error" role="alert">{t(error)}</p>}
-    </div>
-    <div className="agent-actions"><Button onClick={onClose}>{t('Cancel')}</Button>
-      <Button variant="primary" disabled={!provider || busy} onClick={() => {
-        void run(async signal => {
-          const snapshot = 'local' in source ? source.local : await importSkillZip(await gateway.downloadSkill(source.remote.id, source.version, signal));
-          signal.throwIfAborted();
-          const zip = await exportSkillZip(snapshot);
-          signal.throwIfAborted();
-          const item = await gateway.uploadSkill(provider, zip, targets, signal);
-          signal.throwIfAborted(); onUploaded(item);
-        });
-      }}>{t(busy ? 'Uploading…' : 'Upload')}</Button></div>
+  const { busy, writing, error, run } = useSkillAction();
+  return <SkillDialog title={t('Upload skill')} onClose={onClose} pending={writing}>
+    <form onSubmit={event => {
+      event.preventDefault();
+      if (!provider) return;
+      void run(async signal => {
+        const snapshot = 'local' in source ? source.local : await importSkillZip(await gateway.downloadSkill(source.remote.id, source.version, signal));
+        signal.throwIfAborted();
+        const zip = await exportSkillZip(snapshot);
+        signal.throwIfAborted();
+        const item = await gateway.uploadSkill(provider, zip, targets, signal);
+        signal.throwIfAborted(); onUploaded(item);
+      }, true);
+    }}>
+      <div className="skill-panel skill-fields">
+        {targets.providers.length === 0 && <p role="status">{t('No providers are available.')}</p>}
+        {!!targets.providers.length && <label>{t('Destination provider')}<select value={provider} disabled={busy}
+          onChange={event => setSelection(event.currentTarget.value)}>
+          <option value="">{t('Select provider')}</option>
+          {targets.providers.map(id => <option key={id} value={id}>{id}</option>)}
+        </select></label>}
+        {error && <p className="chat-error" role="alert">{t(error)}</p>}
+        {busy && <p role="status">{t('Uploading…')}</p>}
+      </div>
+      <footer className="agent-actions skill-dialog-actions">
+        <SkillIconButton label={t('Upload')} icon="upload" type="submit" disabled={!provider || busy} />
+      </footer>
+    </form>
   </SkillDialog>;
 }
 
@@ -172,12 +194,18 @@ export function LocalSkillDetails({ skill, onDefault, onUpload, onClose }: {
   const { t } = useAppTranslation();
   const [version, setVersion] = useState(skill.defaultVersion);
   const selected = skill.versions.find(item => item.version === version) ?? defaultSkillVersion(skill);
+  const { description, license, compatibility, 'allowed-tools': tools, metadata } = selected.metadata;
+  const attributes: [string, ReactNode][] = [];
+  if (license) attributes.push([t('License'), license]);
+  if (compatibility) attributes.push([t('Compatibility'), compatibility]);
+  if (tools) attributes.push([t('Allowed tools'), tools]);
+  if (metadata && Object.keys(metadata).length) attributes.push([t('Metadata'), <ul className="skill-file-list">
+    {Object.entries(metadata).map(([key, value]) => <li key={key}>{key}: {value}</li>)}
+  </ul>]);
   const { busy, error, run } = useSkillAction();
   return <SkillDialog title={selected.metadata.name} onClose={onClose}>
     <SkillTabs label={t('Skill details')} tabs={[
-      { title: t('General'), panel: <><p>{selected.metadata.description}</p><p className="agent-hint">{t('Local skill')} · {skill.id}</p>
-        {selected.metadata.license && <p>{t('License')}: {selected.metadata.license}</p>}
-        {selected.metadata.compatibility && <p>{t('Compatibility')}: {selected.metadata.compatibility}</p>}</> },
+      { title: t('General'), panel: <SkillSummary description={description} metadata={attributes} /> },
       { title: t('Versions'), panel: <div className="skill-fields"><label>{t('Version')}<select value={selected.version}
         onChange={event => setVersion(Number(event.currentTarget.value))}>
         {[...skill.versions].reverse().map(item => <option key={item.version} value={item.version}>{item.version}{item.version === skill.defaultVersion ? ` (${t('Default')})` : ''}</option>)}
@@ -187,62 +215,11 @@ export function LocalSkillDetails({ skill, onDefault, onUpload, onClose }: {
         {!!selected.files.length && <ul className="skill-file-list">{selected.files.map(file => <li key={file.path}><code>{file.path}</code></li>)}</ul>}</> },
     ]} />
     {error && <p role="alert" className="chat-error skill-panel">{t(error)}</p>}
-    <div className="agent-actions">
-      {onUpload && <Button disabled={busy} onClick={() => onUpload(selected)}>{t('Upload to…')}</Button>}
-      <Button disabled={busy} onClick={() => { void run(async signal => {
+    <footer className="agent-actions skill-dialog-actions">
+      {onUpload && <SkillIconButton label={t('Upload')} icon="upload" disabled={busy} onClick={() => onUpload(selected)} />}
+      <SkillIconButton label={t('Download ZIP')} icon="download" disabled={busy} onClick={() => { void run(async signal => {
         const zip = await exportSkillZip(selected); signal.throwIfAborted(); downloadSkillZip(zip, `${selected.metadata.name}-v${selected.version}`);
-      }); }}>{t('Download ZIP')}</Button>
-    </div>
-  </SkillDialog>;
-}
-
-export function RemoteSkillDetails({ skill, gateway, onImport, onUpload, onClose }: {
-  skill: RemoteSkill; gateway: Gateway; onImport: (bundle: SkillBundle) => void; onUpload: (version?: string) => void; onClose: () => void;
-}) {
-  const { t } = useAppTranslation();
-  const [versions, setVersions] = useState<RemoteSkillVersion[]>([]);
-  const [next, setNext] = useState('');
-  const [version, setVersion] = useState('');
-  const [preview, setPreview] = useState<SkillBundle>();
-  const [versionsError, setVersionsError] = useState('');
-  const { busy, error, run } = useSkillAction();
-  useEffect(() => {
-    const controller = new AbortController();
-    void gateway.listSkillVersions(skill.id, { limit: 50 }, controller.signal).then(page => {
-      if (!controller.signal.aborted) { setVersions(page.data); setNext(page.has_more ? page.last_id : ''); }
-    }, error => { if (!controller.signal.aborted) setVersionsError(skillError(error)); });
-    return () => controller.abort();
-  }, [gateway, skill.id]);
-  const getZip = (signal: AbortSignal) => gateway.downloadSkill(skill.id, version || undefined, signal);
-
-  return <SkillDialog title={skill.name} onClose={onClose}>
-    <SkillTabs label={t('Skill details')} tabs={[
-      { title: t('General'), panel: <><p>{skill.description}</p><p className="agent-hint">{skill.id}</p></> },
-      { title: t('Versions'), panel: <div className="skill-fields"><label>{t('Version')}<select value={version} disabled={busy}
-        onChange={event => { setVersion(event.currentTarget.value); setPreview(undefined); }}>
-        <option value="">{t('Default version')}{skill.default_version ? ` (${skill.default_version})` : ''}</option>
-        {versions.map(item => <option key={item.id} value={item.version}>{item.version}</option>)}
-      </select></label>{versionsError && <p role="status">{t(versionsError)}</p>}
-      {next && <Button disabled={busy} onClick={() => { void run(async signal => {
-        const page = await gateway.listSkillVersions(skill.id, { limit: 50, after: next }, signal); signal.throwIfAborted();
-        setVersions(items => [...new Map([...items, ...page.data].map(item => [item.id, item])).values()]);
-        setNext(page.has_more && page.last_id !== next ? page.last_id : '');
-      }); }}>{t('Load more')}</Button>}</div> },
-      { title: 'SKILL.md', panel: preview ? <><pre className="skill-manifest">{buildSkillMarkdown(preview)}</pre>
-        {!!preview.files.length && <ul className="skill-file-list">{preview.files.map(file => <li key={file.path}><code>{file.path}</code></li>)}</ul>}</>
-        : <Button disabled={busy} onClick={() => { void run(async signal => {
-          const skill = await importSkillZip(await getZip(signal)); signal.throwIfAborted(); setPreview(skill);
-        }); }}>{t('Load SKILL.md')}</Button> },
-    ]} />
-    {error && <p role="alert" className="chat-error skill-panel">{t(error)}</p>}
-    <div className="agent-actions">
-      <Button disabled={busy} onClick={() => onUpload(version || undefined)}>{t('Upload to…')}</Button>
-      <Button disabled={busy} onClick={() => { void run(async signal => {
-        const zip = await getZip(signal); signal.throwIfAborted(); downloadSkillZip(zip, `${skill.name}${version ? `-${version}` : ''}`);
-      }); }}>{t('Download ZIP')}</Button>
-      <Button disabled={busy} variant="primary" onClick={() => { void run(async signal => {
-        const bundle = preview ?? await importSkillZip(await getZip(signal)); signal.throwIfAborted(); onImport(bundle);
-      }); }}>{t('Save locally')}</Button>
-    </div>
+      }); }} />
+    </footer>
   </SkillDialog>;
 }

@@ -77,9 +77,9 @@ export function chatReasoning(value: unknown): ChatReasoning | undefined {
 export function chatToolChoice(value: unknown): ChatToolChoice | undefined {
   return value === 'none' || value === 'required' ? value : undefined;
 }
-import { maxSkillZipBytes, qualifiedSkill, readSkillZip, skillListPath, skillVersionPath, validSkillProvider } from './skills.ts';
-import type { RemoteSkill, RemoteSkillVersion, SkillPage, SkillPageOptions, SkillUploadTargets } from './skills.ts';
-export type { RemoteSkill, RemoteSkillVersion, SkillPage, SkillPageOptions, SkillUploadTargets } from './skills.ts';
+import { qualifiedSkill, readSkillZip, requireSkillVersion, skillListPath, skillUploadBody, skillVersionPath, validSkillProvider } from './skills.ts';
+import type { DeletedSkill, DeletedSkillVersion, RemoteSkill, RemoteSkillVersion, SkillPage, SkillPageOptions, SkillUploadTargets } from './skills.ts';
+export type { DeletedSkill, DeletedSkillVersion, RemoteSkill, RemoteSkillVersion, SkillPage, SkillPageOptions, SkillUploadTargets } from './skills.ts';
 export { maxSkillZipBytes } from './skills.ts';
 
 export type CredentialRequest = { kind: 'models' } | { kind: 'chat' | 'decision' | 'image' | 'video' | 'skill' | 'transcription' | 'speech' | 'realtime'; provider: string };
@@ -383,6 +383,11 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
     return request(root && new URL(path, root).href, auth, init);
   }
 
+  async function skillItemRequest(id: string, init?: RequestInit, version?: string) {
+    const { provider, itemPath } = qualifiedSkill(id);
+    return skillRequest(version === undefined ? itemPath : skillVersionPath(itemPath, version), { kind: 'skill', provider }, init);
+  }
+
   async function videoRequest(path: string | undefined, provider: string, init: RequestInit): Promise<unknown> {
     if (!path) throw new GatewayError('No gateway is configured.');
     const response = await request(path, { kind: 'video', provider }, init);
@@ -403,6 +408,31 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
       const { provider, path } = qualifiedSkill(id);
       return (await skillRequest(skillListPath(`${path}/versions`, options), { kind: 'skill', provider }, { signal })).json();
     },
+    async getSkill(id: string, signal?: AbortSignal): Promise<RemoteSkill> {
+      return (await skillItemRequest(id, { signal })).json();
+    },
+    async getSkillVersion(id: string, version: string, signal?: AbortSignal): Promise<RemoteSkillVersion> {
+      return (await skillItemRequest(id, { signal }, version)).json();
+    },
+    async updateSkillDefaultVersion(id: string, version: string, signal?: AbortSignal): Promise<RemoteSkill> {
+      return (await skillItemRequest(id, { method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ default_version: requireSkillVersion(version) }), signal })).json();
+    },
+    async createSkillVersion(id: string, archive: Blob, makeDefault: boolean, signal?: AbortSignal): Promise<RemoteSkillVersion> {
+      const { provider, itemPath } = qualifiedSkill(id);
+      return (await skillRequest(`${itemPath}/versions`, { kind: 'skill', provider },
+        { method: 'POST', body: skillUploadBody(archive, makeDefault), signal })).json();
+    },
+    async deleteSkill(id: string, signal?: AbortSignal): Promise<DeletedSkill> {
+      const result = await (await skillItemRequest(id, { method: 'DELETE', signal })).json() as DeletedSkill;
+      if (result?.deleted !== true || result.id !== id) throw new GatewayError('The provider did not confirm the skill deletion.');
+      return result;
+    },
+    async deleteSkillVersion(id: string, version: string, signal?: AbortSignal): Promise<DeletedSkillVersion> {
+      const result = await (await skillItemRequest(id, { method: 'DELETE', signal }, version)).json() as DeletedSkillVersion;
+      if (result?.deleted !== true || result.version !== version) throw new GatewayError('The provider did not confirm the version deletion.');
+      return result;
+    },
     async downloadSkill(id: string, version?: string, signal?: AbortSignal): Promise<Blob> {
       const { provider, path } = qualifiedSkill(id);
       const base = version === undefined ? path : skillVersionPath(path, version);
@@ -410,11 +440,10 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
     },
     async uploadSkill(provider: string, archive: Blob, targets: SkillUploadTargets, signal?: AbortSignal): Promise<RemoteSkill> {
       if (!validSkillProvider(provider) || !targets.providers.includes(provider)) throw new GatewayError('Choose an available skill destination.');
-      if (!archive.size || archive.size > maxSkillZipBytes) throw new GatewayError('The skill ZIP must be between 1 byte and 16 MiB.');
+      const body = skillUploadBody(archive);
       if (!root) throw new GatewayError('No gateway is configured.');
       const headers = new Headers(await credentials({ kind: 'skill', provider }));
       if (targets.auth === 'provider-header' || provider === 'echo' && !headers.has('X-Echo-Key')) headers.set('X-Streaik-Provider', provider);
-      const body = new FormData(); body.append('files', archive, 'skill.zip');
       const response = await requestHttp(new URL('v1/skills', root).href, headers, { method: 'POST', body, signal }, fetcher);
       return response.json();
     },

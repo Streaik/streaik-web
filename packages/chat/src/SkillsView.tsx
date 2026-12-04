@@ -1,5 +1,6 @@
 import * as Menu from '@radix-ui/react-dropdown-menu';
 import { Button, Tooltip } from '@streaik/themes';
+import type { IconName } from '@streaik/themes';
 import type { Gateway, RemoteSkill, SkillUploadTargets } from '@streaik/gateway';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -8,9 +9,11 @@ import { CatalogSourceTabs } from './CatalogSourceTabs';
 import { ChatIcon } from './ChatIcon';
 import { useAppTranslation } from './i18n';
 import { ProtocolLinks } from './ProtocolLinks';
+import { DeleteRemoteSkill, RemoteSkillDetails } from './RemoteSkillDetails';
+import type { RemoteSkillStart } from './RemoteSkillDetails';
 import { defaultSkillVersion, importSkillZip, saveSkillVersion } from './skillBundles';
 import type { SkillBundle, SkillVersion } from './skillBundles';
-import { LocalSkillDetails, RemoteSkillDetails, SkillDialog, SkillEditor, SkillUploadDialog, skillError } from './SkillDialogs';
+import { LocalSkillDetails, SkillDialog, SkillEditor, SkillUploadDialog, skillError } from './SkillDialogs';
 import { localSkillSearchDocument, remoteSkillSearchDocument } from './skillSearch';
 import { useCatalogSearch } from './useCatalogSearch';
 import type { LocalSkills } from './useLocalSkills';
@@ -19,9 +22,12 @@ import { VersionBadge } from './VersionBadge';
 import './skills.css';
 
 type Action = { kind: 'create' } | { kind: 'edit' | 'details' | 'delete'; id: string }
-  | { kind: 'remote-details'; skill: RemoteSkill }
+  | { kind: 'remote-details'; skill: RemoteSkill; start: RemoteSkillStart }
+  | { kind: 'remote-delete'; skill: RemoteSkill }
   | { kind: 'upload'; source: { local: SkillVersion } | { remote: RemoteSkill; version?: string } };
 type SourceTab = 'all' | 'local' | 'central';
+type CardAction = { label: string; icon: IconName; action: Action; danger?: boolean };
+type CardMenuItem = CardAction | { label: string; icon: IconName; actions: CardAction[] };
 
 function RemoteSkillTitle({ skill }: { skill: RemoteSkill }) {
   const [logoLoaded, setLogoLoaded] = useState(false);
@@ -35,12 +41,16 @@ function RemoteSkillTitle({ skill }: { skill: RemoteSkill }) {
 }
 
 function SkillCardMenu({ name, container, actions, onAction }: {
-  name: string; container: HTMLDivElement | null; actions: { label: string; action: Action; danger?: boolean }[];
+  name: string; container: HTMLDivElement | null; actions: CardMenuItem[];
   onAction: (action: Action, opener: HTMLElement) => void;
 }) {
   const { t } = useAppTranslation();
   const trigger = useRef<HTMLButtonElement>(null);
   const pending = useRef<Action | undefined>(undefined);
+  function item({ label, action, icon, danger }: CardAction) {
+    return <Menu.Item key={label} className="chat-menu-item" data-danger={danger || undefined}
+      onSelect={() => { pending.current = action; }}><ChatIcon name={icon} />{label}</Menu.Item>;
+  }
   return <Menu.Root modal={false}>
     <Tooltip content={t('More actions')}><Menu.Trigger ref={trigger} type="button" className="chat-row-button"
       aria-label={t('More actions for {{title}}', { title: name })}><ChatIcon name="moreVertical" /></Menu.Trigger></Tooltip>
@@ -50,8 +60,13 @@ function SkillCardMenu({ name, container, actions, onAction }: {
         const action = pending.current; pending.current = undefined;
         event.preventDefault(); trigger.current.focus(); onAction(action, trigger.current);
       }}>
-      {actions.map(({ label, action, danger }) => <Menu.Item key={label} className="chat-menu-item" data-danger={danger || undefined}
-        onSelect={() => { pending.current = action; }}>{label}</Menu.Item>)}
+      {actions.map(entry => 'actions' in entry ? <Menu.Sub key={entry.label}>
+        <Menu.SubTrigger className="chat-menu-item skill-menu-subtrigger"><ChatIcon name={entry.icon} />{entry.label}
+          <ChatIcon name="chevronRight" /></Menu.SubTrigger>
+        <Menu.Portal container={container}><Menu.SubContent className="chat-menu" sideOffset={4} collisionPadding={8}>
+          {entry.actions.map(item)}
+        </Menu.SubContent></Menu.Portal>
+      </Menu.Sub> : item(entry))}
     </Menu.Content></Menu.Portal>}
   </Menu.Root>;
 }
@@ -116,26 +131,36 @@ export function SkillsView({ store, gateway, remote, uploadTargets, toolbar, men
     const { name, description } = version.metadata;
     return <article className="catalog-card agent-card" aria-label={name} key={`local:${skill.id}`}>
       <header className="agent-card-header"><div className="catalog-card-title"><CatalogMark provider="" name={name} />
-        <div><h2>{name}</h2><VersionBadge version={version.version} /></div></div>
-        <div className="agent-card-actions"><Tooltip content={t('Edit')}><button type="button" className="chat-row-button" aria-label={t('Edit')}
-          onClick={event => open({ kind: 'edit', id: skill.id }, event.currentTarget)}><ChatIcon name="edit" /></button></Tooltip>
-          <SkillCardMenu name={name} container={menuContainer} onAction={open} actions={[
-            { label: t('Details'), action: { kind: 'details', id: skill.id } },
-            ...(online ? [{ label: t('Upload to…'), action: { kind: 'upload' as const, source: { local: version } } }] : []),
-            { label: t('Delete'), action: { kind: 'delete', id: skill.id }, danger: true },
-          ]} />
-        </div></header>
+        <div><h2>{name}</h2><VersionBadge version={version.version} /></div></div></header>
       <p className="skill-card-description">{description}</p>
+      <footer className="catalog-card-footer">
+        <Tooltip content={t('Details')} visualOnly><button type="button" className="chat-row-button" aria-label={t('Details')} aria-haspopup="dialog"
+          onClick={event => open({ kind: 'details', id: skill.id }, event.currentTarget)}><ChatIcon name="info" /></button></Tooltip>
+        <Tooltip content={t('Edit')} visualOnly><button type="button" className="chat-row-button" aria-label={t('Edit')} aria-haspopup="dialog"
+          onClick={event => open({ kind: 'edit', id: skill.id }, event.currentTarget)}><ChatIcon name="edit" /></button></Tooltip>
+        <SkillCardMenu name={name} container={menuContainer} onAction={open} actions={[
+          ...(online ? [{ label: t('Upload to…'), icon: 'upload' as const, action: { kind: 'upload' as const, source: { local: version } } }] : []),
+          { label: t('Delete'), icon: 'trash', action: { kind: 'delete', id: skill.id }, danger: true },
+        ]} />
+      </footer>
     </article>;
   });
   const remoteCards = (showRemote ? remoteSearch.results : []).map(skill =>
     <article className="catalog-card agent-card" aria-label={skill.name} key={`central:${skill.id}`}>
-      <header className="agent-card-header"><RemoteSkillTitle skill={skill} />
+      <header className="agent-card-header"><RemoteSkillTitle skill={skill} /></header>
+      <p className="skill-card-description">{skill.description}</p>
+      <footer className="catalog-card-footer">
+        <Tooltip content={t('Details')} visualOnly><button type="button" className="chat-row-button" aria-label={t('Details')} aria-haspopup="dialog"
+          onClick={event => open({ kind: 'remote-details', skill, start: 'general' }, event.currentTarget)}><ChatIcon name="info" /></button></Tooltip>
         <SkillCardMenu name={skill.name} container={menuContainer} onAction={open} actions={[
-          { label: t('Details and download'), action: { kind: 'remote-details', skill } },
-          { label: t('Upload to…'), action: { kind: 'upload', source: { remote: skill } } },
+          { label: t('Versions'), icon: 'tag', action: { kind: 'remote-details', skill, start: 'versions' } },
+          { label: t('Upload'), icon: 'upload', actions: [
+            { label: t('New copy'), icon: 'copy', action: { kind: 'upload', source: { remote: skill } } },
+            { label: t('New version'), icon: 'add', action: { kind: 'remote-details', skill, start: 'upload' } },
+          ] },
+          { label: t('Delete skill'), icon: 'trash', action: { kind: 'remote-delete', skill }, danger: true },
         ]} />
-      </header><p className="skill-card-description">{skill.description}</p>
+      </footer>
     </article>);
   const searchStatus = (showLocal && localSearch.message) || (showRemote && remoteSearch.message);
   const loadingLocal = showLocal && !store.ready;
@@ -205,13 +230,16 @@ export function SkillsView({ store, gateway, remote, uploadTargets, toolbar, men
       }} />}
     {action?.kind === 'delete' && selected && <SkillDialog title={t('Delete skill')} onClose={close}>
       <p className="skill-panel">{t('Delete the local skill {{name}} and all its versions?', { name: defaultSkillVersion(selected).metadata.name })}</p>
-      <div className="agent-actions"><Button onClick={close}>{t('Cancel')}</Button><Button variant="primary" onClick={() => {
+      <div className="agent-actions skill-dialog-actions"><Button onClick={close}>{t('Cancel')}</Button><Button variant="primary" onClick={() => {
         store.update(items => items.filter(skill => skill.id !== selected.id)); close();
       }}>{t('Delete')}</Button></div>
     </SkillDialog>}
-    {action?.kind === 'remote-details' && online && <RemoteSkillDetails key={action.skill.id} skill={action.skill} gateway={gateway}
-      onClose={close} onImport={bundle => { save(bundle, undefined, true); close(); }}
+    {action?.kind === 'remote-details' && online && <RemoteSkillDetails key={action.skill.id} skill={action.skill} gateway={gateway} start={action.start}
+      onClose={close} onChange={remote.upsert} onImport={bundle => { save(bundle, undefined, true); close(); }}
       onUpload={version => setAction({ kind: 'upload', source: { remote: action.skill, version } })} />}
+    {action?.kind === 'remote-delete' && online && <DeleteRemoteSkill skill={action.skill} gateway={gateway} onClose={close} onDelete={() => {
+      remote.remove(action.skill.id); setMessage(t('Deleted {{name}}.', { name: action.skill.name })); close();
+    }} />}
     {action?.kind === 'upload' && online && <SkillUploadDialog source={action.source} gateway={gateway} targets={uploadTargets} onClose={close} onUploaded={skill => {
       setMessage(t('Uploaded {{name}} as {{id}}.', { name: skill.name, id: skill.id }));
       remote.upsert(skill); close();

@@ -5,6 +5,8 @@ export type RemoteSkill = {
 export type RemoteSkillVersion = {
   id: string; skill_id: string; name: string; description: string; version: string; created_at: number | null;
 };
+export type DeletedSkill = { id: string; deleted: boolean };
+export type DeletedSkillVersion = DeletedSkill & { version: string };
 export type SkillPage<T> = { data: T[]; first_id: string; last_id: string; has_more: boolean };
 export type SkillPageOptions = { after?: string; limit?: number; order?: 'asc' | 'desc' };
 export type SkillUploadTargets = { auth: 'provider-key' | 'provider-header'; providers: string[] };
@@ -15,13 +17,25 @@ const validSegment = (s: string) => s.trim().length > 0 && s.length <= 512 && s 
 
 export function qualifiedSkill(id: string) {
   const [provider, skill, extra] = id.split('/');
-  if (extra !== undefined || !validSkillProvider(provider) || !skill || !validSegment(skill)) throw new Error('Invalid provider skill ID.');
-  return { provider, path: `v1/skills/${provider}/${encodeURIComponent(skill)}` };
+  if (extra !== undefined || !validSkillProvider(provider) || !skill || !validSegment(skill) || /%2f/i.test(skill)) throw new Error('Invalid provider skill ID.');
+  return { provider, path: `v1/skills/${provider}/${encodeURIComponent(skill)}`, itemPath: `v1/skills/${encodeURIComponent(id)}` };
+}
+
+export function requireSkillVersion(version: string) {
+  if (!validSegment(version)) throw new Error('Invalid skill version.');
+  return version;
 }
 
 export function skillVersionPath(path: string, version: string) {
-  if (!validSegment(version)) throw new Error('Invalid skill version.');
-  return `${path}/versions/${encodeURIComponent(version)}`;
+  return `${path}/versions/${encodeURIComponent(requireSkillVersion(version))}`;
+}
+
+export function skillUploadBody(archive: Blob, makeDefault?: boolean) {
+  if (!archive.size || archive.size > maxSkillZipBytes) throw new Error('The skill ZIP must be between 1 byte and 16 MiB.');
+  const body = new FormData();
+  body.append('files', archive, 'skill.zip');
+  if (makeDefault !== undefined) body.append('default', String(makeDefault));
+  return body;
 }
 
 export function skillListPath(path: string, { after, limit, order }: SkillPageOptions = {}) {

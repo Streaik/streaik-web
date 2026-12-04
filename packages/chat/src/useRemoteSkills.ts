@@ -41,12 +41,27 @@ export function useRemoteSkills(gateway: Gateway, online: boolean, revision: num
   const download = useCallback((id: string, signal?: AbortSignal) => connection.gateway.downloadSkill(id, undefined, signal), [connection]);
 
   function upsert(skill: RemoteSkill) {
-    setCatalog(value => value.connection !== connection ? value
-      : { ...value, skills: [skill, ...value.skills.filter(item => item.id !== skill.id)] });
+    setCatalog(value => value.connection !== connection ? value : {
+      ...value,
+      skills: value.skills.some(item => item.id === skill.id) ? value.skills.map(item => item.id === skill.id ? skill : item) : [skill, ...value.skills],
+      // Discard requests started before a confirmed write; their page may contain stale data.
+      request: value.request && { ...value.request },
+    });
+  }
+
+  function remove(id: string) {
+    setCatalog(value => {
+      if (value.connection !== connection) return value;
+      const restart = value.cursor === id || value.request?.after === id;
+      return { ...value, skills: value.skills.filter(item => item.id !== id),
+        cursor: restart ? undefined : value.cursor,
+        request: restart ? {} : value.request && { ...value.request },
+        error: restart ? undefined : value.error };
+    });
   }
 
   return { online, skills: current.skills, cursor: current.cursor, busy: !!request, error: current.error, download,
-    needsLoad: online && !request && !current.loaded && current.error === undefined, load, upsert,
+    needsLoad: online && !request && !current.loaded && current.error === undefined, load, upsert, remove,
     readCatalog: (signal: AbortSignal) => readSkillCatalog(gateway.listSkills, current.skills, current.cursor, !!current.loaded, signal) };
 }
 
