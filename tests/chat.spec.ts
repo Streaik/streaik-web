@@ -2028,9 +2028,14 @@ test('a pinned remote skill can be downloaded, saved locally, and uploaded using
     data: [{ id: 'v1', skill_id: skill.id, name: skill.name, description: skill.description, version: '1', created_at: 1 }], has_more: false,
   } }));
   await page.route('**/gateway/v1/skills/openai/skill_source/versions/1/content', route => route.fulfill({ contentType: 'application/zip', body: zipBytes }));
-  await page.route('**/gateway/v1/skills/providers', route => route.fulfill({ json: { auth: 'provider-key', providers: ['openai'] } }));
+  await page.route('**/gateway/v1/skills/providers', () => { throw new Error('Skills upload must not call provider discovery.'); });
   await page.route('**/gateway/v1/skills', async route => {
     expect(route.request().method()).toBe('POST');
+    if (await route.request().headerValue('x-anthropic-key')) {
+      expect(await route.request().headerValue('x-openai-key')).toBeNull();
+      await route.fulfill({ status: 404, json: { error: { message: 'The selected provider does not accept skill uploads.' } } });
+      return;
+    }
     expect(await route.request().headerValue('x-openai-key')).toBe(fakeKey);
     expect(await route.request().headerValue('x-streaik-provider')).toBeNull();
     expect(route.request().postDataBuffer()?.includes('meeting-brief/SKILL.md')).toBe(true);
@@ -2038,7 +2043,7 @@ test('a pinned remote skill can be downloaded, saved locally, and uploaded using
     await route.fulfill({ json: { ...skill, id: 'openai/skill_uploaded' } });
   });
   await page.goto('/');
-  await showSettings(page); await addKey(page); await closeSettings(page);
+  await showSettings(page); await addKey(page); await addKey(page, 'Anthropic'); await closeSettings(page);
   await page.getByRole('button', { name: 'Skills', exact: true }).click();
   const search = page.getByRole('searchbox', { name: 'Search skills', exact: true });
   await expect(search).toHaveAttribute('placeholder', 'Search...');
@@ -2111,7 +2116,12 @@ test('a pinned remote skill can be downloaded, saved locally, and uploaded using
   await card.getByRole('button', { name: 'More actions for meeting-brief' }).click();
   await page.getByRole('menuitem', { name: 'Upload to…' }).click();
   const upload = page.getByRole('dialog', { name: 'Upload skill' });
-  await upload.getByRole('combobox', { name: 'Destination provider', exact: true }).selectOption('openai');
+  const target = upload.getByRole('combobox', { name: 'Destination provider', exact: true });
+  await expect(target.getByRole('option', { name: 'imagerouter', exact: true })).toHaveCount(0);
+  await target.selectOption('anthropic');
+  await upload.getByRole('button', { name: 'Upload', exact: true }).click();
+  await expect(upload.getByRole('alert')).toHaveText('The selected provider does not accept skill uploads.');
+  await target.selectOption('openai');
   await upload.getByRole('button', { name: 'Upload', exact: true }).click();
   await expect(page.getByText('Uploaded meeting-brief as openai/skill_uploaded.')).toBeVisible();
   expect(uploads).toBe(1);

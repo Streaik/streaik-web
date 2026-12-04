@@ -107,7 +107,6 @@ test('uploads use the selected provider and gateway paths remain under the confi
     return { authorization: 'Bearer fixture' };
   }, async (url, init) => {
     calls.push({ url, init });
-    if (url.endsWith('/providers')) return Response.json({ auth: 'provider-header', providers: ['openai'] });
     if (url.endsWith('/content')) return new Response('ZIP', { headers: { 'content-type': 'application/zip' } });
     if (init.method === 'POST') return Response.json({ id: 'openai/skill_2' });
     return Response.json({ data: [], has_more: false });
@@ -115,19 +114,37 @@ test('uploads use the selected provider and gateway paths remain under the confi
   await gateway.listSkills({ after: 'openai/skill_1', order: 'asc', limit: 10 });
   await gateway.listSkillVersions('openai/with space');
   assert.equal(await (await gateway.downloadSkill('openai/with space', '1')).text(), 'ZIP');
-  const targets = await gateway.skillUploadTargets();
+  const targets = { auth: 'provider-header', providers: ['openai'] };
   assert.equal((await gateway.uploadSkill('openai', new Blob(['ZIP']), targets)).id, 'openai/skill_2');
   assert.deepEqual(calls.map(({ url }) => url), [
     'https://gateway.example/base/v1/skills?after=openai%2Fskill_1&limit=10&order=asc',
     'https://gateway.example/base/v1/skills/openai/with%20space/versions',
     'https://gateway.example/base/v1/skills/openai/with%20space/versions/1/content',
-    'https://gateway.example/base/v1/skills/providers', 'https://gateway.example/base/v1/skills',
+    'https://gateway.example/base/v1/skills',
   ]);
   assert.equal(calls.at(-1).init.headers.get('x-streaik-provider'), 'openai');
   assert.equal(calls.at(-1).init.headers.get('authorization'), 'Bearer fixture');
   assert.equal(await calls.at(-1).init.body.get('files').text(), 'ZIP');
   assert.deepEqual(selected.at(-1), { kind: 'skill', provider: 'openai' });
   await assert.rejects(gateway.downloadSkill('openai/..'), /invalid provider skill/i);
-  await assert.rejects(gateway.uploadSkill('unknown', new Blob(['ZIP']), targets), /supported/);
-  assert.equal(calls.length, 5);
+  await assert.rejects(gateway.uploadSkill('unknown', new Blob(['ZIP']), targets), /available/);
+  assert.equal(calls.length, 4);
+});
+
+test('a configured BYOK destination can be tried without discovery and surfaces the gateway capability error', async () => {
+  const calls = [];
+  const gateway = createGateway(new URL('https://gateway.example/'), request => {
+    assert.deepEqual(request, { kind: 'skill', provider: 'anthropic' });
+    return { 'x-anthropic-key': 'fixture-anthropic-key' };
+  }, async (url, init) => {
+    calls.push(url);
+    assert.equal(init.method, 'POST');
+    assert.equal(init.headers.get('x-anthropic-key'), 'fixture-anthropic-key');
+    assert.equal(init.headers.get('x-streaik-provider'), null);
+    assert.equal(init.headers.get('x-openai-key'), null);
+    return Response.json({ error: { message: 'The selected provider does not accept skill uploads.' } }, { status: 404 });
+  });
+  await assert.rejects(gateway.uploadSkill('anthropic', new Blob(['ZIP']), { auth: 'provider-key', providers: ['anthropic', 'openai'] }),
+    /does not accept skill uploads/);
+  assert.deepEqual(calls, ['https://gateway.example/v1/skills']);
 });
