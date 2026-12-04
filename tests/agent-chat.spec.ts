@@ -528,7 +528,7 @@ test('agent auto-connect uses catalog MCPs without installing and prompts only f
   const site = 'http://localhost:15174';
   const catalog = `${site}/entra-mcp-registry-fixture`;
   const publicUrl = `${site}/catalog-public`;
-  const entraUrl = `${site}/gateway/mcp/ai-images`;
+  const entraUrl = `${site}/gateway/ai-images`;
   const manualUrl = `${site}/catalog-manual`;
   const agent = { name: 'Catalog MCP Agent', description: 'Uses catalog tools.', instructions: 'Use these tools.', model: { id: model }, tools: [
     { type: 'mcp', server_label: 'Public catalog MCP', server_url: publicUrl, allowed_tools: ['public_lookup'], required: true },
@@ -552,6 +552,10 @@ test('agent auto-connect uses catalog MCPs without installing and prompts only f
   }, { agent });
   await page.route(faviconEndpoint, route => route.fulfill(iconResponse));
   await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [{ id: model, type: 'language' }] } }));
+  // Keep the connection retry isolated from host catalog failures; this fixture pages the standalone registry.
+  for (const base of ['/gateway', '/entra-agents-fixture']) {
+    await page.route(`${site}${base}/v0.1/servers`, route => route.fulfill({ json: { servers: [] } }));
+  }
   const catalogPages: string[] = [];
   const entry = (name: string, url: string, requiresEntra = false, headers?: object[]) => ({ server: { name: `fixture.test/${name}`,
     remotes: [{ type: 'streamable-http', url, headers }], ...(requiresEntra && { _meta: { 'net.streaik/entra-protected-remotes': [url] } }) } });

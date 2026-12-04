@@ -31,7 +31,7 @@ test('silent Entra adapters are eligible only on trusted endpoints; no token is 
     mcpHeaders: () => assert.fail('Do not acquire an MCP token during classification') };
   const options = withEntraGatewayMcpAuth(withEntraMcpAuth(app, auth, 'client'), gateway, auth);
   assert.equal(agentCatalogMcpAuth(options, server(bearer), endpoint).auth, 'app');
-  const gatewayEndpoint = new URL('mcp/ai-images', gateway).href;
+  const gatewayEndpoint = new URL('ai-images', gateway).href;
   assert.equal(agentCatalogMcpAuth(options, server(undefined, { url: gatewayEndpoint, protectedRemote: true }), gatewayEndpoint).auth, 'app');
   for (const url of [new URL('mcp/untrusted', gateway).href, 'https://other.example.test/tools/catalog-server']) {
     assert.equal(agentCatalogMcpAuth(options, server(bearer, { url, protectedRemote: true }), url).state, 'unavailable');

@@ -66,7 +66,7 @@ test('Entra discovers both host-local telemetry catalogs alongside the standalon
   const site = 'http://localhost:15174';
   const bases = ['/gateway', '/entra-agents-fixture'];
   const telemetry = bases.map(base => ({ server: { name: 'local/ai-telemetry', title: 'AI Telemetry',
-    remotes: [{ type: 'streamable-http', url: `${site}${base}/mcp/ai-telemetry` }] } }));
+    remotes: [{ type: 'streamable-http', url: `${site}${base}/ai-telemetry` }] } }));
   let agentsAvailable = true;
   await page.route(url => url.origin === site && url.pathname === '/src/auth.ts', route => route.fulfill({
     contentType: 'application/javascript', body: `export const readMcpScopes = () => undefined;
