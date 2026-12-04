@@ -85,10 +85,16 @@ for (const theme of themes) {
     await openTab('Tool configuration');
     const config = chatSettings.getByRole('tabpanel', { name: 'Tool configuration', exact: true });
     await expectThemedSwitch(config.getByRole(role, { name: 'Search for All tools', exact: true }), theme);
-    await config.locator('summary[aria-label="Usage method for All tools"]').click();
-    const direct = config.getByRole('checkbox', { name: 'Direct', exact: true });
-    await expect(direct).toHaveCSS('appearance', 'auto');
-    await direct.check();
+    const callers = config.getByRole('button', { name: 'Usage method for All tools', exact: true });
+    await callers.press('ArrowDown');
+    const direct = config.getByRole('option', { name: 'Direct', exact: true });
+    const search = config.getByRole('searchbox');
+    await expect(search).toBeFocused();
+    await search.press('Enter');
+    await expect(direct).toHaveAttribute('aria-selected', 'true');
+    await search.press('Escape');
+    await expect(callers).toBeFocused();
+    await expect(callers).toHaveText('Direct');
 
     await openTab('OpenAI');
     const provider = chatSettings.getByRole('tabpanel', { name: 'OpenAI', exact: true });

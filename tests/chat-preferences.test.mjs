@@ -22,6 +22,16 @@ test('old profiles get Chat defaults; only explicit, valid booleans override eac
   { ...defaultChatPreferences, dictate: false, showMetrics: true, showDecisions: false, toolOutput: { ...defaults, text: false, images: true } });
 });
 
+test('plugin execution omits Default and preserves saved Client and Hosted preferences', () => {
+  for (const agentPluginExecution of [undefined, 'default', 'provider']) {
+    assert.equal(Object.hasOwn(normalizeChatPreferences({ agentPluginExecution }), 'agentPluginExecution'), false);
+  }
+  for (const agentPluginExecution of ['client', 'hosted']) {
+    const saved = JSON.stringify(normalizeChatPreferences({ agentPluginExecution }));
+    assert.equal(normalizeChatPreferences(JSON.parse(saved)).agentPluginExecution, agentPluginExecution);
+  }
+});
+
 test('showing voice models defaults to on and a saved opt-out is scoped to the profile', (t) => {
   const storage = new Map();
   const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');

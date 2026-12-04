@@ -12,7 +12,7 @@ async function openPluginSettings(page: Page) {
   return dialog;
 }
 
-test('gateway Hosted setting keeps enabled plugin archives out of browser execution and the context viewer', async ({ page }) => {
+test('gateway Hosted plugin execution in Chat Settings keeps archives out of browser execution and the context viewer', async ({ page }) => {
   const plugin = await loadPlugin([
     { path: 'plugin.json', data: new Blob([JSON.stringify({ $schema: pluginSchema, name: 'hosted-digest' })]) },
     { path: 'skills/digest/SKILL.md', data: new Blob(['---\nname: digest\ndescription: Summarize notes.\n---\nPrivate package content.']) },
@@ -25,13 +25,15 @@ test('gateway Hosted setting keeps enabled plugin archives out of browser execut
   await page.getByRole('button', { name: 'Account menu', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
   const general = page.getByRole('dialog', { name: 'Settings', exact: true });
-  await general.getByRole('tab', { name: 'Plugins', exact: true }).click();
-  const execution = general.getByRole('combobox', { name: 'Execution', exact: true });
-  await expect(execution).toHaveText('Client');
-  await execution.click();
-  await page.getByRole('option', { name: 'Hosted', exact: true }).click();
-  await page.keyboard.press('Escape');
+  await expect(general.getByRole('tab', { name: 'Plugins', exact: true })).toHaveCount(0);
+  await general.getByRole('button', { name: 'Close', exact: true }).click();
   const chatSettings = await openPluginSettings(page);
+  const execution = chatSettings.getByRole('tabpanel', { name: 'Plugins', exact: true }).getByRole('combobox', { name: 'Execution', exact: true });
+  await expect(execution).toHaveText('Default');
+  await execution.click();
+  await expect(page.getByRole('option')).toHaveText(['Default', 'Client', 'Hosted']);
+  await page.getByRole('option', { name: 'Hosted', exact: true }).click();
+  await expect(execution).toHaveText('Hosted');
   await chatSettings.getByRole('switch', { name: 'hosted-digest', exact: true }).check();
   await chatSettings.getByRole('button', { name: 'Close chat settings' }).click();
   await page.getByRole('button', { name: 'View context', exact: true }).click();
@@ -44,6 +46,22 @@ test('gateway Hosted setting keeps enabled plugin archives out of browser execut
   await expect(card).toContainText('hosted-digest');
   await expect(card).not.toContainText(archive.toString('base64'));
   await expect(card).not.toContainText('Private package content.');
+  await context.getByRole('button', { name: 'Close', exact: true }).click();
+  await openPluginSettings(page);
+  await chatSettings.getByRole('button', { name: 'Defaults', exact: true }).click();
+  await expect(execution).toHaveText('Default');
+  await expect(chatSettings.getByRole('switch', { name: 'hosted-digest', exact: true })).not.toBeChecked();
+});
+
+test('chat Skills and Plugins search placeholders use the common translation', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('streaik.language', 'nl'));
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Chatinstellingen', exact: true }).click();
+  const settings = page.getByRole('dialog', { name: 'Instellingen', exact: true });
+  for (const [tab, label] of [['Skills', 'Skills zoeken'], ['Plugins', 'Plugins zoeken']]) {
+    await settings.getByRole('tab', { name: tab, exact: true }).click();
+    await expect(settings.getByRole('searchbox', { name: label, exact: true })).toHaveAttribute('placeholder', 'Zoeken...');
+  }
 });
 
 test('creates, edits, exports and imports a self-contained plugin ZIP', async ({ page, browser }) => {
@@ -139,6 +157,9 @@ test('creates, edits, exports and imports a self-contained plugin ZIP', async ({
     await expect(enabled).not.toBeChecked();
     await enabled.check();
     await settings.getByRole('button', { name: 'Close chat settings' }).click();
+    const removePlugin = other.getByRole('button', { name: 'Remove team-digest', exact: true });
+    const badgeIcon = other.locator('.chat-attachment').filter({ has: removePlugin }).locator(':scope > svg');
+    await expect(badgeIcon).toHaveJSProperty('innerHTML', await pluginIcon.innerHTML());
     const viewContext = other.getByRole('button', { name: 'View context', exact: true });
     const context = other.getByRole('dialog', { name: 'Context', exact: true });
     const skills = context.getByRole('tab', { name: 'Skills', exact: true });
@@ -146,8 +167,10 @@ test('creates, edits, exports and imports a self-contained plugin ZIP', async ({
     await skills.click();
     await expect(context.getByRole('tabpanel', { name: 'Skills' }).getByRole('heading', { name: 'digest' })).toBeVisible();
     await context.getByRole('button', { name: 'Close', exact: true }).click();
+    await removePlugin.click();
+    await expect(removePlugin).toHaveCount(0);
     settings = await openPluginSettings(other);
-    await settings.getByRole('switch', { name: 'team-digest', exact: true }).uncheck();
+    await expect(settings.getByRole('switch', { name: 'team-digest', exact: true })).not.toBeChecked();
     await settings.getByRole('button', { name: 'Close chat settings' }).click();
     await viewContext.click();
     await expect(skills).toHaveCount(0);

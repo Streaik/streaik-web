@@ -26,6 +26,8 @@ test('agent file import converts AIHappey MCP, inline/versioned skills, and plug
 });
 
 test('Hosted only moves plugin execution on gateway routes and never puts archive data in the context preview', async () => {
+  assert.equal(pluginExecutionForRoute(undefined, 'gateway'), 'client');
+  assert.equal(pluginExecutionForRoute('client', 'gateway'), 'client');
   assert.equal(pluginExecutionForRoute('hosted', 'direct'), 'client');
   const tools = [{ type: 'plugins', plugins: [plugin] }];
   assert.deepEqual(agentPluginArchives(tools, false, 'hosted'), { client: [plugin], hosted: [] });

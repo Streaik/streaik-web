@@ -303,8 +303,13 @@ test('agent tool configuration preserves portable fields and auto-attaches only 
   await reopened.getByRole('tab', { name: 'Tool configuration', exact: true }).click();
   const configuration = reopened.getByRole('tabpanel', { name: 'Tool configuration' });
   await configuration.getByRole('switch', { name: 'Search for lookup', exact: true }).uncheck();
-  await configuration.locator('summary[aria-label="Usage method for lookup"]').click();
-  await configuration.getByRole('checkbox', { name: 'Direct', exact: true }).check();
+  const callers = configuration.getByRole('button', { name: 'Usage method for lookup', exact: true });
+  await callers.click();
+  const direct = configuration.getByRole('option', { name: 'Direct', exact: true });
+  await direct.click();
+  await expect(direct).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('Escape');
+  await expect(callers).toHaveText('Direct');
   await reopened.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(reopened).toBeHidden();
   const saved = await page.evaluate(() => {
