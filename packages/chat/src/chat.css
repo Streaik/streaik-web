@@ -254,10 +254,6 @@ body { margin: 0; }
 .tool-config-table th, .tool-config-table td { text-align: start; padding: .55rem .4rem; border-bottom: 1px solid var(--border); }
 .tool-config-table th { overflow-wrap: anywhere; }
 .tool-config-table th small { display: block; color: var(--muted); font-weight: 400; }
-.tool-config-callers summary { cursor: pointer; border: 1px solid var(--border); border-radius: .45rem; padding: .35rem .45rem; }
-.tool-config-callers summary[aria-disabled=true] { cursor: default; opacity: .65; }
-.tool-config-options { display: grid; gap: .35rem; padding: .4rem 0; }
-.tool-config-options label { display: flex; align-items: center; gap: .35rem; }
 .chat-tool-tabs:where(:not([data-themed-tabs])) { display: flex; flex-wrap: wrap; gap: .25rem; padding: .25rem; width: fit-content; max-width: 100%; box-sizing: border-box; background: var(--surface); border-radius: .55rem; }
 .chat-tool-tabs:where(:not([data-themed-tabs])) button { border: 1px solid transparent; border-radius: .4rem; background: transparent; color: var(--foreground); font: inherit; padding: .5rem .75rem; cursor: pointer; }
 .chat-tool-tabs:where(:not([data-themed-tabs])) button[aria-selected=true] { border-color: var(--border); background: var(--background); font-weight: 650; }

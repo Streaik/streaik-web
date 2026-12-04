@@ -33,7 +33,7 @@ export function AttachmentChip({ name, url, note, icon, children }: { name: stri
 }
 
 type ImageDraft = { prompt: string; attachments: DraftAttachment[] };
-export type ComposerBadge = { key: string; label: string; icon: 'providers' | 'tool' | 'docs'; remove: () => void };
+export type ComposerBadge = { key: string; label: string; icon: 'providers' | 'tool' | 'docs' | 'plugins'; remove: () => void };
 type DraftMcpResource = { record: McpServerRecord; uri: string; label: string; parts: AttachmentPart[]; size: number };
 type ComposerMcp = { count: number; disabled: boolean; open: () => void; servers: readonly ConnectedMcpServer[];
   connect: (record: McpServerRecord) => McpServer | undefined };

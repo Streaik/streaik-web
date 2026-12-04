@@ -1,5 +1,5 @@
-import { Switch } from '@streaik/themes';
-import { useAppTranslation } from './i18n';
+import { Select, Switch } from '@streaik/themes';
+import { useAppTranslation, useSelectSearch } from './i18n';
 import { toolCallers } from './toolConfiguration';
 import type { ToolCaller, ToolOptions } from './toolConfiguration';
 
@@ -13,25 +13,18 @@ export function ToolConfigurationEditor({ rows, onChange, namespaces, disabled, 
   disabled?: boolean; deferLoadingDisabled?: boolean; usageSupported?: boolean;
 }) {
   const { t } = useAppTranslation();
+  const selectSearch = useSelectSearch();
   const sorted = [...rows].sort((a, b) => (a.namespace ?? '').localeCompare(b.namespace ?? '') || a.label.localeCompare(b.label));
   const all = t('All tools');
   const allKeys = sorted.map(row => row.key);
   const allCallers = toolCallers.filter(caller => sorted.every(row => row.options.allowed_callers?.includes(caller)));
+  const callerOptions = toolCallers.map(value => ({ value, label: t(labels[value]) }));
   function callers(label: string, values: readonly ToolCaller[], keys: readonly string[]) {
-    return <details className="tool-config-callers">
-      <summary aria-label={t('Usage method for {{tool}}', { tool: label })} aria-disabled={disabled}
-        onClick={event => { if (disabled) event.preventDefault(); }}>
-        {values.length ? values.map(value => t(labels[value])).join(', ') : t('Select…')}
-      </summary>
-      <div className="tool-config-options">
-        {toolCallers.map(caller => <label key={caller}>
-          <input type="checkbox" checked={values.includes(caller)} disabled={disabled} onChange={event => {
-            const next = event.currentTarget.checked ? [...values, caller] : values.filter(value => value !== caller);
-            onChange(keys, { allowed_callers: next });
-          }} /> {t(labels[caller])}
-        </label>)}
-      </div>
-    </details>;
+    const name = t('Usage method for {{tool}}', { tool: label });
+    return <Select multiple label={name} value={values} options={callerOptions} disabled={disabled}
+      placeholder={t('Select...')} search={selectSearch(name)} onValueChange={next => {
+        onChange(keys, { allowed_callers: next.filter((value): value is ToolCaller => toolCallers.some(caller => caller === value)) });
+      }} />;
   }
   function search(label: string, checked: boolean, keys: readonly string[]) {
     return <Switch label={t('Search for {{tool}}', { tool: label })} hideLabel checked={!deferLoadingDisabled && checked}

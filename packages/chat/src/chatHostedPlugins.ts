@@ -7,8 +7,8 @@ const maxArchiveBytes = 32 * 1024 * 1024;
 const maxTotalBytes = 50 * 1024 * 1024;
 export const noPluginArchives: readonly HostedPlugin[] = [];
 
-export function pluginExecutionForRoute(preference: 'client' | 'hosted', mode: 'gateway' | 'direct') {
-  return mode === 'gateway' ? preference : 'client';
+export function pluginExecutionForRoute(preference: 'client' | 'hosted' | undefined, mode: 'gateway' | 'direct') {
+  return mode === 'gateway' && preference === 'hosted' ? 'hosted' : 'client';
 }
 
 function isArchive(value: unknown): value is HostedPlugin {

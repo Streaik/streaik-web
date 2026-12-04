@@ -1256,7 +1256,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     ...chatSkills.preferenceSkills.map(skill => ({ key: `remote-skill:${skill.id}`, label: skill.name, icon: 'docs' as const,
       remove: () => onPreferences({ ...preferences, remoteSkillIds: preferences.remoteSkillIds.filter(id => id !== skill.id) }),
     })),
-    ...activeAgentPlugins.map(plugin => ({ key: `plugin:${plugin.id}`, label: plugin.manifest.name, icon: 'tool' as const,
+    ...activeAgentPlugins.map(plugin => ({ key: `plugin:${plugin.id}`, label: plugin.manifest.name, icon: 'plugins' as const,
       remove: () => disableAgentPlugin(plugin.id) })),
   ];
   const last = turn?.voiceMessage ? messages.find(message => message.id === turn.voiceMessage) : messages.at(-1);
@@ -2193,7 +2193,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
         </div>
       </main>
       <ChatSettingsDialog dialog={chatSettings} value={preferences} onChange={onPreferences} gateway={gatewayRoute} hostedSkillsSupported={hostedSkillsSupported}
-        agentPlugins={agentPlugins} pluginMcp={pluginMcp} pluginSettingsRequest={pluginSettingsRequest}
+        agentPlugins={agentPlugins} pluginMcp={pluginMcp} pluginSettingsRequest={pluginSettingsRequest} hostedPluginsSupported={gatewayPlugins}
         workflow={hostedRoute ? { value: workflow, onChange: value => { setWinnerKey(undefined); setWorkflow(value); },
           agents: agentChat.selection, lead: workflowLead, onLead: setWorkflowLead, issue: workflowRequest?.issue } : undefined}
         hostedToolSearch={hostedToolSearch} localToolSearch={localToolSearch}

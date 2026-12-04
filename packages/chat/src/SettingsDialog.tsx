@@ -177,13 +177,6 @@ export function SettingsDialog({ dialog, selected, onSelect, apiKeySettings, acc
       if (decisionExecution === 'client' || decisionExecution === 'hosted') onPreferences({ ...preferences, decisionExecution });
     }} />,
   });
-  tabs.push({ id: 'plugins', label: t('Plugins'), icon: 'tool', content:
-    <AgentSelectField label={t('Execution')} value={preferences.agentPluginExecution} options={[
-      { value: 'client', label: t('Client') }, { value: 'hosted', label: t('Hosted') },
-    ]} onValueChange={agentPluginExecution => {
-      if (agentPluginExecution === 'client' || agentPluginExecution === 'hosted') onPreferences({ ...preferences, agentPluginExecution });
-    }} />,
-  });
   const active = tabs.some((tab) => tab.id === selected) ? selected : 'general';
 
   return <dialog ref={dialog} className="chat-settings chat-settings-dialog" aria-labelledby={`${id}-title`}

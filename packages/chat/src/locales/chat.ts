@@ -339,6 +339,7 @@ export const chatMessages = {
   'Central': ['Centraal', 'Central'],
   'Local skill': ['Lokale skill', 'Skill local'],
   'Search skills': ['Skills zoeken', 'Buscar skills'],
+  'Search plugins': ['Plugins zoeken', 'Buscar plugins'],
   'Search skills...': ['Skills zoeken...', 'Buscar skills...'],
   'Loading local skills...': ['Lokale skills laden...', 'Cargando skills locales...'],
   'No local skills yet.': ['Nog geen lokale skills.', 'Aún no hay skills locales.'],
