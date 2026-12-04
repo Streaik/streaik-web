@@ -147,7 +147,8 @@ async function exerciseChat(page: Page, approve: boolean, manual = false, reject
   }
   if (routed) {
     await page.getByRole('button', { name: 'Agents', exact: true }).click();
-    await page.getByRole('button', { name: 'Create agent', exact: true }).click();
+    await page.getByRole('button', { name: 'Add agent', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'New', exact: true }).click();
     const editor = page.getByRole('dialog', { name: 'Create agent', exact: true });
     await editor.getByLabel('Name', { exact: true }).fill('Fixture router');
     await editor.getByLabel('Description', { exact: true }).fill('Selects the chat model.');

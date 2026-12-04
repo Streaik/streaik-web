@@ -71,6 +71,7 @@ async function send(page: Page, text: string) {
 
 test('Agent tabs separate hosted and local agents, and chat shares their favorites', async ({ page }) => {
   const hosted = 'Hosted Favorite';
+  await page.route('**/test-agents/api/agents', route => route.fulfill({ status: 404 }));
   await page.route('**/test-agents/v1/models', route => route.fulfill({ json: { data: [
     { id: 'hosted-favorite', name: hosted, description: 'Helps with tasks in the central catalog.', tags: ['Catalog tag'] },
   ] } }));
@@ -86,7 +87,8 @@ test('Agent tabs separate hosted and local agents, and chat shares their favorit
   await expect(tab('All')).toHaveAttribute('aria-selected', 'true');
   await expect(card(hosted)).toBeVisible();
   await expect(card('ChatAgent')).toBeVisible();
-  await page.getByRole('button', { name: 'Create agent', exact: true }).click();
+  await page.getByRole('button', { name: 'Add agent', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'New', exact: true }).click();
   const editor = page.getByRole('dialog', { name: 'Create agent', exact: true });
   await editor.getByLabel('Name', { exact: true }).fill('My Local Agent');
   await editor.getByLabel('Description', { exact: true }).fill('A user-created local agent.');
@@ -97,6 +99,9 @@ test('Agent tabs separate hosted and local agents, and chat shares their favorit
   await expect(card(hosted)).toHaveCount(0);
   await expect(card('My Local Agent')).toBeVisible();
   await expect(card('ChatAgent')).toBeVisible();
+  await card('My Local Agent').getByRole('button', { name: 'More actions for My Local Agent' }).click();
+  await expect(page.getByRole('menuitem')).toHaveText(['Delete']);
+  await page.keyboard.press('Escape');
   await star('ChatAgent').click();
   await tab('Central').click();
   await expect(card('ChatAgent')).toHaveCount(0);
@@ -132,6 +137,103 @@ test('Agent tabs separate hosted and local agents, and chat shares their favorit
   await tab('Favorites').click();
   await expect(card('ChatAgent')).toBeVisible();
   await expect(card(hosted)).toHaveCount(0);
+});
+
+test('agent cards upload, replace from Local or JSON, and delete only shared agents', async ({ page }) => {
+  const name = 'Shared/Review%20agent';
+  const local = 'Local Draft';
+  const bundled = 'Bundled Agent';
+  const collection = '**/test-agents/api/agents';
+  const stored = new Map<string, { name: string; description?: string; instructions?: string }>([
+    [name, { name, description: 'Original description.' }],
+  ]);
+  await page.route('**/test-agents/v1/models', route => route.fulfill({ json: { data: [
+    { id: bundled, name: bundled }, ...Array.from(stored.values(), agent => ({ ...agent, id: agent.name })),
+  ] } }));
+  await page.route(collection, route => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: { object: 'list', data: [...stored.values()] } });
+    expect(route.request().method()).toBe('POST');
+    const definition = route.request().postDataJSON();
+    if (stored.has(definition.name)) return route.fulfill({ status: 409 });
+    expect(definition.name).toBe(local);
+    stored.set(local, definition);
+    return route.fulfill({ status: 201, json: definition });
+  });
+  await page.route(`${collection}/Shared%2FReview%2520agent`, route => {
+    if (route.request().method() === 'DELETE') {
+      stored.delete(name);
+      return route.fulfill({ status: 204 });
+    }
+    expect(route.request().method()).toBe('POST');
+    const definition = route.request().postDataJSON();
+    expect(definition.name).toBe(name);
+    stored.set(name, definition);
+    return route.fulfill({ json: definition });
+  });
+
+  await start(page);
+  const nav = page.getByRole('navigation', { name: 'Chat navigation' });
+  await nav.getByRole('button', { name: 'Agents', exact: true }).click();
+  const tab = (title: string) => page.getByRole('tablist', { name: 'Agent sources' }).getByRole('tab', { name: title, exact: true });
+  const card = (title: string) => page.getByRole('article', { name: title, exact: true });
+  async function action(title: string, label: string) {
+    await card(title).getByRole('button', { name: `More actions for ${title}` }).click();
+    await page.getByRole('menuitem', { name: label, exact: true }).click();
+    return page.getByRole('dialog', { name: `${label} agent`, exact: true });
+  }
+  const submit = (dialog: ReturnType<typeof page.getByRole>, label: string) => dialog.getByRole('button', { name: label, exact: true }).click();
+
+  await tab('Local').click();
+  await page.getByRole('button', { name: 'Add agent', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'New', exact: true }).click();
+  const editor = page.getByRole('dialog', { name: 'Create agent', exact: true });
+  await editor.getByLabel('Name', { exact: true }).fill(local);
+  await editor.getByLabel('Description', { exact: true }).fill('From a local agent.');
+  await editor.getByLabel('Instructions', { exact: true }).fill('Local instructions.');
+  await submit(editor, 'Save');
+  const upload = await action(local, 'Upload');
+  await submit(upload, 'Upload');
+  await expect(upload).toBeHidden();
+  await expect(card(local)).toContainText('Local agent');
+  const duplicate = await action(local, 'Upload');
+  await submit(duplicate, 'Upload');
+  await expect(duplicate.getByRole('alert')).toHaveText('An agent with this name already exists.');
+  await submit(duplicate, 'Cancel');
+
+  await tab('Central').click();
+  await expect(card(local)).toContainText('Central agent');
+  await expect(card(bundled)).toBeVisible();
+  await expect(card(bundled).getByRole('button', { name: /More actions/ })).toHaveCount(0);
+  const update = await action(name, 'Update');
+  await update.getByRole('combobox', { name: 'Local agent' }).selectOption({ label: local });
+  await submit(update, 'Update');
+  await expect(card(name)).toContainText('From a local agent.');
+
+  const replace = await action(name, 'Update');
+  const selectFile = (contents: string) => replace.getByLabel('Agent JSON file').setInputFiles({
+    name: 'agent.json', mimeType: 'application/json', buffer: Buffer.from(contents),
+  });
+  await selectFile('{');
+  await submit(replace, 'Update');
+  await expect(replace.getByRole('alert')).toHaveText('Invalid agent JSON file.');
+  await selectFile(JSON.stringify({ name: 'Different file name', description: 'From a file.', model: { id: model } }));
+  await submit(replace, 'Update');
+  await expect(card(name)).toContainText('From a file.');
+
+  const cancel = await action(name, 'Delete');
+  await submit(cancel, 'Cancel');
+  await expect(card(name)).toBeVisible();
+  const remove = await action(name, 'Delete');
+  await submit(remove, 'Delete');
+  await expect(card(name)).toHaveCount(0);
+  await tab('Local').click();
+  await expect(card(local)).toContainText('From a local agent.');
+
+  await nav.getByRole('button', { name: 'New chat', exact: true }).click();
+  if (await chatMode(page, 'Agent').getAttribute('aria-pressed') !== 'true') await chatMode(page, 'Agent').click();
+  await agentPicker(page).click();
+  await expect(page.getByRole('option', { name: bundled, exact: true })).toBeVisible();
+  await expect(page.getByRole('option', { name, exact: true })).toHaveCount(0);
 });
 
 test('SelectAgent routing runs in the browser and sends only the hosted winner, including tool continuations', async ({ page }) => {

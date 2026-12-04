@@ -25,9 +25,10 @@ async function settings(page: Page, tab = 'Agents') {
 }
 
 async function create(page: Page, name: string) {
-  const createButton = page.getByRole('banner').getByRole('button', { name: 'Create agent', exact: true });
-  await expect(createButton).toHaveText('');
-  await createButton.click();
+  const add = page.getByRole('banner').getByRole('button', { name: 'Add agent', exact: true });
+  await expect(add).toHaveText('');
+  await add.click();
+  await page.getByRole('menuitem', { name: 'New', exact: true }).click();
   const editor = page.getByRole('dialog', { name: 'Create agent', exact: true });
   await editor.getByLabel('Name', { exact: true }).fill(name);
   await editor.getByLabel('Description', { exact: true }).fill('A local definition.');
@@ -43,10 +44,15 @@ test('legacy agent JSON file opens a converted draft and saves canonical tools',
     skills: [{ type: 'skill_reference', skill_id: 'anthropic/report' }], plugins: [archive] };
   await page.goto('/');
   await agents(page).click();
-  await page.getByLabel('Agent JSON file').setInputFiles({ name: 'agent.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(definition)) });
+  await page.getByRole('button', { name: 'Add agent', exact: true }).click();
+  await expect(page.getByRole('menuitem')).toHaveText(['New', 'Import']);
+  const chooseFile = page.waitForEvent('filechooser');
+  await page.getByRole('menuitem', { name: 'Import', exact: true }).click();
+  await (await chooseFile).setFiles({ name: 'agent.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(definition)) });
   const editor = page.getByRole('dialog', { name: 'Create agent', exact: true });
   await expect(editor.getByLabel('Name', { exact: true })).toHaveValue(name);
-  await editor.getByRole('button', { name: 'Create', exact: true }).click();
+  await editor.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Add agent', exact: true })).toBeFocused();
   await expect(card(page, name)).toBeVisible();
   const saved = await page.evaluate(agentName => Object.entries(localStorage).filter(([key]) => key.startsWith('streaik.agents.v1:'))
     .flatMap(([, value]) => JSON.parse(value).local).find(item => item.definition.name === agentName)?.definition, name);
@@ -651,7 +657,7 @@ test('browser-only agent creation, search, deletion and assignments', async ({ p
   await expect(page.getByRole('heading', { name: 'Agents', level: 1, exact: true })).toBeVisible();
   await expect(page.getByText('Manage agent definitions in this browser. Agent chat is not available yet.', { exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Back to chat', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('main').getByRole('button', { name: 'Create agent', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('main').getByRole('button', { name: 'Add agent', exact: true })).toHaveCount(0);
   await expect(card(page, welcome)).toContainText('Sample agent');
   const editor = await create(page, 'My agent');
   await expect(editor.getByRole('button', { name: 'Add model', exact: true })).toBeDisabled();
@@ -1101,7 +1107,7 @@ for (const theme of ['html', 'fluent']) {
     await expect(editor.getByLabel('Instructions', { exact: true })).toHaveValue('Write something helpful.');
     await page.keyboard.press('Escape');
     await expect(editor).toBeHidden();
-    await expect(page.getByRole('button', { name: 'Create agent', exact: true })).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Add agent', exact: true })).toBeFocused();
     await expect(card(page, `${theme} unsaved`)).toHaveCount(0);
   });
 }

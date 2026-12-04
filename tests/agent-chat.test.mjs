@@ -15,6 +15,38 @@ const sse = (...events) => new Response(events.map(event => `data: ${JSON.string
 const read = async stream => sseText(await Array.fromAsync(stream));
 const sseText = chunks => chunks.filter(chunk => chunk.type === 'text-delta').map(chunk => chunk.delta).join('');
 
+test('shared agent management uses delegated credentials and publishes definitions without local auth', async () => {
+  const name = 'Shared/Review%20agent';
+  const collection = new URL('api/agents', base).href;
+  const item = `${collection}/Shared%2FReview%2520agent`;
+  const draft = { ...definition, name, model: { id: modelId, providerHeaders: { 'X-Api-Key': 'private-key', 'OpenAI-Beta': 'example' } },
+    tools: [{ type: 'mcp', server_label: 'docs', server_url: 'https://docs.example.invalid/mcp', authorization: 'private-token',
+      headers: { 'X-Custom': 'private-header' } }], custom: { keep: true } };
+  const requests = [];
+  const backend = createAgentBackend(base, request => {
+    assert.deepEqual(request, { kind: 'catalog' });
+    return { Authorization: 'Bearer agent-scope-token' };
+  }, async (url, init) => {
+    assert.equal(init.headers.get('authorization'), 'Bearer agent-scope-token');
+    if (init.method === 'POST') assert.equal(init.headers.get('content-type'), 'application/json');
+    const body = init.body ? JSON.parse(init.body) : undefined;
+    requests.push([url, init.method ?? 'GET', body]);
+    if (!init.method) return Response.json({ object: 'list', data: [{ name }, { name }] });
+    if (init.method === 'DELETE') return new Response(null, { status: 204 });
+    return Response.json(body, { status: url === collection ? 201 : 200 });
+  });
+  assert.deepEqual(await backend.listManagedAgentNames(), new Set([name]));
+  await backend.createAgent(draft);
+  await backend.updateAgent(name, { ...draft, name: 'Local draft', instructions: 'Replacement' });
+  await backend.deleteAgent(name);
+  await assert.rejects(backend.deleteAgent('..'), /valid hosted agent/);
+  const shared = { ...draft, model: { id: modelId, providerHeaders: { 'OpenAI-Beta': 'example' } },
+    tools: [{ type: 'mcp', server_label: 'docs', server_url: 'https://docs.example.invalid/mcp' }] };
+  assert.deepEqual(requests, [[collection, 'GET', undefined], [collection, 'POST', shared],
+    [item, 'POST', { ...shared, instructions: 'Replacement' }], [item, 'DELETE', undefined]]);
+  assert.equal(draft.model.providerHeaders['X-Api-Key'], 'private-key');
+});
+
 test('agent routes default to Gateway, then hosted API Chat, then available Direct', () => {
   assert.deepEqual(resolveAgentChatRoute(undefined, true, true, ['/v1/messages']), { mode: 'gateway', endpoint: '/api/chat' });
   assert.deepEqual(resolveAgentChatRoute(undefined, false, true, ['/v1/messages']), { mode: 'gateway', endpoint: '/api/chat' });
