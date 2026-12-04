@@ -69,7 +69,7 @@ import { readChatGeolocation } from './chatGeolocation';
 import type { ChatCoordinates, GeolocationIssue } from './chatGeolocation';
 import { activeChatTools, clientResourceSearchName, filterLocalToolReplay, localPlugins, localResourceSearchPluginId, localToolSearchPluginId, runLocalTool, searchSkillsName, skillEditorPluginId, toolPartName } from './localPlugins';
 import type { ChatTool } from './localPlugins';
-import { agentMcpAllows, agentMcpServers, agentSkillsTool } from './agentTools';
+import { agentMcpAllowsDiscoveredTool, agentMcpServers, agentSkillsTool } from './agentTools';
 import { apiChatTools, chatRequestTools, chatToolCapabilities, configureChatTools } from './chatToolRequest';
 import type { ChatRequestTool } from './chatToolRequest';
 import { isClientToolSearch, searchClientTools, searchGoogleClientTools, searchLocalToolCatalog } from './clientToolSearch';
@@ -1226,7 +1226,8 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const mcpTools = localMcp.flatMap(({ record, discovery }) => {
     if (pluginMcp.connection(record)) return discovery.tools;
     const declaration = declaredMcp.find(entry => entry.endpoint === record.endpoint);
-    return discovery.tools.filter(tool => (!declaration || agentMcpAllows(declaration.server, tool.remoteName)) && browserMcpAllows(tool, preferences.modelContext));
+    return discovery.tools.filter(tool => (!declaration || agentMcpAllowsDiscoveredTool(declaration.server, tool.remoteName,
+      tool.annotations?.readOnlyHint === true)) && browserMcpAllows(tool, preferences.modelContext));
   }).filter((tool, index, all) => all.findIndex(other => other.name === tool.name) === index);
   const skillSearchSupported = !hostedRoute && !useHostedSkills;
   const enabledTools = hostedRoute ? hostedRoute.endpoint === '/api/chat' && !activeWorkflow

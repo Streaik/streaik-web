@@ -56,7 +56,9 @@ export function ChatModelContextFields({ servers, registry, descriptions, route,
         </div>}
         <div className="agent-mcp-columns">
           <McpAllowedToolsField available={discovery?.tools.map(tool => tool.remoteName) ?? options?.allowedTools ?? []} names={options?.allowedTools} disabled={locked || !discovery}
-            onChange={allowedTools => changeServer(endpoint, { allowedTools })} />
+            onChange={allowedTools => changeServer(endpoint, { allowedTools })} readOnly={hosted || provider ? {
+              checked: options?.readOnly === true, onChange: locked ? undefined : checked => changeServer(endpoint, { readOnly: checked || undefined }),
+            } : undefined} />
           <McpApprovalField approval={options?.requireApproval} disabled={locked || !(provider || (hosted && providerSupported))}
             onChange={requireApproval => changeServer(endpoint, { requireApproval })} />
         </div>

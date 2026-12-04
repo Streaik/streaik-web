@@ -45,9 +45,24 @@ export function agentMcpAllows(server: JsonObject, toolName: string) {
   return agentMcpToolNames(server)?.includes(toolName) ?? true;
 }
 
+export const agentMcpToolFilter = (server: JsonObject) => object(server.allowed_tools);
+
 export function agentMcpToolNames(server: JsonObject) {
-  const names = Array.isArray(server.allowed_tools) ? server.allowed_tools : object(server.allowed_tools)?.tool_names;
+  const names = Array.isArray(server.allowed_tools) ? server.allowed_tools : agentMcpToolFilter(server)?.tool_names;
   return Array.isArray(names) ? names.filter((name): name is string => typeof name === 'string') : undefined;
+}
+
+export function agentMcpAllowsDiscoveredTool(server: JsonObject, toolName: string, readOnly: boolean) {
+  const filter = agentMcpToolFilter(server)?.read_only;
+  return agentMcpAllows(server, toolName) && (typeof filter !== 'boolean' || filter === readOnly);
+}
+
+export function editAgentMcpAllowedTools(server: JsonObject, patch: { names?: readonly string[]; readOnly?: boolean }): JsonValue | undefined {
+  const { tool_names, read_only, ...rest } = agentMcpToolFilter(server) ?? {};
+  const names = Object.hasOwn(patch, 'names') ? patch.names : tool_names ?? agentMcpToolNames(server);
+  const readOnly = Object.hasOwn(patch, 'readOnly') ? patch.readOnly || undefined : read_only;
+  return readOnly != null || Object.keys(rest).length ? { ...rest, ...(readOnly != null && { read_only: readOnly }),
+    ...(names !== undefined && { tool_names: names }) } : names;
 }
 
 function omitLegacyMcpFlags(server: JsonObject) {

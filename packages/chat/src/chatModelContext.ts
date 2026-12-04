@@ -11,7 +11,7 @@ export type ChatExecution = 'client' | 'hosted' | 'provider';
 export type McpPolicyFlag = keyof typeof agentMcpPolicy;
 export type McpPolicy = Partial<Record<McpPolicyFlag, boolean>>;
 export type ChatMcpServerOptions = {
-  allowedTools?: readonly string[]; requireApproval?: 'always' | 'never';
+  allowedTools?: readonly string[]; readOnly?: true; requireApproval?: 'always' | 'never';
   allowedCallers?: readonly ToolCaller[]; deferLoading?: boolean;
 };
 export type ChatModelContext = {
@@ -35,12 +35,13 @@ export function normalizeChatModelContext(value: unknown): ChatModelContext | un
     ? [[flag, policy[flag]] as const] : []);
   const servers = Object.entries(isObject(value.servers) ? value.servers : {}).slice(0, maxMcpServers).flatMap(([endpoint, options]) => {
     if (mcpEndpoint(endpoint) !== endpoint || !isObject(options)) return [];
-    const { allowedTools, requireApproval } = options;
+    const { allowedTools, readOnly, requireApproval } = options;
     const allowed = Array.isArray(allowedTools) ? [...new Set(allowedTools.filter((name): name is string =>
       typeof name === 'string' && /^[\w-]{1,64}$/.test(name)))].slice(0, 64) : undefined;
     const approval = requireApproval === 'always' || requireApproval === 'never' ? requireApproval : undefined;
     const { allowed_callers, defer_loading } = toolOptions({ allowed_callers: options.allowedCallers, defer_loading: options.deferLoading });
-    const server: ChatMcpServerOptions = { ...(allowed && { allowedTools: allowed }), ...(approval && { requireApproval: approval }),
+    const server: ChatMcpServerOptions = { ...(allowed && { allowedTools: allowed }), ...(readOnly === true && { readOnly }),
+      ...(approval && { requireApproval: approval }),
       ...(allowed_callers?.length && { allowedCallers: allowed_callers }), ...(defer_loading !== undefined && { deferLoading: defer_loading }) };
     return Object.keys(server).length ? [[endpoint, server] as const] : [];
   });
@@ -112,11 +113,13 @@ export function chatHostedMcp(settings: ChatModelContext | undefined,
     for (let index = 2; labels.has(label.toLowerCase()); index++) label = hosted ? `${base} (${index})` : `${base}_${index}`;
     labels.add(label.toLowerCase());
     const options = settings.servers?.[endpoint];
+    const names = options?.allowedTools;
+    const allowed = options?.readOnly === true ? { read_only: true, ...(names !== undefined && { tool_names: names }) } : names;
     return { type: 'mcp', server_label: label, server_url: endpoint,
       ...(!hosted && { execution: 'server' }),
       ...(hosted && hostedMcpDefers(options, hostedToolSearch, localToolSearch) && { defer_loading: true }),
       ...(hosted && options?.allowedCallers?.length && { allowed_callers: options.allowedCallers }),
-      ...(options?.allowedTools && { allowed_tools: options.allowedTools }),
+      ...(allowed !== undefined && { allowed_tools: allowed }),
       ...(options?.requireApproval && { require_approval: options.requireApproval }) };
   });
   if (hostedToolSearch) tools.push({ type: 'tool_search' });

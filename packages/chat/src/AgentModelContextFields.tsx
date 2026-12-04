@@ -3,10 +3,9 @@ import { useState } from 'react';
 import type { RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import type { AgentDraft } from './agentDraft';
-import { isObject } from './agentDefinition';
-import type { JsonObject, JsonValue } from './agentDefinition';
+import type { JsonValue } from './agentDefinition';
 import { agentMcpClientSettings, setAgentElicitation, setAgentMcpPolicy } from './agentMcpClient';
-import { agentMcpServers, agentMcpToolNames, patchAgentMcp } from './agentTools';
+import { agentMcpServers, agentMcpToolFilter, agentMcpToolNames, editAgentMcpAllowedTools, patchAgentMcp } from './agentTools';
 import { AgentExecutionField, AgentSelectField, AgentSwitch } from './AgentToolControls';
 import { ChatIcon } from './ChatIcon';
 import { useAppTranslation } from './i18n';
@@ -30,7 +29,10 @@ function AgentMcpServerFields({ entry, change, installed, discovery, registryEnt
   const status = discovery.entries.find(item => item.record === record);
   const callers = toolOptions(server).allowed_callers ?? [...toolCallers];
   const names = agentMcpToolNames(server);
-  const filter = isObject(server.allowed_tools) ? server.allowed_tools as JsonObject : undefined;
+  const filter = agentMcpToolFilter(server);
+  const readOnly = filter?.read_only;
+  const custom = readOnly === false || Object.keys(filter ?? {}).some(key => key !== 'read_only' && key !== 'tool_names');
+  const hosted = server.execution === 'server' || server.execution === 'provider';
   const connected = status?.state === 'ready';
   const discoveredNames = connected ? status.discovery.tools.map(tool => tool.remoteName) : [];
   const canConnect = record && installed.connection(record);
@@ -68,8 +70,10 @@ function AgentMcpServerFields({ entry, change, installed, discovery, registryEnt
         <AgentSwitch label={t('Namespace')} checked={server.namespace === true} onChange={checked => change({ namespace: checked || undefined })} />
       </div>
       <div className="agent-mcp-columns">
-        <McpAllowedToolsField available={discoveredNames} names={names} custom={!!filter} disabled={!connected}
-          onChange={next => change({ allowed_tools: next && filter ? { ...filter, tool_names: next } : next })} />
+        <McpAllowedToolsField available={discoveredNames} names={names} custom={custom} disabled={!connected}
+          onChange={next => change({ allowed_tools: editAgentMcpAllowedTools(server, { names: next }) })} readOnly={hosted ? {
+            checked: readOnly === true, onChange: checked => change({ allowed_tools: editAgentMcpAllowedTools(server, { readOnly: checked }) }),
+          } : undefined} />
         <McpApprovalField approval={server.require_approval} onChange={require_approval => change({ require_approval })} />
       </div>
     </div>

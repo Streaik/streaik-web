@@ -17,15 +17,16 @@ export function McpPolicyCard({ policy, onChange }: {
 
 const toolValue = (name: string) => `tool:${name}`;
 
-export function McpAllowedToolsField({ available, names, custom, onChange, disabled }: {
+export function McpAllowedToolsField({ available, names, custom, onChange, disabled, readOnly }: {
   available: readonly string[]; names?: readonly string[]; custom?: boolean; disabled?: boolean;
   onChange: (names: readonly string[] | undefined) => void;
+  readOnly?: { checked: boolean; onChange?: (checked: boolean) => void };
 }) {
   const { t } = useAppTranslation();
   // Saved names remain visible if the server no longer advertises them.
   const choices = [...new Set([...available, ...(names ?? [])])].sort();
   const selected = names?.length ? names.map(toolValue) : [names ? 'none' : custom ? 'custom' : 'all'];
-  return <AgentSelectField multiple label={t('Allowed tools')} value={selected} disabled={disabled} options={[
+  const picker = <AgentSelectField multiple label={t('Allowed tools')} value={selected} disabled={disabled} options={[
     { value: 'all', label: t('All tools') }, { value: 'none', label: t('No tools') },
     ...(selected.includes('custom') ? [{ value: 'custom', label: t('Custom filter') }] : []),
     ...choices.map(name => ({ value: toolValue(name), label: name })),
@@ -38,6 +39,9 @@ export function McpAllowedToolsField({ available, names, custom, onChange, disab
       if (picked.length || names?.length) onChange(picked);
     }
   }} />;
+  return readOnly ? <div className="agent-mcp-allowed-tools">
+    {picker}<AgentSwitch label={t('Read-only')} checked={readOnly.checked} onChange={readOnly.onChange} />
+  </div> : picker;
 }
 
 export function McpApprovalField({ approval, onChange, disabled }: {
