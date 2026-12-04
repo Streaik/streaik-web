@@ -71,7 +71,7 @@ async function send(page: Page, text: string) {
 
 test('Agent tabs separate hosted and local agents, and chat shares their favorites', async ({ page }) => {
   const hosted = 'Hosted Favorite';
-  await page.route('**/test-agents/api/agents', route => route.fulfill({ status: 404 }));
+  await page.route('**/test-agents/api/agents?namesOnly=true', route => route.fulfill({ status: 404 }));
   await page.route('**/test-agents/v1/models', route => route.fulfill({ json: { data: [
     { id: 'hosted-favorite', name: hosted, description: 'Helps with tasks in the central catalog.', tags: ['Catalog tag'] },
   ] } }));
@@ -144,14 +144,23 @@ test('agent cards upload, replace from Local or JSON, and delete only shared age
   const local = 'Local Draft';
   const bundled = 'Bundled Agent';
   const collection = '**/test-agents/api/agents';
+  let finishFirstList!: () => void;
+  const firstList = new Promise<void>(resolve => { finishFirstList = resolve; });
+  let lists = 0;
   const stored = new Map<string, { name: string; description?: string; instructions?: string }>([
     [name, { name, description: 'Original description.' }],
   ]);
   await page.route('**/test-agents/v1/models', route => route.fulfill({ json: { data: [
     { id: bundled, name: bundled }, ...Array.from(stored.values(), agent => ({ ...agent, id: agent.name })),
   ] } }));
+  await page.route(`${collection}?namesOnly=true`, async route => {
+    if (++lists === 1) {
+      await firstList;
+      return route.fulfill({ status: 503 });
+    }
+    return route.fulfill({ json: { object: 'list', data: [...stored.values()].map(({ name }) => ({ name })) } });
+  });
   await page.route(collection, route => {
-    if (route.request().method() === 'GET') return route.fulfill({ json: { object: 'list', data: [...stored.values()] } });
     expect(route.request().method()).toBe('POST');
     const definition = route.request().postDataJSON();
     if (stored.has(definition.name)) return route.fulfill({ status: 409 });
@@ -191,6 +200,12 @@ test('agent cards upload, replace from Local or JSON, and delete only shared age
   await editor.getByLabel('Description', { exact: true }).fill('From a local agent.');
   await editor.getByLabel('Instructions', { exact: true }).fill('Local instructions.');
   await submit(editor, 'Save');
+  await card(local).getByRole('button', { name: `More actions for ${local}` }).click();
+  await expect(page.getByRole('menuitem', { name: 'Upload', exact: true })).toBeVisible();
+  const listFailure = page.waitForResponse(response => response.url().includes('namesOnly=true') && response.status() === 503);
+  finishFirstList();
+  await listFailure;
+  await page.keyboard.press('Escape');
   const upload = await action(local, 'Upload');
   await submit(upload, 'Upload');
   await expect(upload).toBeHidden();

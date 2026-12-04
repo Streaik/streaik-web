@@ -15,7 +15,7 @@ const sse = (...events) => new Response(events.map(event => `data: ${JSON.string
 const read = async stream => sseText(await Array.fromAsync(stream));
 const sseText = chunks => chunks.filter(chunk => chunk.type === 'text-delta').map(chunk => chunk.delta).join('');
 
-test('shared agent management uses delegated credentials and publishes definitions without local auth', async () => {
+test('shared agent management starts the deadline after delegated authentication and does not publish local auth', async t => {
   const name = 'Shared/Review%20agent';
   const collection = new URL('api/agents', base).href;
   const item = `${collection}/Shared%2FReview%2520agent`;
@@ -23,10 +23,20 @@ test('shared agent management uses delegated credentials and publishes definitio
     tools: [{ type: 'mcp', server_label: 'docs', server_url: 'https://docs.example.invalid/mcp', authorization: 'private-token',
       headers: { 'X-Custom': 'private-header' } }], custom: { keep: true } };
   const requests = [];
-  const backend = createAgentBackend(base, request => {
+  let authenticated = false;
+  const deadlines = [];
+  t.mock.method(AbortSignal, 'timeout', ms => {
+    assert.ok(authenticated);
+    deadlines.push(ms);
+    return new AbortController().signal;
+  });
+  const backend = createAgentBackend(base, async request => {
     assert.deepEqual(request, { kind: 'catalog' });
+    await Promise.resolve();
+    authenticated = true;
     return { Authorization: 'Bearer agent-scope-token' };
   }, async (url, init) => {
+    authenticated = false;
     assert.equal(init.headers.get('authorization'), 'Bearer agent-scope-token');
     if (init.method === 'POST') assert.equal(init.headers.get('content-type'), 'application/json');
     const body = init.body ? JSON.parse(init.body) : undefined;
@@ -42,8 +52,9 @@ test('shared agent management uses delegated credentials and publishes definitio
   await assert.rejects(backend.deleteAgent('..'), /valid hosted agent/);
   const shared = { ...draft, model: { id: modelId, providerHeaders: { 'OpenAI-Beta': 'example' } },
     tools: [{ type: 'mcp', server_label: 'docs', server_url: 'https://docs.example.invalid/mcp' }] };
-  assert.deepEqual(requests, [[collection, 'GET', undefined], [collection, 'POST', shared],
+  assert.deepEqual(requests, [[`${collection}?namesOnly=true`, 'GET', undefined], [collection, 'POST', shared],
     [item, 'POST', { ...shared, instructions: 'Replacement' }], [item, 'DELETE', undefined]]);
+  assert.deepEqual(deadlines, [30000, 60000, 60000, 60000]);
   assert.equal(draft.model.providerHeaders['X-Api-Key'], 'private-key');
 });
 
