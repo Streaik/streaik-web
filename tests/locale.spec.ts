@@ -299,7 +299,7 @@ test('translates the Dutch Skills overview and shows a simplified skill editor',
   await expectProtocolLinks(page, 'Skills', 'Agent Skills', ['https://agentskills.io', 'https://agentskills.io/specification']);
   await expect(page.getByText('Maak Agent Skills in je browser of download ze bij providers en zet ze over.', { exact: true })).toHaveCount(0);
   const sources = page.getByRole('tablist', { name: 'Bronnen van skills', exact: true });
-  await expect(sources.getByRole('tab')).toHaveText(['Lokaal', 'Centraal']);
+  await expect(sources.getByRole('tab')).toHaveText(['Alles', 'Lokaal', 'Centraal']);
 
   await page.getByRole('button', { name: 'Skill toevoegen', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Nieuw', exact: true }).click();
@@ -327,7 +327,14 @@ test('translates the Dutch Skills overview and shows a simplified skill editor',
   const files = editor.getByRole('tabpanel', { name: 'Bestanden', exact: true });
   await expect(files.getByRole('textbox', { name: 'Bestandspad', exact: true })).toBeVisible();
   await expect(files.locator('p')).toHaveCount(0);
-  await expect(editor.getByRole('button', { name: 'Maken', exact: true })).toBeVisible();
+  await editor.getByRole('tab', { name: 'Algemeen', exact: true }).click();
+  await general.getByRole('textbox', { name: 'Naam', exact: true }).fill('weekoverzicht');
+  await general.getByRole('textbox', { name: 'Beschrijving', exact: true }).fill('Vat de week samen.');
+  await editor.getByRole('button', { name: 'Maken', exact: true }).click();
+  const card = page.getByRole('article', { name: 'weekoverzicht', exact: true });
+  await card.locator('footer').getByRole('button', { name: 'Details', exact: true }).click();
+  const details = page.getByRole('dialog', { name: 'weekoverzicht', exact: true });
+  await expect(details.getByRole('button', { name: 'Zipbestand downloaden', exact: true })).toHaveText('');
 });
 
 test('detects Dutch, switches to Spanish without losing drafts, and remembers the language', async ({ page }) => {

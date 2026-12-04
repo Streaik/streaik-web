@@ -148,3 +148,57 @@ test('a configured BYOK destination can be tried without discovery and surfaces 
     /does not accept skill uploads/);
   assert.deepEqual(calls, ['https://gateway.example/v1/skills']);
 });
+
+test('skill management uses one encoded qualified ID, the owning provider credential, and the compatibility payloads', async () => {
+  const calls = [];
+  const id = 'other-provider/skill with space';
+  const version = '2 beta';
+  const item = { id, default_version: version };
+  const versionItem = { id: 'opaque-version-id', skill_id: id, version };
+  const controller = new AbortController();
+  let denyDeletion = true;
+  const gateway = createGateway(new URL('https://gateway.example/base/'), request => {
+    assert.deepEqual(request, { kind: 'skill', provider: 'other-provider' });
+    return { 'x-other-provider-key': 'scoped-test-key' };
+  }, async (url, init) => {
+    assert.equal(init.headers.get('x-other-provider-key'), 'scoped-test-key');
+    assert.equal(init.headers.get('x-openai-key'), null);
+    assert.equal(init.headers.get('x-streaik-provider'), null);
+    assert.equal(init.signal, controller.signal);
+    assert.equal(init.redirect, 'error');
+    calls.push([init.method ?? 'GET', url]);
+    if (init.method === 'POST' && url.endsWith('/versions')) {
+      assert.equal(init.headers.get('content-type'), null);
+      assert.equal(init.body.get('files').name, 'skill.zip');
+      assert.equal(await init.body.get('files').text(), 'ZIP');
+      assert.equal(init.body.get('default'), 'false');
+      return Response.json(versionItem);
+    }
+    if (init.method === 'POST') {
+      assert.equal(init.headers.get('content-type'), 'application/json');
+      assert.deepEqual(JSON.parse(init.body), { default_version: version });
+    }
+    if (init.method === 'DELETE') return Response.json({ id, deleted: !denyDeletion, version });
+    return Response.json(url.endsWith('/2%20beta') ? versionItem : item);
+  });
+  const { signal } = controller;
+  assert.deepEqual(await gateway.getSkill(id, signal), item);
+  assert.deepEqual(await gateway.createSkillVersion(id, new Blob(['ZIP']), false, signal), versionItem);
+  assert.deepEqual(await gateway.getSkillVersion(id, version, signal), versionItem);
+  assert.deepEqual(await gateway.updateSkillDefaultVersion(id, version, signal), item);
+  await assert.rejects(gateway.deleteSkillVersion(id, version, signal), /did not confirm the version deletion/);
+  await assert.rejects(gateway.deleteSkill(id, signal), /did not confirm the skill deletion/);
+  denyDeletion = false;
+  assert.equal((await gateway.deleteSkillVersion(id, version, signal)).deleted, true);
+  assert.equal((await gateway.deleteSkill(id, signal)).deleted, true);
+  await assert.rejects(gateway.createSkillVersion(id, new Blob(), false, signal), /1 byte and 16 MiB/);
+  await assert.rejects(gateway.getSkill('other-provider/unsafe%2Fid', signal), /Invalid provider skill ID/);
+  await assert.rejects(gateway.updateSkillDefaultVersion(id, '../1', signal), /Invalid skill version/);
+  controller.abort();
+  await assert.rejects(gateway.deleteSkill(id, signal), { name: 'AbortError' });
+  const path = 'https://gateway.example/base/v1/skills/other-provider%2Fskill%20with%20space';
+  assert.deepEqual(calls, [
+    ['GET', path], ['POST', `${path}/versions`], ['GET', `${path}/versions/2%20beta`], ['POST', path],
+    ['DELETE', `${path}/versions/2%20beta`], ['DELETE', path], ['DELETE', `${path}/versions/2%20beta`], ['DELETE', path],
+  ]);
+});

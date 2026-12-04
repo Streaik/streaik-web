@@ -1698,8 +1698,7 @@ test('local Skills tabs persist versions and chat progressively discloses approv
   await expect(card.getByRole('img', { name: 'Version 2', exact: true })).toHaveText('v2');
   const localCardMenu = card.getByRole('button', { name: 'More actions for weekly-digest', exact: true });
   await expect(localCardMenu.locator('svg.lucide-ellipsis-vertical')).toBeVisible();
-  await localCardMenu.click();
-  await page.getByRole('menuitem', { name: 'Details', exact: true }).click();
+  await card.locator('footer').getByRole('button', { name: 'Details', exact: true }).click();
   const details = page.getByRole('dialog', { name: 'weekly-digest' });
   await details.getByRole('tab', { name: 'Versions' }).click();
   await details.getByRole('combobox', { name: 'Version', exact: true }).selectOption('1');
@@ -2027,6 +2026,10 @@ test('a pinned remote skill can be downloaded, saved locally, and uploaded using
   await page.route('**/gateway/v1/skills/openai/skill_source/versions?*', route => route.fulfill({ json: {
     data: [{ id: 'v1', skill_id: skill.id, name: skill.name, description: skill.description, version: '1', created_at: 1 }], has_more: false,
   } }));
+  await page.route('**/gateway/v1/skills/openai%2Fskill_source', route => route.fulfill({ json: skill }));
+  await page.route('**/gateway/v1/skills/openai%2Fskill_source/versions/1', route => route.fulfill({ json: {
+    id: 'v1', skill_id: skill.id, name: skill.name, description: skill.description, version: '1', created_at: 1,
+  } }));
   await page.route('**/gateway/v1/skills/openai/skill_source/versions/1/content', route => route.fulfill({ contentType: 'application/zip', body: zipBytes }));
   await page.route('**/gateway/v1/skills/providers', () => { throw new Error('Skills upload must not call provider discovery.'); });
   await page.route('**/gateway/v1/skills', async route => {
@@ -2079,11 +2082,9 @@ test('a pinned remote skill can be downloaded, saved locally, and uploaded using
   const fallbackCard = centralPanel.getByRole('article', { name: fallbackSkill.name, exact: true });
   await expect(fallbackCard.locator('.catalog-mark')).toHaveText('FA');
   await expect(fallbackCard.getByText(fallbackSkill.id, { exact: true })).toBeVisible();
-  await expect(card.getByRole('button', { name: 'Details and download' })).toHaveCount(0);
   const providerCardMenu = card.getByRole('button', { name: 'More actions for meeting-brief', exact: true });
   await expect(providerCardMenu.locator('svg.lucide-ellipsis-vertical')).toBeVisible();
-  await providerCardMenu.click();
-  await page.getByRole('menuitem', { name: 'Details and download', exact: true }).click();
+  await card.locator('footer').getByRole('button', { name: 'Details', exact: true }).click();
   const details = page.getByRole('dialog', { name: 'meeting-brief' });
   await expect(details.getByText(skill.id, { exact: true })).toBeVisible();
   await details.getByRole('tab', { name: 'Versions' }).click();
@@ -2108,8 +2109,10 @@ test('a pinned remote skill can be downloaded, saved locally, and uploaded using
   await edit.getByRole('button', { name: 'Save', exact: true }).click();
   await search.fill('brief concise');
   await expect(card).toContainText('v2');
-  await card.getByRole('button', { name: 'More actions for meeting-brief' }).click();
-  await page.getByRole('menuitem', { name: 'Details', exact: true }).click();
+  await card.locator('footer').getByRole('button', { name: 'Details', exact: true }).click();
+  const general = details.getByRole('tabpanel', { name: 'General', exact: true });
+  await expect(general.getByText('author: Example team')).toBeVisible();
+  await expect(general).not.toContainText('local:');
   await details.getByRole('tab', { name: 'SKILL.md', exact: true }).click();
   await expect(details.getByRole('tabpanel', { name: 'SKILL.md', exact: true })).toContainText('metadata:\n  author: Example team');
   await details.getByRole('button', { name: 'Close', exact: true }).click();
@@ -2135,6 +2138,166 @@ test('a pinned remote skill can be downloaded, saved locally, and uploaded using
   await expect(centralPanel.getByText('skill_uploaded', { exact: true })).toBeVisible();
   await expect(page.getByRole('article', { name: 'second-brief', exact: true })).toBeVisible();
   expect(cursors).toEqual([null, skill.id]);
+});
+
+test('provider skills are managed from card actions and Versions regardless of filter', async ({ page }) => {
+  const skill = { id: 'anthropic/managed_skill', name: 'managed-notes', description: 'Summarize meeting notes.',
+    default_version: '1', latest_version: '2', created_at: 1 };
+  const readOnly = { ...skill, id: 'anthropic/readonly_skill', name: 'read-only-notes' };
+  const versionItem = (version: string) => ({ id: `sv_${version}`, skill_id: skill.id, name: skill.name, description: skill.description,
+    version, created_at: Number(version) });
+  const versions = [versionItem('2'), versionItem('1')];
+  const writes: string[] = [];
+  let deleted = false;
+  let failVersionDelete = true;
+  let catalogRequests = 0;
+  const zip = new ZipWriter(new BlobWriter('application/zip'));
+  await zip.add('managed-notes/SKILL.md', new TextReader('---\nname: managed-notes\ndescription: Summarize meeting notes.\n---\n\n# Notes\n'), { useWebWorkers: false });
+  const zipBytes = Buffer.from(await (await zip.close()).arrayBuffer());
+
+  await mockModels(page);
+  await page.route('**/gateway/v1/skills?*', route => {
+    catalogRequests++;
+    return route.fulfill({ json: deleted ? { data: [readOnly], has_more: false }
+      : { data: [skill], has_more: true, last_id: skill.id } });
+  });
+  await page.route('**/gateway/v1/skills/anthropic/managed_skill/versions?*', route => route.fulfill({ json: { data: versions, has_more: false } }));
+  await page.route('**/gateway/v1/skills/anthropic/readonly_skill/versions?*', route => route.fulfill({ json: { data: [], has_more: false } }));
+  await page.route('**/gateway/v1/skills/anthropic/readonly_skill/content', route => route.fulfill({ contentType: 'application/zip', body: zipBytes }));
+  await page.route(/\/gateway\/v1\/skills\/anthropic%2freadonly_skill$/i, route => route.fulfill({ status: 404,
+    json: { error: { message: 'The provider does not support this skill operation.' } } }));
+  await page.route(/\/gateway\/v1\/skills\/anthropic%2fmanaged_skill(?:\/versions(?:\/\d+)?)?$/i, async route => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    expect(await request.headerValue('x-anthropic-key')).toBeTruthy();
+    expect(await request.headerValue('x-openai-key')).toBeNull();
+    const version = /\/versions\/(\d+)$/.exec(path)?.[1];
+    if (request.method() === 'GET') return route.fulfill({ json: version ? versionItem(version) : skill });
+    if (request.method() === 'POST' && path.endsWith('/versions')) {
+      writes.push('create version');
+      expect(await request.headerValue('content-type')).toContain('multipart/form-data;');
+      expect(request.postDataBuffer()?.includes('name="files"; filename="skill.zip"')).toBe(true);
+      expect(request.postDataBuffer()?.includes('name="default"\r\n\r\ntrue')).toBe(true);
+      expect(request.postDataBuffer()?.includes(zipBytes)).toBe(true);
+      const created = versionItem('3'); versions.unshift(created);
+      skill.latest_version = created.version; skill.default_version = created.version;
+      return route.fulfill({ json: created });
+    }
+    if (request.method() === 'POST') {
+      writes.push('set default');
+      expect(request.postDataJSON()).toEqual({ default_version: '2' });
+      skill.default_version = '2';
+      return route.fulfill({ json: skill });
+    }
+    expect(request.method()).toBe('DELETE');
+    if (version) {
+      writes.push(`delete ${version}`);
+      if (failVersionDelete) {
+        failVersionDelete = false;
+        return route.fulfill({ status: 403, json: { error: { message: 'Version deletion denied.' } } });
+      }
+      versions.splice(versions.findIndex(item => item.version === version), 1);
+      skill.latest_version = '2';
+      return route.fulfill({ json: { id: `sv_${version}`, version, deleted: true } });
+    }
+    writes.push('delete skill'); deleted = true;
+    return route.fulfill({ json: { id: skill.id, deleted: true } });
+  });
+
+  await page.goto('/');
+  await showSettings(page); await addKey(page); await addKey(page, 'Anthropic'); await closeSettings(page);
+  await page.getByRole('button', { name: 'Skills', exact: true }).click();
+  const card = page.getByRole('article', { name: skill.name, exact: true });
+  const allMenu = card.locator('footer').getByRole('button', { name: `More actions for ${skill.name}` });
+  await allMenu.press('Enter');
+  const upload = page.getByRole('menuitem', { name: 'Upload', exact: true });
+  await upload.press('ArrowRight');
+  await expect(page.getByRole('menuitem', { name: 'New copy', exact: true })).toBeVisible();
+  await page.getByRole('menuitem', { name: 'New version', exact: true }).press('Enter');
+
+  const detail = page.getByRole('dialog', { name: skill.name });
+  const panel = detail.getByRole('tabpanel', { name: 'Versions' });
+  const versionSelect = panel.getByRole('combobox', { name: 'Version', exact: true });
+  await expect(detail.getByRole('tab', { name: 'Versions' })).toHaveAttribute('aria-selected', 'true');
+  await expect(detail.getByRole('tab')).toHaveCount(3);
+  await panel.getByLabel('Skill ZIP').setInputFiles({ name: 'notes.zip', mimeType: 'application/zip', buffer: zipBytes });
+  await panel.getByRole('checkbox', { name: 'Set as default' }).check();
+  await panel.getByRole('button', { name: 'Upload', exact: true }).click();
+  await expect(panel.getByText('Uploaded version 3.')).toBeVisible();
+  await expect(versionSelect).toHaveValue('3');
+  await expect(panel.getByText('Set another version as default before deleting this one.')).toBeVisible();
+
+  await detail.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(allMenu).toBeFocused();
+  await page.getByRole('tab', { name: 'Central', exact: true }).click();
+  const menu = page.getByRole('tabpanel', { name: 'Central' }).getByRole('button', { name: `More actions for ${skill.name}` });
+  await menu.click();
+  await page.getByRole('menuitem', { name: 'Versions', exact: true }).click();
+  await versionSelect.selectOption('2');
+  await panel.getByRole('button', { name: 'Set as default', exact: true }).click();
+  await expect(panel.getByText('Version 2 is now the default.')).toBeVisible();
+  await versionSelect.selectOption('3');
+  const deleteVersion = panel.getByRole('button', { name: 'Delete version', exact: true });
+  await deleteVersion.click();
+  await expect(panel.getByText('Delete version 3 of managed-notes?')).toBeVisible();
+  await panel.getByRole('button', { name: 'Cancel' }).click();
+  expect(writes).toEqual(['create version', 'set default']);
+  await deleteVersion.click();
+  const confirmVersion = panel.getByRole('button', { name: 'Delete', exact: true });
+  await confirmVersion.click();
+  await expect(detail.getByRole('alert')).toHaveText('Version deletion denied.');
+  await confirmVersion.click();
+  await expect(panel.getByText('Deleted version 3.')).toBeVisible();
+  await expect(versionSelect.locator('option[value="3"]')).toHaveCount(0);
+  await detail.getByRole('button', { name: 'Close', exact: true }).click();
+
+  const openDelete = async () => { await menu.click(); await page.getByRole('menuitem', { name: 'Delete skill' }).click(); };
+  await openDelete();
+  const confirmSkill = page.getByRole('dialog', { name: 'Delete skill' });
+  await expect(confirmSkill.getByText('Delete managed-notes and all its versions from anthropic?')).toBeVisible();
+  await confirmSkill.getByRole('button', { name: 'Cancel' }).click();
+  await expect(menu).toBeFocused();
+  await openDelete();
+  await confirmSkill.getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(card).toHaveCount(0);
+  await expect(page.getByRole('searchbox', { name: 'Search skills' })).toBeFocused();
+  const readOnlyCard = page.getByRole('article', { name: readOnly.name });
+  await readOnlyCard.getByRole('button', { name: 'Details' }).click();
+  const readOnlyDetails = page.getByRole('dialog', { name: readOnly.name });
+  await readOnlyDetails.getByRole('tab', { name: 'Versions' }).click();
+  await expect(readOnlyDetails.getByText('Skill management is unavailable for this provider or account.')).toBeVisible();
+  await expect(readOnlyDetails.getByRole('button', { name: 'Upload new version' })).toHaveCount(0);
+  const download = page.waitForEvent('download');
+  await readOnlyDetails.getByRole('button', { name: 'Download ZIP' }).click();
+  expect((await download).suggestedFilename()).toBe('read-only-notes.zip');
+  expect(catalogRequests).toBe(2);
+  expect(writes).toEqual(['create version', 'set default', 'delete 3', 'delete 3', 'delete skill']);
+});
+
+test('skill card and detail actions work across the shared themes', async ({ page }) => {
+  const zip = new ZipWriter(new BlobWriter('application/zip'));
+  await zip.add('theme-notes/SKILL.md', new TextReader('---\nname: theme-notes\ndescription: Check skill actions.\n---\n\n# Notes\n'), { useWebWorkers: false });
+  await page.goto('/skills');
+  await page.getByLabel('Skill ZIP').setInputFiles({ name: 'theme-notes.zip', mimeType: 'application/zip',
+    buffer: Buffer.from(await (await zip.close()).arrayBuffer()) });
+  const card = page.getByRole('article', { name: 'theme-notes', exact: true });
+  const open = card.locator('footer').getByRole('button', { name: 'Details', exact: true });
+  for (const theme of ['shadcn', 'html', 'fluent', 'bootstrap']) {
+    const settings = await showSettings(page, 'Theme');
+    await settings.getByRole('combobox', { name: 'Theme', exact: true }).selectOption(theme);
+    await closeSettings(page);
+    await expect(page.locator('.streaik-theme')).toHaveAttribute('data-theme', theme);
+    await open.press('Enter');
+    const dialog = page.getByRole('dialog', { name: 'theme-notes', exact: true });
+    await expect(dialog.getByRole('tabpanel', { name: 'General', exact: true })).toContainText('Check skill actions.');
+    const download = dialog.getByRole('button', { name: 'Download ZIP', exact: true });
+    await expect(download).toHaveText('');
+    const saved = page.waitForEvent('download');
+    await download.press('Enter');
+    expect((await saved).suggestedFilename()).toBe('theme-notes-v1.zip');
+    await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(open).toBeFocused();
+  }
 });
 
 test('above-composer spinner clears and a failed provider favicon leaves the full model ID', async ({ page }) => {
