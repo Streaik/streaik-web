@@ -52,6 +52,8 @@ export const chatMessages = {
   'Could not complete dictation.': ['Het dicteren kon niet worden voltooid.', 'No se pudo completar el dictado.'],
   'Real-time': ['Real-time', 'Tiempo real'],
   'Stop Real-time': ['Real-time stoppen', 'Detener tiempo real'],
+  'Mute microphone': ['Microfoon dempen', 'Silenciar micrófono'],
+  'Unmute microphone': ['Microfoon weer inschakelen', 'Reactivar micrófono'],
   'Dictate is for short messages': ['Dicteren is voor korte berichten', 'El dictado es para mensajes cortos'],
   'Use Dictate for a few sentences. Use Real-time for longer meetings or conversations. Dictate sends the recording when you stop.': ['Gebruik dicteren voor enkele zinnen. Gebruik real-time voor langere vergaderingen of gesprekken. De opname wordt verzonden zodra je stopt.', 'Usa el dictado para unas pocas frases. Usa el modo en tiempo real para reuniones o conversaciones largas. El dictado envía la grabación al detenerlo.'],
   'Do not show again': ['Niet opnieuw tonen', 'No volver a mostrar'],

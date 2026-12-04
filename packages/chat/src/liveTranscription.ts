@@ -41,7 +41,7 @@ function pcmBase64(bytes: ArrayBuffer) {
 }
 
 export async function runMicrophone(gateway: Gateway, model: string, options: Parameters<Gateway['liveTranscriptionCredential']>[1],
-  callbacks: Stop, turns?: TranscriptionTurns) {
+  callbacks: Omit<Stop, 'ready'> & { ready: (setMuted: (muted: boolean) => void) => void }, turns?: TranscriptionTurns) {
   const { signal } = callbacks;
   const stream = await getMicrophone(signal);
   const release = () => stopTracks(stream);
@@ -54,7 +54,12 @@ export async function runMicrophone(gateway: Gateway, model: string, options: Pa
       preview: text => { if (!signal.aborted) turns.preview(text); },
       turn: text => { if (!signal.aborted) turns.turn(text); },
     };
-    const events: Capture = { ...callbacks, turnEvent: guardedTurns && chatTranscriptionTurns(credential.provider, guardedTurns) };
+    const events: Capture = { ...callbacks, turnEvent: guardedTurns && chatTranscriptionTurns(credential.provider, guardedTurns),
+      ready: () => callbacks.ready(muted => {
+        if (signal.aborted || callbacks.stop.aborted) return;
+        // Disabled tracks produce silence for both WebRTC and PCM capture, without disconnecting.
+        for (const track of stream.getAudioTracks()) track.enabled = !muted;
+      }) };
     if (credential.provider === 'openai') {
       if (openAITranscriptionSocket(model)) await openAISocket(stream, credential.secret, events);
       else await openAI(stream, credential.secret, events);

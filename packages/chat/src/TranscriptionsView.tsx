@@ -6,11 +6,13 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { assignedAgent } from './agentCatalog';
 import { useAgents } from './AgentsProvider';
+import { AssistantSpeaker } from './AssistantSpeaker';
 import { ChatIcon } from './ChatIcon';
 import { useFileLibrary } from './FileLibraryProvider';
 import { FilePicker } from './FilePicker';
 import { ComposerAttachmentMenu } from './ComposerAttachmentMenu';
 import { isRemoteFile } from './fileLibrary';
+import { MessageClock, MessageTime } from './MessageTime';
 import { ModelPicker } from './ModelPicker';
 import { defaultAgentModelIds } from './modelSelection';
 import { browserNumberFormat, useAppTranslation } from './i18n';
@@ -33,15 +35,16 @@ type Target = { route: GatewayTranscriptionEndpoint; model: string };
 type Item = { id: string; file: File; issue?: string; dictation?: Target };
 type Tab = 'finished' | 'streaming';
 type Phase = 'upload' | 'connecting' | 'listening' | 'finishing' | 'dictate-connecting' | 'dictating' | 'dictate-finishing';
-type Preview = { name: string; text: string; partial?: string };
+type Preview = { model: string; text: string; partial?: string };
+type Operation = { abort: AbortController; stop?: AbortController; mode: 'upload' | 'live' | 'dictate'; setMuted?: (muted: boolean) => void };
 const errorMessage = (error: unknown, fallback: string) => error instanceof GatewayError ? error.message : fallback;
 const wholeSeconds = browserNumberFormat({ maximumFractionDigits: 0 });
 const segmentSeconds = browserNumberFormat({ minimumFractionDigits: 1, maximumFractionDigits: 1 });
-const transcriptSearchDocument = ({ name, transcript }: SavedTranscript) => ({ title: name, text: transcript.text });
+const transcriptSearchDocument = ({ model, name, transcript }: SavedTranscript) => ({ title: `${model} ${name}`, text: transcript.text });
 const audioExtensions = transcriptionFileAccept.split(',').filter(type => type.startsWith('.'));
 
-function TranscriptCard({ item, menuContainer, remove, onError }: {
-  item: SavedTranscript; menuContainer: HTMLDivElement | null; remove: () => void; onError: () => void;
+function TranscriptCard({ item, showProviderLogo, menuContainer, remove, onError }: {
+  item: SavedTranscript; showProviderLogo: boolean; menuContainer: HTMLDivElement | null; remove: () => void; onError: () => void;
 }) {
   const { t } = useAppTranslation();
   const [source, setSource] = useState('');
@@ -51,7 +54,8 @@ function TranscriptCard({ item, menuContainer, remove, onError }: {
     setSource(url);
     return () => URL.revokeObjectURL(url);
   }, [item.audio]);
-  const { transcript, name, model } = item;
+  const { transcript, name, model, timestamp } = item;
+  const meta = [transcript.language, transcript.durationInSeconds !== undefined ? `${wholeSeconds.format(transcript.durationInSeconds)} s` : undefined].filter(Boolean).join(' · ');
   const copyLabel = t('Copy');
   const downloadLabel = t('Download');
   function download() {
@@ -64,7 +68,10 @@ function TranscriptCard({ item, menuContainer, remove, onError }: {
   }
   return <article className="transcription-card">
     <header className="transcription-card-header">
-      <h2>{name}</h2>
+      <div>
+        <h2><AssistantSpeaker model={model} showProviderLogo={showProviderLogo} /></h2>
+        <MessageTime timestamp={timestamp} className="chat-badge transcription-timestamp" />
+      </div>
       <Menu.Root modal={false}>
         <Tooltip content={t('More actions')}><Menu.Trigger type="button" className="chat-row-button"
           aria-label={t('More actions for {{title}}', { title: name })}><ChatIcon name="moreVertical" /></Menu.Trigger></Tooltip>
@@ -77,9 +84,9 @@ function TranscriptCard({ item, menuContainer, remove, onError }: {
         </Menu.Portal>}
       </Menu.Root>
     </header>
-    <p className="transcription-meta">{[model, transcript.language, transcript.durationInSeconds !== undefined ? `${wholeSeconds.format(transcript.durationInSeconds)} s` : undefined].filter(Boolean).join(' · ')}</p>
+    {meta && <p className="transcription-meta">{meta}</p>}
     {source && <audio controls preload="none" src={source} aria-label={t('Play source audio')} />}
-    <div className="transcription-copy" tabIndex={0}>{transcript.text || t('No speech detected.')}</div>
+    <div className="transcription-copy transcription-copy-clamped">{transcript.text || t('No speech detected.')}</div>
     {transcript.segments.length > 0 && <details><summary>{t('Segments')}</summary><ol className="transcription-segments">
       {transcript.segments.map((segment, index) => <li key={index}>
         <strong>{segmentSeconds.format(segment.startSecond)}–{segmentSeconds.format(segment.endSecond)} s{segment.speaker ? ` · ${t('Speaker')} ${segment.speaker}` : ''}</strong> {segment.text}
@@ -97,10 +104,10 @@ function TranscriptCard({ item, menuContainer, remove, onError }: {
   </article>;
 }
 
-export default function TranscriptionsView({ gateway, scope, library, storageMode, route, toolbar, menuContainer, catalog, loading, status, splitting, launch, showVoiceModels }: {
+export default function TranscriptionsView({ gateway, scope, library, storageMode, route, toolbar, menuContainer, catalog, loading, status, splitting, launch, showVoiceModels, showProviderLogo }: {
   gateway: Gateway; scope?: string; library?: ContentStorage['transcriptions']; storageMode: StorageMode; route: GatewayTranscriptionEndpoint; toolbar: HTMLDivElement | null;
   menuContainer: HTMLDivElement | null; catalog?: readonly CatalogModel[]; loading: boolean; status?: string; splitting: TranscriptionSplitPreferences; launch?: ModelLaunch;
-  showVoiceModels: boolean;
+  showVoiceModels: boolean; showProviderLogo: boolean;
 }) {
   const { t } = useAppTranslation();
   const agent = assignedAgent(useAgents(), 'transcription');
@@ -114,6 +121,7 @@ export default function TranscriptionsView({ gateway, scope, library, storageMod
   const { results, message: searchMessage } = useCatalogSearch(sortedItems, query, transcriptSearchDocument);
   const [preview, setPreview] = useState<Preview>();
   const [phase, setPhase] = useState<Phase>();
+  const [muted, setMuted] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [error, setError] = useState('');
   const [libraryError, setLibraryError] = useState('');
@@ -124,7 +132,7 @@ export default function TranscriptionsView({ gateway, scope, library, storageMod
   const dictateWarning = useRef<HTMLDialogElement>(null);
   const skipWarning = useRef<HTMLInputElement>(null);
   const dragDepth = useRef(0);
-  const operation = useRef<{ abort: AbortController; stop?: AbortController; mode: 'upload' | 'live' | 'dictate' }>(null);
+  const operation = useRef<Operation>(null);
   const enabled = !status && !loading;
   const fileLimit = transcriptionUploadLimit(route);
   const available = transcriptionPickerModels(catalog ?? [], route);
@@ -200,10 +208,10 @@ export default function TranscriptionsView({ gateway, scope, library, storageMod
   async function transcribeFile(item: Item, target: Target, signal: AbortSignal) {
     const { file, id } = item;
     const streaming = target.route === '/api/transcriptions/stream';
-    if (streaming) setPreview({ name: file.name, text: '' });
+    if (streaming) setPreview({ model: target.model, text: '' });
     try {
       const send = (part: File, before = '') => gateway.transcribe(target.route, target.model, part, { providerOptions: settings.providerOptions }, signal,
-        chunk => setPreview({ name: file.name, text: [before, chunk].filter(Boolean).join(' ') }));
+        chunk => setPreview({ model: target.model, text: [before, chunk].filter(Boolean).join(' ') }));
       let transcript: Transcript;
       const limit = Math.min(transcriptionUploadLimit(target.route), splitting.maxChunkSizeMb * 1024 * 1024);
       if (!item.dictation && file.size > limit && splitting.enabled) {
@@ -214,7 +222,7 @@ export default function TranscriptionsView({ gateway, scope, library, storageMod
         transcript = mergeTranscriptionChunks(results);
       } else transcript = await send(file);
       signal.throwIfAborted();
-      if (streaming) setPreview({ name: file.name, text: transcript.text });
+      if (streaming) setPreview({ model: target.model, text: transcript.text });
       await store(file.name, target.model, transcript, file.slice(0, file.size, transcriptionMediaType(file)));
       setQueue(items => items.filter(item => item.id !== id));
     } catch (error) {
@@ -291,35 +299,52 @@ export default function TranscriptionsView({ gateway, scope, library, storageMod
     }
     if (!enabled || !liveModel || !canLive) return;
     const abort = new AbortController(), stop = new AbortController();
-    operation.current = { abort, stop, mode: 'live' };
+    const current: Operation = { abort, stop, mode: 'live' };
+    operation.current = current;
     const name = t('Microphone transcription');
+    const model = liveModel.id;
     let final: Transcript = { text: '', segments: [] };
-    setError(''); setTab('streaming'); setPreview({ name, text: '' }); setPhase('connecting');
+    setError(''); setMuted(false); setTab('streaming'); setPreview({ model, text: '' }); setPhase('connecting');
     try {
-      await runMicrophone(gateway, liveModel.id, { language: settings.liveLanguages[liveModel.provider]?.trim(), google: settings.googleLive }, { signal: abort.signal, stop: stop.signal,
-        ready: () => { if (!abort.signal.aborted) setPhase('listening'); },
+      await runMicrophone(gateway, model, { language: settings.liveLanguages[liveModel.provider]?.trim(), google: settings.googleLive }, { signal: abort.signal, stop: stop.signal,
+        ready: setMuted => {
+          if (abort.signal.aborted) return;
+          current.setMuted = setMuted;
+          setPhase('listening');
+        },
         update(transcript, partial) {
           if (abort.signal.aborted) return;
           final = transcript;
-          setPreview({ name, text: final.text, partial });
+          setPreview({ model, text: final.text, partial });
         } });
     } catch (error) {
       if (!abort.signal.aborted) setError(errorMessage(error, 'Could not complete microphone transcription.'));
     } finally {
+      current.setMuted = undefined;
       if (!abort.signal.aborted) {
-        setPreview({ name, text: final.text });
-        if (final.text.trim()) await store(name, liveModel.id, final);
+        setPreview({ model, text: final.text });
+        if (final.text.trim()) {
+          setPhase('finishing');
+          await store(name, model, final);
+        }
       }
       operation.current = null;
       setPhase(undefined);
     }
   }
 
-  const phaseLabel = phase === 'connecting' ? 'Connecting microphone…' : phase === 'listening' ? 'Listening…'
+  function toggleMute() {
+    if (phase !== 'listening' || !operation.current?.setMuted) return;
+    operation.current.setMuted(!muted);
+    setMuted(!muted);
+  }
+
+  const phaseLabel = phase === 'connecting' ? 'Connecting microphone…'
     : phase === 'finishing' ? 'Finishing microphone transcription…' : phase === 'upload' ? 'Transcribing audio…'
     : phase === 'dictate-connecting' ? 'Connecting microphone…' : phase === 'dictating' ? 'Recording dictation…'
     : phase === 'dictate-finishing' ? 'Finishing dictation…' : '';
   const dictateLabel = t(dictating ? 'Stop Dictate' : 'Dictate');
+  const muteLabel = t(muted ? 'Unmute microphone' : 'Mute microphone');
   const liveLabel = t(live ? 'Stop Real-time' : 'Real-time');
   const liveIssue = !selectedModel ? 'No compatible Real-time transcription model is available.'
     : !taggedLive ? 'The selected model does not support real-time transcription.'
@@ -361,11 +386,14 @@ export default function TranscriptionsView({ gateway, scope, library, storageMod
           <Button className="chat-composer-icon" type="button" variant="subtle" aria-label={t('Transcription settings')} title={t('Transcription settings')}
             aria-haspopup="dialog" onClick={() => setShowSettings(true)} disabled={busy || !hasSettings}><ChatIcon name="settings" /></Button>
           <div className="transcription-submit">
-            <Button className="chat-composer-icon" type="button" aria-label={dictateLabel} title={dictateLabel}
+            {live ? <Button className="chat-composer-icon" type="button" aria-label={muteLabel} title={muteLabel}
+              variant={muted ? 'primary' : 'subtle'} disabled={phase !== 'listening'} onClick={toggleMute}>
+              <ChatIcon name={muted ? 'micOff' : 'mic'} />
+            </Button> : <Button className="chat-composer-icon" type="button" aria-label={dictateLabel} title={dictateLabel}
               aria-pressed={dictating} variant={dictating ? 'primary' : 'subtle'}
               disabled={dictating ? phase === 'dictate-finishing' : busy || !enabled || !dictateModel || !canRecord} onClick={dictate}>
               <ChatIcon name={dictating ? 'stop' : 'mic'} />
-            </Button>
+            </Button>}
             {liveReason ? <Tooltip content={liveReason} visualOnly>
               <span className="transcription-disabled-action" tabIndex={0} role="group" aria-label={liveLabel} aria-description={liveReason}>
                 {liveButton}
@@ -390,14 +418,14 @@ export default function TranscriptionsView({ gateway, scope, library, storageMod
         <section role="tabpanel" id={`${id}-finished-panel`} aria-labelledby={`${id}-finished`} hidden={tab !== 'finished'}>
           <input type="search" className="ui-input transcription-search" aria-label={t('Search transcriptions')}
             placeholder={t('Search transcriptions…')} value={query} onChange={event => setQuery(event.currentTarget.value)} />
-          {results.length ? <div className="transcription-grid">{results.map(item =>
-            <TranscriptCard key={item.id} item={item} menuContainer={menuContainer} remove={() => void remove(item.id)}
-              onError={() => setError('Could not copy the transcript.')} />)}</div>
+          {results.length ? <MessageClock><div className="transcription-grid">{results.map(item =>
+            <TranscriptCard key={item.id} item={item} showProviderLogo={showProviderLogo} menuContainer={menuContainer} remove={() => void remove(item.id)}
+              onError={() => setError('Could not copy the transcript.')} />)}</div></MessageClock>
             : <p role="status">{t(searchMessage ?? (items.length ? 'No matching transcriptions.' : 'No finished transcriptions yet.'))}</p>}
         </section>
         <section role="tabpanel" id={`${id}-streaming-panel`} aria-labelledby={`${id}-streaming`} hidden={tab !== 'streaming'}>
           <article className="transcription-card transcription-preview" aria-label={t('Streaming transcript')}>
-            <h2>{preview?.name ?? t('Streaming transcript')}</h2>
+            <h2>{preview ? <AssistantSpeaker model={preview.model} showProviderLogo={showProviderLogo} /> : t('Streaming transcript')}</h2>
             <div className="transcription-copy" tabIndex={0}>{preview?.text}<span className="transcription-partial">
               {preview?.text && preview.partial ? ' ' : ''}{preview?.partial}
             </span>{!preview?.text && !preview?.partial && t(busy ? 'Waiting for transcript…' : 'No incoming transcription.')}</div>

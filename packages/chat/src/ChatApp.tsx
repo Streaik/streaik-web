@@ -2230,7 +2230,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
       </Suspense> : view === 'transcriptions' ? <Suspense fallback={<main className="catalog-main"><p role="status">{t('Loading transcriptions…')}</p></main>}>
         <TranscriptionsView gateway={gateway} scope={scope} library={contentStorage?.transcriptions} storageMode={storageMode} route={transcriptions.selected} toolbar={mediaToolbar} catalog={mediaModels?.catalog}
           menuContainer={menuContainer} loading={hasGateway && connection.ready && !mediaModels} status={mediaStatus} splitting={preferences.transcriptionSplit} launch={launch}
-          showVoiceModels={preferences.showVoiceModels} />
+          showVoiceModels={preferences.showVoiceModels} showProviderLogo={preferences.showProviderLogo} />
       </Suspense> : view === 'files' ? <FilesView toolbar={catalogToolbar} historyIssue={storageIssue} /> : view !== 'chat' && <main className="catalog-main">
         {view === 'mcp' ? <McpServersView store={mcpServers} options={connection.mcp} locked={routesLocked} onEdit={setMcpEditor} toolbar={catalogToolbar}
           openApiKeySettings={!connection.signIn && connection.apiKeySettings ? () => onSettings('api-keys') : undefined} />

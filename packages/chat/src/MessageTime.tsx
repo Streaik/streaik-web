@@ -21,11 +21,11 @@ export function MessageClock({ children }: { children: ReactNode }) {
   return <Clock.Provider value={clock}>{children}</Clock.Provider>;
 }
 
-export function MessageTime({ timestamp }: { timestamp?: string }) {
+export function MessageTime({ timestamp, className = 'chat-message-time' }: { timestamp?: string | number; className?: string }) {
   const { t } = useAppTranslation();
   const clock = useContext(Clock);
-  const time = messageTime(timestamp);
-  if (!clock || time === undefined) return null;
+  const time = typeof timestamp === 'number' ? new Date(timestamp).getTime() : messageTime(timestamp);
+  if (!clock || time === undefined || !Number.isFinite(time)) return null;
   const age = Math.max(0, clock.now - time);
   const { relative } = clock;
   const label = age < minute ? t('Just now')
@@ -34,5 +34,5 @@ export function MessageTime({ timestamp }: { timestamp?: string }) {
     : age < 30 * day ? relative.format(-Math.floor(age / day), 'day')
     : age < 365 * day ? relative.format(-Math.floor(age / (30 * day)), 'month')
     : relative.format(-Math.floor(age / (365 * day)), 'year');
-  return <time className="chat-message-time" dateTime={new Date(time).toISOString()}>{label}</time>;
+  return <time className={className} dateTime={new Date(time).toISOString()}>{label}</time>;
 }
