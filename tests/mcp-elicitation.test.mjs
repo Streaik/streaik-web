@@ -59,6 +59,27 @@ function remote(t, action, capabilities = { tools: {}, prompts: {}, resources: {
   });
 }
 
+test('resource reads forward optional paging metadata and retain the next cursor', async (t) => {
+  const uri = 'fixture://resource';
+  const inputs = [];
+  remote(t, ({ method, params }) => {
+    assert.equal(method, 'resources/read');
+    inputs.push(params);
+    const second = params._meta?.cursor === 'line:1';
+    return { resultType: 'complete', ttlMs: 0, cacheScope: 'private', contents: [{ uri, text: second ? 'Second' : 'First',
+      ...(second ? {} : { _meta: { nextCursor: 'line:1' } }) }] };
+  });
+  const first = await readMcpResource(server, uri, signal(), undefined, { limit: 1 });
+  assert.equal(first.nextCursor, 'line:1');
+  assert.equal(first.contents[0].text, 'First');
+  const second = await readMcpResource(server, uri, signal(), undefined, { cursor: first.nextCursor, limit: 1 });
+  assert.equal(second.nextCursor, undefined);
+  assert.equal(second.contents[0].text, 'Second');
+  await readMcpResource(server, uri, signal());
+  assert.deepEqual(inputs.map(params => [params.uri, params._meta?.cursor, params._meta?.limit]),
+    [[uri, undefined, 1], [uri, 'line:1', 1], [uri, undefined, undefined]]);
+});
+
 test('remote tool errors and resource protocol errors reach the model as text error results', async (t) => {
   const content = [{ type: 'text', text: 'Graph rejected this operation (HTTP 400).' }];
   const detail = 'Microsoft Graph request failed (HTTP 400) [Request_UnsupportedQuery]: Filter not supported.';

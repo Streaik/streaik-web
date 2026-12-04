@@ -399,13 +399,18 @@ export function expandMcpResource(template: string, values: Record<string, strin
   return uri;
 }
 
-export function readMcpResource(server: McpServer, uri: string, signal: AbortSignal, elicit?: RequestElicitation) {
+export function readMcpResource(server: McpServer, uri: string, signal: AbortSignal, elicit?: RequestElicitation,
+  { cursor, limit }: { cursor?: string; limit?: number } = {}) {
   if (!validMcpResourceUri(uri)) throw new McpRequestError('Use an absolute MCP resource URI.');
   const bounded = AbortSignal.any([signal, AbortSignal.timeout(45_000)]);
   return withClient(server, bounded, async client => {
     // A resource URI is an opaque RPC argument, not a browser fetch destination.
-    const { contents } = await client.readResource({ uri }, { signal: bounded });
-    return { contents, ...mcpOutput(contents.map(content => 'text' in content ? { type: 'text', text: content.text }
+    const { contents, _meta } = await client.readResource({ uri, ...(cursor === undefined && limit === undefined ? {} : {
+      _meta: { ...(cursor === undefined ? {} : { cursor }), ...(limit === undefined ? {} : { limit }) },
+    }) }, { signal: bounded });
+    const nextCursor = [_meta?.nextCursor, ...contents.map(content => content._meta?.nextCursor)].find(
+      (value): value is string => typeof value === 'string' && value.length > 0 && value.length <= 4096);
+    return { contents, ...(nextCursor === undefined ? {} : { nextCursor }), ...mcpOutput(contents.map(content => 'text' in content ? { type: 'text', text: content.text }
       : { type: 'image', mimeType: content.mimeType, data: content.blob })) };
   }, elicit);
 }

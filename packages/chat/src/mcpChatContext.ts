@@ -38,20 +38,25 @@ export function mcpResourceCatalog(servers: readonly ConnectedMcpServer[]) {
 
 export const readResourceTool: ToolDefinition = {
   name: 'read_resource',
-  description: 'Read a resource from a connected MCP server. Use the serverId from the MCP resource catalog and the exact resource URI (expand template parameters first).',
+  description: 'Read a resource from a connected MCP server using its exact URI. For servers that support paging, request a limit and pass a returned nextCursor as cursor to read more.',
   inputSchema: { type: 'object', properties: {
     serverId: { type: 'string', description: 'Connected server ID from the MCP resource catalog, not a URL.' },
     uri: { type: 'string', description: 'Absolute resource URI including its scheme.' },
+    cursor: { type: 'string', maxLength: 4096, description: 'Optional opaque continuation returned by a previous read of this resource.' },
+    limit: { type: 'integer', minimum: 1, maximum: 1000, description: 'Optional number of lines or provider-defined items to read.' },
   }, required: ['serverId', 'uri'], additionalProperties: false },
 };
 
 export const deferredReadResourceTool: ToolDefinition = { ...readResourceTool,
-  description: 'Read a resource returned by resource search. Use its serverId and exact URI (expand template parameters first).',
+  description: 'Read a resource returned by resource search using its serverId and exact URI. For servers that support paging, pass a returned nextCursor as cursor to read more.',
   inputSchema: { ...readResourceTool.inputSchema, properties: { ...readResourceTool.inputSchema.properties,
     serverId: { type: 'string', description: 'Connected server ID from the search result, not a URL.' } } } };
 
 export function resolveResourceRead(servers: readonly ConnectedMcpServer[], input: unknown) {
   if (!input || typeof input !== 'object' || Array.isArray(input) || !('serverId' in input) || !('uri' in input) || !validMcpResourceUri(input.uri)) return;
+  const { cursor, limit } = input as { cursor?: unknown; limit?: unknown };
+  if (cursor !== undefined && (typeof cursor !== 'string' || !cursor.trim() || cursor.length > 4096 || /[\u0000-\u001f\u007f-\u009f]/.test(cursor))) return;
+  if (limit !== undefined && (typeof limit !== 'number' || !Number.isInteger(limit) || limit < 1 || limit > 1000)) return;
   const entry = servers.find(({ record, discovery }) => record.id === input.serverId && discovery.hasResources);
-  if (entry) return { record: entry.record, uri: input.uri };
+  if (entry) return { record: entry.record, uri: input.uri, ...(cursor === undefined ? {} : { cursor }), ...(limit === undefined ? {} : { limit }) };
 }

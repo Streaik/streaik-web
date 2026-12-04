@@ -24,6 +24,10 @@ test('read_resource resolves only resource-capable selections and drops tool rep
   const entry = { record: { id: 'fixture' }, discovery: { hasResources: true } };
   const input = { serverId: 'fixture', uri: 'custom://item/1' };
   assert.deepEqual(resolveResourceRead([entry], input), { record: entry.record, uri: input.uri });
+  assert.deepEqual(resolveResourceRead([entry], { ...input, cursor: 'line:2', limit: 2 }),
+    { record: entry.record, uri: input.uri, cursor: 'line:2', limit: 2 });
+  assert.equal(resolveResourceRead([entry], { ...input, limit: 1.5 }), undefined);
+  assert.equal(resolveResourceRead([entry], { ...input, cursor: ' ' }), undefined);
   assert.equal(resolveResourceRead([], input), undefined);
   assert.equal(resolveResourceRead([entry], { ...input, serverId: 'https://other.example.test' }), undefined);
   assert.equal(resolveResourceRead([entry], { ...input, uri: '/relative/path' }), undefined);

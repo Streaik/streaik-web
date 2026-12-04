@@ -1427,10 +1427,10 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
         const target = resolveResourceRead(allBrowserMcp, part.input);
         const enabled = target && turn.resourceServers.get(target.record.id) === target.record.endpoint;
         const server = enabled ? browserConnection(target.record) : undefined;
-        if (!target || !server) output = 'Choose a connected MCP server and an absolute resource URI.';
+        if (!target || !server) output = 'Choose a connected MCP server and an absolute resource URI, with valid paging options if supplied.';
         else try {
-          const { contents } = await readMcpResource(server, target.uri, controller.signal, elicit);
-          output = { contents };
+          const { contents, nextCursor } = await readMcpResource(server, target.uri, controller.signal, elicit, target);
+          output = nextCursor === undefined ? { contents } : { contents, nextCursor };
         } catch (error) { output = mcpFailureOutput(error); }
       } else {
         const matches = ({ id, endpoint }: Pick<typeof tool.tool.server, 'id' | 'endpoint'>) =>
