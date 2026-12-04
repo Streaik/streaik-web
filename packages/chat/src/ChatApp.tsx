@@ -25,14 +25,14 @@ import type { ChatAccount, ChatView, ConversationTransferActions } from './ChatN
 import { ProviderFilters } from './ProviderFilters';
 import type { ProviderMenuOptions } from './ProviderMenu';
 import type { ProviderDefaults } from './providerSelection';
-import { chatLocation, conversationPath, launchQuery, pagePaths, rootModelPath, withoutLaunchPrompt } from './chatLocation';
+import { agentLaunchKey, chatLocation, conversationPath, launchQuery, pagePaths, rootModelPath, withoutLaunchPrompt } from './chatLocation';
 import { linkedPromptNeedsInput, noLinkedPromptModel, unavailableLinkedModel, useLaunchPrompt, useModelPickerSelection } from './useModelLaunch';
 import type { ModelLaunch } from './useModelLaunch';
 import { ModelsView, ProvidersView } from './CatalogViews';
-import { ModelPicker } from './ModelPicker';
+import { ModelPicker, ModelSelectionFavorites } from './ModelPicker';
 import { AgentChatPicker, ChatModeButtons } from './AgentChatPicker';
 import { SelectionFavorites } from './FavoriteButton';
-import { modelFavoriteKey, toggleFavorite } from './favorites';
+import { toggleFavorite } from './favorites';
 import { browserAgentModel, browserGatewayAgentModels } from './agentChat';
 import { useAgentChat } from './useAgentChat';
 import { hostedAgentSelection, hostedWorkflowSelection, selectAgentDecisionModel } from './agentWorkflows';
@@ -392,7 +392,8 @@ function HistoryChat({ appName, gateway, connection, scope, contentStorage, stor
   const navigate = useNavigate();
   const [initialLocation] = useState(location);
   const target = chatLocation(location.pathname);
-  const query = launchQuery(target, location.search);
+  const linkedAgentKey = agentLaunchKey(target, location.search);
+  const query = linkedAgentKey ? undefined : launchQuery(target, location.search);
   const launchKey = (location.state?.launchKey as string | undefined) ?? location.key;
   const claimedPrompts = useRef(new Set<string>());
   const launch: ModelLaunch | undefined = query && { ...query, key: launchKey, claimPrompt() {
@@ -428,7 +429,7 @@ function HistoryChat({ appName, gateway, connection, scope, contentStorage, stor
   const cloud = storageMode === 'cloud';
   const [draft, setDraft] = useState(newConversation);
   const [draftLaunchKey, setDraftLaunchKey] = useState<string>();
-  const startingLaunch = target.kind === 'home' && !!launch;
+  const startingLaunch = target.kind === 'home' && !!(linkedAgentKey || launch);
   if (startingLaunch && draftLaunchKey !== launchKey) {
     setDraftLaunchKey(launchKey);
     setDraft(newConversation());
@@ -648,7 +649,7 @@ function HistoryChat({ appName, gateway, connection, scope, contentStorage, stor
   ])].filter(Boolean).join(' ');
   return <FileLibraryProvider key={scope} scope={scope} history={history}><ChatSession key={active.id} appName={appName} gateway={gateway} connection={connection} conversation={active} history={history}
     searchHistory={searchHistory} searchConversationText={scope ? searchConversationText : undefined} storageIssue={storageIssue} locationIssue={locationIssue}
-    launch={launch} resolvingLaunch={resolvingLaunch}
+    launch={launch} linkedAgentKey={linkedAgentKey} resolvingLaunch={resolvingLaunch}
     nav={nav} view={view} onView={(next) => {
       if (next !== 'chat' && next !== view) void navigate(pagePaths[next]);
       if (window.matchMedia('(max-width: 42rem)').matches) setNav(false);
@@ -725,12 +726,13 @@ async function recordNativeMcpSubmission(conversationId: string, ids: string[]) 
   else record();
 }
 
-function ChatSession({ appName, gateway, connection, conversation, history, searchHistory, searchConversationText, storageIssue, locationIssue, launch, resolvingLaunch, nav, view, onView, toggleNav, onPersist, onNew, onSwitch, onPin, onDelete, deleteLocalConversation, transfer, models, route, onRoute, decisions, images, videos, transcriptions, speech, scope, contentStorage, storageMode, onSettings, preferences, onPreferences, locationSharing, localSkills, agentPlugins, pluginCredentials, remoteSkills, mcpServers, readHistory }: {
+function ChatSession({ appName, gateway, connection, conversation, history, searchHistory, searchConversationText, storageIssue, locationIssue, launch, linkedAgentKey, resolvingLaunch, nav, view, onView, toggleNav, onPersist, onNew, onSwitch, onPin, onDelete, deleteLocalConversation, transfer, models, route, onRoute, decisions, images, videos, transcriptions, speech, scope, contentStorage, storageMode, onSettings, preferences, onPreferences, locationSharing, localSkills, agentPlugins, pluginCredentials, remoteSkills, mcpServers, readHistory }: {
   appName: string; gateway: Gateway; connection: Connection; conversation: Conversation; history: Conversation[]; storageIssue: string;
   searchHistory: SearchHistory;
   searchConversationText?: SearchConversationText;
   locationIssue?: string;
   launch?: ModelLaunch;
+  linkedAgentKey?: string;
   resolvingLaunch: boolean;
   nav: boolean; toggleNav: () => void; onPersist: (conversation: Conversation, nameRequest?: TextAppRequest) => void; onNew: () => void;
   view: ChatView; onView: (view: ChatView) => void;
@@ -761,7 +763,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const darkMode = useColorScheme() === 'dark';
   const agents = useAgents();
   const defaultChatAgent = assignedAgent(agents, 'chat');
-  const [useAgentMode, setAgentMode] = useState(false);
+  const [useAgentMode, setAgentMode] = useState(!!linkedAgentKey);
   const agentModeEnabled = !!(agents || connection.agentBackend);
   const agentMode = useAgentMode && agentModeEnabled;
   const chatLaunch = view === 'chat' ? launch : undefined;
@@ -820,7 +822,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const agentSelectionModel = selectAgentDecisionModel(selectorAgent, (route.mode === 'direct' ? gatewayModels.result : models.result)?.catalog ?? []);
   const canDecideAgent = !!agentSelectionModel && decisions.selected !== 'off' && hasGateway;
   const agentChat = useAgentChat({ active: agentMode && view === 'chat', browse: view === 'agents', backend: connection.agentBackend, ready: connection.ready,
-    scope, revision, entries: agents?.entries ?? [], gateway: hasGateway, direct: directEndpoints ?? [],
+    scope, revision, entries: agents?.entries ?? [], gateway: hasGateway, direct: directEndpoints ?? [], linkedAgentKey,
     deciding: canDecideAgent, workflow: workflow !== 'none', winner: winnerKey });
   const agentRoute = agentMode ? agentChat.route : undefined;
   const hostedRoute = agentRoute?.mode === 'agents' ? agentRoute : undefined;
@@ -2082,6 +2084,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const agentFavorites = useMemo(() => new Set(preferences.favoriteAgentKeys), [preferences.favoriteAgentKeys]);
   const toggleModelFavorite = (key: string) => onPreferences({ ...preferences, favoriteModelKeys: toggleFavorite(preferences.favoriteModelKeys, key) });
   const toggleAgentFavorite = (key: string) => onPreferences({ ...preferences, favoriteAgentKeys: toggleFavorite(preferences.favoriteAgentKeys, key) });
+  const modelFavoriteControls = { keys: modelFavorites, onToggle: toggleModelFavorite, container: menuContainer };
   return <div ref={setMenuContainer} className="chat-shell" data-nav={nav ? 'expanded' : 'collapsed'} data-view={view}>
       <ChatNavigation appName={appName} expanded={nav} history={history} active={view === 'chat' && !locationIssue ? conversation.id : ''} busy={busy || toolBusy}
         searchHistory={searchHistory} account={connection.account} container={menuContainer} view={view} onView={onView}
@@ -2092,10 +2095,15 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
       <header className="chat-toolbar" hidden={view !== 'chat' && view !== 'agents' && view !== 'skills' && view !== 'plugins' && view !== 'mcp' && view !== 'files' && !mediaView && !connection.signIn}>
         {view === 'chat' && !locationIssue && <div className="chat-picker-bar">
           {agentModeEnabled && <ChatModeButtons agentMode={agentMode} disabled={routesLocked} onChange={setAgentMode} />}
-          {agentMode ? <AgentChatPicker options={agentChat.options} selected={agentChat.selection} multiple={agentChat.multiple} loading={agentChat.checking} favorites={agentFavorites}
-            disabled={routesLocked} onChange={keys => { setWinnerKey(undefined); agentChat.select(keys); }} />
-            : showModelPickerSkeleton ? <span className="chat-model-picker-skeleton" role="status" aria-label={t('Loading models...')} />
-            : <ModelPicker providerType="chat" models={pickerModels} selected={selected} multiple={!!router} clearable favorites={modelFavorites}
+          {agentMode ? <>
+            <AgentChatPicker options={agentChat.options} selected={agentChat.selection} multiple={agentChat.multiple} loading={agentChat.checking} favorites={agentFavorites}
+              disabled={routesLocked} onChange={keys => { setWinnerKey(undefined); agentChat.select(keys); }} />
+            <SelectionFavorites kind="agents" favorites={agentFavorites} onToggle={toggleAgentFavorite} container={menuContainer}
+              items={agentChat.selection.map(({ key, name }) => ({ key, name, detail: key }))} />
+          </> : showModelPickerSkeleton ? <>
+            <span className="chat-model-picker-skeleton" role="status" aria-label={t('Loading models...')} />
+            <ModelSelectionFavorites selected={selected} favorites={modelFavoriteControls} />
+          </> : <ModelPicker providerType="chat" models={pickerModels} selected={selected} multiple={!!router} clearable favorites={modelFavoriteControls}
               loading={modelsLoading} disabled={routesLocked} onChange={ids => {
                 setVoiceNotice('');
                 const added = ids.find(id => !selected.some(model => model.id === id));
@@ -2103,10 +2111,6 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
                 else if (voiceProtocol && added) setSelectedIds([added]);
                 else setSelectedIds(ids);
               }} />}
-          {agentMode ? <SelectionFavorites key="agents" kind="agents" favorites={agentFavorites} onToggle={toggleAgentFavorite} container={menuContainer}
-            items={agentChat.selection.map(({ key, name }) => ({ key, name, detail: key }))} />
-            : <SelectionFavorites key="models" kind="models" favorites={modelFavorites} onToggle={toggleModelFavorite} container={menuContainer}
-              items={selected.map(model => ({ key: modelFavoriteKey(model), name: model.name, detail: model.id }))} />}
         </div>}
         {mediaView && <div className="chat-image-toolbar" ref={setMediaToolbar} />}
         {connection.signIn && <div className="chat-account">{connection.signIn}</div>}
@@ -2218,19 +2222,19 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
       {view === 'images' ? <Suspense fallback={<main className="catalog-main"><p role="status">{t('Loading images…')}</p></main>}>
         <ImagesView gateway={gateway} scope={scope} library={contentStorage?.images} route={images.selected} toolbar={mediaToolbar} menuContainer={menuContainer} catalog={mediaModels?.catalog}
           loading={hasGateway && connection.ready && !mediaModels} router={mediaRouter} status={mediaStatus} dictation={dictation} launch={launch}
-          showVoiceModels={preferences.showVoiceModels} />
+          showVoiceModels={preferences.showVoiceModels} favorites={modelFavoriteControls} />
       </Suspense> : view === 'videos' ? <Suspense fallback={<main className="catalog-main"><p role="status">{t('Loading videos…')}</p></main>}>
         <VideosView gateway={gateway} scope={scope} library={videos} toolbar={mediaToolbar} menuContainer={menuContainer} catalog={mediaModels?.catalog}
           loading={hasGateway && connection.ready && !mediaModels} ready={hasGateway && connection.ready} status={mediaStatus} dictation={dictation} launch={launch}
-          showVoiceModels={preferences.showVoiceModels} />
+          showVoiceModels={preferences.showVoiceModels} favorites={modelFavoriteControls} />
       </Suspense> : view === 'speech' ? <Suspense fallback={<main className="catalog-main"><p role="status">{t('Loading speech…')}</p></main>}>
         <SpeechView key={scope} gateway={gateway} scope={scope} library={contentStorage?.speech} routeOverride={speech.selected} toolbar={mediaToolbar} menuContainer={menuContainer}
-          models={speechPickerModels} selected={selectedSpeech} onSelect={setSpeechSelection}
+          models={speechPickerModels} selected={selectedSpeech} onSelect={setSpeechSelection} favorites={modelFavoriteControls}
           loading={hasGateway && connection.ready && !mediaModels} router={mediaRouter} status={mediaStatus} dictation={dictation} launch={launch} />
       </Suspense> : view === 'transcriptions' ? <Suspense fallback={<main className="catalog-main"><p role="status">{t('Loading transcriptions…')}</p></main>}>
         <TranscriptionsView gateway={gateway} scope={scope} library={contentStorage?.transcriptions} storageMode={storageMode} route={transcriptions.selected} toolbar={mediaToolbar} catalog={mediaModels?.catalog}
           menuContainer={menuContainer} loading={hasGateway && connection.ready && !mediaModels} status={mediaStatus} splitting={preferences.transcriptionSplit} launch={launch}
-          showVoiceModels={preferences.showVoiceModels} showProviderLogo={preferences.showProviderLogo} />
+          showVoiceModels={preferences.showVoiceModels} showProviderLogo={preferences.showProviderLogo} favorites={modelFavoriteControls} />
       </Suspense> : view === 'files' ? <FilesView toolbar={catalogToolbar} historyIssue={storageIssue} /> : view !== 'chat' && <main className="catalog-main">
         {view === 'mcp' ? <McpServersView store={mcpServers} options={connection.mcp} locked={routesLocked} onEdit={setMcpEditor} toolbar={catalogToolbar}
           openApiKeySettings={!connection.signIn && connection.apiKeySettings ? () => onSettings('api-keys') : undefined} />

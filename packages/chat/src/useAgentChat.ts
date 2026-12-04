@@ -12,14 +12,15 @@ export type AgentDirectoryStatus = 'offline' | 'loading' | 'ready' | 'error';
 export type AgentManagement = { backend: AgentBackend; names: ReadonlySet<string>; refresh: () => void };
 const noManagedNames: ReadonlySet<string> = new Set<string>();
 
-export function useAgentChat({ active, browse, backend, ready, scope, revision, entries, gateway, direct, deciding, workflow, winner }: {
+export function useAgentChat({ active, browse, backend, ready, scope, revision, entries, gateway, direct, linkedAgentKey, deciding, workflow, winner }: {
   active: boolean; browse: boolean; backend?: AgentBackend; ready: boolean; scope?: string; revision: number;
   entries: readonly AgentEntry[]; gateway: boolean; direct: readonly NativeChatEndpoint[];
-  deciding: boolean; workflow: boolean; winner?: string;
+  deciding: boolean; workflow: boolean; winner?: string; linkedAgentKey?: string;
 }) {
   const stamp = JSON.stringify([scope, revision]);
-  const [requested, setRoute] = useState<AgentChatRoute>();
-  const [keys, select] = useState<string[]>([]);
+  const [requested, setRoute] = useState<AgentChatRoute | undefined>(() => linkedAgentKey?.startsWith('remote:')
+    ? { mode: 'agents', endpoint: '/api/chat' } : undefined);
+  const [keys, select] = useState<string[]>(() => linkedAgentKey ? [linkedAgentKey] : []);
   const [probe, setProbe] = useState<{ backend: AgentBackend; stamp: string; agents?: HostedAgent[] }>();
   const [managed, setManaged] = useState<{ backend: AgentBackend; stamp: string; names?: ReadonlySet<string>; unsupported?: boolean }>();
   const [refresh, setRefresh] = useState(0);

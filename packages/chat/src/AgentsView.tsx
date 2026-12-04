@@ -4,6 +4,7 @@ import type { IconName } from '@streaik/themes';
 import type { CatalogModel, Gateway, HostedAgent } from '@streaik/gateway';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { Link } from 'react-router';
 import { AgentEditor, ConfirmAgentChange } from './AgentEditor';
 import { remoteAgentKey } from './agentCatalog';
 import type { AgentEntry } from './agentCatalog';
@@ -17,6 +18,7 @@ import { useAgents } from './AgentsProvider';
 import { CatalogMark } from './CatalogMark';
 import { CatalogSourceTabs } from './CatalogSourceTabs';
 import { ChatIcon } from './ChatIcon';
+import { agentLaunchHref } from './chatLocation';
 import { FavoriteButton } from './FavoriteButton';
 import { useAppTranslation } from './i18n';
 import type { AgentDirectoryStatus, AgentManagement } from './useAgentChat';
@@ -174,6 +176,7 @@ export function AgentsView({ catalog, catalogStatus, toolbar, menuContainer, mcp
         const { source } = entry;
         const definition = source === 'remote' ? undefined : entry.definition;
         const { name, description, tags } = source === 'remote' ? entry : entry.definition;
+        const chatLabel = t('Chat with {{name}}', { name });
         const model = definition && primaryAgentModel(definition, ({ id, type }) => (type ?? catalog.find((item) => item.id === id && item.type === 'language')?.type
           ?? catalog.find((item) => item.id === id)?.type) === 'decision');
         const provider = model?.id.includes('/') ? model.id.split('/')[0] : '';
@@ -200,10 +203,13 @@ export function AgentsView({ catalog, catalogStatus, toolbar, menuContainer, mcp
             </div>
             {!!actions.length && <AgentCardMenu name={name} actions={actions} container={menuContainer} onAction={start} />}
           </header>
-          {description && <p>{description}</p>}
+          {description && <p className="catalog-description">{description}</p>}
           {model && <p className="agent-hint">{model.id}</p>}
           {!!tags?.length && <div className="catalog-badges">{tags.map((tag, index) => <span key={`${tag}:${index}`}>{tag}</span>)}</div>}
           <footer className="catalog-card-footer">
+            <Tooltip content={chatLabel} visualOnly>
+              <Link className="chat-row-button" to={agentLaunchHref(entry.key)} aria-label={chatLabel}><ChatIcon name="language" /></Link>
+            </Tooltip>
             {source !== 'remote' && <Tooltip content={t('Edit')}><button type="button" className="chat-row-button" aria-label={t('Edit')}
               onClick={(event) => start({ kind: 'edit', entry }, event.currentTarget)}><ChatIcon name="edit" /></button></Tooltip>}
             <FavoriteButton item={{ key: entry.key, name }} pressed={favorites.has(entry.key)}

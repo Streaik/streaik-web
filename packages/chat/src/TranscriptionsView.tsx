@@ -14,6 +14,7 @@ import { ComposerAttachmentMenu } from './ComposerAttachmentMenu';
 import { isRemoteFile } from './fileLibrary';
 import { MessageClock, MessageTime } from './MessageTime';
 import { ModelPicker } from './ModelPicker';
+import type { ModelFavorites } from './ModelPicker';
 import { defaultAgentModelIds } from './modelSelection';
 import { browserNumberFormat, useAppTranslation } from './i18n';
 import { runMicrophone } from './liveTranscription';
@@ -104,10 +105,10 @@ function TranscriptCard({ item, showProviderLogo, menuContainer, remove, onError
   </article>;
 }
 
-export default function TranscriptionsView({ gateway, scope, library, storageMode, route, toolbar, menuContainer, catalog, loading, status, splitting, launch, showVoiceModels, showProviderLogo }: {
+export default function TranscriptionsView({ gateway, scope, library, storageMode, route, toolbar, menuContainer, catalog, loading, status, splitting, launch, showVoiceModels, showProviderLogo, favorites }: {
   gateway: Gateway; scope?: string; library?: ContentStorage['transcriptions']; storageMode: StorageMode; route: GatewayTranscriptionEndpoint; toolbar: HTMLDivElement | null;
   menuContainer: HTMLDivElement | null; catalog?: readonly CatalogModel[]; loading: boolean; status?: string; splitting: TranscriptionSplitPreferences; launch?: ModelLaunch;
-  showVoiceModels: boolean; showProviderLogo: boolean;
+  showVoiceModels: boolean; showProviderLogo: boolean; favorites: ModelFavorites;
 }) {
   const { t } = useAppTranslation();
   const agent = assignedAgent(useAgents(), 'transcription');
@@ -359,7 +360,7 @@ export default function TranscriptionsView({ gateway, scope, library, storageMod
   const options = ['finished', 'streaming'] as const;
   return <main className="catalog-main images-main" aria-labelledby={`${id}-heading`}>
     {toolbar && createPortal(<ModelPicker providerType="transcription" models={models} selected={selected} multiple={false} loading={loading}
-      disabled={busy} onChange={ids => { setSelectedIds(ids); change({ model: ids[0] ?? null }); }} />, toolbar)}
+      disabled={busy} onChange={ids => { setSelectedIds(ids); change({ model: ids[0] ?? null }); }} favorites={favorites} />, toolbar)}
     <div className="images-content">
       {enabled && (launchNotice || modelIssue) && <p className="chat-attachment-notice" role="status">{t(launchNotice || modelIssue)}</p>}
       <h1 id={`${id}-heading`}>{t('Transcriptions')}</h1>

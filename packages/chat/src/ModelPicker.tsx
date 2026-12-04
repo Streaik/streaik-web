@@ -3,11 +3,19 @@ import type { CatalogModel, ChatModel } from '@streaik/gateway';
 import { Select } from '@streaik/themes';
 import type { SelectOption } from '@streaik/themes';
 import { providerName } from './aiCatalog';
+import { SelectionFavorites } from './FavoriteButton';
 import { modelFavoriteKey } from './favorites';
 import { useAppTranslation } from './i18n';
 import { useProviderFilters } from './ProviderFilters';
 import { visibleProviderChoices } from './providerSelection';
 import type { MediaProviderType } from './providerSelection';
+
+export type ModelFavorites = { keys: ReadonlySet<string>; onToggle: (key: string) => void; container: HTMLElement | null };
+
+export function ModelSelectionFavorites({ selected, favorites }: { selected: readonly ChatModel[]; favorites: ModelFavorites }) {
+  return <SelectionFavorites kind="models" favorites={favorites.keys} onToggle={favorites.onToggle} container={favorites.container}
+    items={selected.map(model => ({ key: modelFavoriteKey(model), name: model.name, detail: model.id }))} />;
+}
 
 function modelOptions(models: readonly CatalogModel[], favoritesLabel: string, favorites?: ReadonlySet<string>) {
   const providers = new Map<string, CatalogModel[]>();
@@ -49,7 +57,7 @@ function modelSummary(selected: readonly string[], models: readonly ChatModel[])
 
 export function ModelPicker({ models, selected, providerType, multiple, clearable = multiple, loading, disabled, onChange, favorites }: {
   models: readonly CatalogModel[]; selected: readonly ChatModel[]; providerType: 'chat' | MediaProviderType; multiple: boolean;
-  clearable?: boolean; loading?: boolean; disabled?: boolean; onChange: (ids: string[]) => void; favorites?: ReadonlySet<string>;
+  clearable?: boolean; loading?: boolean; disabled?: boolean; onChange: (ids: string[]) => void; favorites?: ModelFavorites;
 }) {
   const { t } = useAppTranslation();
   const { enabled } = useProviderFilters();
@@ -61,9 +69,12 @@ export function ModelPicker({ models, selected, providerType, multiple, clearabl
     placeholder: t(choices.length ? multiple ? 'Select models' : 'Select a model' : loading ? 'Loading models…' : 'No model available'),
     search: { label: t('Search models'), placeholder: t('Search models…'), emptyMessage: t('No matching models.'), allowDeselect: true,
       clearLabel: clearable ? t('Clear model selection') : undefined },
-    options: modelOptions(choices, t('Favorites'), favorites),
+    options: modelOptions(choices, t('Favorites'), favorites?.keys),
   };
-  return multiple ? <Select {...picker} multiple value={values} onValueChange={onChange}
-    className={values.length > 1 ? 'chat-model-summary' : undefined} selectionSummary={modelSummary(values, models)} />
-    : <Select {...picker} value={values[0] ?? ''} onValueChange={id => onChange(id ? [id] : [])} />;
+  return <>
+    {multiple ? <Select {...picker} multiple value={values} onValueChange={onChange}
+      className={values.length > 1 ? 'chat-model-summary' : undefined} selectionSummary={modelSummary(values, models)} />
+      : <Select {...picker} value={values[0] ?? ''} onValueChange={id => onChange(id ? [id] : [])} />}
+    {favorites && <ModelSelectionFavorites selected={selected} favorites={favorites} />}
+  </>;
 }

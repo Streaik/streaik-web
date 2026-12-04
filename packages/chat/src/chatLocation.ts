@@ -48,6 +48,14 @@ export function launchQuery(target: ReturnType<typeof chatLocation>, search: str
   return modelId || prompt ? { modelId, prompt } : undefined;
 }
 
+export function agentLaunchKey(target: ReturnType<typeof chatLocation>, search: string) {
+  if (target.kind === 'home') return new URLSearchParams(search).get('agent') || undefined;
+}
+
+export function agentLaunchHref(key: string) {
+  return `/?${new URLSearchParams({ agent: key })}`;
+}
+
 export function withoutLaunchPrompt(search: string) {
   const params = new URLSearchParams(search);
   params.delete('q');

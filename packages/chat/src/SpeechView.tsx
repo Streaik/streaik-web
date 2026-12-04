@@ -8,6 +8,7 @@ import type { ComposerDictation } from './composerDictation';
 import { useAppTranslation } from './i18n';
 import type { ModelRouter } from './modelDecisions';
 import { ModelPicker } from './ModelPicker';
+import type { ModelFavorites } from './ModelPicker';
 import { contentStorageMessage } from './contentStorage';
 import type { ContentStorage } from './contentStorage';
 import { speechFilename } from './speechLibrary';
@@ -43,10 +44,11 @@ function SpeechClip({ item, onDelete, onPlay }: { item: SavedSpeech; onDelete: (
   </li>;
 }
 
-export default function SpeechView({ gateway, scope, library, routeOverride, toolbar, menuContainer, models, selected, onSelect, loading: loadingModels, router, status, dictation, launch }: {
+export default function SpeechView({ gateway, scope, library, routeOverride, toolbar, menuContainer, models, selected, onSelect, loading: loadingModels, router, status, dictation, launch, favorites }: {
   gateway: Gateway; scope?: string; library?: ContentStorage['speech']; routeOverride?: SpeechRoute; toolbar: HTMLDivElement | null;
   models: readonly CatalogModel[]; selected: CatalogModel[]; onSelect: (ids: string[]) => void;
   menuContainer: HTMLDivElement | null; loading: boolean; router?: ModelRouter; status?: string; dictation: ComposerDictation; launch?: ModelLaunch;
+  favorites: ModelFavorites;
 }) {
   const { t } = useAppTranslation();
   const id = useId();
@@ -172,7 +174,7 @@ export default function SpeechView({ gateway, scope, library, routeOverride, too
 
   return <main className="catalog-main" aria-labelledby={id}>
     {toolbar && createPortal(<ModelPicker providerType="speech" models={models} selected={selected} multiple={!!router} loading={loadingModels}
-      disabled={!!phase} onChange={onSelect} />, toolbar)}
+      disabled={!!phase} onChange={onSelect} favorites={favorites} />, toolbar)}
     <div className="images-content speech-content">
       <h1 id={id}>{t('Speech')}</h1>
       <ChatComposer busy={!!phase} canSend={canSend} onStop={stop} dictation={dictation} menuContainer={menuContainer}

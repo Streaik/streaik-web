@@ -15,6 +15,7 @@ import { canEditImage, canMaskImage, imageMaskIssue } from './imageRoute';
 import { ImageBadges, ImagePreview } from './ImagePreview';
 import { ImageSettingsDialog } from './ImageSettingsDialog';
 import { ModelPicker } from './ModelPicker';
+import type { ModelFavorites } from './ModelPicker';
 import { defaultAgentModelIds } from './modelSelection';
 import type { ModelRouter } from './modelDecisions';
 import { useAppTranslation } from './i18n';
@@ -31,10 +32,10 @@ function imageWarningMessage(warning: unknown) {
   return typeof type === 'string' && typeof feature === 'string' ? `${type}: ${feature}. ${detail}`.trim() : detail;
 }
 
-export default function ImagesView({ gateway, scope, library, route, toolbar, menuContainer, catalog, loading: loadingModels, router, status, dictation, launch, showVoiceModels }: {
+export default function ImagesView({ gateway, scope, library, route, toolbar, menuContainer, catalog, loading: loadingModels, router, status, dictation, launch, showVoiceModels, favorites }: {
   gateway: Gateway; scope?: string; library?: ContentStorage['images']; route: GatewayImageEndpoint; toolbar: HTMLDivElement | null;
   menuContainer: HTMLDivElement | null; catalog?: readonly CatalogModel[]; loading: boolean; router?: ModelRouter; status?: string; dictation: ComposerDictation; launch?: ModelLaunch;
-  showVoiceModels: boolean;
+  showVoiceModels: boolean; favorites: ModelFavorites;
 }) {
   const { t } = useAppTranslation();
   const agent = assignedAgent(useAgents(), 'image');
@@ -147,7 +148,7 @@ export default function ImagesView({ gateway, scope, library, route, toolbar, me
   const entries = [...items].sort((a, b) => Date.parse(b.imageResponse.response.timestamp) - Date.parse(a.imageResponse.response.timestamp));
   return <main className="catalog-main images-main" aria-labelledby={heading}>
     {toolbar && createPortal(<ModelPicker providerType="image" models={models} selected={selected} multiple={!!router} loading={loadingModels}
-      disabled={busy} onChange={setSelectedIds} />, toolbar)}
+      disabled={busy} onChange={setSelectedIds} favorites={favorites} />, toolbar)}
     <div className="images-content">
       <h1 id={heading}>{t('Images')}</h1>
       <ChatComposer busy={busy} canSend={canSend} onStop={() => running.current?.abort()} dictation={dictation} menuContainer={menuContainer}

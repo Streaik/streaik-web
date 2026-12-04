@@ -87,6 +87,7 @@ export const agentMessages = {
   'Connect to an agent backend to browse central agents.': ['Maak verbinding met een agentbackend om centrale agents te bekijken.', 'Conéctate a un servicio de agentes para explorar los agentes centrales.'],
   'No central agents yet.': ['Nog geen centrale agents.', 'Todavía no hay agentes centrales.'],
   'No favorite agents yet.': ['Nog geen favoriete agents.', 'Todavía no hay agentes favoritos.'],
+  'Chat with {{name}}': ['Chatten met {{name}}', 'Chatear con {{name}}'],
   'Select an agent': ['Selecteer een agent', 'Seleccionar un agente'],
   'Loading agents…': ['Agents laden…', 'Cargando agentes…'],
   'No agent available': ['Geen agent beschikbaar', 'No hay agentes disponibles'],

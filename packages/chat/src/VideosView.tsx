@@ -9,6 +9,7 @@ import { ChatComposer } from './ChatComposer';
 import type { ComposerDictation } from './composerDictation';
 import { useAppTranslation } from './i18n';
 import { ModelPicker } from './ModelPicker';
+import type { ModelFavorites } from './ModelPicker';
 import { defaultAgentModelIds } from './modelSelection';
 import { linkedModelMissing, linkedPromptModelIssue, unavailableLinkedModel, useLaunchPrompt, useModelPickerSelection } from './useModelLaunch';
 import type { ModelLaunch } from './useModelLaunch';
@@ -81,10 +82,10 @@ function VideoPlayer({ video }: { video: VideoAsset }) {
   </>;
 }
 
-export default function VideosView({ gateway, scope, library, toolbar, menuContainer, catalog, loading: loadingModels, ready, status, dictation, launch, showVoiceModels }: {
+export default function VideosView({ gateway, scope, library, toolbar, menuContainer, catalog, loading: loadingModels, ready, status, dictation, launch, showVoiceModels, favorites }: {
   gateway: Gateway; scope?: string; library: ReturnType<typeof useVideoJobs>; toolbar: HTMLDivElement | null; menuContainer: HTMLDivElement | null;
   catalog?: readonly CatalogModel[]; loading: boolean; ready: boolean; status?: string; dictation: ComposerDictation; launch?: ModelLaunch;
-  showVoiceModels: boolean;
+  showVoiceModels: boolean; favorites: ModelFavorites;
 }) {
   const { t } = useAppTranslation();
   const agent = assignedAgent(useAgents(), 'video');
@@ -119,7 +120,7 @@ export default function VideosView({ gateway, scope, library, toolbar, menuConta
 
   return <main className="catalog-main videos-main" aria-labelledby={heading}>
     {toolbar && createPortal(<ModelPicker providerType="video" models={models} selected={selected} multiple={false} loading={loadingModels}
-      disabled={library.busy} onChange={setSelectedIds} />, toolbar)}
+      disabled={library.busy} onChange={setSelectedIds} favorites={favorites} />, toolbar)}
     <div className="images-content">
       <h1 id={heading}>{t('Videos')}</h1>
       <ChatComposer busy={library.busy} canSend={canSend} dictation={dictation} menuContainer={menuContainer}
