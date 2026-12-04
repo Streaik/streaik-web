@@ -443,6 +443,8 @@ body { margin: 0; }
 .agent-dialog { box-sizing: border-box; width: min(36rem, 100vw - 1.5rem); }
 .agent-dialog:has(.agent-form)[open] { display: grid; grid-template-rows: auto minmax(0, 1fr); overflow: hidden; }
 .agent-dialog .agent-actions { justify-content: flex-end; }
+.agent-dialog .agent-update-source { justify-content: flex-start; margin-bottom: .75rem; }
+.agent-update-source select { width: auto; min-width: 0; max-width: 100%; }
 .agent-form { display: grid; grid-template-rows: auto minmax(0, 1fr) auto auto; gap: .85rem; margin-top: .85rem; min-width: 0; }
 .agent-form .agent-actions { border-top: 1px solid var(--border); padding-top: .7rem; }
 .agent-panels { min-height: 0; overflow: auto; padding: .15rem .2rem .3rem; }

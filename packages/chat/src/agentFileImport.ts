@@ -2,6 +2,8 @@ import { isAgentDefinition, isObject } from './agentDefinition.ts';
 import type { AgentDefinition, JsonObject, JsonValue } from './agentDefinition.ts';
 import { mcpEndpoint } from './mcpConfiguration.ts';
 
+export const maxAgentFileBytes = 80 * 1024 * 1024;
+
 function entries(value: unknown, field: string): JsonObject[] {
   if (value == null) return [];
   if (!Array.isArray(value) || !value.every(isObject)) throw new Error(`Invalid ${field} in the agent file.`);
@@ -28,6 +30,17 @@ function skill(value: JsonObject): JsonObject {
 export function importAgentFile(contents: string): AgentDefinition {
   const value: unknown = JSON.parse(contents.replace(/^\uFEFF/, ''));
   if (!isAgentDefinition(value)) throw new Error('An agent needs a name, description, and instructions.');
+  return normalizeAgentFile(value) as AgentDefinition;
+}
+
+/** The central API can accept definitions without a local editor's required description or instructions. */
+export function importAgentReplacement(contents: string): JsonObject {
+  const value: unknown = JSON.parse(contents.replace(/^\uFEFF/, ''));
+  if (!isObject(value)) throw new Error('Expected an agent definition.');
+  return normalizeAgentFile(value as JsonObject);
+}
+
+function normalizeAgentFile(value: JsonObject): JsonObject {
   const { mcpServers, skills, plugins, ...definition } = value;
   const tools = entries(definition.tools, 'tools');
   if (tools.some(tool => typeof tool.type !== 'string')) throw new Error('Every agent tool needs a type.');

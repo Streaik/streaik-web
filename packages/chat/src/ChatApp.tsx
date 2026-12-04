@@ -2241,7 +2241,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
            refresh={connection.ready && result ? reload : undefined} /> : view === 'agents'
           ? <AgentsView catalog={agentModels?.catalog ?? []} catalogStatus={agentModelStatus} mcpOptions={connection.mcp} {...{ mcpServers, localSkills, remoteSkills, gateway }}
             toolbar={catalogToolbar} menuContainer={menuContainer} favorites={agentFavorites} onToggleFavorite={toggleAgentFavorite}
-            central={agentChat.directory} centralStatus={agentChat.directoryStatus} /> : view === 'skills'
+            central={agentChat.directory} centralStatus={agentChat.directoryStatus} management={agentChat.management} /> : view === 'skills'
           ? <SkillsView store={localSkills} gateway={gateway} remote={remoteSkills} uploadTargets={skillUploadTargets} toolbar={catalogToolbar} menuContainer={menuContainer} />
           : view === 'plugins' ? <PluginsView store={agentPlugins} skills={localSkills.skills} installedMcp={mcpServers.records}
             toolbar={catalogToolbar} menuContainer={menuContainer} onChanged={disableAgentPlugin} />

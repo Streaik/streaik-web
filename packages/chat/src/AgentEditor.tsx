@@ -30,7 +30,9 @@ const baseTabs = [['general', 'General'], ['details', 'Details'], ['realtime', '
   ['tool-configuration', 'Tool configuration']] as const;
 type EditorTab = AgentTab | `provider-${ChatProviderId}`;
 
-function AgentDialog({ title, children, onClose }: { title: string; children: (close: () => void) => ReactNode; onClose: () => void }) {
+export function AgentDialog({ title, children, onClose, pending }: {
+  title: string; children: (close: () => void) => ReactNode; onClose: () => void; pending?: boolean;
+}) {
   const { t } = useAppTranslation();
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -38,9 +40,11 @@ function AgentDialog({ title, children, onClose }: { title: string; children: (c
     const element = dialog.current;
     if (element && !element.open) element.showModal();
   }, []);
-  return <dialog ref={dialog} aria-labelledby={titleId} onClose={onClose} className="chat-settings agent-dialog">
+  return <dialog ref={dialog} aria-labelledby={titleId} onClose={onClose} onCancel={event => { if (pending) event.preventDefault(); }}
+    className="chat-settings agent-dialog">
     <div className="chat-settings-header"><h2 id={titleId}>{title}</h2>
-      <Button className="chat-close" aria-label={t('Close')} title={t('Close')} variant="subtle" onClick={() => dialog.current?.close()}><ChatIcon name="close" /></Button>
+      <Button className="chat-close" aria-label={t('Close')} title={t('Close')} variant="subtle" disabled={pending}
+        onClick={() => dialog.current?.close()}><ChatIcon name="close" /></Button>
     </div>
     {children(() => dialog.current?.close())}
   </dialog>;

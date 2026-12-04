@@ -1,5 +1,6 @@
 import * as Menu from '@radix-ui/react-dropdown-menu';
 import { Button, Tooltip, useColorScheme } from '@streaik/themes';
+import type { IconName } from '@streaik/themes';
 import type { CatalogModel, Gateway, HostedAgent } from '@streaik/gateway';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -9,17 +10,20 @@ import type { AgentEntry } from './agentCatalog';
 import { primaryAgentModel } from './agentDefinition';
 import type { AgentDefinition } from './agentDefinition';
 import { agentIconSources } from './agentDraft';
-import { importAgentFile } from './agentFileImport';
+import { importAgentFile, maxAgentFileBytes } from './agentFileImport';
+import { AgentManagementDialog } from './AgentManagementDialog';
+import type { ManagedAgentAction } from './AgentManagementDialog';
 import { useAgents } from './AgentsProvider';
 import { CatalogMark } from './CatalogMark';
 import { CatalogSourceTabs } from './CatalogSourceTabs';
 import { ChatIcon } from './ChatIcon';
 import { FavoriteButton } from './FavoriteButton';
 import { useAppTranslation } from './i18n';
-import type { AgentDirectoryStatus } from './useAgentChat';
+import type { AgentDirectoryStatus, AgentManagement } from './useAgentChat';
 import { useCatalogSearch } from './useCatalogSearch';
 
-type Action = { kind: 'create'; seed?: AgentDefinition } | { kind: 'edit' | 'remove'; entry: AgentEntry };
+type Action = { kind: 'create'; seed?: AgentDefinition } | { kind: 'edit' | 'remove'; entry: AgentEntry } | ManagedAgentAction;
+type CardAction = { label: string; icon: IconName; action: Action; danger?: boolean };
 
 const noAgents: readonly AgentEntry[] = [];
 type CatalogAgent = AgentEntry | (HostedAgent & { key: string; source: 'remote' });
@@ -32,17 +36,16 @@ function agentSearchDocument(entry: CatalogAgent) {
     ...(definition.models?.map(({ id }) => id) ?? []), ...(definition.tags ?? [])].join('\n') };
 }
 
-function AgentCardMenu({ entry, container, onAction }: {
-  entry: AgentEntry; container: HTMLDivElement | null; onAction: (action: Action, opener: HTMLElement) => void;
+function AgentCardMenu({ name, actions, container, onAction }: {
+  name: string; actions: CardAction[]; container: HTMLDivElement | null; onAction: (action: Action, opener: HTMLElement) => void;
 }) {
   const { t } = useAppTranslation();
   const trigger = useRef<HTMLButtonElement>(null);
   const pending = useRef<Action | undefined>(undefined);
-  const { definition, source } = entry;
   return <div className="agent-card-actions">
     <Menu.Root modal={false}>
       <Tooltip content={t('More actions')}><Menu.Trigger ref={trigger} type="button" className="chat-row-button"
-        aria-label={t('More actions for {{title}}', { title: definition.name })}><ChatIcon name="moreVertical" /></Menu.Trigger></Tooltip>
+        aria-label={t('More actions for {{title}}', { title: name })}><ChatIcon name="moreVertical" /></Menu.Trigger></Tooltip>
       {container && <Menu.Portal container={container}>
         <Menu.Content className="chat-menu" align="end" sideOffset={4} collisionPadding={8} hideWhenDetached
           onCloseAutoFocus={(event) => {
@@ -55,13 +58,8 @@ function AgentCardMenu({ entry, container, onAction }: {
             button.focus();
             onAction(action, button);
           }}>
-          {source === 'sample' && <Menu.Item className="chat-menu-item" onSelect={() => {
-            pending.current = { kind: 'create', seed: { ...definition, name: t('{{name}} copy', { name: definition.name }) } };
-          }}><ChatIcon name="copy" /> {t('Duplicate')}</Menu.Item>}
-          {(source === 'local' || entry.overridden) && <Menu.Item className="chat-menu-item" data-danger={source === 'local' || undefined}
-            onSelect={() => { pending.current = { kind: 'remove', entry }; }}>
-            <ChatIcon name={source === 'local' ? 'trash' : 'back'} /> {t(source === 'local' ? 'Delete' : 'Reset to sample default')}
-          </Menu.Item>}
+          {actions.map(({ action, label, icon, danger }) => <Menu.Item key={action.kind} className="chat-menu-item"
+            data-danger={danger || undefined} onSelect={() => { pending.current = action; }}><ChatIcon name={icon} /> {t(label)}</Menu.Item>)}
         </Menu.Content>
       </Menu.Portal>}
     </Menu.Root>
@@ -74,11 +72,11 @@ import type { LocalSkills } from './useLocalSkills';
 import type { RemoteSkills } from './useRemoteSkills';
 
 export function AgentsView({ catalog, catalogStatus, toolbar, menuContainer, mcpServers, mcpOptions, localSkills, remoteSkills, gateway,
-  favorites, onToggleFavorite, central, centralStatus }: {
+  favorites, onToggleFavorite, central, centralStatus, management }: {
   catalog: readonly CatalogModel[]; catalogStatus?: string; toolbar: HTMLDivElement | null; menuContainer: HTMLDivElement | null;
   mcpServers: McpServers; mcpOptions?: McpOptions; localSkills: LocalSkills; remoteSkills: RemoteSkills; gateway: Gateway;
   favorites: ReadonlySet<string>; onToggleFavorite: (key: string) => void;
-  central?: readonly HostedAgent[]; centralStatus: AgentDirectoryStatus;
+  central?: readonly HostedAgent[]; centralStatus: AgentDirectoryStatus; management?: AgentManagement;
 }) {
   const { t, i18n } = useAppTranslation();
   const store = useAgents();
@@ -89,7 +87,8 @@ export function AgentsView({ catalog, catalogStatus, toolbar, menuContainer, mcp
   const [importError, setImportError] = useState(false);
   const search = useRef<HTMLInputElement>(null);
   const importInput = useRef<HTMLInputElement>(null);
-  const importButton = useRef<HTMLButtonElement>(null);
+  const addButton = useRef<HTMLButtonElement>(null);
+  const createOnMenuClose = useRef(false);
   const opener = useRef<HTMLElement | null>(null);
   const local = store?.entries ?? noAgents;
   const entries = useMemo(() => {
@@ -117,19 +116,35 @@ export function AgentsView({ catalog, catalogStatus, toolbar, menuContainer, mcp
   async function importFile(file: File) {
     setImportError(false);
     try {
-      if (file.size > 80 * 1024 * 1024) throw new Error('Agent file is too large.');
+      if (file.size > maxAgentFileBytes) throw new Error('Agent file is too large.');
       const seed = importAgentFile(await file.text());
-      if (importButton.current) start({ kind: 'create', seed }, importButton.current);
+      if (addButton.current) start({ kind: 'create', seed }, addButton.current);
     } catch { setImportError(true); }
   }
 
+  const addMenu = <Menu.Root modal={false}>
+    <Menu.Trigger asChild><Button ref={addButton} className="agent-create" variant="primary" aria-label={t('Add agent')} title={t('Add agent')}>
+      <ChatIcon name="add" />
+    </Button></Menu.Trigger>
+    {menuContainer && <Menu.Portal container={menuContainer}>
+      <Menu.Content className="chat-menu" align="end" sideOffset={4} collisionPadding={8} onCloseAutoFocus={event => {
+        if (!createOnMenuClose.current) return;
+        createOnMenuClose.current = false;
+        if (!addButton.current) return;
+        event.preventDefault(); addButton.current.focus(); start({ kind: 'create' }, addButton.current);
+      }}>
+        <Menu.Item className="chat-menu-item" onSelect={() => { createOnMenuClose.current = true; }}>
+          <ChatIcon name="add" />{t('New')}
+        </Menu.Item>
+        <Menu.Item className="chat-menu-item" onSelect={() => importInput.current?.click()}>
+          <ChatIcon name="attachment" />{t('Import')}
+        </Menu.Item>
+      </Menu.Content>
+    </Menu.Portal>}
+  </Menu.Root>;
+
   return <section className="catalog-content" aria-labelledby="agents-title">
-    {toolbar && createPortal(<>
-      <Button ref={importButton} variant="subtle" aria-label={t('Import agent')} title={t('Import agent')}
-        onClick={() => importInput.current?.click()}>{t('Import agent')}</Button>
-      <Button className="agent-create" variant="primary" aria-label={t('Create agent')} title={t('Create agent')}
-        onClick={(event) => start({ kind: 'create' }, event.currentTarget)}><ChatIcon name="add" /></Button>
-    </>, toolbar)}
+    {toolbar && createPortal(addMenu, toolbar)}
     <input hidden ref={importInput} type="file" accept=".json,application/json" aria-label={t('Agent JSON file')} onChange={event => {
       const file = event.currentTarget.files?.[0];
       event.currentTarget.value = '';
@@ -141,6 +156,7 @@ export function AgentsView({ catalog, catalogStatus, toolbar, menuContainer, mcp
     {store.notice && <p className="chat-notice" role="status">{t(store.notice)}</p>}
     {importError && <p className="chat-notice" role="alert">{t('Could not import the agent JSON file. Check its fields and tool configuration.')}</p>}
     <div className="catalog-search-toolbar">
+      {!toolbar && addMenu}
       <input ref={search} className="ui-input agent-input" aria-label={t('Search agents')} type="search" placeholder={t('Search...')}
         value={query} onChange={(event) => setQuery(event.currentTarget.value)} />
     </div>
@@ -161,6 +177,19 @@ export function AgentsView({ catalog, catalogStatus, toolbar, menuContainer, mcp
         const model = definition && primaryAgentModel(definition, ({ id, type }) => (type ?? catalog.find((item) => item.id === id && item.type === 'language')?.type
           ?? catalog.find((item) => item.id === id)?.type) === 'decision');
         const provider = model?.id.includes('/') ? model.id.split('/')[0] : '';
+        const actions: CardAction[] = [];
+        if (source === 'remote') {
+          if (management?.names.has(entry.id)) actions.push(
+            { label: 'Update', icon: 'edit', action: { kind: 'update', name: entry.id } },
+            { label: 'Delete', icon: 'trash', action: { kind: 'delete-central', name: entry.id }, danger: true },
+          );
+        } else if (source === 'local') {
+          if (management) actions.push({ label: 'Upload', icon: 'upload', action: { kind: 'upload', definition: entry.definition } });
+          actions.push({ label: 'Delete', icon: 'trash', action: { kind: 'remove', entry }, danger: true });
+        } else {
+          actions.push({ label: 'Duplicate', icon: 'copy', action: { kind: 'create', seed: { ...entry.definition, name: t('{{name}} copy', { name }) } } });
+          if (entry.overridden) actions.push({ label: 'Reset to sample default', icon: 'back', action: { kind: 'remove', entry } });
+        }
         return <article className="catalog-card agent-card" aria-label={name} key={entry.key}>
           <header className="agent-card-header">
             <div className="catalog-card-title">
@@ -169,7 +198,7 @@ export function AgentsView({ catalog, catalogStatus, toolbar, menuContainer, mcp
                 <p>{t(source === 'sample' ? entry.overridden ? 'Sample agent · Local override' : 'Sample agent' : source === 'local' ? 'Local agent' : 'Central agent')}</p>
               </div>
             </div>
-            {source !== 'remote' && <AgentCardMenu entry={entry} container={menuContainer} onAction={start} />}
+            {!!actions.length && <AgentCardMenu name={name} actions={actions} container={menuContainer} onAction={start} />}
           </header>
           {description && <p>{description}</p>}
           {model && <p className="agent-hint">{model.id}</p>}
@@ -184,6 +213,8 @@ export function AgentsView({ catalog, catalogStatus, toolbar, menuContainer, mcp
       })}</div>}
     </CatalogSourceTabs>
     {action?.kind === 'remove' ? <ConfirmAgentChange entry={action.entry} onConfirm={() => store.removeChange(action.entry)} onClose={end} />
+      : action?.kind === 'upload' || action?.kind === 'update' || action?.kind === 'delete-central'
+        ? <AgentManagementDialog action={action} management={management} local={local.filter(entry => entry.source === 'local')} onClose={end} />
       : action && <AgentEditor entry={action.kind === 'edit' ? action.entry : undefined} seed={action.kind === 'create' ? action.seed : undefined}
         {...{ catalog, catalogStatus, mcpServers, mcpOptions, localSkills, remoteSkills, gateway }} tags={tagOptions} onSave={store.save} onClose={end} />}
   </section>;

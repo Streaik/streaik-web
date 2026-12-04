@@ -24,27 +24,55 @@ function requestSelection(selection: HostedAgentSelection, ui: boolean) {
     ...(workflow.metadata && { [ui ? 'workflowMetadata' : 'workflow_metadata']: workflow.metadata }) };
 }
 
+function validAgentName(name: unknown): name is string {
+  return typeof name === 'string' && !!name.trim() && name !== '.' && name !== '..';
+}
+
+function sharedDefinition(definition: object) {
+  // Central definitions are shared. Never publish local MCP authentication or known credential headers.
+  return JSON.stringify(definition, (key, value: unknown) => {
+    const record = asRecord(value);
+    if (!record) return value;
+    if (record.type === 'mcp') return Object.fromEntries(Object.entries(record).filter(([name]) => !/^(authorization|headers)$/i.test(name)));
+    if (!/^(headers|providerHeaders)$/i.test(key)) return value;
+    return Object.fromEntries(Object.entries(record).filter(([name]) =>
+      !/^(authorization|proxy-authorization|cookie|set-cookie|apikey)$|-key$|token|secret|password/i.test(name.replaceAll('_', '-'))));
+  });
+}
+
 export function createAgentBackend(base: URL, credentials: AgentBackendCredentials, fetcher: typeof fetch = globalThis.fetch) {
   const root = normalizeGatewayBase(base.href, base.href);
   const modelsUrl = new URL('v1/models', root).href;
+  const managementUrl = new URL('api/agents', root).href;
 
-  async function catalog(url: string, signal?: AbortSignal): Promise<unknown> {
-    const timeout = AbortSignal.timeout(5000);
+  async function agentRequest(url: string, signal?: AbortSignal, init: RequestInit = {}) {
+    const timeout = AbortSignal.timeout(init.method ? 30000 : 5000);
     const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
     const headers = await credentials({ kind: 'catalog' });
-    const response = await requestHttp(url, headers, { signal: requestSignal }, fetcher, 'agent backend');
-    return response.json();
+    return requestHttp(url, headers, { ...init, signal: requestSignal }, fetcher, 'agent backend');
+  }
+
+  function managedItem(name: string) {
+    if (!validAgentName(name)) throw new GatewayError('Choose a valid hosted agent.');
+    return `${managementUrl}/${encodeURIComponent(name)}`;
+  }
+
+  async function write(url: string, method: 'POST' | 'DELETE', definition?: object, signal?: AbortSignal) {
+    const response = await agentRequest(url, signal, { method, ...(definition && {
+      headers: { 'Content-Type': 'application/json' }, body: sharedDefinition(definition),
+    }) });
+    await response.body?.cancel().catch(() => {});
   }
 
   return {
     async listAgents(signal?: AbortSignal): Promise<HostedAgent[]> {
-      const data = asRecord(await catalog(modelsUrl, signal))?.data;
+      const data = asRecord(await (await agentRequest(modelsUrl, signal)).json())?.data;
       if (!Array.isArray(data)) throw new GatewayError('The agent backend returned an invalid agent list.');
       const seen = new Set<string>();
       return data.flatMap((value): HostedAgent[] => {
         const entry = asRecord(value);
         const id = entry?.id;
-        if (!entry || typeof id !== 'string' || !id.trim() || id === '.' || id === '..' || seen.has(id)) return [];
+        if (!entry || !validAgentName(id) || seen.has(id)) return [];
         seen.add(id);
         return [{ id, name: typeof entry.name === 'string' && entry.name.trim() ? entry.name : id,
           description: typeof entry.description === 'string' ? entry.description : undefined,
@@ -53,8 +81,22 @@ export function createAgentBackend(base: URL, credentials: AgentBackendCredentia
       });
     },
     async getAgent(id: string, signal?: AbortSignal): Promise<unknown> {
-      if (!id.trim() || id === '.' || id === '..') throw new GatewayError('Choose a valid hosted agent.');
-      return asRecord(await catalog(`${modelsUrl}/${encodeURIComponent(id)}`, signal))?.agent;
+      if (!validAgentName(id)) throw new GatewayError('Choose a valid hosted agent.');
+      return asRecord(await (await agentRequest(`${modelsUrl}/${encodeURIComponent(id)}`, signal)).json())?.agent;
+    },
+    async listManagedAgentNames(signal?: AbortSignal): Promise<ReadonlySet<string>> {
+      const list = asRecord(await (await agentRequest(managementUrl, signal)).json());
+      if (list?.object !== 'list' || !Array.isArray(list.data)) throw new GatewayError('The agent backend returned an invalid agent list.');
+      return new Set(list.data.map(value => asRecord(value)?.name).filter(validAgentName));
+    },
+    async createAgent(definition: { name: string } & Record<string, unknown>, signal?: AbortSignal) {
+      await write(managementUrl, 'POST', definition, signal);
+    },
+    async updateAgent(name: string, definition: object, signal?: AbortSignal) {
+      await write(managedItem(name), 'POST', { ...definition, name }, signal);
+    },
+    async deleteAgent(name: string, signal?: AbortSignal) {
+      await write(managedItem(name), 'DELETE', undefined, signal);
     },
     chatTransport(endpoint: GatewayChatEndpoint, selection: HostedAgentSelection): ChatTransport<ChatMessage> {
       if (!gatewayChatEndpoints.includes(endpoint)) throw new GatewayError('The selected agent route is unavailable.');

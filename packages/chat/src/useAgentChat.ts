@@ -8,6 +8,7 @@ import { isAgentDefinition } from './agentDefinition';
 import type { AgentDefinition } from './agentDefinition';
 
 export type AgentDirectoryStatus = 'offline' | 'loading' | 'ready' | 'error';
+export type AgentManagement = { backend: AgentBackend; names: ReadonlySet<string>; refresh: () => void };
 
 export function useAgentChat({ active, browse, backend, ready, scope, revision, entries, gateway, direct, deciding, workflow, winner }: {
   active: boolean; browse: boolean; backend?: AgentBackend; ready: boolean; scope?: string; revision: number;
@@ -18,6 +19,9 @@ export function useAgentChat({ active, browse, backend, ready, scope, revision, 
   const [requested, setRoute] = useState<AgentChatRoute>();
   const [keys, select] = useState<string[]>([]);
   const [probe, setProbe] = useState<{ backend: AgentBackend; stamp: string; agents?: HostedAgent[] }>();
+  const [managed, setManaged] = useState<{ backend: AgentBackend; stamp: string; names?: ReadonlySet<string> }>();
+  const [refresh, setRefresh] = useState(0);
+  const detailStamp = JSON.stringify([stamp, refresh]);
   const [details, setDetails] = useState<{ backend: AgentBackend; stamp: string; values: ReadonlyMap<string, AgentDefinition | undefined> }>();
   const discover = active || browse;
   useEffect(() => {
@@ -28,11 +32,22 @@ export function useAgentChat({ active, browse, backend, ready, scope, revision, 
       () => { if (!controller.signal.aborted) setProbe({ backend, stamp }); },
     );
     return () => controller.abort();
-  }, [discover, backend, ready, stamp]);
+  }, [discover, backend, ready, stamp, refresh]);
+  useEffect(() => {
+    if (!browse || !backend || !ready) return;
+    const controller = new AbortController();
+    void backend.listManagedAgentNames(controller.signal).then(
+      names => { if (!controller.signal.aborted) setManaged({ backend, stamp, names }); },
+      () => { if (!controller.signal.aborted) setManaged({ backend, stamp }); },
+    );
+    return () => controller.abort();
+  }, [browse, backend, ready, stamp, refresh]);
   const current = ready && probe?.backend === backend && probe?.stamp === stamp ? probe : undefined;
   const remote = current?.agents;
   const hosted = !!remote;
-  const cached = details?.backend === backend && details?.stamp === stamp ? details.values : undefined;
+  const names = ready && managed?.backend === backend && managed?.stamp === stamp ? managed.names : undefined;
+  const management: AgentManagement | undefined = backend && names ? { backend, names, refresh: () => setRefresh(value => value + 1) } : undefined;
+  const cached = details?.backend === backend && details?.stamp === detailStamp ? details.values : undefined;
   const remoteOptions = (remote ?? []).map(agent => ({ ...agent, key: remoteAgentKey(agent.id), hosted: true,
     definition: cached?.get(agent.id) }));
   const localOptions = entries.map(({ key, definition, id }) => ({ key, name: definition.name, description: definition.description, definition, id,
@@ -57,16 +72,16 @@ export function useAgentChat({ active, browse, backend, ready, scope, revision, 
         return [id, isAgentDefinition(value) ? value : undefined] as const;
       } catch { return [id, undefined] as const; }
     })).then(values => {
-      if (!controller.signal.aborted) setDetails(previous => ({ backend, stamp, values: new Map([
-        ...(previous?.backend === backend && previous.stamp === stamp ? previous.values : []), ...values,
+      if (!controller.signal.aborted) setDetails(previous => ({ backend, stamp: detailStamp, values: new Map([
+        ...(previous?.backend === backend && previous.stamp === detailStamp ? previous.values : []), ...values,
       ]) }));
     });
     return () => controller.abort();
-  }, [active, backend, ready, missing, stamp]);
+  }, [active, backend, ready, missing, detailStamp]);
   const definition = option?.definition;
   const route = resolveAgentChatRoute(requested, hosted, gateway, direct, definition?.transport);
   const directoryStatus: AgentDirectoryStatus = !backend || !ready ? 'offline' : !current ? 'loading' : remote ? 'ready' : 'error';
-  return { route, setRoute, options, option, selection, select, multiple, definition, remoteId, hosted, directory: remote, directoryStatus,
+  return { route, setRoute, options, option, selection, select, multiple, definition, remoteId, hosted, directory: remote, directoryStatus, management,
     checking: !!backend && ready && !current && (requested ? requested.mode === 'agents' : !gateway),
     loadingDefinition: missing !== '[]', hostedUnavailable: !!current && !hosted };
 }
