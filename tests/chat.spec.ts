@@ -583,6 +583,51 @@ test('model deep links: catalog cards offer an icon-only action for runnable mod
   }
 });
 
+const alternateMediaModels = {
+  image: 'openai/gpt-image-1-mini',
+  video: 'google/veo-3.1-fast-generate',
+  speech: 'openai/tts-1',
+  transcription: 'openai/whisper-1',
+};
+for (const entry of launchModels.filter(entry => entry.path !== '/')) {
+  test(`media model favorites: ${entry.type} groups favorites first and shares them with the catalog`, async ({ page }) => {
+    const alternate = 'Another model';
+    await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [...launchCatalog.data,
+      { id: alternateMediaModels[entry.type], type: entry.type, name: alternate }] } }));
+    await page.goto(modelLink(entry.path, entry.id));
+    await connectLaunchFixture(page);
+    const picker = modelPicker(page);
+    const star = page.getByRole('button', { name: `Favorite ${entry.name}`, exact: true });
+    await expect(picker).toHaveText(entry.name);
+    await expect(star).toHaveAttribute('aria-pressed', 'false');
+    await star.click();
+    await expect(star).toHaveAttribute('aria-pressed', 'true');
+
+    const list = page.getByRole('listbox', { name: 'Model', exact: true });
+    const favorites = list.getByRole('group', { name: 'Favorites', exact: true });
+    await picker.click();
+    await expect(list.getByRole('group').first()).toHaveAccessibleName('Favorites');
+    await expect(favorites.getByRole('option', { selected: true })).toHaveText(entry.name);
+    await expect(list.getByRole('option', { name: entry.name, exact: true })).toHaveCount(1);
+    await expect(list.getByRole('option', { name: alternate, exact: true })).toBeVisible();
+    await page.reload();
+    await connectLaunchFixture(page);
+    await expect(star).toHaveAttribute('aria-pressed', 'true');
+    await picker.click();
+    await expect(list.getByRole('group').first()).toHaveAccessibleName('Favorites');
+    await page.keyboard.press('Escape');
+
+    await openCatalog(page, 'Models');
+    await expect(star).toHaveAttribute('aria-pressed', 'true');
+    await star.click();
+    await page.getByRole('link', { name: `Use ${entry.name}`, exact: true }).click();
+    await expect(star).toHaveAttribute('aria-pressed', 'false');
+    await picker.click();
+    await expect(favorites).toHaveCount(0);
+    await expect(list.getByRole('option', { selected: true })).toHaveText(entry.name);
+  });
+}
+
 test('model deep links: prompts wait for the catalog, use the exact model, and start a fresh chat', async ({ page }) => {
   const requested = Promise.withResolvers<void>();
   const loaded = Promise.withResolvers<void>();

@@ -28,11 +28,7 @@ async function pickAgents(page: Page, ...names: string[]) {
   if (await picker.getAttribute('aria-expanded') === 'true') await page.keyboard.press('Escape');
 }
 
-async function start(page: Page, data: { id: string; type?: string; name?: string }[] = [{ id: model }]) {
-  await page.route(faviconEndpoint, route => route.fulfill(iconResponse));
-  await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data } }));
-  await page.goto(app);
-  await expect(chatMode(page, 'Model')).toHaveAttribute('aria-pressed', 'true');
+async function connectAgentFixture(page: Page) {
   await page.getByRole('button', { name: 'Account menu' }).click();
   await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
   await page.getByRole('tab', { name: 'API keys', exact: true }).click();
@@ -43,6 +39,14 @@ async function start(page: Page, data: { id: string; type?: string; name?: strin
   await panel.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(panel.getByRole('status')).toHaveText('Provider key saved.');
   await page.getByRole('button', { name: 'Close', exact: true }).click();
+}
+
+async function start(page: Page, data: { id: string; type?: string; name?: string }[] = [{ id: model }]) {
+  await page.route(faviconEndpoint, route => route.fulfill(iconResponse));
+  await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data } }));
+  await page.goto(app);
+  await expect(chatMode(page, 'Model')).toHaveAttribute('aria-pressed', 'true');
+  await connectAgentFixture(page);
   await chatMode(page, 'Agent').click();
   await expect(agentPicker(page)).toBeEnabled();
   await expect(agentPicker(page)).toHaveText(data.some(row => row.id === model && row.type === 'decision') ? 'Select agents' : 'Select an agent');
@@ -137,6 +141,51 @@ test('Agent tabs separate hosted and local agents, and chat shares their favorit
   await tab('Favorites').click();
   await expect(card('ChatAgent')).toBeVisible();
   await expect(card(hosted)).toHaveCount(0);
+});
+
+test('agent card chat links clamp descriptions and launch a fresh chat with the selected agent', async ({ page }) => {
+  const central = { id: 'notes+review', name: 'Central Reviewer', description: 'Reviews notes and suggests concrete improvements. '.repeat(12).trim() };
+  await page.route('**/test-agents/api/agents?namesOnly=true', route => route.fulfill({ status: 404 }));
+  await page.route('**/test-agents/v1/models', route => route.fulfill({ json: { data: [central] } }));
+  await page.route(`**/test-agents/v1/models/${encodeURIComponent(central.id)}`, route => route.fulfill({ json: { agent: {
+    ...central, instructions: 'Review the notes.', model: { id: model },
+  } } }));
+  await page.route('**/gateway/api/chat', route => route.fulfill(stream('Previous chat reply')));
+  const hostedModels: string[] = [];
+  await page.route('**/test-agents/api/chat', route => {
+    hostedModels.push(route.request().postDataJSON().model);
+    return route.fulfill(stream('Central chat reply'));
+  });
+
+  await start(page);
+  await pickChatAgent(page);
+  await send(page, 'Previous conversation');
+  await expect(page.getByText('Previous chat reply', { exact: true })).toBeVisible();
+  const agents = page.getByRole('navigation', { name: 'Chat navigation' }).getByRole('button', { name: 'Agents', exact: true });
+  await agents.click();
+  const description = page.getByRole('article', { name: central.name }).getByText(central.description, { exact: true });
+  await expect(description).toHaveCSS('-webkit-line-clamp', '3');
+  expect(await description.evaluate(element => element.scrollHeight > element.clientHeight)).toBe(true);
+
+  const sampleLink = page.getByRole('link', { name: 'Chat with ChatAgent', exact: true });
+  await expect(sampleLink).toHaveAttribute('href', '/?agent=sample%3Achat');
+  await sampleLink.press('Enter');
+  await expect(chatMode(page, 'Agent')).toHaveAttribute('aria-pressed', 'true');
+  await expect(agentPicker(page)).toHaveText('ChatAgent');
+  await expect(page.getByText('Previous chat reply', { exact: true })).toHaveCount(0);
+
+  await agents.click();
+  await page.getByRole('link', { name: `Chat with ${central.name}`, exact: true }).click();
+  await expect(page).toHaveURL(url => url.pathname === '/' && url.searchParams.get('agent') === `remote:${central.id}`);
+  await expect(agentPicker(page)).toHaveText(central.name);
+  await page.reload();
+  await expect(chatMode(page, 'Agent')).toHaveAttribute('aria-pressed', 'true');
+  await connectAgentFixture(page);
+  await expect(agentPicker(page)).toHaveText(central.name);
+  expect(hostedModels).toEqual([]);
+  await send(page, 'Review these notes');
+  await expect(page.getByText('Central chat reply', { exact: true })).toBeVisible();
+  expect(hostedModels).toEqual([central.id]);
 });
 
 test('agent cards upload, replace from Local or JSON, and delete only shared agents', async ({ page }) => {
