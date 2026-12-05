@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { Locator, Page, Route } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
 import { appAgents } from '../samples/shared/appAgents';
 import { exportSkillZip } from '../packages/chat/src/skillBundles';
 import { faviconEndpoint, iconResponse, openAiFavicon } from './icon-fixtures';
@@ -63,6 +64,87 @@ test('legacy agent JSON file opens a converted draft and saves canonical tools',
     { type: 'plugins', plugins: [archive] },
   ]);
   for (const key of ['mcpServers', 'skills', 'plugins']) expect(saved).not.toHaveProperty(key);
+});
+
+test('Agents saves dropped JSON immediately, converts legacy tools and reports individual failures', async ({ page }) => {
+  const archive = { type: 'base64', media_type: 'application/zip', data: 'UEsDBA==' };
+  const legacy = { name: 'Dropped legacy', description: 'From a legacy agent file.', instructions: 'Review reports.',
+    model: { id: 'openai/drop-model' }, tags: ['imported'], mcpServers: { reports: { url: 'https://example.test/mcp' } },
+    skills: [{ skill_id: 'anthropic/report' }], plugins: [{ data: archive.data }] };
+  const canonical = { name: 'Dropped canonical', description: 'From a current agent file.', instructions: 'Review notes.',
+    tools: [{ type: 'web_search_preview' }] };
+  await page.goto('/');
+  await agents(page).click();
+  const main = page.getByRole('main', { name: 'Agents', exact: true });
+  async function drop(...files: [string, string][]) {
+    const dataTransfer = await page.evaluateHandle(entries => {
+      const data = new DataTransfer();
+      for (const [name, contents] of entries) data.items.add(new File([contents], name, { type: 'application/json' }));
+      return data;
+    }, files);
+    await main.dispatchEvent('dragenter', { dataTransfer });
+    await expect(main).toHaveAttribute('data-file-drag', 'true');
+    await main.dispatchEvent('dragover', { dataTransfer });
+    await main.dispatchEvent('drop', { dataTransfer });
+    await expect(main).not.toHaveAttribute('data-file-drag');
+    await dataTransfer.dispose();
+  }
+  await drop(['legacy.json', `\uFEFF${JSON.stringify(legacy)}`]);
+  await expect(card(page, legacy.name)).toContainText('Local agent');
+  await expect(card(page, legacy.name)).toContainText('imported');
+  await expect(card(page, legacy.name)).not.toContainText(legacy.model.id);
+  await expect(page.getByRole('dialog', { name: 'Create agent' })).toHaveCount(0);
+  const search = page.getByRole('searchbox', { name: 'Search agents' });
+  await search.fill(legacy.model.id);
+  await expect(card(page, legacy.name)).toBeVisible();
+  await search.clear();
+
+  const second = { ...canonical, name: 'Dropped after errors' };
+  await drop(['canonical.json', JSON.stringify(canonical)], ['broken.json', '{'],
+    ['same-name.json', JSON.stringify({ ...legacy, description: 'Cannot replace the original.' })],
+    ['bad-tool.json', JSON.stringify({ ...second, mcpServers: { bad: { url: 'not a URL' } } })], ['after.json', JSON.stringify(second)]);
+  await expect(main.getByRole('alert')).toContainText('broken.json');
+  await expect(main.getByRole('alert')).toContainText('bad-tool.json');
+  await expect(main.getByRole('alert')).toContainText('same-name.json: An agent with this name already exists.');
+  await expect(card(page, canonical.name)).toBeVisible();
+  await expect(card(page, second.name)).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Create agent' })).toHaveCount(0);
+
+  await page.reload();
+  const local = card(page, legacy.name);
+  await expect(local).toContainText(legacy.description);
+  await expect(card(page, second.name)).toBeVisible();
+  const event = page.waitForEvent('download');
+  await local.locator('footer').getByRole('button', { name: 'Download', exact: true }).click();
+  const download = await event;
+  expect(download.suggestedFilename()).toBe(`${legacy.name}.json`);
+  expect(JSON.parse(await readFile(await download.path(), 'utf8'))).toEqual({
+    name: legacy.name, description: legacy.description, instructions: legacy.instructions, model: legacy.model, tags: legacy.tags,
+    tools: [{ type: 'mcp', server_label: 'reports', server_url: 'https://example.test/mcp' },
+      { type: 'skills', skills: [{ type: 'skill_reference', skill_id: 'anthropic/report' }] },
+      { type: 'plugins', plugins: [archive] }],
+  });
+
+  await actions(page, legacy.name).click();
+  await page.getByRole('menuitem', { name: 'Duplicate', exact: true }).click();
+  const editor = page.getByRole('dialog', { name: 'Create agent', exact: true });
+  await expect(editor.getByLabel('Name', { exact: true })).toHaveValue(`${legacy.name} copy`);
+  await editor.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(card(page, `${legacy.name} copy`)).toContainText('Local agent');
+  await expect(local).toContainText(legacy.description);
+});
+
+test('a sample agent downloads its definition without a model label on the card', async ({ page }) => {
+  const sample = appAgents.defaults.find(({ definition }) => definition.name === welcome)!.definition;
+  await page.goto('/');
+  await agents(page).click();
+  const item = card(page, welcome);
+  await expect(item.locator('.agent-hint')).toHaveCount(0);
+  const event = page.waitForEvent('download');
+  await item.locator('footer').getByRole('button', { name: 'Download', exact: true }).click();
+  const download = await event;
+  expect(download.suggestedFilename()).toBe(`${welcome}.json`);
+  expect(JSON.parse(await readFile(await download.path(), 'utf8'))).toEqual(sample);
 });
 
 test('agent Details shows raw routes and saves or clears transport', async ({ page }) => {
@@ -839,7 +921,8 @@ test('catalog-backed models and Realtime settings persist without starting audio
   await editor.getByLabel('Voice', { exact: true }).fill('alloy');
   await editor.getByLabel('Speech instructions').fill('Speak clearly.');
   await editor.getByLabel('Language', { exact: true }).fill('en');
-  await editor.getByLabel('Speed', { exact: true }).fill('-1');
+  const speed = editor.getByRole('spinbutton', { name: 'Speed', exact: true });
+  await speed.fill('-1');
   await expect(editor.getByLabel('Sample rate (Hz)')).toBeDisabled();
   await editor.getByLabel('Audio format', { exact: true }).fill('audio/pcm');
   await editor.getByLabel('Sample rate (Hz)').fill('24000');
@@ -847,7 +930,7 @@ test('catalog-backed models and Realtime settings persist without starting audio
   await editor.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(realtime).toHaveAttribute('aria-selected', 'true');
   await expect(editor.getByRole('alert')).toHaveText('Speech speed must be a positive number.');
-  await editor.getByLabel('Speed', { exact: true }).fill('1.15');
+  await speed.fill('1.15');
   await editor.getByRole('button', { name: 'Save', exact: true }).click();
   const local = card(page, 'Audio agent');
   await expect(local.locator('.catalog-mark img')).toHaveAttribute('src', openAiFavicon);
@@ -862,7 +945,8 @@ test('catalog-backed models and Realtime settings persist without starting audio
   await edit.getByRole('tab', { name: 'Realtime' }).click();
   await expect(edit.getByRole('button', { name: 'Transcription model' })).toContainText('openai/live-transcribe (saved, unavailable)');
   await expect(edit.getByRole('button', { name: 'Speech model' })).toContainText('openai/example-tts (saved, unavailable)');
-  for (const [label, value] of [['Voice', 'alloy'], ['Speech instructions', 'Speak clearly.'], ['Language', 'en'], ['Speed', '1.15'],
+  await expect(edit.getByRole('spinbutton', { name: 'Speed', exact: true })).toHaveValue('1.15');
+  for (const [label, value] of [['Voice', 'alloy'], ['Speech instructions', 'Speak clearly.'], ['Language', 'en'],
     ['Audio format', 'audio/pcm'], ['Sample rate (Hz)', '24000']]) await expect(edit.getByLabel(label, { exact: true })).toHaveValue(value);
   await edit.getByRole('button', { name: 'Save', exact: true }).click();
   expect(calls.length).toBeGreaterThan(0);

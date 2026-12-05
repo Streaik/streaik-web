@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { exportSkillZip } from '../packages/chat/src/skillBundles';
 import { faviconEndpoint, iconResponse } from './icon-fixtures';
 import { selectKeyProvider } from './provider-key-picker';
@@ -114,7 +115,7 @@ test('Agent tabs separate hosted and local agents, and chat shares their favorit
   await expect(card('My Local Agent')).toBeVisible();
   await expect(card('ChatAgent')).toBeVisible();
   await card('My Local Agent').getByRole('button', { name: 'More actions for My Local Agent' }).click();
-  await expect(page.getByRole('menuitem')).toHaveText(['Delete']);
+  await expect(page.getByRole('menuitem')).toHaveText(['Duplicate', 'Delete']);
   await page.keyboard.press('Escape');
   await star('ChatAgent').click();
   await tab('Central').click();
@@ -301,6 +302,77 @@ test('agent card chat links clamp descriptions and launch a fresh chat with the 
   expect(hostedModels).toEqual([central.id]);
 });
 
+test('a read-only central agent downloads the embedded definition and duplicates locally', async ({ page }) => {
+  const id = 'shared/Reviewer%20';
+  const definition = { name: id, description: null, instructions: 'Review the supplied notes.',
+    model: { id: model }, tools: [{ type: 'web_search' }], custom: { kept: true } };
+  const name = 'Shared Reviewer';
+  let detailRequests = 0;
+  let managementRequests = 0;
+  let detailAvailable = false;
+  const writes: string[] = [];
+  await page.route('**/test-agents/api/agents?namesOnly=true', route => {
+    managementRequests++;
+    return route.fulfill({ status: 404 });
+  });
+  page.on('request', request => {
+    if (new URL(request.url()).pathname.startsWith('/test-agents/api/agents') && request.method() !== 'GET') writes.push(request.method());
+  });
+  await page.route('**/test-agents/v1/models', route => route.fulfill({ json: { data: [{ id, name, providers: ['openai'] }] } }));
+  await page.route(`**/test-agents/v1/models/${encodeURIComponent(id)}`, route => {
+    detailRequests++;
+    expect(route.request().method()).toBe('GET');
+    return route.fulfill({ json: detailAvailable ? { object: 'model', id, agent: definition } : { object: 'model', id } });
+  });
+
+  await start(page);
+  await page.getByRole('navigation', { name: 'Chat navigation' }).getByRole('button', { name: 'Agents', exact: true }).click();
+  const central = page.getByRole('article', { name, exact: true });
+  const more = central.getByRole('button', { name: `More actions for ${name}`, exact: true });
+  const downloadButton = central.locator('footer').getByRole('button', { name: 'Download', exact: true });
+  const openDuplicate = async () => {
+    await more.click();
+    await expect(page.getByRole('menuitem')).toHaveText(['Duplicate']);
+    await page.getByRole('menuitem', { name: 'Duplicate', exact: true }).click();
+  };
+  await expect(downloadButton).toBeVisible();
+  await expect.poll(() => managementRequests).toBe(1);
+  expect(detailRequests).toBe(0);
+  await downloadButton.click();
+  await expect(page.getByRole('alert')).toHaveText('Could not download the agent.');
+  await openDuplicate();
+  await expect(page.getByRole('alert')).toHaveText('Could not duplicate the agent.');
+  await expect(more).toBeFocused();
+  const editor = page.getByRole('dialog', { name: 'Create agent', exact: true });
+  await expect(editor).toHaveCount(0);
+
+  detailAvailable = true;
+  const event = page.waitForEvent('download');
+  await downloadButton.click();
+  const download = await event;
+  expect(download.suggestedFilename()).toBe(`${name}.json`);
+  expect(JSON.parse(await readFile(await download.path(), 'utf8'))).toEqual(definition);
+
+  await openDuplicate();
+  const copy = `${name} copy`;
+  await expect(editor.getByLabel('Name', { exact: true })).toHaveValue(copy);
+  await expect(editor.getByLabel('Instructions', { exact: true })).toHaveValue(definition.instructions);
+  const description = 'Local copy of the shared reviewer.';
+  await editor.getByLabel('Description', { exact: true }).fill(description);
+  await editor.getByRole('button', { name: 'Save', exact: true }).click();
+  const local = page.getByRole('article', { name: copy, exact: true });
+  await expect(local).toContainText('Local agent');
+  await expect(central).toContainText('Central agent');
+  expect(detailRequests).toBe(4);
+  expect(writes).toEqual([]);
+
+  await page.reload();
+  await expect(local).toBeVisible();
+  const saved = await page.evaluate(name => Object.entries(localStorage).filter(([key]) => key.startsWith('streaik.agents.v1:'))
+    .flatMap(([, value]) => JSON.parse(value).local).find(item => item.definition.name === name)?.definition, copy);
+  expect(saved).toEqual({ ...definition, name: copy, description });
+});
+
 test('agent cards upload, replace from Local or JSON, and delete only shared agents', async ({ page }) => {
   const name = 'Shared/Review%20agent';
   const local = 'Local Draft';
@@ -380,7 +452,9 @@ test('agent cards upload, replace from Local or JSON, and delete only shared age
   await tab('Central').click();
   await expect(card(local)).toContainText('Central agent');
   await expect(card(bundled)).toBeVisible();
-  await expect(card(bundled).getByRole('button', { name: /More actions/ })).toHaveCount(0);
+  await card(bundled).getByRole('button', { name: /More actions/ }).click();
+  await expect(page.getByRole('menuitem')).toHaveText(['Duplicate']);
+  await page.keyboard.press('Escape');
   const update = await action(name, 'Update');
   await update.getByRole('combobox', { name: 'Local agent' }).selectOption({ label: local });
   await submit(update, 'Update');
