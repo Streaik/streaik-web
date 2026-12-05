@@ -1,4 +1,4 @@
-import { ChatApp, providerDirectory, useAppTranslation } from '@streaik/chat';
+import { ChatApp, providerDirectory } from '@streaik/chat';
 import type { McpOptions } from '@streaik/chat';
 import { createAgentBackend, createDirectChat, createGateway, GatewayError } from '@streaik/gateway';
 import { useRef, useState } from 'react';
@@ -19,7 +19,6 @@ type Vault = { state: 'session' } | { state: 'locked' } | { state: 'unlocked'; e
 export function ByokApp({ appName, base, agentBase, mcpConfig, enableKeylessEcho = false }: {
   appName: string; base?: URL; agentBase?: URL; mcpConfig?: McpConfig; enableKeylessEcho?: boolean;
 }) {
-  const { t } = useAppTranslation();
   const scope = base?.href ?? 'direct';
   const storageKey = `streaik.byok.vault:${scope}`;
   const keys = useRef<ProviderKeys>({});
@@ -137,13 +136,14 @@ export function ByokApp({ appName, base, agentBase, mcpConfig, enableKeylessEcho
 
   const configured = Object.keys(keys.current);
   const locked = vault.state === 'locked';
+  const ready = !locked && (configured.length > 0 || (enableKeylessEcho && !!base));
   // The vault protects provider keys, not the local BYOK profile or its content.
   return <ChatApp appName={appName} gateway={gateway} agents={appAgents} connection={{
     historyProfile: 'byok',
     skillUploadProviderIds: locked ? [] : [...configured].sort(),
-    ready: !locked && (configured.length > 0 || (enableKeylessEcho && !!base)), modelRevision: revision, mcp, direct, mcpSession: !locked,
+    ready, modelRevision: revision, mcp, direct, mcpSession: !locked,
     agentBackend: locked ? undefined : agentBackend,
-    emptyMessage: t(locked ? 'Vault locked.' : 'Add a provider key in Settings to start chatting.'),
+    providerKeyRequired: !locked && !ready,
     vaultUnlock: locked ? { busy, open: () => setShowUnlock(true) } : undefined,
     account: { name: 'BYOK' },
     apiKeySettings: <ProviderKeySettings gatewayConfigured={!!base} configured={configured}

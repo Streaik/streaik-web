@@ -105,9 +105,9 @@ function TranscriptCard({ item, showProviderLogo, menuContainer, remove, onError
   </article>;
 }
 
-export default function TranscriptionsView({ gateway, scope, library, storageMode, route, toolbar, menuContainer, catalog, loading, status, hideStatus, splitting, launch, showVoiceModels, showProviderLogo, favorites }: {
+export default function TranscriptionsView({ gateway, scope, library, storageMode, route, toolbar, menuContainer, catalog, loading, status, blocked, splitting, launch, showVoiceModels, showProviderLogo, favorites }: {
   gateway: Gateway; scope?: string; library?: ContentStorage['transcriptions']; storageMode: StorageMode; route: GatewayTranscriptionEndpoint; toolbar: HTMLDivElement | null;
-  menuContainer: HTMLDivElement | null; catalog?: readonly CatalogModel[]; loading: boolean; status?: string; hideStatus?: boolean; splitting: TranscriptionSplitPreferences; launch?: ModelLaunch;
+  menuContainer: HTMLDivElement | null; catalog?: readonly CatalogModel[]; loading: boolean; status?: string; blocked: boolean; splitting: TranscriptionSplitPreferences; launch?: ModelLaunch;
   showVoiceModels: boolean; showProviderLogo: boolean; favorites: ModelFavorites;
 }) {
   const { t } = useAppTranslation();
@@ -134,7 +134,7 @@ export default function TranscriptionsView({ gateway, scope, library, storageMod
   const skipWarning = useRef<HTMLInputElement>(null);
   const dragDepth = useRef(0);
   const operation = useRef<Operation>(null);
-  const enabled = !status && !loading;
+  const enabled = !blocked && !loading;
   const fileLimit = transcriptionUploadLimit(route);
   const available = transcriptionPickerModels(catalog ?? [], route);
   const { models, selected, setSelectedIds } = useModelPickerSelection(available, false, showVoiceModels, defaultAgentModelIds(agent), launch,
@@ -169,8 +169,8 @@ export default function TranscriptionsView({ gateway, scope, library, storageMod
   }, [library]);
 
   useEffect(() => {
-    if (status && !loading) operation.current?.abort.abort();
-  }, [status, loading]);
+    if (blocked && !loading) operation.current?.abort.abort();
+  }, [blocked, loading]);
 
   useEffect(() => {
     if (!hasSettings) setShowSettings(false);
@@ -344,7 +344,7 @@ export default function TranscriptionsView({ gateway, scope, library, storageMod
     : phase === 'finishing' ? 'Finishing microphone transcription…' : phase === 'upload' ? 'Transcribing audio…'
     : phase === 'dictate-connecting' ? 'Connecting microphone…' : phase === 'dictating' ? 'Recording dictation…'
     : phase === 'dictate-finishing' ? 'Finishing dictation…' : '';
-  const notice = (!hideStatus && status) || (phaseLabel && t(phaseLabel));
+  const notice = status || (phaseLabel && t(phaseLabel));
   const dictateLabel = t(dictating ? 'Stop Dictate' : 'Dictate');
   const muteLabel = t(muted ? 'Unmute microphone' : 'Mute microphone');
   const liveLabel = t(live ? 'Stop Real-time' : 'Real-time');

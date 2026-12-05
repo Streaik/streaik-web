@@ -2,7 +2,7 @@ export const sampleMessages = {
   'Cancel': ['Annuleren', 'Cancelar'],
   'Remove': ['Verwijderen', 'Quitar'],
   'Set or unlock the provider key for this model.': ['Voeg de providersleutel voor dit model toe of ontgrendel die.', 'Añade o desbloquea la clave de proveedor de este modelo.'],
-  'Add a provider key in Settings to start chatting.': ['Voeg een providersleutel toe in Instellingen om te chatten.', 'Añade una clave de proveedor en Configuración para empezar a chatear.'],
+  'Add provider key': ['Providersleutel toevoegen', 'Añadir clave de proveedor'],
   'Enter a nonempty provider key without spaces.': ['Voer een providersleutel zonder spaties in.', 'Introduce una clave de proveedor no vacía y sin espacios.'],
   'Provider key removed.': ['Providersleutel verwijderd.', 'Se quitó la clave de proveedor.'],
   'Provider key saved.': ['Providersleutel opgeslagen.', 'Se guardó la clave de proveedor.'],

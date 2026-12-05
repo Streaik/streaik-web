@@ -32,9 +32,9 @@ function imageWarningMessage(warning: unknown) {
   return typeof type === 'string' && typeof feature === 'string' ? `${type}: ${feature}. ${detail}`.trim() : detail;
 }
 
-export default function ImagesView({ gateway, scope, library, route, toolbar, menuContainer, catalog, loading: loadingModels, router, status, hideStatus, dictation, launch, showVoiceModels, favorites }: {
+export default function ImagesView({ gateway, scope, library, route, toolbar, menuContainer, catalog, loading: loadingModels, router, status, blocked, dictation, launch, showVoiceModels, favorites }: {
   gateway: Gateway; scope?: string; library?: ContentStorage['images']; route: GatewayImageEndpoint; toolbar: HTMLDivElement | null;
-  menuContainer: HTMLDivElement | null; catalog?: readonly CatalogModel[]; loading: boolean; router?: ModelRouter; status?: string; hideStatus?: boolean; dictation: ComposerDictation; launch?: ModelLaunch;
+  menuContainer: HTMLDivElement | null; catalog?: readonly CatalogModel[]; loading: boolean; router?: ModelRouter; status?: string; blocked: boolean; dictation: ComposerDictation; launch?: ModelLaunch;
   showVoiceModels: boolean; favorites: ModelFavorites;
 }) {
   const { t } = useAppTranslation();
@@ -66,7 +66,7 @@ export default function ImagesView({ gateway, scope, library, route, toolbar, me
     : edit && selected.length && !eligible.length ? 'This model does not support image editing.'
     : route === '/v1/images/edits' && !references ? 'Add a reference image to edit.' : '');
   const busy = !!phase;
-  const canSend = candidates.length > 0 && !routeIssue && !status;
+  const canSend = candidates.length > 0 && !routeIssue && !blocked;
 
   useEffect(() => {
     let live = true;
@@ -141,7 +141,7 @@ export default function ImagesView({ gateway, scope, library, route, toolbar, me
 
   const launchBlocked = linkedPromptModelIssue(launch, selected) ||
     (edit ? 'The linked prompt was not run automatically because image editing needs manual submission.' : undefined);
-  const launchNotice = useLaunchPrompt(launch, !status && !!catalog && !busy, prompt => { keepPrompt(prompt); void generate(prompt); }, launchBlocked, keepPrompt);
+  const launchNotice = useLaunchPrompt(launch, !blocked && !!catalog && !busy, prompt => { keepPrompt(prompt); void generate(prompt); }, launchBlocked, keepPrompt);
   const modelNotice = launchNotice || (linkedModelMissing(launch, models) ? unavailableLinkedModel : '');
   function keepPrompt(prompt: string) { setDraft(current => current.prompt.trim() ? current : { ...current, prompt }); }
 
@@ -153,9 +153,9 @@ export default function ImagesView({ gateway, scope, library, route, toolbar, me
       <h1 id={heading}>{t('Images')}</h1>
       <ChatComposer busy={busy} canSend={canSend} onStop={() => running.current?.abort()} dictation={dictation} menuContainer={menuContainer}
         image={{ draft, onChange: setDraft, onSettings: () => setShowSettings(true), onSend: () => { void generate(); } }} />
-      {!hideStatus && status && <p className="chat-attachment-notice" role="status">{status}</p>}
-      {!status && modelNotice && <p className="chat-attachment-notice" role="status">{t(modelNotice)}</p>}
-      {!status && routeIssue && !busy && <p className="chat-attachment-notice" role="status">{t(routeIssue)}</p>}
+      {status && <p className="chat-attachment-notice" role="status">{status}</p>}
+      {!blocked && modelNotice && <p className="chat-attachment-notice" role="status">{t(modelNotice)}</p>}
+      {!blocked && routeIssue && !busy && <p className="chat-attachment-notice" role="status">{t(routeIssue)}</p>}
       {phase && <span className="images-progress" role="status">{t(phase === 'choosing' ? 'Choosing a model…' : 'Generating images…')}</span>}
       {error && <p className="chat-attachment-notice" role="alert">{t(error)}</p>}
       {warnings.map(message => <p key={message} className="chat-attachment-notice" role="status">{message}</p>)}

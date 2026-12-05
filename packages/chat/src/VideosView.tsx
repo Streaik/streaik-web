@@ -82,9 +82,9 @@ function VideoPlayer({ video }: { video: VideoAsset }) {
   </>;
 }
 
-export default function VideosView({ gateway, scope, library, toolbar, menuContainer, catalog, loading: loadingModels, ready, status, hideStatus, dictation, launch, showVoiceModels, favorites }: {
+export default function VideosView({ gateway, scope, library, toolbar, menuContainer, catalog, loading: loadingModels, ready, status, dictation, launch, showVoiceModels, favorites }: {
   gateway: Gateway; scope?: string; library: ReturnType<typeof useVideoJobs>; toolbar: HTMLDivElement | null; menuContainer: HTMLDivElement | null;
-  catalog?: readonly CatalogModel[]; loading: boolean; ready: boolean; status?: string; hideStatus?: boolean; dictation: ComposerDictation; launch?: ModelLaunch;
+  catalog?: readonly CatalogModel[]; loading: boolean; ready: boolean; status?: string; dictation: ComposerDictation; launch?: ModelLaunch;
   showVoiceModels: boolean; favorites: ModelFavorites;
 }) {
   const { t } = useAppTranslation();
@@ -125,9 +125,9 @@ export default function VideosView({ gateway, scope, library, toolbar, menuConta
       <h1 id={heading}>{t('Videos')}</h1>
       <ChatComposer busy={library.busy} canSend={canSend} dictation={dictation} menuContainer={menuContainer}
         video={{ draft, onChange: setDraft, onSettings: () => setShowSettings(true), onSend: () => { void generate(); } }} />
-      {!hideStatus && status && <p className="chat-attachment-notice" role="status">{status}</p>}
-      {!status && modelNotice && <p className="chat-attachment-notice" role="status">{t(modelNotice)}</p>}
-      {!status && !models.length && <p className="chat-attachment-notice" role="status">{t('No video models are available.')}</p>}
+      {status && <p className="chat-attachment-notice" role="status">{status}</p>}
+      {ready && !status && modelNotice && <p className="chat-attachment-notice" role="status">{t(modelNotice)}</p>}
+      {ready && !status && !models.length && <p className="chat-attachment-notice" role="status">{t('No video models are available.')}</p>}
       {mediaTooLarge && <p className="chat-attachment-notice" role="alert">{t('Add up to 10 MB of files per message.')}</p>}
       {library.startError && <p className="chat-attachment-notice" role="alert">{t(library.startError)}{library.partialStart && <>
         {' '}{t('Started {{started}} of {{total}} video jobs. Sending again starts the full batch.', library.partialStart)}
