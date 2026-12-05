@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { selectDropdown } from './settings-dropdown';
 
 test.use({ locale: 'nl-NL' });
 
@@ -355,8 +356,8 @@ test('detects Dutch, switches to Spanish without losing drafts, and remembers th
   const settings = page.getByRole('dialog');
   await expect(settings.getByRole('tab', { name: 'Agents', exact: true })).toBeVisible();
   await expect(settings.getByRole('tabpanel', { name: 'Algemeen', exact: true })).toBeVisible();
-  await expect(settings.getByRole('combobox', { name: 'Taal' })).toHaveValue('nl');
-  await settings.getByRole('combobox', { name: 'Taal' }).selectOption('es');
+  await expect(settings.getByRole('combobox', { name: 'Taal' })).toHaveText('Nederlands');
+  await selectDropdown(page, settings.getByRole('combobox', { name: 'Taal' }), 'Español');
   await expect(settings).toHaveAccessibleName('Configuración');
   await expect(settings.getByRole('tab', { name: 'Agents', exact: true })).toBeVisible();
   await expect(settings.getByRole('combobox', { name: 'Modo de color' })).toBeVisible();

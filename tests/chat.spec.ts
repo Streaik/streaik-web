@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { BlobWriter, TextReader, ZipWriter } from '@zip.js/zip.js';
 import { faviconEndpoint, iconResponse, openAiFavicon } from './icon-fixtures';
 import { selectKeyProvider } from './provider-key-picker';
+import { selectDropdown as selectOptionByName, selectTheme } from './settings-dropdown';
 import { recordVideoFixture } from './video-fixtures';
 
 const directory = JSON.parse(readFileSync(new URL('../packages/chat/src/provider-directory.json', import.meta.url), 'utf8')) as {
@@ -237,10 +238,6 @@ test('local plugin parity: Skill editor persists a local skill and search activa
   expect(downloads).toBe(1);
 });
 
-async function selectOptionByName(page: Page, field: ReturnType<Page['getByRole']>, name: string) {
-  await field.click();
-  await page.getByRole('option', { name, exact: true }).click();
-}
 const modelPicker = (page: Page) => page.getByRole('button', { name: 'Model', exact: true });
 async function chooseModel(page: Page, name: string) {
   const picker = modelPicker(page);
@@ -2342,7 +2339,7 @@ test('skill card and detail actions work across the shared themes', async ({ pag
   const open = card.locator('footer').getByRole('button', { name: 'Details', exact: true });
   for (const theme of ['shadcn', 'html', 'fluent', 'bootstrap']) {
     const settings = await showSettings(page, 'Theme');
-    await settings.getByRole('combobox', { name: 'Theme', exact: true }).selectOption(theme);
+    await selectTheme(page, settings.getByRole('combobox', { name: 'Theme', exact: true }), theme);
     await closeSettings(page);
     await expect(page.locator('.streaik-theme')).toHaveAttribute('data-theme', theme);
     await open.press('Enter');
@@ -2403,7 +2400,7 @@ test('tooltips follow the theme without changing trigger names or modal layering
   for (const [theme, label] of [['bootstrap', 'Bootstrap'], ['fluent', 'Fluent'], ['html', 'HTML']]) {
     const dialog = await showSettings(page, 'Theme');
     const panel = dialog.getByRole('tabpanel', { name: 'Theme', exact: true });
-    await panel.getByRole('combobox', { name: 'Theme', exact: true }).selectOption(theme);
+    await selectTheme(page, panel.getByRole('combobox', { name: 'Theme', exact: true }), theme);
     if (theme === 'bootstrap') await expect(page.locator('.streaik-theme')).toHaveAttribute('data-bs-theme', /^(light|dark)$/, { timeout: 15_000 });
     else await expect(panel.getByRole('group', { name: `${label} settings` })).toBeVisible();
     const close = dialog.getByRole('button', { name: 'Close', exact: true });
@@ -2791,7 +2788,7 @@ test('search and provider groups remain available when switching to HTML and Flu
   for (const theme of ['html', 'fluent']) {
     const dialog = await showSettings(page, 'Theme');
     const panel = dialog.getByRole('tabpanel', { name: 'Theme' });
-    await panel.getByRole('combobox', { name: 'Theme', exact: true }).selectOption(theme);
+    await selectTheme(page, panel.getByRole('combobox', { name: 'Theme', exact: true }), theme);
     await expect(panel.getByRole('group', { name: `${theme === 'html' ? 'HTML' : 'Fluent'} settings` })).toBeVisible();
     await closeSettings(page);
     await chooseChatModel(page);
@@ -3776,7 +3773,7 @@ test('chat charts preview with the plugin off and follow the active theme', asyn
 
   for (const [theme, plot] of [['fluent', '.streaik-fluent-chart svg'], ['bootstrap', 'canvas'], ['html', 'canvas']]) {
     const dialog = await showSettings(page, 'Theme');
-    await dialog.getByRole('combobox', { name: 'Theme', exact: true }).selectOption(theme);
+    await selectTheme(page, dialog.getByRole('combobox', { name: 'Theme', exact: true }), theme);
     await closeSettings(page);
     for (const { type } of charts) await expect(figure(type).locator(plot).first()).toBeVisible();
     if (theme !== 'html') expect(htmlChartRequests).toBe(0);
@@ -3888,7 +3885,7 @@ test('chat previews CSV independently of the local instructions tool switch', as
 
   await openTools(); await plugin.uncheck(); await closeTools();
   const theme = await showSettings(page, 'Theme');
-  await theme.getByRole('combobox', { name: 'Theme', exact: true }).selectOption('html');
+  await selectTheme(page, theme.getByRole('combobox', { name: 'Theme', exact: true }), 'html');
   await closeSettings(page);
   await page.reload();
   await expect(block.locator('table.ui-csv-html')).toBeVisible();
@@ -4000,7 +3997,7 @@ test('global Chat preferences persist and control badges and context independent
   await expect(toggle('Show metrics')).toBeChecked();
 
   await settings.getByRole('tab', { name: 'General', exact: true }).click();
-  await settings.getByLabel('Language', { exact: true }).selectOption('nl');
+  await selectOptionByName(page, settings.getByRole('combobox', { name: 'Language', exact: true }), 'Nederlands');
   const localized = page.getByRole('dialog', { name: 'Instellingen', exact: true });
   await localized.getByRole('tab', { name: 'Chat', exact: true }).click();
   const localizedPanel = localized.getByRole('tabpanel', { name: 'Chat', exact: true });
@@ -4091,9 +4088,9 @@ test('MCP Tool output preferences filter approved requests and replay without ch
   await expect(activity.getByRole('tree', { name: 'JSON' })).toContainText('fixture-structured');
 
   const appearance = await showSettings(page, 'General');
-  await appearance.getByLabel('Color mode', { exact: true }).selectOption('dark');
+  await selectOptionByName(page, appearance.getByRole('combobox', { name: 'Color mode', exact: true }), 'Dark');
   await appearance.getByRole('tab', { name: 'Theme', exact: true }).click();
-  await appearance.getByRole('combobox', { name: 'Theme', exact: true }).selectOption('html');
+  await selectTheme(page, appearance.getByRole('combobox', { name: 'Theme', exact: true }), 'html');
   await closeSettings(page);
   const fallbackViewer = activity.getByRole('group', { name: 'JSON', exact: true });
   await expect(fallbackViewer).toContainText('fixture-structured');
@@ -4149,7 +4146,7 @@ test('Model Context settings localize, persist and leave URL and extensions off'
   await expect(reset).not.toBeChecked();
   await expect(slider).toHaveValue('60');
   await settings.getByRole('tab', { name: 'General', exact: true }).click();
-  await settings.getByLabel('Language', { exact: true }).selectOption('nl');
+  await selectOptionByName(page, settings.getByRole('combobox', { name: 'Language', exact: true }), 'Nederlands');
   const dutch = page.getByRole('dialog', { name: 'Instellingen', exact: true });
   await dutch.getByRole('tab', { name: 'Model Context', exact: true }).click();
   await expect(dutch.getByRole('heading', { name: 'Uitvragen' })).toBeVisible();
@@ -4157,7 +4154,7 @@ test('Model Context settings localize, persist and leave URL and extensions off'
   await expect(dutch.getByRole('slider')).toHaveAccessibleName('Tool timeout (60 minuten)');
   await expect(dutch.getByRole('tab', { name: 'Extensies' })).toBeVisible();
   await dutch.getByRole('tab', { name: 'Algemeen', exact: true }).click();
-  await dutch.getByLabel('Taal', { exact: true }).selectOption('es');
+  await selectOptionByName(page, dutch.getByRole('combobox', { name: 'Taal', exact: true }), 'Español');
   const spanish = page.getByRole('dialog', { name: 'Configuración', exact: true });
   await spanish.getByRole('tab', { name: 'Contexto del modelo', exact: true }).click();
   await expect(spanish.getByRole('tabpanel', { name: 'Cliente', exact: true })).toBeVisible();
@@ -5069,7 +5066,7 @@ test('Images uses explicit routes and persists compatible records only for the c
   });
   await page.goto('/');
   await showSettings(page); await addKey(page);
-  const panel = page.getByRole('region', { name: 'Encrypted storage', exact: true });
+  const panel = page.getByRole('region', { name: 'Vault', exact: true });
   await panel.getByRole('button', { name: 'Set up encrypted storage' }).click();
   await page.getByLabel('Vault passphrase').fill(passphrase);
   await page.getByLabel('Confirm passphrase').fill(passphrase);
@@ -5662,12 +5659,12 @@ test('Show Voice Models hides only tagged options, falls back, and leaves the mo
   await expect(toggle).not.toBeChecked();
 
   await settings.getByRole('tab', { name: 'General', exact: true }).click();
-  await settings.getByLabel('Language', { exact: true }).selectOption('nl');
+  await selectOptionByName(page, settings.getByRole('combobox', { name: 'Language', exact: true }), 'Nederlands');
   const dutch = page.getByRole('dialog', { name: 'Instellingen', exact: true });
   await dutch.getByRole('tab', { name: 'Spraak', exact: true }).click();
   await expect(dutch.getByRole('switch', { name: 'Stemmodellen tonen', exact: true })).not.toBeChecked();
   await dutch.getByRole('tab', { name: 'Algemeen', exact: true }).click();
-  await dutch.getByLabel('Taal', { exact: true }).selectOption('es');
+  await selectOptionByName(page, dutch.getByRole('combobox', { name: 'Taal', exact: true }), 'Español');
   const spanish = page.getByRole('dialog', { name: 'Configuración', exact: true });
   await spanish.getByRole('tab', { name: 'Voz', exact: true }).click();
   await expect(spanish.getByRole('switch', { name: 'Mostrar modelos de voz', exact: true })).not.toBeChecked();
@@ -6534,7 +6531,7 @@ test('Hosted Decisions is opt-in and an API Chat continuation uses the selected 
   await showSettings(page, 'Decisions');
   await expect.poll(value).toMatch(/hosted/i);
   await settings.getByRole('tab', { name: 'General', exact: true }).click();
-  await settings.getByLabel('Language', { exact: true }).selectOption('nl');
+  await selectOptionByName(page, settings.getByRole('combobox', { name: 'Language', exact: true }), 'Nederlands');
   const translated = page.getByRole('dialog', { name: 'Instellingen', exact: true });
   await translated.getByRole('tab', { name: 'Beslissen', exact: true }).click();
   await expect(translated.getByRole('combobox', { name: 'Uitvoering', exact: true })).toBeVisible();
@@ -8127,9 +8124,9 @@ test('mobile chat: two turns, theme icon switching, draft continuity, and new ch
   const copy = page.getByRole('button', { name: 'Copy assistant message' });
   for (const theme of ['bootstrap', 'html', 'fluent', 'shadcn', 'fluent']) {
     const dialog = await showSettings(page);
-    await page.getByLabel('Color mode', { exact: true }).selectOption('dark');
+    await selectOptionByName(page, dialog.getByRole('combobox', { name: 'Color mode', exact: true }), 'Dark');
     await dialog.getByRole('tab', { name: 'Theme', exact: true }).click();
-    await dialog.getByRole('combobox', { name: 'Theme', exact: true }).selectOption(theme);
+    await selectTheme(page, dialog.getByRole('combobox', { name: 'Theme', exact: true }), theme);
     await closeSettings(page);
     const root = page.locator('.streaik-theme');
     await expect(root).toHaveAttribute('data-theme', theme);
@@ -8224,7 +8221,7 @@ test('errors are recoverable and Stop aborts the in-flight request', async ({ pa
   await page.getByRole('button', { name: 'Retry' }).click();
   await expect.poll(() => count).toBe(2);
   const dialog = await showSettings(page, 'Theme');
-  await dialog.getByRole('combobox', { name: 'Theme', exact: true }).selectOption('html');
+  await selectTheme(page, dialog.getByRole('combobox', { name: 'Theme', exact: true }), 'html');
   await closeSettings(page);
   await expect.poll(() => count).toBe(2);
   await expect(page.locator('html')).not.toHaveAttribute('data-chat-aborted', 'true');
@@ -8370,7 +8367,11 @@ test('API keys lists only configured providers and opens one empty editor at a t
   const openAiOption = panel.getByRole('option', { name: 'OpenAI', exact: true });
   const input = panel.getByLabel('API key', { exact: true });
   await tab.click();
-  await expect(panel.getByText(/No API keys added yet/)).toBeVisible();
+  const header = panel.locator('header').filter({ has: page.getByRole('heading', { name: 'API keys', exact: true }) });
+  await expect(header.getByRole('button', { name: 'Add API key', exact: true })).toHaveText('');
+  await expect(add.locator('svg')).toBeVisible();
+  await expect(list).toHaveCount(0);
+  await expect(panel.getByText(/No API keys added yet/)).toHaveCount(0);
   await expect(panel.locator('input[type="password"]')).toHaveCount(0);
   await add.click();
   await expect(picker).toBeFocused();
@@ -8415,7 +8416,7 @@ test('API keys lists only configured providers and opens one empty editor at a t
   await expect.poll(() => requests.at(-1)).toBe('test-replacement-key');
   await remove.click();
   await expect(panel.getByRole('status')).toHaveText('Provider key removed.');
-  await expect(panel.getByText(/No API keys added yet/)).toBeVisible();
+  await expect(list).toHaveCount(0);
   await add.click();
   await picker.click();
   await expect(openAiOption).toBeVisible();
@@ -8488,8 +8489,8 @@ test('the BYOK vault protects keys but leaves saved content visible when locked'
   const storage = () => page.evaluate(() => JSON.stringify(localStorage));
   expect(await storage()).not.toContain(fakeKey);
   expect(await storage()).not.toContain('streaik.byok.vault');
-  const vault = page.getByRole('region', { name: 'Encrypted storage', exact: true });
-  await expect(vault.getByText('Session only', { exact: true })).toBeVisible();
+  const vault = page.getByRole('region', { name: 'Vault', exact: true });
+  await expect(vault.getByText('Session only', { exact: true })).toHaveCount(0);
   await expect(vault.getByLabel('Vault passphrase')).toHaveCount(0);
   await vault.getByRole('button', { name: 'Set up encrypted storage' }).click();
   await page.getByLabel('Vault passphrase').fill(passphrase);
@@ -8543,8 +8544,14 @@ test('the BYOK vault protects keys but leaves saved content visible when locked'
     if (new URL(url).pathname.startsWith('/gateway/') || url === endpoint) requests.push(url);
   };
   page.on('request', trackRequests);
-  await vault.getByRole('button', { name: 'Lock vault' }).click();
-  await expect(apiKeySettings.getByText('Vault locked.', { exact: true })).toBeVisible();
+  const lockVault = vault.getByRole('button', { name: 'Lock vault', exact: true });
+  await expect(lockVault).toHaveText('');
+  await expect(lockVault.locator('svg')).toBeVisible();
+  await lockVault.click();
+  const unlockVault = vault.getByRole('button', { name: 'Unlock vault', exact: true });
+  await expect(unlockVault).toHaveText('');
+  await expect(unlockVault.locator('svg')).toBeVisible();
+  await expect(apiKeySettings.getByText('Vault locked.', { exact: true })).toHaveCount(0);
   await closeSettings(page);
   const toolbar = page.locator('.chat-toolbar');
   const unlockAction = toolbar.getByRole('button', { name: 'Unlock vault', exact: true });
@@ -8607,7 +8614,8 @@ test('the BYOK vault protects keys but leaves saved content visible when locked'
   await expect(unlock).toHaveCount(0);
   const keys = (await showSettings(page, 'API keys')).getByRole('tabpanel', { name: 'API keys', exact: true });
   await expect(keys.getByRole('heading', { name: 'API keys', exact: true })).toBeVisible();
-  await expect(keys.getByText('Locked', { exact: true })).toBeVisible();
+  await expect(keys.getByText('Locked', { exact: true })).toHaveCount(0);
+  await expect(keys.getByRole('button', { name: 'Unlock vault', exact: true })).toBeVisible();
   await expect(keys.getByRole('button', { name: 'Add API key', exact: true })).toHaveCount(0);
   await expect(keys.getByRole('list', { name: 'Configured providers' })).toHaveCount(0);
   await closeSettings(page);
@@ -8629,7 +8637,11 @@ test('the BYOK vault protects keys but leaves saved content visible when locked'
   await expect(page.getByText('Vault reply 2', { exact: true })).toBeVisible();
   await showSettings(page, 'API keys');
   await expect(keys.getByRole('list', { name: 'Configured providers' })).toContainText('OpenAI');
-  await page.getByRole('button', { name: 'Erase vault', exact: true }).click();
+  const eraseVault = vault.getByRole('button', { name: 'Erase vault', exact: true });
+  await expect(eraseVault).toHaveText('');
+  await expect(eraseVault.locator('svg')).toBeVisible();
+  await eraseVault.click();
+  await expect(vault.getByText('This permanently removes all keys saved in this vault.')).toBeVisible();
   await page.getByRole('button', { name: 'Confirm erase vault', exact: true }).click();
   await expect(page.getByText('Encrypted vault erased.')).toBeVisible();
   expect(await storage()).not.toContain('streaik.byok.vault');
@@ -8764,12 +8776,12 @@ test('theme settings apply independently, are remembered on reload, and can be r
   const dialog = await showSettings(page, 'Theme');
   const themePanel = dialog.getByRole('tabpanel', { name: 'Theme' });
   const root = page.locator('.streaik-theme');
-  const choose = (name: string) => themePanel.getByRole('combobox', { name: 'Theme', exact: true }).selectOption(name);
+  const choose = (theme: string) => selectTheme(page, themePanel.getByRole('combobox', { name: 'Theme', exact: true }), theme);
   const palette = themePanel.getByRole('combobox', { name: 'Palette', exact: true });
   const radius = themePanel.getByRole('combobox', { name: 'Corner radius', exact: true });
   const fluentPreset = themePanel.getByLabel('Fluent preset', { exact: true });
   await expect(root).toHaveAttribute('data-theme', 'shadcn');
-  await expect(palette).toHaveClass(/shadcn-select/);
+  await expect(palette).toHaveClass(/ui-dropdown-select/);
   await expect(palette.locator('svg.lucide-chevron-down')).toBeVisible();
   await palette.focus();
   await palette.press('ArrowDown');
@@ -8813,7 +8825,7 @@ test('theme settings apply independently, are remembered on reload, and can be r
   await choose('html');
   await expect(textSize).toHaveValue('larger');
   await dialog.getByRole('tab', { name: 'General', exact: true }).click();
-  await dialog.getByLabel('Color mode').selectOption('dark');
+  await selectOptionByName(page, dialog.getByRole('combobox', { name: 'Color mode' }), 'Dark');
   await page.reload();
   await expect(root).toHaveAttribute('data-theme', 'html');
   await expect(root).toHaveAttribute('data-scheme', 'dark');
@@ -8849,8 +8861,11 @@ test('Bootstrap loads on selection and follows explicit and system color modes a
   const bodyMargin = await page.locator('body').evaluate(body => getComputedStyle(body).margin);
   expect(bootstrapModules).toEqual([]);
 
-  await picker.focus();
-  await picker.selectOption({ label: 'Bootstrap' });
+  await picker.press('Enter');
+  await expect(dialog.getByRole('listbox')).toBeVisible();
+  await page.keyboard.press('End');
+  await expect(dialog.getByRole('option', { name: 'Bootstrap', exact: true })).toBeFocused();
+  await page.keyboard.press('Enter');
   await expect(root).toHaveAttribute('data-bs-theme', 'light');
   await expect(root).toHaveCSS('background-color', 'rgb(255, 255, 255)');
   await expect(picker).toBeFocused();
@@ -8865,15 +8880,15 @@ test('Bootstrap loads on selection and follows explicit and system color modes a
   await expect(root).toHaveCSS('background-color', 'rgb(33, 37, 41)');
   await dialog.getByRole('tab', { name: 'General', exact: true }).click();
   const colorMode = dialog.getByLabel('Color mode', { exact: true });
-  await colorMode.selectOption('light');
+  await selectOptionByName(page, colorMode, 'Light');
   await expect(root).toHaveAttribute('data-bs-theme', 'light');
   await page.reload();
   await expect(root).toHaveAttribute('data-bs-theme', 'light');
   await showSettings(page, 'General');
-  await expect(colorMode).toHaveValue('light');
-  await colorMode.selectOption('dark');
+  await expect(colorMode).toHaveText('Light');
+  await selectOptionByName(page, colorMode, 'Dark');
   await page.emulateMedia({ colorScheme: 'light' });
   await expect(root).toHaveAttribute('data-bs-theme', 'dark');
-  await colorMode.selectOption('system');
+  await selectOptionByName(page, colorMode, 'System');
   await expect(root).toHaveAttribute('data-bs-theme', 'light');
 });

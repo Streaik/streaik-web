@@ -74,10 +74,6 @@ test('creates, edits, exports and imports a self-contained plugin ZIP', async ({
 
   await page.goto('/plugins');
   await expect(page.getByText('Drop a plugin ZIP here or use the add menu.')).toHaveCount(0);
-  const navigation = page.getByRole('navigation', { name: 'Chat navigation' });
-  const pluginIcon = navigation.getByRole('button', { name: 'Plugins', exact: true }).locator('svg');
-  const mcpIcon = navigation.getByRole('button', { name: 'Model Context', exact: true }).locator('svg');
-  expect(await pluginIcon.innerHTML()).not.toBe(await mcpIcon.innerHTML());
   await page.getByRole('button', { name: 'Add plugin', exact: true }).click();
   await page.getByRole('menuitem', { name: 'New', exact: true }).click();
   const create = page.getByRole('dialog', { name: 'Create plugin' });
@@ -157,9 +153,15 @@ test('creates, edits, exports and imports a self-contained plugin ZIP', async ({
     await expect(enabled).not.toBeChecked();
     await enabled.check();
     await settings.getByRole('button', { name: 'Close chat settings' }).click();
+    const navigation = other.getByRole('navigation', { name: 'Chat navigation' });
+    await navigation.getByRole('button', { name: 'More pages', exact: true }).press('Enter');
+    const pluginIcon = await other.getByRole('menuitem', { name: 'Plugins', exact: true }).locator('svg').innerHTML();
+    const mcpIcon = await navigation.getByRole('button', { name: 'Model Context', exact: true }).locator('svg').innerHTML();
+    expect(pluginIcon).not.toBe(mcpIcon);
+    await other.keyboard.press('Escape');
     const removePlugin = other.getByRole('button', { name: 'Remove team-digest', exact: true });
     const badgeIcon = other.locator('.chat-attachment').filter({ has: removePlugin }).locator(':scope > svg');
-    await expect(badgeIcon).toHaveJSProperty('innerHTML', await pluginIcon.innerHTML());
+    await expect(badgeIcon).toHaveJSProperty('innerHTML', pluginIcon);
     const viewContext = other.getByRole('button', { name: 'View context', exact: true });
     const context = other.getByRole('dialog', { name: 'Context', exact: true });
     const skills = context.getByRole('tab', { name: 'Skills', exact: true });

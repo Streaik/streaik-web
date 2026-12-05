@@ -4,6 +4,7 @@ import { appAgents } from '../samples/shared/appAgents';
 import { exportSkillZip } from '../packages/chat/src/skillBundles';
 import { faviconEndpoint, iconResponse, openAiFavicon } from './icon-fixtures';
 import { selectKeyProvider } from './provider-key-picker';
+import { selectDropdown, selectTheme } from './settings-dropdown';
 
 test.beforeEach(async ({ page }) => {
   await page.route(faviconEndpoint, route => route.fulfill(iconResponse));
@@ -634,7 +635,7 @@ test('conversation name uses the requested language and saves without losing lat
   await page.getByRole('option', { name: 'Answer model', exact: true }).click();
   await page.keyboard.press('Escape');
   const general = await settings(page, 'General');
-  await general.getByRole('combobox', { name: 'Language' }).selectOption('nl');
+  await selectDropdown(page, general.getByRole('combobox', { name: 'Language' }), 'Nederlands');
   await page.getByRole('dialog').getByRole('button', { name: 'Sluiten', exact: true }).click();
   const composer = page.getByRole('textbox', { name: 'Bericht', exact: true });
   try {
@@ -1104,7 +1105,7 @@ for (const theme of ['html', 'fluent']) {
     await page.goto('/');
     const dialog = await settings(page, 'Theme');
     const themePanel = dialog.getByRole('tabpanel', { name: 'Theme' });
-    await themePanel.getByRole('combobox', { name: 'Theme', exact: true }).selectOption(theme);
+    await selectTheme(page, themePanel.getByRole('combobox', { name: 'Theme', exact: true }), theme);
     await expect(themePanel.getByRole('group', { name: `${theme === 'html' ? 'HTML' : 'Fluent'} settings` })).toBeVisible();
     await dialog.getByRole('tab', { name: 'Agents', exact: true }).click();
     await dialog.getByRole('combobox', { name: 'Welcome message', exact: true }).selectOption('none');

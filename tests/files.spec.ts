@@ -13,13 +13,18 @@ async function openFiles(page: Page) {
   await pagesMenu(page).getByRole('menuitem', { name: 'Files', exact: true }).click();
 }
 
-async function browse(page: Page, composer: string, button = 'Add attachments') {
+async function openComposerFiles(page: Page, composer: string, button = 'Add attachments') {
   const form = page.getByRole('form', { name: composer, exact: true });
   const trigger = form.getByRole('button', { name: button, exact: true });
   await trigger.click();
   const menu = page.getByRole('menu', { name: button, exact: true });
   await menu.getByRole('menuitem', { name: 'Files', exact: true }).click();
-  await page.getByRole('menu', { name: 'Files', exact: true }).getByRole('menuitem', { name: 'Search', exact: true }).click();
+  return { form, trigger, files: page.getByRole('menu', { name: 'Files', exact: true }) };
+}
+
+async function browse(page: Page, composer: string, button = 'Add attachments') {
+  const { form, trigger, files } = await openComposerFiles(page, composer, button);
+  await files.getByRole('menuitem', { name: 'Search', exact: true }).click();
   const picker = page.getByRole('dialog', { name: 'Browse Files' });
   await expect(picker.getByRole('searchbox')).toBeFocused();
   return { form, picker, trigger };
@@ -28,6 +33,11 @@ async function browse(page: Page, composer: string, button = 'Add attachments') 
 test('Files accepts uploads and drops, downloads original bytes, and reuses files across composers', async ({ page }) => {
   await page.goto('/');
   const rail = nav(page);
+  const { files } = await openComposerFiles(page, 'Message composer', 'Add to message');
+  await expect(files.getByRole('menuitem', { name: 'Search', exact: true })).toBeDisabled();
+  await expect(files.getByRole('menuitem', { name: 'Select', exact: true })).toBeEnabled();
+  await page.keyboard.press('Escape');
+  await expect(files).toBeHidden();
   await openFiles(page);
   await expect(page).toHaveURL(/\/files$/);
   await expect(page.getByRole('heading', { name: 'Files', exact: true })).toBeVisible();
@@ -183,6 +193,25 @@ test('Files shows scoped chat attachments and MCP resources and follows chat del
   await expect(page.getByText('No files yet.', { exact: true })).toBeVisible();
   await page.reload();
   await expect(page.getByText('No files yet.', { exact: true })).toBeVisible();
+});
+
+test('Plugins is hidden by default and can be opened, pinned, and unpinned from More pages', async ({ page }) => {
+  await page.goto('/');
+  const plugins = nav(page).getByRole('button', { name: 'Plugins', exact: true });
+  await expect(plugins).toHaveCount(0);
+  await morePages(page).click();
+  await pagesMenu(page).getByRole('menuitem', { name: 'Plugins', exact: true }).click();
+  await expect(page).toHaveURL(/\/plugins$/);
+  await expect(morePages(page)).toHaveAttribute('data-current', 'true');
+  await morePages(page).click();
+  await pagesMenu(page).getByRole('menuitem', { name: 'Pin Plugins', exact: true }).press('Enter');
+  await expect(plugins).toHaveAttribute('aria-current', 'page');
+  await page.reload();
+  await expect(plugins).toHaveAttribute('aria-current', 'page');
+  await morePages(page).click();
+  await pagesMenu(page).getByRole('menuitem', { name: 'Unpin Plugins', exact: true }).press('Enter');
+  await expect(plugins).toHaveCount(0);
+  await expect(morePages(page)).toHaveAttribute('data-current', 'true');
 });
 
 test('Files is unpinned by default and can be pinned and unpinned from More pages', async ({ page }) => {

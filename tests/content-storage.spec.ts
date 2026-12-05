@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { selectDropdown } from './settings-dropdown';
 
 const entra = 'http://localhost:15174';
 const chatRecord = (id: string, text: string) => ({ id, metadata: { name: text }, messages: [
@@ -91,8 +92,11 @@ test('Entra defaults to Cloud, isolates Local, and reads cloud history from anot
   await page.goto(`${entra}/models`);
   const settings = await storageSettings(page);
   const storage = settings.getByLabel('Storage', { exact: true });
-  await expect(storage).toHaveValue('cloud');
-  await expect(storage.locator('option')).toHaveText(['Cloud', 'Local']);
+  await expect(storage).toHaveText('Cloud');
+  await storage.click();
+  await expect(page.getByRole('listbox').getByRole('option')).toHaveText(['Cloud', 'Local']);
+  await page.keyboard.press('Escape');
+  await expect(storage).toBeFocused();
   await settings.getByRole('tab', { name: 'Chat', exact: true }).click();
   await expect(storage).toHaveCount(0);
   await settings.getByRole('button', { name: 'Close', exact: true }).click();
@@ -100,14 +104,14 @@ test('Entra defaults to Cloud, isolates Local, and reads cloud history from anot
   await importChat(page, shared);
   expect(api.records.get('first')?.get(shared.id)).toEqual(shared);
   await storageSettings(page);
-  await storage.selectOption('local');
+  await selectDropdown(page, storage, 'Local');
   await settings.getByRole('button', { name: 'Close', exact: true }).click();
   const requests = api.requests();
   await importChat(page, local);
   await page.goto(`${entra}/c/${local.id}`);
   await expect(page.getByText(local.metadata.name, { exact: true })).toBeVisible();
   await storageSettings(page);
-  await expect(storage).toHaveValue('local');
+  await expect(storage).toHaveText('Local');
   expect(api.requests()).toBe(requests);
 
   const second = await browser.newContext({ locale: 'en-US' });
@@ -123,7 +127,7 @@ test('Entra defaults to Cloud, isolates Local, and reads cloud history from anot
     await expect(differentAccount.getByText('This conversation is not available in cloud storage for this account.')).toBeVisible();
   } finally { await Promise.all([second.close(), different.close()]); }
 
-  await storage.selectOption('cloud');
+  await selectDropdown(page, storage, 'Cloud');
   await settings.getByRole('button', { name: 'Close', exact: true }).click();
   await page.getByRole('button', { name: 'Toggle navigation' }).click();
   const history = page.getByRole('complementary', { name: 'Chat history' });
@@ -136,7 +140,7 @@ test('Entra defaults to Cloud, isolates Local, and reads cloud history from anot
   await expect(page.getByText('Cloud storage access was denied. Check permissions and sign in again.')).toBeVisible();
   await expect(page.getByText(local.metadata.name, { exact: true })).toHaveCount(0);
   await storageSettings(page);
-  await expect(storage).toHaveValue('cloud');
+  await expect(storage).toHaveText('Cloud');
 });
 
 test('cloud history leaves the loading screen when pages repeat with fresh cursors', async ({ page }) => {
