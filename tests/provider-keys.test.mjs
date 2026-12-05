@@ -3,6 +3,24 @@ import test from 'node:test';
 import directory from '../packages/chat/src/provider-directory.json' with { type: 'json' };
 import { agentProviderHeaders, catalogKeyProviders, providerHeaders } from '../samples/byok/src/providerKeys.ts';
 import { createVault, unlockVault } from '../samples/byok/src/vault.ts';
+import { createGateway } from '../packages/gateway/src/index.ts';
+
+test('the BYOK Echo demo opts in only on the configured gateway model-list request', async () => {
+  const keys = { openai: 'demo-openai-key' };
+  assert.equal(providerHeaders(keys, { kind: 'models' }).get('x-echo-key'), null);
+  assert.equal(providerHeaders(keys, { kind: 'chat', provider: 'echo' }, true).get('x-echo-key'), null);
+  assert.equal(agentProviderHeaders(keys, ['echo/echo']).get('x-echo-key'), null);
+  const calls = [];
+  const gateway = createGateway(new URL('https://gateway.example/gateway/'), request => providerHeaders(keys, request, true), async (url, init) => {
+    calls.push([new URL(url).pathname, init.headers.get('x-echo-key'), init.headers.get('x-openai-key')]);
+    assert.equal(new URL(url).origin, 'https://gateway.example');
+    return Response.json({ data: [] });
+  });
+  await gateway.listModelCatalog();
+  await gateway.listSkills();
+  assert.deepEqual(calls, [['/gateway/v1/models', 'demo', keys.openai], ['/gateway/v1/skills', null, keys.openai]]);
+  assert.deepEqual(keys, { openai: 'demo-openai-key' });
+});
 
 test('BYOK uses the canonical provider IDs and names from the bundled catalog', () => {
   const providers = catalogKeyProviders(directory.providers);

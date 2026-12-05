@@ -6,6 +6,28 @@ import { buildSkillMarkdown, exportSkillZip, importSkillZip, parseSkillMarkdown,
 import { resolveSkillTool, skillSystemBlock, skillTools } from '../packages/chat/src/skillTools.ts';
 import { activeChatTools, filterLocalToolReplay } from '../packages/chat/src/localPlugins.ts';
 
+test('authenticated upload destinations come from the gateway and only older routes fall back to models', async () => {
+  const base = new URL('https://gateway.example/gateway/');
+  for (const [status, payload, expected] of [
+    [200, { providers: ['azure'] }, ['azure']],
+    [200, { providers: [] }, []],
+    [404, {}, ['openai']],
+    [401, {}, undefined],
+  ]) {
+    const calls = [];
+    const gateway = createGateway(base, () => ({ Authorization: 'Bearer fixture-entra' }), async (url, init) => {
+      assert.equal(init.headers.get('authorization'), 'Bearer fixture-entra');
+      assert.equal(init.headers.get('x-streaik-provider'), null);
+      const path = new URL(url).pathname;
+      calls.push(path);
+      return path.endsWith('/v1/models') ? Response.json({ data: [{ id: 'openai/chat' }] }) : Response.json(payload, { status });
+    });
+    if (expected) assert.deepEqual(await gateway.listSkillUploadTargets(), { auth: 'provider-header', providers: expected });
+    else await assert.rejects(() => gateway.listSkillUploadTargets(), { httpStatus: 401 });
+    assert.deepEqual(calls, ['/gateway/api/skills/upload-targets', ...(status === 404 ? ['/gateway/v1/models'] : [])]);
+  }
+});
+
 const bundle = {
   metadata: { name: 'daily-notes', description: 'Summarize meeting notes: tailor the examples.', compatibility: 'Streaik', license: 'MIT',
     metadata: { version: '1.0' }, 'allowed-tools': 'Read' },
