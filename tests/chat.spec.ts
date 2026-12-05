@@ -6444,7 +6444,7 @@ test('Route decision uses the model winner, catalog hint and overridden Select R
     expect(question.instructions).toBe(instructions);
     expect(JSON.parse(body.input)).toEqual({ model: candidate, currentRoute: '/api/chat', nativeEndpointHints: ['/v1/messages'],
       browserTools: false, conversation: [{ role: 'user', text: 'Run the analysis end to end' }] });
-    return route.fulfill({ json: { answers: [{ name: 'chat_model', type: 'choice', choice: '/v1/messages' }] } });
+    return route.fulfill({ json: { answers: [{ name: 'chat_model', type: 'choice', choice: '/v1/messages', confidence: 0.9 }] } });
   });
   await page.route('**/gateway/v1/messages', route => {
     sequence.push('chat');
@@ -6462,14 +6462,44 @@ test('Route decision uses the model winner, catalog hint and overridden Select R
   expect(sequence).toEqual(['model', 'route', 'chat']);
   await openRoute(page, 'Gateway');
   await expect(page.getByRole('menuitemradio', { name: '/api/chat', exact: true })).toBeChecked();
+  await page.keyboard.press('Escape');
+
+  const card = page.getByRole('article').filter({ hasText: 'Native Messages reply.' }).getByRole('region', { name: 'Assistant activity' });
+  const title = card.getByText('Route decision', { exact: true });
+  await expect(card).toHaveCount(0);
+  const chatSettings = await showSettings(page, 'Chat');
+  const showDecisions = chatSettings.getByRole('switch', { name: 'Show decisions', exact: true });
+  await expect(showDecisions).not.toBeChecked();
+  await showDecisions.check();
+  await closeSettings(page);
+  await expect(title).toBeVisible();
+  const input = card.getByRole('tabpanel', { name: 'Input', exact: true });
+  await expect(input).toContainText(instructions);
+  await expect(input).toContainText('/api/chat');
+  await expect(input).not.toContainText('Run the analysis end to end');
+  await card.getByRole('tab', { name: 'Output', exact: true }).click();
+  const output = card.getByRole('tabpanel', { name: 'Output', exact: true });
+  await expect(output).toContainText('selectedRoute');
+  await expect(output).toContainText('/v1/messages');
+  await expect(output).toContainText('0.9');
+  await card.getByRole('button', { name: 'Previous activity', exact: true }).click();
+  await expect(card.getByText('Decision', { exact: true })).toBeVisible();
+
+  await page.reload();
+  await expect(title).toBeVisible();
+  await showSettings(page, 'Chat');
+  await showDecisions.uncheck();
+  await closeSettings(page);
+  await expect(card).toHaveCount(0);
+  expect(sequence).toEqual(['model', 'route', 'chat']);
 });
 
 test('Route decision is off by default, falls back on invalid choices and does nothing when Hosted is selected', async ({ page }) => {
   let decisions = 0;
   let replies = 0;
   await page.route('**/gateway/v1/decisions', route => {
-    decisions++;
-    return route.fulfill({ json: { answers: [{ name: 'chat_model', type: 'choice', choice: 'not-a-gateway-route' }] } });
+    const choice = ++decisions === 1 ? 'not-a-gateway-route' : '/api/chat';
+    return route.fulfill({ json: { answers: [{ name: 'chat_model', type: 'choice', choice }] } });
   });
   await page.route('**/gateway/api/chat', route => route.fulfill(pluginResponse(++replies, undefined, `API Chat reply ${replies}.`)));
   await prepareModelDecisions(page);
@@ -6487,7 +6517,23 @@ test('Route decision is off by default, falls back on invalid choices and does n
 
   await showSettings(page, 'Decisions'); await toggle.check(); await closeSettings(page);
   await send('Choose a route', 2);
-  expect(decisions).toBe(1);
+  await send('Choose the current route', 3);
+  expect(decisions).toBe(2);
+
+  const chatSettings = await showSettings(page, 'Chat');
+  await chatSettings.getByRole('switch', { name: 'Show decisions', exact: true }).check();
+  await closeSettings(page);
+  const routeCard = (reply: number) => page.getByRole('article').filter({ hasText: `API Chat reply ${reply}.` })
+    .getByRole('region', { name: 'Assistant activity' });
+  await expect(routeCard(1)).toHaveCount(0);
+  const fallback = routeCard(2);
+  await expect(fallback.getByText('Route decision', { exact: true })).toBeVisible();
+  await expect(fallback.getByText('Fallback used', { exact: true })).toBeVisible();
+  await fallback.getByRole('tab', { name: 'Output', exact: true }).click();
+  await expect(fallback.getByRole('tabpanel', { name: 'Output', exact: true })).toContainText('/api/chat');
+  const unchanged = routeCard(3);
+  await expect(unchanged.getByText('Route decision', { exact: true })).toBeVisible();
+  await expect(unchanged.getByText('Completed', { exact: true })).toBeVisible();
 
   await showSettings(page, 'Decisions');
   const execution = settings.getByRole('combobox', { name: 'Execution', exact: true });
@@ -6497,8 +6543,9 @@ test('Route decision is off by default, falls back on invalid choices and does n
   };
   await selectExecution('Hosted');
   await expect(toggle).toBeDisabled(); await closeSettings(page);
-  await send('Hosted execution with a single selected model', 3);
-  expect(decisions).toBe(1);
+  await send('Hosted execution with a single selected model', 4);
+  await expect(routeCard(4)).toHaveCount(0);
+  expect(decisions).toBe(2);
   await page.reload();
   await showSettings(page, 'Decisions');
   await expect(toggle).toBeDisabled();
@@ -6564,6 +6611,7 @@ test('Route decision can choose API Chat or native with tools enabled and pins e
     const request = route.request().postDataJSON();
     expect(request.model).toBe(model);
     expect(request.tools).toContainEqual(expect.objectContaining({ name: plugin }));
+    expect(JSON.stringify(request)).not.toContain('streaik_client_route_decision');
     if (++apiCalls === 1) return route.fulfill(pluginResponse(1, { name: plugin, input: { query: 'GPT Mini' } }));
     expect(request.messages.at(-1).parts).toContainEqual(expect.objectContaining({ state: 'output-available', toolCallId: 'plugin-call-1' }));
     return route.fulfill({ ...pluginResponse(2, undefined, 'unused'), body: sse('Approved reply.', 2).replace(/^data: [^\n]+\n\n/, '') });
@@ -6572,6 +6620,7 @@ test('Route decision can choose API Chat or native with tools enabled and pins e
     const request = route.request().postDataJSON();
     expect(request.model).toBe(model);
     expect(request.tools).toContainEqual(expect.objectContaining({ function: expect.objectContaining({ name: plugin }) }));
+    expect(JSON.stringify(request)).not.toContain('streaik_client_route_decision');
     const first = ++nativeCalls === 1;
     if (!first) expect(request.messages).toContainEqual(expect.objectContaining({ role: 'tool', tool_call_id: 'native-plugin' }));
     return route.fulfill({ contentType: 'text/event-stream', body: nativeToolSse('/v1/chat/completions', model,
