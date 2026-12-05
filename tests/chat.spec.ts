@@ -5176,7 +5176,7 @@ test('Images uses explicit routes and persists compatible records only for the c
     usage: { inputTokens: 4, outputTokens: 8, totalTokens: 12 },
   } });
   await page.reload();
-  await page.getByRole('dialog', { name: 'Unlock vault', exact: true }).getByRole('button', { name: 'Cancel', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Unlock', exact: true }).getByRole('button', { name: 'Cancel', exact: true }).click();
   await imagesPage.click();
   await expect(gallery).toBeVisible();
   await expect(generated).toHaveCount(3);
@@ -5185,11 +5185,10 @@ test('Images uses explicit routes and persists compatible records only for the c
   await openRoute(page);
   await expect(page.getByRole('menuitemradio', { name: '/v1/images/edits', exact: true })).toHaveAttribute('aria-checked', 'true');
   await page.keyboard.press('Escape');
-  await showSettings(page);
-  await page.getByRole('tab', { name: 'API keys', exact: true }).click();
-  await page.getByLabel('Vault passphrase').fill(passphrase);
-  await page.getByRole('button', { name: 'Unlock vault' }).click();
-  await expect(page.getByText('Vault unlocked.')).toBeVisible();
+  const settings = await showSettings(page, 'API keys');
+  await settings.getByLabel('Vault passphrase').fill(passphrase);
+  await settings.getByRole('button', { name: 'Unlock vault', exact: true }).click();
+  await expect(settings.getByText('Vault unlocked.')).toBeVisible();
   await closeSettings(page);
   await imagesPage.click();
   await expect(generated).toHaveCount(3);
@@ -8246,7 +8245,7 @@ test('the BYOK vault protects keys but leaves saved content visible when locked'
   const endpoint = new URL('/vault-mcp-fixture', baseURL).href;
   await page.route(endpoint, route => route.abort());
   await page.goto('/');
-  const unlock = page.getByRole('dialog', { name: 'Unlock vault', exact: true });
+  const unlock = page.getByRole('dialog', { name: 'Unlock', exact: true });
   await expect(unlock).toHaveCount(0);
   await showSettings(page); await addKey(page);
   const storage = () => page.evaluate(() => JSON.stringify(localStorage));
@@ -8310,12 +8309,13 @@ test('the BYOK vault protects keys but leaves saved content visible when locked'
   await vault.getByRole('button', { name: 'Lock vault' }).click();
   await expect(apiKeySettings.getByText('Vault locked.', { exact: true })).toBeVisible();
   await closeSettings(page);
-  const unlockAction = page.locator('.chat-dock').getByRole('button', { name: 'Unlock vault', exact: true });
+  const toolbar = page.locator('.chat-toolbar');
+  const unlockAction = toolbar.getByRole('button', { name: 'Unlock vault', exact: true });
   await expect(unlockAction).toBeVisible();
   await expect(unlock).toHaveCount(0);
   await expect(savedReply).toBeVisible();
   await page.reload();
-  const unlockInput = unlock.getByLabel('Vault passphrase');
+  const unlockInput = unlock.getByLabel('Password', { exact: true });
   await expect(unlock).toBeVisible();
   await expect(unlockInput).toBeFocused();
   await unlockInput.fill('Discard this passphrase');
@@ -8327,12 +8327,39 @@ test('the BYOK vault protects keys but leaves saved content visible when locked'
   await composer.fill('Do not send while locked');
   await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
 
+  async function checkHeaderUnlock(afterFavorites: boolean) {
+    await expect(unlockAction).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Unlock vault', exact: true })).toHaveCount(1);
+    await expect(unlockAction).toHaveText('');
+    await expect(unlockAction.locator('svg')).toBeVisible();
+    await expect(page.getByText('Vault locked.', { exact: true })).toBeHidden();
+    if (afterFavorites) {
+      const favorites = toolbar.getByRole('button', { name: 'Manage model favorites', exact: true });
+      await expect(favorites).toBeVisible();
+      const bounds = (await favorites.boundingBox())!;
+      expect((await unlockAction.boundingBox())!.x).toBeGreaterThanOrEqual(bounds.x + bounds.width);
+    } else {
+      expect((await unlockAction.boundingBox())!.x - (await toolbar.boundingBox())!.x).toBeLessThan(16);
+    }
+  }
+  await checkHeaderUnlock(true);
+  for (const name of ['Images', 'Videos', 'Speech', 'Transcriptions']) {
+    await page.getByRole('button', { name, exact: true }).click();
+    await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
+    await checkHeaderUnlock(true);
+    await expect(modelPicker(page)).toBeDisabled();
+  }
+  await openCatalog(page, 'Models');
+  await expect(page.getByRole('heading', { name: 'Models', exact: true })).toBeVisible();
+  await checkHeaderUnlock(false);
+
   await skillsPage.click();
   await expect(skill).toBeVisible();
   await page.getByRole('button', { name: 'Agents', exact: true }).click();
   await expect(page.getByRole('article', { name: 'ChatAgent', exact: true })).toBeVisible();
   await contextPage.click();
   await expect(server).toBeVisible();
+  await checkHeaderUnlock(false);
   await expect(addServer).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Configure Vault fixture', exact: true })).toBeDisabled();
 
@@ -8346,7 +8373,7 @@ test('the BYOK vault protects keys but leaves saved content visible when locked'
   await expect(keys.getByRole('button', { name: 'Add API key', exact: true })).toHaveCount(0);
   await expect(keys.getByRole('list', { name: 'Configured providers' })).toHaveCount(0);
   await closeSettings(page);
-  await unlockAction.click();
+  await unlockAction.press('Enter');
   await expect(unlockInput).toHaveValue('');
   await unlockInput.fill('Incorrect passphrase');
   await unlock.getByRole('button', { name: 'Unlock', exact: true }).click();
