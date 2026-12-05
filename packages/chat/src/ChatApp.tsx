@@ -59,8 +59,9 @@ import type { Invocation } from './ChatActivity';
 import { loadChatPreferences, saveChatPreferences } from './chatPreferences';
 import type { ChatPreferences } from './chatPreferences';
 import { agentHostedMcp, browserMcpAllows, chatHostedMcp, hostedMcpRoute, supportsProviderMcp, withMcpHeaders } from './chatModelContext';
-import { chatProviderForModel, chatProviderRequest } from './providerChat/settings';
+import { chatProviderForModel, chatProviderRequest, chatProviders } from './providerChat/settings';
 import type { ProviderChatSettings } from './providerChat/settings';
+import { chatProviderTools, removeNativeTool } from './providerChat/tools';
 import { filterToolOutputContent } from './toolOutputContent';
 import { buildRequestContext, requestContextText, snapshotRequestContext, withRequestContext, withUserLocation } from './chatContext';
 import type { RequestContext, RequestUserIdentity } from './chatContext';
@@ -1314,24 +1315,6 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const context = mcpCatalog || resourceSearchInstructions || chatInstructions ? { ...baseContext, ...(mcpCatalog && { mcp: mcpCatalog }),
     ...(resourceSearchInstructions && { resourceSearchInstructions }),
     ...(chatInstructions && { chatInstructions }) } : baseContext;
-  const badges: ComposerBadge[] = [
-    ...(hostedRoute ? [] : browserConnectedMcp)
-      .map(({ record }) => ({ key: `mcp:${record.id}`, label: record.title, icon: 'providers' as const,
-      remove: () => mcpSelection.set(record, false) })),
-    ...localPlugins.filter(plugin => enabledTools.some(tool => tool.source === 'local' && tool.plugin === plugin)).map(plugin => ({
-      key: `tool:${plugin.id}`, label: t(plugin.label), icon: 'tool' as const,
-      remove: () => onPreferences({ ...preferences, plugins: preferences.plugins.filter(id => id !== plugin.id) }),
-    })),
-    ...(gatewayRoute ? localSkills.skills.filter(skill => skill.enabled).map(skill => ({ key: `skill:${skill.id}`,
-      label: defaultSkillVersion(skill).metadata.name, icon: 'docs' as const,
-      remove: () => localSkills.update(items => items.map(item => item.id === skill.id ? { ...item, enabled: false } : item)),
-    })) : []),
-    ...chatSkills.preferenceSkills.map(skill => ({ key: `remote-skill:${skill.id}`, label: skill.name, icon: 'docs' as const,
-      remove: () => onPreferences({ ...preferences, remoteSkillIds: preferences.remoteSkillIds.filter(id => id !== skill.id) }),
-    })),
-    ...activeAgentPlugins.map(plugin => ({ key: `plugin:${plugin.id}`, label: plugin.manifest.name, icon: 'plugins' as const,
-      remove: () => disableAgentPlugin(plugin.id) })),
-  ];
   const last = turn?.voiceMessage ? messages.find(message => message.id === turn.voiceMessage) : messages.at(-1);
   const parts = last?.role === 'assistant' ? last.parts : [];
   const googleSearch = turn && !turn.voiceMessage && isApiChatTurn(turn) && turn.model.startsWith('google/') && turn.providerSettings?.google
@@ -1581,20 +1564,20 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     });
   }
 
+  function searchAgentFor(role: SearchRole): SearchAgent | undefined {
+    const agent = assignedAgent(agents, role);
+    if (!agent || hostedRoute) return;
+    const { decision, language } = searchModels(configuredAgentModels(agent), catalog, id => compatibleById.has(id));
+    if (gateway.hasEndpoint && decision && decisions.selected !== 'off')
+      return { decision: { model: decision.id, instructions: agent.instructions, endpoint: decisions.selected, gateway } };
+    if (language && appAgentTransport)
+      return { model: language.id, instructions: agent.instructions, transport: appAgentTransport, context: appAgentContext,
+        provider: chatProviderRequest(undefined, language.id) };
+  }
+
   function createTurn(model: string): Turn {
     const seen = new Set(latestMessages.current.flatMap(message => message.parts.flatMap(part => 'toolCallId' in part ? [part.toolCallId] : [])));
     const toolPolicy = toolPolicyForTurn(preferences.toolPolicy, new Set(enabledTools.map(tool => tool.definition.name)));
-    function searchAgentFor(role: SearchRole): SearchAgent | undefined {
-      const agent = assignedAgent(agents, role);
-      if (!agent || hostedRoute) return;
-      const { decision, language } = searchModels(configuredAgentModels(agent), catalog, id => compatibleById.has(id));
-      if (gateway.hasEndpoint && decision && decisions.selected !== 'off')
-        return { decision: { model: decision.id, instructions: agent.instructions, endpoint: decisions.selected, gateway } };
-      if (language && appAgentTransport)
-        return { model: language.id, instructions: agent.instructions, transport: appAgentTransport, context: appAgentContext,
-          provider: chatProviderRequest(undefined, language.id) };
-    }
-    const toolSearchAgent = searchAgentFor(toolSearchRoleId);
     return { model, route: runRoute, tools: enabledTools, context: context && snapshotRequestContext(context), catalog: runCatalog, skills: chatSkills.local,
       skillDiscovery: enabledTools.some(tool => tool.definition.name === searchSkillsName)
         ? createSkillDiscovery([...localSkills.read(), ...pluginSkills], skillMode === 'gateway' && skillsOnline ? remoteSkills : undefined) : undefined,
@@ -1754,6 +1737,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const agentModelStatus = !connection.ready ? t('Connect to the gateway to browse models. You can still edit this agent.')
     : !agentModels ? t('Loading gateway models…') : agentModels.error;
   const compatibleById = new Map((route.mode === 'direct' ? compatible : textCatalog).map(model => [model.id, model]));
+  const toolSearchAgent = searchAgentFor(toolSearchRoleId);
   const runResult = fallbackSource ? fallbackModels.result : result;
   const runCatalog = runResult?.catalog ?? [];
   const runCompatible = runRoute.mode === 'direct' ? runCatalog.filter(item => direct?.supports(item.provider, runRoute.endpoint))
@@ -1825,6 +1809,35 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     ? { model: modelChoice.model, models: modelChoice.choices.map(({ value }) => value) } : undefined;
   const routesLocked = busy || !!voicePhase || toolBusy || cancelPending || (status === 'ready' && toolParts.length > 0);
   const toolCapabilities = chatToolCapabilities(runRoute, modelId);
+  const providerModels = agentMode ? [] : selected.filter(model => !isVoiceCatalogModel(model) &&
+    (isApiChat(route) || route.endpoint === '/v1/responses' && model.provider === 'openai' ||
+      route.endpoint === '/v1/messages' && model.provider === 'anthropic'));
+  const providerTools = voiceProtocol ? [] : chatProviderTools(preferences.providerSettings, providerModels, !!toolSearchAgent);
+  const badges: ComposerBadge[] = [
+    ...(hostedRoute ? [] : browserConnectedMcp)
+      .map(({ record }) => ({ key: `mcp:${record.id}`, label: record.title, icon: 'providers' as const,
+      remove: () => mcpSelection.set(record, false) })),
+    ...localPlugins.filter(plugin => enabledTools.some(tool => tool.source === 'local' && tool.plugin === plugin)).map(plugin => ({
+      key: `tool:${plugin.id}`, label: t(plugin.label), icon: 'tool' as const,
+      remove: () => onPreferences({ ...preferences, plugins: preferences.plugins.filter(id => id !== plugin.id) }),
+    })),
+    ...(gatewayRoute ? localSkills.skills.filter(skill => skill.enabled).map(skill => ({ key: `skill:${skill.id}`,
+      label: defaultSkillVersion(skill).metadata.name, icon: 'docs' as const,
+      remove: () => localSkills.update(items => items.map(item => item.id === skill.id ? { ...item, enabled: false } : item)),
+    })) : []),
+    ...chatSkills.preferenceSkills.map(skill => ({ key: `remote-skill:${skill.id}`, label: skill.name, icon: 'docs' as const,
+      remove: () => onPreferences({ ...preferences, remoteSkillIds: preferences.remoteSkillIds.filter(id => id !== skill.id) }),
+    })),
+    ...activeAgentPlugins.map(plugin => ({ key: `plugin:${plugin.id}`, label: plugin.manifest.name, icon: 'plugins' as const,
+      remove: () => disableAgentPlugin(plugin.id) })),
+    ...providerTools.map(tool => {
+      const provider = chatProviders[tool.provider].label;
+      const name = tool.label ? t(tool.label) : t('Tool');
+      const label = name.toLowerCase().startsWith(`${provider.toLowerCase()} `) ? provider + name.slice(provider.length) : `${provider} ${name}`;
+      return { key: `provider-tool:${tool.provider}:${tool.index}`, icon: 'tool' as const, label, disabled: routesLocked,
+        remove: () => onPreferences({ ...preferences, providerSettings: removeNativeTool(preferences.providerSettings, tool) }) };
+    }),
+  ];
   const requiredMcpMissing = missingMcp.some(({ server }) => server.required === true);
   const configReady = !!modelId && !restoringSkills && !connectingMcp && !invalidHostedMcp && !requiredMcpMissing;
   const chatReady = connection.ready && (!!agentSelectionDecision || configReady) &&
@@ -2297,9 +2310,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
             ? [[endpoint, server.server_description]] : [])) }}
         voice={voiceProtocol ? { protocol: voiceProtocol, models: textCatalog, agents: voiceAgents.map(({ key, definition }) => ({ id: key, name: definition.name })) } : undefined}
         browserToolsSupported={!hostedRoute} skillSearchSupported={skillSearchSupported} hasHistory={hasHistory} locked={routesLocked} localSkills={localSkills} remoteSkills={remoteSkills}
-        providerModels={agentMode ? [] : selected.filter(model => !isVoiceCatalogModel(model) &&
-          (isApiChat(route) || route.endpoint === '/v1/responses' && model.provider === 'openai' ||
-            route.endpoint === '/v1/messages' && model.provider === 'anthropic'))} namespaceSupported={toolCapabilities.namespaces} toolOptionsSupported={toolCapabilities.options}
+        providerModels={providerModels} namespaceSupported={toolCapabilities.namespaces} toolOptionsSupported={toolCapabilities.options}
         toolUsageSupported={!modelId?.startsWith('google/')}
         toolRows={configuredTools.map(({ tool, source, options, namespace }) => ({ key: tool.definition.name, label: tool.definition.name, source,
           options, namespace: toolCapabilities.namespaces ? namespace?.name : undefined }))} />

@@ -5,6 +5,11 @@ import { anthropicChatHeaders, anthropicChatOptions } from './anthropic/options.
 export type NativeValue = string | number | boolean | null | NativeOptions | readonly NativeValue[];
 export type NativeOptions = { readonly [key: string]: NativeValue | undefined };
 
+type ProviderAdapter = { label: string;
+  options: (value: NativeOptions, modelId: string, allowClientSearch: boolean, onTool?: (index: number) => void) => NativeOptions;
+  headers?: (value: NativeOptions, body: NativeOptions) => Record<string, string> | undefined;
+  persist?: (value: NativeOptions) => NativeOptions };
+
 export const supportsGptOssEffort = (id: string) => /(?:^|\/)gpt-oss-(?:20b|120b)(?:-|$)/i.test(id);
 export const isGoogleAgentModel = (id: string) => /^google\/(?:agents\/|deep-research|antigravity|code-mender)/i.test(id);
 
@@ -17,13 +22,13 @@ function optionForModel(options: NativeOptions, key: string, supported: boolean)
 // Keep provider-native field names and values here and in the forms. Restrictions
 // apply both when editing and when a saved preference is replayed for another model.
 export const chatProviders = {
-  openai: { label: 'OpenAI', options: (value: NativeOptions) => openAIChatOptions(value), headers: openAIChatHeaders, persist: persistOpenAIOptions },
+  openai: { label: 'OpenAI', options: (value, _id, allowClientSearch, onTool) => openAIChatOptions(value, allowClientSearch, onTool),
+    headers: (_value, body) => openAIChatHeaders(body), persist: persistOpenAIOptions },
   anthropic: { label: 'Anthropic', options: anthropicChatOptions, headers: anthropicChatHeaders },
   google: { label: 'Google', options: (value, id) => optionForModel(value, 'agent_config', isGoogleAgentModel(id)) },
   cerebras: { label: 'Cerebras', options: (value, id) => optionForModel(value, 'reasoning_effort', supportsGptOssEffort(id)) },
   together: { label: 'Together AI', options: (value, id) => optionForModel(value, 'reasoning_effort', supportsGptOssEffort(id)) },
-} satisfies Record<string, { label: string; options: (value: NativeOptions, modelId: string) => NativeOptions;
-  headers?: (value: NativeOptions, body: NativeOptions) => Record<string, string> | undefined; persist?: (value: NativeOptions) => NativeOptions }>;
+} satisfies Record<string, ProviderAdapter>;
 
 export type ChatProviderId = keyof typeof chatProviders;
 export type ProviderChatSettings = Readonly<Partial<Record<ChatProviderId, NativeOptions>>>;
@@ -70,16 +75,19 @@ export function activeChatProviders(models: readonly ChatModel[]) {
   return groups;
 }
 
-export function chatProviderRequest(settings: ProviderChatSettings | undefined, modelId: string | undefined, allowClientSearch = false) {
+export function chatProviderRequest(settings: ProviderChatSettings | undefined, modelId: string | undefined, allowClientSearch = false,
+  onTool?: (index: number) => void) {
   if (!modelId) return;
   const provider = chatProviderForModel(modelId);
   if (!provider) return;
   const saved = settings?.[provider] ?? (provider === 'anthropic' ? {} : undefined);
   if (!saved) return;
-  const adapter = chatProviders[provider];
-  const options = provider === 'openai' ? openAIChatOptions(saved, allowClientSearch) : adapter.options(saved, modelId);
+  const adapter: ProviderAdapter = chatProviders[provider];
+  const options = adapter.options(saved, modelId, allowClientSearch, onTool);
+  // Raw pass-through lists retain their source indexes. Adapters that transform
+  // a list report the original index for each entry they forward.
+  if (onTool && options.tools === saved.tools && Array.isArray(options.tools)) options.tools.forEach((_, index) => onTool(index));
   if (Object.values(options).some(value => value !== undefined)) return {
-    providerMetadata: { [provider]: options }, headers: provider === 'anthropic' ? anthropicChatHeaders(saved, options)
-      : provider === 'openai' ? openAIChatHeaders(options) : undefined,
+    providerMetadata: { [provider]: options }, headers: adapter.headers?.(saved, options),
   };
 }

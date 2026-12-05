@@ -60,7 +60,7 @@ export function persistOpenAIOptions(value: NativeOptions, { keepInlineShellSkil
   }) } : value;
 }
 
-export function openAIChatOptions(value: NativeOptions, allowClientSearch = false): NativeOptions {
+export function openAIChatOptions(value: NativeOptions, allowClientSearch = false, onTool?: (index: number) => void): NativeOptions {
   // Managed session options are native to the session endpoint, not the Responses endpoint.
   const { agent: _agent, environment: _environment, includeEncryptedReasoning, include, tools: saved, ...response } = value;
   // The opt-out is a local preference. Only the native include array goes to API Chat.
@@ -68,7 +68,8 @@ export function openAIChatOptions(value: NativeOptions, allowClientSearch = fals
   const includes = includeEncryptedReasoning === false ? entries.filter(entry => entry !== encryptedReasoningInclude)
     : !Array.isArray(include) ? undefined
     : entries.includes(encryptedReasoningInclude) ? entries : [...entries, encryptedReasoningInclude];
-  const tools = list(saved).flatMap(item => {
+  const tools = list(saved).flatMap((item, index) => {
+    const includeTool = (entry: NativeValue) => { onTool?.(index); return [entry]; };
     const tool = object(item);
     if (tool.type === 'tool_search' && tool.execution === 'client' && !allowClientSearch) return [];
     if (tool.type === 'shell') {
@@ -79,11 +80,11 @@ export function openAIChatOptions(value: NativeOptions, allowClientSearch = fals
         const skill = object(item);
         return skill.type !== 'skill_reference' || typeof skill.skill_id === 'string' && skill.skill_id.trim();
       });
-      return [containerOptions({ ...tool, environment: { ...rest, ...(skills.length && { skills }) } }, false)];
+      return includeTool(containerOptions({ ...tool, environment: { ...rest, ...(skills.length && { skills }) } }, false));
     }
-    if (tool.type === 'code_interpreter') return tool.container === '' ? [] : [containerOptions(tool, false)];
+    if (tool.type === 'code_interpreter') return tool.container === '' ? [] : includeTool(containerOptions(tool, false));
     if (tool.type === 'file_search' && Array.isArray(tool.vector_store_ids) && !tool.vector_store_ids.length) return [];
-    return [item];
+    return includeTool(item);
   });
   return { ...response, ...(includes && { include: includes }), ...(tools.length && { tools }) };
 }

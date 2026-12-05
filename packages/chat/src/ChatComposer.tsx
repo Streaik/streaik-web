@@ -34,7 +34,7 @@ export function AttachmentChip({ name, url, note, icon, children }: { name: stri
 }
 
 type ImageDraft = { prompt: string; attachments: DraftAttachment[] };
-export type ComposerBadge = { key: string; label: string; icon: 'providers' | 'tool' | 'docs' | 'plugins'; remove: () => void };
+export type ComposerBadge = { key: string; label: string; icon: 'providers' | 'tool' | 'docs' | 'plugins'; disabled?: boolean; remove: () => void };
 type DraftMcpResource = { record: McpServerRecord; uri: string; label: string; parts: AttachmentPart[]; size: number };
 type ComposerMcp = { count: number; disabled: boolean; open: () => void; servers: readonly ConnectedMcpServer[];
   connect: (record: McpServerRecord) => McpServer | undefined };
@@ -210,7 +210,7 @@ export function ChatComposer(props: ComposerProps) {
     {(!!badges?.length || hasUsage) && <div className="chat-composer-meta">
       {!!badges?.length && <ul className="chat-attachments chat-context-badges" aria-label={t('Active chat context')}>
         {badges.map(badge => <li key={badge.key}><AttachmentChip icon={badge.icon} name={badge.label}>
-          <Button type="button" variant="subtle" aria-label={t('Remove {{name}}', { name: badge.label })} disabled={busy || preparing} onClick={badge.remove}>
+          <Button type="button" variant="subtle" aria-label={t('Remove {{name}}', { name: badge.label })} disabled={busy || preparing || badge.disabled} onClick={badge.remove}>
             <ChatIcon name="close" />
           </Button>
         </AttachmentChip></li>)}
