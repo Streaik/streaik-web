@@ -133,7 +133,7 @@ import { agentModelDecisionInstructions, appDecisionRouter, chatDecisionInput, c
 import type { DecisionAgentContext, ModelDecision, ModelRouter } from './modelDecisions';
 import { decideGatewayChatRoute, selectRouteRoleId } from './routeDecisions';
 import type { HostedModelSelection } from '@streaik/gateway';
-import { decisionActivity, withDecisionActivity, withoutDecisionActivity } from './decisionActivity';
+import { decisionActivity, routeDecisionActivity, withDecisionActivity, withoutDecisionActivity } from './decisionActivity';
 import { conversationNameRoleId, resourceSearchRoleId, runTextAppAgent, toolSearchRoleId, welcomeRoleId } from './textAppAgents';
 import type { SearchRole, TextAppRequest } from './textAppAgents';
 import { WelcomeHeading } from './WelcomeHeading';
@@ -953,11 +953,12 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
           if (model && model !== echoInputModel) {
             setDeciding('route');
             try {
-              const endpoint = await decideGatewayChatRoute(gateway, routeDecision, initialRoute.endpoint, model, request.messages, {
+              const { decision: routeChoice, ...result } = await decideGatewayChatRoute(gateway, routeDecision, initialRoute.endpoint, model, request.messages, {
                 tools: body.toolChoice === 'none' ? undefined : body.tools, hostedMcp: body.hostedMcp, providerSettings, clientToolSearch,
               }, request.abortSignal);
-              if (endpoint !== initialRoute.endpoint) {
-                const chosen = { mode: 'gateway', endpoint } as const;
+              if (routeChoice) activity = [...activity ?? [], ...routeDecisionActivity(routeChoice, result)];
+              if (result.selectedRoute !== initialRoute.endpoint) {
+                const chosen = { mode: 'gateway', endpoint: result.selectedRoute } as const;
                 route = chosen;
                 setTurn(current => current && { ...current, route: chosen });
               }

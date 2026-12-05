@@ -5,7 +5,7 @@ import type { ReactNode } from 'react';
 import { ChatIcon } from './ChatIcon';
 import { convertedAttachmentName } from './chatAttachments';
 import type { AttachmentPart } from './chatAttachments';
-import { decisionActivityDisplayInput, isDecisionActivity } from './decisionActivity';
+import { decisionActivityDisplayInput, decisionActivityKind, isDecisionActivity } from './decisionActivity';
 import { useAppTranslation } from './i18n';
 import type { OutputAttachment } from './outputAttachments';
 import { ToolDetails } from './ToolDetails';
@@ -73,12 +73,13 @@ export function ChatActivity({ parts, renderMarkdown, replyAttachments }: {
   const page = Math.min(manualPage ?? lastPage, lastPage);
   const part = parts[page];
   const reasoning = part.type === 'reasoning';
-  const decision = isDecisionActivity(part);
+  const decision = decisionActivityKind(part);
   const input = reasoning ? undefined : part.input;
   const displayInput = useMemo(() => decision ? decisionActivityDisplayInput(input) : input, [decision, input]);
   const output = reasoning ? undefined : part.output;
   const result = useMemo(() => describeToolOutput(output), [output]);
-  const title = reasoning ? t('Reasoning') : decision ? t('Decision', { context: 'card' }) : invocationName(part);
+  const title = reasoning ? t('Reasoning') : decision === 'route' ? t('Route decision')
+    : decision ? t('Decision', { context: 'card' }) : invocationName(part);
   const fallback = decision && output && typeof output === 'object' && 'fallback' in output && output.fallback === true;
   const state = reasoning ? undefined : part.approval?.approved === false ? 'Declined'
     : fallback ? 'Fallback used' : result.isError ? 'Tool failed' : toolStates[part.state];

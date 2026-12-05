@@ -1,13 +1,21 @@
 import type { ChatMessage, DecisionChoiceResult } from '@streaik/gateway';
 import type { UIMessageChunk } from 'ai';
 import type { DecisionAgentContext, ModelDecision } from './modelDecisions';
+import type { RouteDecision, RouteDecisionResult } from './routeDecisions';
 
 const toolName = 'streaik_client_model_decision';
+const routeToolName = 'streaik_client_route_decision';
 const callPrefix = 'streaik_decision_';
 export const decisionFailedMessage = 'No model could be selected.';
 
+export function decisionActivityKind(part: ChatMessage['parts'][number]) {
+  if (part.type !== 'dynamic-tool' || part.providerExecuted !== true || !part.toolCallId.startsWith(callPrefix)) return;
+  if (part.toolName === toolName) return 'decision';
+  if (part.toolName === routeToolName) return 'route';
+}
+
 export function isDecisionActivity(part: ChatMessage['parts'][number]) {
-  return part.type === 'dynamic-tool' && part.providerExecuted === true && part.toolName === toolName && part.toolCallId.startsWith(callPrefix);
+  return decisionActivityKind(part) !== undefined;
 }
 
 function record(value: unknown): Record<string, unknown> | undefined {
@@ -35,15 +43,23 @@ export function decisionActivityDisplayInput(input: unknown): unknown {
 
 type DecisionActivityResult = Omit<DecisionChoiceResult, 'choice'> & ({ selectedModel: string | undefined; fallback?: true } | { selectedAgent: string });
 
+function decisionChunks(toolName: string, input: unknown, result: { output: DecisionActivityResult | RouteDecisionResult } | { errorText: string }): UIMessageChunk[] {
+  const tool = { toolName, toolCallId: `${callPrefix}${crypto.randomUUID()}`, input, dynamic: true, providerExecuted: true };
+  return 'output' in result ? [{ type: 'tool-input-available', ...tool }, { type: 'tool-output-available', toolCallId: tool.toolCallId,
+    ...result, providerExecuted: true, dynamic: true }] : [{ type: 'tool-input-error', ...tool, ...result }];
+}
+
 export function decisionActivity({ endpoint, model, instructions, choices }: ModelDecision, agent: DecisionAgentContext | undefined,
   result?: DecisionActivityResult, kind: 'model' | 'agent' = 'model'): UIMessageChunk[] {
   // Build the display input from routing configuration, never from the serialized conversation.
   const input = { endpoint, model, instructions, choices,
     ...(agent && { agent: { name: agent.name, description: agent.description, instructions: agent.instructions } }) };
-  const tool = { toolName, toolCallId: `${callPrefix}${crypto.randomUUID()}`, input, dynamic: true, providerExecuted: true };
-  return result ? [{ type: 'tool-input-available', ...tool }, { type: 'tool-output-available', toolCallId: tool.toolCallId,
-    output: result, providerExecuted: true, dynamic: true }]
-    : [{ type: 'tool-input-error', ...tool, errorText: kind === 'agent' ? 'No agent could be selected.' : decisionFailedMessage }];
+  return decisionChunks(toolName, input, result ? { output: result }
+    : { errorText: kind === 'agent' ? 'No agent could be selected.' : decisionFailedMessage });
+}
+
+export function routeDecisionActivity({ endpoint, model, instructions, choices, currentRoute }: RouteDecision, result: RouteDecisionResult): UIMessageChunk[] {
+  return decisionChunks(routeToolName, { endpoint, model, instructions, choices, currentRoute }, { output: result });
 }
 
 export function withoutDecisionActivity(messages: ChatMessage[]) {

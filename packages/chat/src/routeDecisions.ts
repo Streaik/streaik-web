@@ -1,10 +1,10 @@
 import { gatewayChatEndpoints, managedAgentProvider } from '@streaik/gateway';
-import type { ChatMessage, Gateway, GatewayChatEndpoint, HostedMcpTool } from '@streaik/gateway';
+import type { ChatMessage, DecisionChoiceResult, Gateway, GatewayChatEndpoint, HostedMcpTool } from '@streaik/gateway';
 import { supportsProviderMcp } from './chatModelContext';
 import { chatToolCapabilities } from './chatToolRequest';
 import type { ChatRequestTool } from './chatToolRequest';
 import { chatDecisionConversation } from './modelDecisions';
-import type { ModelRouter } from './modelDecisions';
+import type { ModelDecision, ModelRouter } from './modelDecisions';
 import { chatProviderForModel, chatProviderRequest } from './providerChat/settings';
 import type { ProviderChatSettings } from './providerChat/settings';
 import directory from './provider-directory.json';
@@ -23,10 +23,13 @@ const providers: readonly { id: string; chatEndpoints?: readonly string[] }[] = 
 type RouteRequirements = { tools?: readonly ChatRequestTool[]; hostedMcp?: readonly HostedMcpTool[];
   providerSettings?: ProviderChatSettings; clientToolSearch?: boolean };
 
+export type RouteDecision = ModelDecision & { currentRoute: GatewayChatEndpoint };
+export type RouteDecisionResult = Omit<DecisionChoiceResult, 'choice'> & { selectedRoute: GatewayChatEndpoint; fallback?: true };
+
 export async function decideGatewayChatRoute(gateway: Gateway, { endpoint, ...router }: ModelRouter, currentRoute: GatewayChatEndpoint,
   model: string, messages: ChatMessage[], { tools = [], hostedMcp, providerSettings, clientToolSearch }: RouteRequirements,
-  signal?: AbortSignal): Promise<GatewayChatEndpoint> {
-  if (managedAgentProvider(model) || model === 'copilot/copilot') return currentRoute;
+  signal?: AbortSignal): Promise<RouteDecisionResult & { decision?: RouteDecision }> {
+  if (managedAgentProvider(model) || model === 'copilot/copilot') return { selectedRoute: currentRoute };
   const provider = chatProviderForModel(model);
   const hasProviderOptions = provider && providerSettings?.[provider] && chatProviderRequest(providerSettings, model, clientToolSearch);
   const optionsRoute = provider === 'openai' ? '/v1/responses' : provider === 'anthropic' ? '/v1/messages' : undefined;
@@ -41,19 +44,22 @@ export async function decideGatewayChatRoute(gateway: Gateway, { endpoint, ...ro
     return needsNamespaces && !capabilities.namespaces || needsOptions && !capabilities.options
       ? [] : [{ value, description: routeDescriptions[value] }];
   });
-  if (choices.length < 2) return currentRoute;
+  if (choices.length < 2) return { selectedRoute: currentRoute };
 
   const hints = providers.find(provider => provider.id === model.split('/')[0])?.chatEndpoints;
   const nativeEndpointHints = gatewayChatEndpoints.filter(value => value !== '/api/chat' && hints?.includes(value));
   const input = JSON.stringify({ model, currentRoute, nativeEndpointHints, browserTools: tools.length > 0,
     conversation: chatDecisionConversation(messages) });
+  const decision = { endpoint, ...router, choices, currentRoute };
+  let result: DecisionChoiceResult | undefined;
   try {
-    const result = await gateway.decideChoice(endpoint, { ...router, input, choices }, signal);
-    signal?.throwIfAborted();
-    return choices.find(({ value }) => value === result)?.value ?? currentRoute;
+    result = await gateway.decideChoiceResult(endpoint, { ...router, input, choices }, signal);
   } catch (error) {
     signal?.throwIfAborted();
     if (error instanceof Error && error.name === 'AbortError') throw error;
-    return currentRoute;
   }
+  signal?.throwIfAborted();
+  const { choice, ...scores } = result ?? {};
+  const selectedRoute = choices.find(({ value }) => value === choice)?.value;
+  return selectedRoute ? { decision, selectedRoute, ...scores } : { decision, selectedRoute: currentRoute, fallback: true };
 }
