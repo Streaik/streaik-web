@@ -8,6 +8,7 @@ import { apiChatModelSelectionTool, modelSelection, modelSelectionProviders, qua
 export type { HostedModelSelection } from './hostedModelSelection.ts';
 import { apiChatHostedSkillProviders, apiChatHostedSkills, hostedSkillProviders } from './hostedSkills.ts';
 import type { HostedSkill } from './hostedSkills.ts';
+import { asRecord } from './directMetrics.ts';
 export type { HostedSkill, HostedSkillReference, HostedInlineSkill } from './hostedSkills.ts';
 import { apiChatHostedPlugins } from './hostedPlugins.ts';
 import type { HostedPlugin } from './hostedPlugins.ts';
@@ -82,7 +83,7 @@ import type { DeletedSkill, DeletedSkillVersion, RemoteSkill, RemoteSkillVersion
 export type { DeletedSkill, DeletedSkillVersion, RemoteSkill, RemoteSkillVersion, SkillPage, SkillPageOptions, SkillUploadTargets } from './skills.ts';
 export { maxSkillZipBytes } from './skills.ts';
 
-export type CredentialRequest = { kind: 'models' } | { kind: 'chat' | 'decision' | 'image' | 'video' | 'skill' | 'transcription' | 'speech' | 'realtime'; provider: string };
+export type CredentialRequest = { kind: 'models'; resource?: 'skills' } | { kind: 'chat' | 'decision' | 'image' | 'video' | 'skill' | 'transcription' | 'speech' | 'realtime'; provider: string };
 export type Credentials = (request: CredentialRequest) => HeadersInit | Promise<HeadersInit>;
 /** `created` is the model creation time in Unix seconds, when the provider supplies it. */
 export type ChatModel = { id: string; name: string; provider: string; created?: number };
@@ -402,7 +403,22 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
     hasEndpoint: !!root,
     listModelCatalog,
     async listSkills(options?: SkillPageOptions, signal?: AbortSignal): Promise<SkillPage<RemoteSkill>> {
-      return (await skillRequest(skillListPath('v1/skills', options), { kind: 'models' }, { signal })).json();
+      return (await skillRequest(skillListPath('v1/skills', options), { kind: 'models', resource: 'skills' }, { signal })).json();
+    },
+    async listSkillUploadTargets(signal?: AbortSignal): Promise<SkillUploadTargets> {
+      let response: Response;
+      try {
+        response = await skillRequest('api/skills/upload-targets', { kind: 'models', resource: 'skills' }, { signal });
+      } catch (error) {
+        if (!(error instanceof GatewayError) || (error.httpStatus !== 404 && error.httpStatus !== 405)) throw error;
+        const catalog = await listModelCatalog(signal); // Compatibility with older gateways only.
+        return { auth: 'provider-header', providers: [...new Set(catalog.map(model => model.provider).filter(validSkillProvider))].sort() };
+      }
+      const { providers } = asRecord(await response.json()) ?? {};
+      if (!Array.isArray(providers) || !providers.every(id => typeof id === 'string' && validSkillProvider(id))) {
+        throw new GatewayError('The gateway returned unreadable skill upload destinations.');
+      }
+      return { auth: 'provider-header', providers: [...new Set<string>(providers)].sort() };
     },
     async listSkillVersions(id: string, options?: SkillPageOptions, signal?: AbortSignal): Promise<SkillPage<RemoteSkillVersion>> {
       const { provider, path } = qualifiedSkill(id);

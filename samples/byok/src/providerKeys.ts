@@ -27,8 +27,11 @@ export function validProviderKey(value: string) {
   return value.length <= 4096 && /^[!-~]+$/.test(value);
 }
 
-export function providerHeaders(keys: ProviderKeys, request: CredentialRequest) {
-  return selectHeaders(keys, id => request.kind === 'models' || request.provider === id);
+export function providerHeaders(keys: ProviderKeys, request: CredentialRequest, enableKeylessEcho = false) {
+  const headers = selectHeaders(keys, id => request.kind === 'models' || request.provider === id);
+  // Echo's public fixture opt-in is not a provider credential and is never persisted.
+  if (enableKeylessEcho && request.kind === 'models' && request.resource === undefined) headers.set('X-Echo-Key', 'demo');
+  return headers;
 }
 
 export function agentProviderHeaders(keys: ProviderKeys, modelIds: readonly string[]) {

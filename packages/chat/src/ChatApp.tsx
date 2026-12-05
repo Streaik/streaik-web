@@ -162,7 +162,7 @@ type Connection = {
   /** Host-selected stable account/profile ID, never an auth token or key. Omit to disable persistence. */
   historyProfile?: string;
   modelRevision?: number;
-  /** BYOK provider IDs with configured keys. Otherwise use the authenticated gateway's model catalog. */
+  /** BYOK provider IDs with configured keys. Otherwise discover upload destinations from the gateway. */
   skillUploadProviderIds?: string[];
   emptyMessage?: string;
   /** Show the API-key settings shortcut when the BYOK connection needs a key. */
@@ -819,7 +819,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const speechAgent = assignedAgent(agents, 'speech');
   const transcriptionModelIds = dictateView ? defaultAgentModelIds(transcriptionAgent) : [];
   const speechModelIds = defaultAgentModelIds(speechAgent);
-  const fetchGatewayModels = route.mode === 'direct' && (view === 'agents' || (view === 'skills' && !connection.skillUploadProviderIds) ||
+  const fetchGatewayModels = route.mode === 'direct' && (view === 'agents' ||
     hasGateway && (mediaView || transcriptionModelIds.length > 0 || view === 'chat' && !locationIssue &&
       (agentMode || speechModelIds.length > 0 || !!defaultChatAgent?.transcription || !!transcriptionAgent)));
   const gatewayModels = useModels(gateway, connection.ready && fetchGatewayModels, connection.modelRevision ?? 0, scope);
@@ -1634,9 +1634,9 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const progress = busy ? deciding === 'agent' ? t('Choosing an agent…') : deciding ? t('Choosing a model…') : t('Assistant is responding…')
     : toolBusy && turn ? t('Running tool…') : undefined;
   const agentModels = route.mode === 'direct' ? gatewayModels.result : result;
-  const skillUploadTargets: SkillUploadTargets = connection.skillUploadProviderIds
+  const skillUploadTargets: SkillUploadTargets | undefined = connection.skillUploadProviderIds
     ? { auth: 'provider-key', providers: connection.skillUploadProviderIds }
-    : { auth: 'provider-header', providers: [...new Set(agentModels?.catalog.map(model => model.provider))].sort() };
+    : undefined;
   const mediaModels = hasGateway ? agentModels : undefined;
   const microphone = typeof globalThis.navigator?.mediaDevices?.getUserMedia === 'function';
   const capture = { socket: typeof WebSocket !== 'undefined' && typeof AudioContext !== 'undefined' && typeof AudioWorkletNode !== 'undefined',

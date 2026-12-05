@@ -409,6 +409,7 @@ export const chatMessages = {
   'New version': ['Nieuwe versie', 'Nueva versión'],
   'Upload new version': ['Nieuwe versie uploaden', 'Subir nueva versión'],
   'No providers are available.': ['Er zijn geen providers beschikbaar.', 'No hay proveedores disponibles.'],
+  'Loading upload destinations…': ['Uploadbestemmingen laden…', 'Cargando destinos de subida…'],
   'Destination provider': ['Bestemmingsprovider', 'Proveedor de destino'],
   'Select provider': ['Kies een provider', 'Selecciona un proveedor'],
   'Uploading...': ['Uploaden...', 'Subiendo...'],

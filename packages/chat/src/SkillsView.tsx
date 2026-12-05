@@ -72,7 +72,7 @@ function SkillCardMenu({ name, container, actions, onAction }: {
 }
 
 export function SkillsView({ store, gateway, remote, uploadTargets, toolbar, menuContainer }: {
-  store: LocalSkills; gateway: Gateway; remote: RemoteSkills; uploadTargets: SkillUploadTargets;
+  store: LocalSkills; gateway: Gateway; remote: RemoteSkills; uploadTargets?: SkillUploadTargets;
   toolbar: HTMLDivElement | null; menuContainer: HTMLDivElement | null;
 }) {
   const { t } = useAppTranslation();
