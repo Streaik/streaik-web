@@ -264,6 +264,7 @@ body { margin: 0; }
 .chat-tool-tabs:where(:not([data-themed-tabs])) button { border: 1px solid transparent; border-radius: .4rem; background: transparent; color: var(--foreground); font: inherit; padding: .5rem .75rem; cursor: pointer; }
 .chat-tool-tabs:where(:not([data-themed-tabs])) button[aria-selected=true] { border-color: var(--border); background: var(--background); font-weight: 650; }
 .chat-tool-tabs:where(:not([data-themed-tabs])) button:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.chat-tool-tabs [role=tab]:is(:disabled, [aria-disabled=true]) { opacity: .55; cursor: not-allowed; }
 .chat-tool-card { display: grid; gap: .65rem; min-width: 0; padding: .9rem; background: var(--surface); border: 1px solid var(--border); border-radius: .55rem; }
 .chat-tool-card :is(h3, p, pre, ul) { margin: 0; }
 .chat-tool-card :is(pre, li) { overflow-wrap: anywhere; }

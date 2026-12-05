@@ -418,12 +418,14 @@ export default function TranscriptionsView({ gateway, scope, library, storageMod
         <TabList className="catalog-tabs" label={t('Transcription results')} moreLabel={t('More tabs')} value={tab} onValueChange={setTab}
           items={options.map(key => ({ value: key, id: `${id}-${key}`, panelId: `${id}-${key}-panel`, label: t(key === 'finished' ? 'Finished' : 'Streaming') }))} />
         <section role="tabpanel" id={`${id}-finished-panel`} aria-labelledby={`${id}-finished`} hidden={tab !== 'finished'}>
-          <input type="search" className="ui-input transcription-search" aria-label={t('Search transcriptions')}
-            placeholder={t('Search transcriptions…')} value={query} onChange={event => setQuery(event.currentTarget.value)} />
-          {results.length ? <MessageClock><div className="transcription-grid">{results.map(item =>
-            <TranscriptCard key={item.id} item={item} showProviderLogo={showProviderLogo} menuContainer={menuContainer} remove={() => void remove(item.id)}
-              onError={() => setError('Could not copy the transcript.')} />)}</div></MessageClock>
-            : <p role="status">{t(searchMessage ?? (items.length ? 'No matching transcriptions.' : 'No finished transcriptions yet.'))}</p>}
+          {items.length > 0 && <>
+            <input type="search" className="ui-input transcription-search" aria-label={t('Search transcriptions')}
+              placeholder={t('Search transcriptions…')} value={query} onChange={event => setQuery(event.currentTarget.value)} />
+            {results.length ? <MessageClock><div className="transcription-grid">{results.map(item =>
+              <TranscriptCard key={item.id} item={item} showProviderLogo={showProviderLogo} menuContainer={menuContainer} remove={() => void remove(item.id)}
+                onError={() => setError('Could not copy the transcript.')} />)}</div></MessageClock>
+              : <p role="status">{t(searchMessage ?? 'No matching transcriptions.')}</p>}
+          </>}
         </section>
         <section role="tabpanel" id={`${id}-streaming-panel`} aria-labelledby={`${id}-streaming`} hidden={tab !== 'streaming'}>
           <article className="transcription-card transcription-preview" aria-label={t('Streaming transcript')}>

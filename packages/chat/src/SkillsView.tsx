@@ -13,6 +13,7 @@ import { DeleteRemoteSkill, RemoteSkillDetails } from './RemoteSkillDetails';
 import type { RemoteSkillStart } from './RemoteSkillDetails';
 import { defaultSkillVersion, importSkillZip, saveSkillVersion } from './skillBundles';
 import type { SkillBundle, SkillVersion } from './skillBundles';
+import { SkillCardDownload } from './SkillCardDownload';
 import { LocalSkillDetails, SkillDialog, SkillEditor, SkillUploadDialog, skillError } from './SkillDialogs';
 import { localSkillSearchDocument, remoteSkillSearchDocument } from './skillSearch';
 import { useCatalogSearch } from './useCatalogSearch';
@@ -136,6 +137,7 @@ export function SkillsView({ store, gateway, remote, uploadTargets, toolbar, men
       <footer className="catalog-card-footer">
         <Tooltip content={t('Details')} visualOnly><button type="button" className="chat-row-button" aria-label={t('Details')} aria-haspopup="dialog"
           onClick={event => open({ kind: 'details', id: skill.id }, event.currentTarget)}><ChatIcon name="info" /></button></Tooltip>
+        <SkillCardDownload source={{ skill }} container={menuContainer} />
         <Tooltip content={t('Edit')} visualOnly><button type="button" className="chat-row-button" aria-label={t('Edit')} aria-haspopup="dialog"
           onClick={event => open({ kind: 'edit', id: skill.id }, event.currentTarget)}><ChatIcon name="edit" /></button></Tooltip>
         <SkillCardMenu name={name} container={menuContainer} onAction={open} actions={[
@@ -152,6 +154,7 @@ export function SkillsView({ store, gateway, remote, uploadTargets, toolbar, men
       <footer className="catalog-card-footer">
         <Tooltip content={t('Details')} visualOnly><button type="button" className="chat-row-button" aria-label={t('Details')} aria-haspopup="dialog"
           onClick={event => open({ kind: 'remote-details', skill, start: 'general' }, event.currentTarget)}><ChatIcon name="info" /></button></Tooltip>
+        <SkillCardDownload source={{ skill, gateway }} container={menuContainer} />
         <SkillCardMenu name={skill.name} container={menuContainer} onAction={open} actions={[
           { label: t('Versions'), icon: 'tag', action: { kind: 'remote-details', skill, start: 'versions' } },
           { label: t('Upload'), icon: 'upload', actions: [

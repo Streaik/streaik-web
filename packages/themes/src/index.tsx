@@ -168,7 +168,7 @@ export function TabList<T extends string>({ items, onValueChange, ...props }: Ta
   const List = (active?.adapter ?? html).TabList;
   return <List {...props} {...(active?.env ?? fallback)} items={items} onValueChange={value => {
     const item = items.find(item => item.value === value);
-    if (item) onValueChange(item.value);
+    if (item && !item.disabled) onValueChange(item.value);
   }} />;
 }
 

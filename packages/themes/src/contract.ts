@@ -22,7 +22,7 @@ type SwitchControlProps = Pick<SwitchProps, 'checked' | 'disabled' | 'onCheckedC
   'aria-label'?: string;
 };
 export type TooltipProps = { content?: string; children: ReactElement<{ title?: string }>; visualOnly?: boolean; side?: 'top' | 'right' | 'bottom' | 'left' };
-export type TabItem<T extends string = string> = { value: T; id: string; panelId: string; label: string; icon?: ReactElement };
+export type TabItem<T extends string = string> = { value: T; id: string; panelId: string; label: string; icon?: ReactElement; disabled?: boolean };
 // Callers own the panels so switching themes doesn't remount forms or other panel content.
 export type TabListProps<T extends string = string> = {
   label: string; moreLabel: string; className?: string; items: readonly TabItem<T>[]; value: T; onValueChange: (value: T) => void;

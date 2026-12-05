@@ -17,9 +17,9 @@ export const html: ThemeAdapter = {
   Tooltip: ({ children, content }) => cloneElement(children, { title: content }),
   TabList: ({ label, className, items, value, onValueChange }) => <div className={className} role="tablist" aria-label={label}>
     {items.map((item, index) => <button key={item.id} id={item.id} type="button" role="tab" aria-controls={item.panelId}
-      aria-selected={value === item.value} tabIndex={value === item.value ? 0 : -1}
+      aria-selected={value === item.value} disabled={item.disabled} tabIndex={value === item.value ? 0 : -1}
       onClick={() => onValueChange(item.value)} onKeyDown={event => {
-        const next = tabIndexForKey(event.key, index, items.length);
+        const next = tabIndexForKey(event.key, index, items);
         if (next === undefined) return;
         event.preventDefault();
         onValueChange(items[next].value);

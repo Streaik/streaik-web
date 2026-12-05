@@ -48,7 +48,7 @@ export const shadcn: ThemeAdapter = {
     <RadixTabs.Root className={className} data-themed-tabs="shadcn" value={value} onValueChange={onValueChange}>
       <RadixTabs.List className="shadcn-tabs-list" aria-label={label} loop>
         {items.map(item => <RadixTabs.Trigger key={item.id} id={item.id} value={item.value} aria-controls={item.panelId}
-          className="shadcn-tabs-trigger">{item.icon}{item.label}</RadixTabs.Trigger>)}
+          className="shadcn-tabs-trigger" disabled={item.disabled}>{item.icon}{item.label}</RadixTabs.Trigger>)}
       </RadixTabs.List>
     </RadixTabs.Root>,
   style: ({ preferences, scheme }) => {

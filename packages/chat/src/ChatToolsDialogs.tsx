@@ -103,11 +103,13 @@ export function ChatSettingsDialog({ dialog, value, onChange, gateway, hostedSki
 }) {
   const { t } = useAppTranslation();
   const id = useId();
+  const [open, setOpen] = useState(false);
   const [requestedTab, setTab] = useState<ChatSettingsTab>('general');
   const [skillQuery, setSkillQuery] = useState('');
   const [pluginQuery, setPluginQuery] = useState('');
   const [credential, setCredential] = useState<{ key: string; name: string; value: string; error?: string }>();
-  useEffect(() => { if (pluginSettingsRequest && dialog.current?.open) setTab('plugins'); }, [pluginSettingsRequest, dialog]);
+  const hasPlugins = agentPlugins.items.length > 0;
+  useEffect(() => { if (hasPlugins && pluginSettingsRequest && dialog.current?.open) setTab('plugins'); }, [pluginSettingsRequest, dialog, hasPlugins]);
   const [draft, setDraft] = useState<ProviderChatSettings>();
   const [voiceDraft, setVoiceDraft] = useState<RealtimeSettings>();
   const [resetKey, setResetKey] = useState(0);
@@ -117,15 +119,6 @@ export function ChatSettingsDialog({ dialog, value, onChange, gateway, hostedSki
   const voiceLabel = providerName(voice?.protocol === 'google' || voice?.protocol === 'spacexsi' ? voice.protocol : 'openai');
   const voiceSettings = voiceDraft ?? value.realtimeSettings ?? {};
   const hasModelContext = modelContext.servers.length > 0 || !!modelContext.route && modelContext.installed === true;
-  const tabs: [ChatSettingsTab, string][] = [['general', t('General')]];
-  if (hasModelContext) tabs.push(['model-context', t('Model Context')]);
-  tabs.push(['tools', t('Tools')], ['tool-configuration', t('Tool configuration')], ['skills', t('Skills')], ['plugins', t('Plugins')]);
-  if (voice) tabs.push(['realtime', voiceLabel]);
-  for (const provider of providers.keys()) tabs.push([provider, chatProviders[provider].label]);
-  const tab = tabs.some(([key]) => key === requestedTab) ? requestedTab : 'general';
-  if (tab !== requestedTab) setTab(tab);
-  const providerTab = [...providers.keys()].find(provider => provider === tab);
-  const providerSettings = draft ?? value.providerSettings;
   const { online, needsLoad, load, cursor, busy, error, skills } = remoteSkills;
   const { enabled } = useProviderFilters();
   const remoteSkillOff = (id: string) => isRemoteSkillOff(enabled, id);
@@ -135,12 +128,29 @@ export function ChatSettingsDialog({ dialog, value, onChange, gateway, hostedSki
     ...(canBrowseRemote ? visibleProviderChoices(skills, value.remoteSkillIds, ({ id }) => isRemoteSkillOff(enabled, id))
       .map(skill => ({ source: 'remote' as const, skill })) : []),
   ], [localSkills.ready, localSkills.skills, canBrowseRemote, skills, value.remoteSkillIds, enabled]);
-  const skillSearch = useCatalogSearch(skillRows, tab === 'skills' ? skillQuery : '', skillSearchDocument);
+  const hasSkills = skillRows.length > 0;
   const remoteLoading = canBrowseRemote && error === undefined && (busy || needsLoad || !!cursor);
+  // A failed listing is not an empty catalog. Keep the retry action available.
+  const showSkills = hasSkills || (canBrowseRemote && error !== undefined) || (requestedTab === 'skills' && remoteLoading);
+  const tabs: [ChatSettingsTab, string, boolean?][] = [['general', t('General')]];
+  if (hasModelContext) tabs.push(['model-context', t('Model Context')]);
+  tabs.push(['tools', t('Tools')], ['tool-configuration', t('Tool configuration'), !toolRows.length]);
+  if (showSkills) tabs.push(['skills', t('Skills')]);
+  if (hasPlugins) tabs.push(['plugins', t('Plugins')]);
+  if (voice) tabs.push(['realtime', voiceLabel]);
+  for (const provider of providers.keys()) tabs.push([provider, chatProviders[provider].label]);
+  const tab = tabs.some(([key, , disabled]) => key === requestedTab && !disabled) ? requestedTab : 'general';
+  if (tab !== requestedTab) setTab(tab);
+  const providerTab = [...providers.keys()].find(provider => provider === tab);
+  const providerSettings = draft ?? value.providerSettings;
+  const skillSearch = useCatalogSearch(skillRows, tab === 'skills' ? skillQuery : '', skillSearchDocument);
   useEffect(() => {
-    if (tab === 'skills' && dialog.current?.open && remoteLoading && !busy) load(cursor);
-  }, [tab, dialog, remoteLoading, busy, cursor, load]);
-  return <dialog ref={dialog} className="chat-settings chat-tools-dialog" aria-labelledby={`${id}-title`} onClose={() => {
+    if (open && (!hasSkills || tab === 'skills') && remoteLoading && !busy) load(cursor);
+  }, [open, hasSkills, tab, remoteLoading, busy, cursor, load]);
+  return <dialog ref={dialog} className="chat-settings chat-tools-dialog" aria-labelledby={`${id}-title`} onToggle={event => {
+    if (event.target === event.currentTarget) setOpen(event.currentTarget.open);
+  }} onClose={() => {
+    setOpen(false);
     setTab('general'); setSkillQuery(''); setPluginQuery(''); setCredential(undefined); setDraft(undefined); setVoiceDraft(undefined);
   }}>
     <header className="chat-settings-header">
@@ -191,7 +201,7 @@ export function ChatSettingsDialog({ dialog, value, onChange, gateway, hostedSki
         }} />
       </>}
     </div>
-    <div id={`${id}-skills-panel`} className="chat-skill-cards" role="tabpanel" aria-labelledby={`${id}-skills-tab`} hidden={tab !== 'skills'}>
+    {showSkills && <div id={`${id}-skills-panel`} className="chat-skill-cards" role="tabpanel" aria-labelledby={`${id}-skills-tab`} hidden={tab !== 'skills'}>
       <div className="chat-tool-card chat-skills-toolbar">
         {hostedSkillsSupported && <ChatExecutionField value={value.skillExecution} disabled={locked}
           onChange={skillExecution => onChange({ ...value, skillExecution })} />}
@@ -222,8 +232,8 @@ export function ChatSettingsDialog({ dialog, value, onChange, gateway, hostedSki
           : !skillSearch.results.length && localSkills.ready && !remoteLoading && !(canBrowseRemote && error !== undefined) &&
             (skillQuery.trim() || canBrowseRemote) && <p role="status">{t(skillQuery.trim() ? 'No matching skills.' : 'No skills found.')}</p>}
       </section>
-    </div>
-    <div id={`${id}-plugins-panel`} className="chat-skill-cards" role="tabpanel" aria-labelledby={`${id}-plugins-tab`} hidden={tab !== 'plugins'}>
+    </div>}
+    {hasPlugins && <div id={`${id}-plugins-panel`} className="chat-skill-cards" role="tabpanel" aria-labelledby={`${id}-plugins-tab`} hidden={tab !== 'plugins'}>
       {tab === 'plugins' && <>
         <div className="chat-tool-card chat-skills-toolbar">
           {hostedPluginsSupported && <ChatExecutionField value={value.agentPluginExecution} disabled={locked}
@@ -234,7 +244,7 @@ export function ChatSettingsDialog({ dialog, value, onChange, gateway, hostedSki
         {!browserToolsSupported && <p>{t('Plugins run in browser chats, not hosted agent sessions.')}</p>}
         {!agentPlugins.ready && <p role="status">{t(agentPlugins.notice || 'Loading local plugins…')}</p>}
         {agentPlugins.ready && !agentPlugins.items.some(plugin => matchesPlugin(plugin, pluginQuery)) &&
-          <p>{t(agentPlugins.items.length ? 'No matching plugins.' : 'No plugins installed.')}</p>}
+          <p>{t('No matching plugins.')}</p>}
         {agentPlugins.items.filter(plugin => matchesPlugin(plugin, pluginQuery)).map(plugin => <section className="chat-tool-card" key={plugin.id}>
           <Switch label={plugin.manifest.name} checked={value.enabledAgentPluginIds.includes(plugin.id)} disabled={locked || !browserToolsSupported}
             onCheckedChange={checked => {
@@ -267,7 +277,7 @@ export function ChatSettingsDialog({ dialog, value, onChange, gateway, hostedSki
           </div>)}
         </section>)}
       </>}
-    </div>
+    </div>}
     {voice && <div id={`${id}-realtime-panel`} role="tabpanel" aria-labelledby={`${id}-realtime-tab`} hidden={tab !== 'realtime'}>
       {tab === 'realtime' && <fieldset className="chat-provider-fields" disabled={locked} aria-label={voiceLabel}>
         {voice.protocol === 'google' ? <GoogleRealtimeConfigForm value={voiceSettings.google ?? {}}

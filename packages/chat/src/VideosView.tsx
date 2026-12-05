@@ -136,7 +136,6 @@ export default function VideosView({ gateway, scope, library, toolbar, menuConta
         <h2 id={`${heading}-library`}>{t('My videos')}</h2>
         {library.loading && <p role="status">{t('Loading videos…')}</p>}
         {library.storageError && <p className="chat-attachment-notice" role="alert">{t(library.storageError)}</p>}
-        {!library.loading && !library.busy && !library.jobs.length && <p>{t('No videos yet.')}</p>}
         {(library.busy || library.jobs.length > 0) && <ul className="videos-grid">
           {library.busy && <li className="video-tile"><div className="video-preview image-shimmer" aria-hidden="true" />
             <p role="status">{t('Starting video generation…')}</p></li>}

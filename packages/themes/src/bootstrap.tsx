@@ -73,8 +73,8 @@ export const bootstrap: ThemeAdapter = {
     <Nav variant="tabs" className={`streaik-bootstrap-tabs ${className ?? ''}`} data-themed-tabs="bootstrap" role="tablist" aria-label={label}
       activeKey={value} onSelect={key => { if (key !== null) onValueChange(key); }}>
       {items.map((item, index) => <Nav.Link as={PanelTab} type="button" key={item.id} id={item.id} eventKey={item.value}
-        role="tab" panelId={item.panelId} onKeyDown={event => {
-          const next = tabIndexForKey(event.key, index, items.length);
+        role="tab" panelId={item.panelId} disabled={item.disabled} onKeyDown={event => {
+          const next = tabIndexForKey(event.key, index, items);
           if (next === undefined) return;
           event.preventDefault();
           onValueChange(items[next].value);

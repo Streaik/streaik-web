@@ -10,7 +10,7 @@ import './fluentTabs.css';
 
 function HiddenTab({ item, onSelect }: { item: TabItem; onSelect: (item: TabItem) => void }) {
   const visible = useIsOverflowItemVisible(item.id);
-  return visible ? null : <MenuItem icon={item.icon} onClick={() => onSelect(item)}>{item.label}</MenuItem>;
+  return visible ? null : <MenuItem icon={item.icon} disabled={item.disabled} onClick={() => onSelect(item)}>{item.label}</MenuItem>;
 }
 
 function MoreTabs({ items, label, mountNode, onSelect }: {
@@ -45,6 +45,7 @@ export function FluentTabs({ label, moreLabel, items, value, onValueChange }: Ta
   useLayoutEffect(focusSelected, [value]);
 
   function selectAndFocus(item: TabItem) {
+    if (item.disabled) return;
     pendingFocus.current = item.id;
     onValueChange(item.value);
     focusSelected();
@@ -60,7 +61,7 @@ export function FluentTabs({ label, moreLabel, items, value, onValueChange }: Ta
           const tab = (event.target as HTMLElement).closest('[role="tab"]');
           const index = items.findIndex(item => item.id === tab?.id);
           if (index < 0) return;
-          const next = tabIndexForKey(event.key, index, items.length);
+          const next = tabIndexForKey(event.key, index, items);
           if (next === undefined) return;
           event.preventDefault();
           event.stopPropagation();
@@ -68,7 +69,7 @@ export function FluentTabs({ label, moreLabel, items, value, onValueChange }: Ta
         }}>
         {items.map(item => <OverflowItem key={item.id} id={item.id} pinned={value === item.value}>
           <Tab className="fluent-tabs-trigger" id={item.id} value={item.value} aria-controls={item.panelId}
-            tabIndex={value === item.value ? 0 : -1} icon={item.icon}>{item.label}</Tab>
+            tabIndex={value === item.value ? 0 : -1} icon={item.icon} disabled={item.disabled}>{item.label}</Tab>
         </OverflowItem>)}
       </TabList>
       <MoreTabs items={items} label={moreLabel} mountNode={list?.closest('dialog') ?? undefined} onSelect={selectAndFocus} />
