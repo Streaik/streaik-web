@@ -1,19 +1,12 @@
 import type { CredentialRequest } from '@streaik/gateway';
+import { activeKeyProviderId } from '@streaik/chat/credential-vault';
+import type { ProviderKeys } from '@streaik/chat/credential-vault';
 
 // Keep the existing direct-to-provider credential scope independent of the picker.
 export const directKeyProviderIds: readonly string[] = [
   'openai', 'anthropic', 'openrouter', 'deepseek', 'groq', 'together', 'cerebras',
   'google', 'spacexsi', 'assemblyai', 'gladia', 'deepgram',
 ];
-export type ProviderKeys = Partial<Record<string, string>>;
-
-export function validProviderId(id: string) {
-  return id.length > 0 && !/[^a-z0-9_-]/.test(id) && id !== 'echo';
-}
-
-export function activeKeyProviderId(id: string) {
-  return validProviderId(id) && id !== 'xai' && id !== 'spacexai';
-}
 
 export function catalogKeyProviders(catalog: readonly { id: string; name: string }[]) {
   const providers = new Map<string, string>();
@@ -21,10 +14,6 @@ export function catalogKeyProviders(catalog: readonly { id: string; name: string
     if (activeKeyProviderId(id) && !providers.has(id)) providers.set(id, name);
   }
   return providers;
-}
-
-export function validProviderKey(value: string) {
-  return value.length <= 4096 && /^[!-~]+$/.test(value);
 }
 
 export function providerHeaders(keys: ProviderKeys, request: CredentialRequest, enableKeylessEcho = false) {

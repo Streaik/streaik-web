@@ -16,16 +16,6 @@ export function readMcpConfig(site: URL, base?: string, registry?: string): McpC
   } catch { return undefined; }
 }
 
-export function byokMcpProvider(headers: readonly McpRemoteHeader[]): 'openai' | 'google' | 'anthropic' | undefined {
-  const [header] = headers;
-  if (headers.length !== 1 || !header || header.manualOnly || header.default !== undefined) return;
-  const name = header.name.toLowerCase();
-  if (name === 'authorization' && header.value === 'Bearer {openai_api_key}') return 'openai';
-  if (header.value !== undefined || header.variables !== undefined || header.isSecret !== true) return;
-  if (name === 'x-goog-api-key') return 'google';
-  if (name === 'x-api-key') return 'anthropic';
-}
-
 // The Fakton sample still supports the legacy direct-Entra runtime.
 export function acceptsEntraMcpToken(headers: readonly McpRemoteHeader[]): boolean {
   const [header] = headers;

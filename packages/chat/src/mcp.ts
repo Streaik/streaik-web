@@ -3,7 +3,7 @@ import { defaultMcpPreferences } from './mcpPreferences.ts';
 import type { McpPreferences } from './mcpPreferences.ts';
 import type { RequestElicitation } from './elicitation.ts';
 import { publicWebUrl } from './favicons.ts';
-import { isObject, mcpDeclarations, mcpEndpoint, resolveMcpHeaders, validMcpHeaderName } from './mcpConfiguration.ts';
+import { isObject, mcpDeclarations, mcpEndpoint, mcpHasSecretHeaders, resolveMcpHeaders, validMcpHeaderName } from './mcpConfiguration.ts';
 import type { McpRemoteHeader, McpServerRecord } from './mcpConfiguration.ts';
 import { pluginRemoteUrl } from './agentPlugins.ts';
 import { maxMcpImagePreviews, mcpImagePreview } from './toolOutputContent.ts';
@@ -16,6 +16,8 @@ type RequestHeaders = (signal?: AbortSignal) => HeadersInit | Promise<HeadersIni
 export type McpAppAuth = {
   ready: boolean;
   headers: RequestHeaders;
+  /** Only trusted Entra adapters can supply a secret declared by the registry. */
+  managedEntra?: true;
   challengeOnly?: boolean;
   /** This adapter can authenticate a catalog remote without an install or interactive sign-in. */
   autoConnect?: boolean;
@@ -65,7 +67,7 @@ type McpCatalogIcon = { src: string; theme?: 'light' | 'dark' };
 export type McpCatalogServer = { name: string; title: string; description?: string; version?: string; websiteUrl?: string;
   repositoryUrl?: string;
   icons: McpCatalogIcon[];
-  remotes: (Pick<McpServerRecord, 'endpoint' | 'declarations'> & { requiresEntra?: true })[] };
+  remotes: Pick<McpServerRecord, 'endpoint' | 'declarations' | 'requiresEntra'>[] };
 
 function catalogIcons(value: unknown): McpCatalogIcon[] {
   return Array.isArray(value) ? value.flatMap(icon => {
@@ -93,6 +95,18 @@ export function mcpAppAuth(options: McpOptions | undefined, server: Pick<McpServ
   return trustedMcpAuth(options, server.endpoint, server.declarations);
 }
 
+type AuthRecord = Pick<McpServerRecord, 'source' | 'endpoint' | 'declarations' | 'requiresEntra' | 'auth' | 'extraNames'>;
+
+export function mcpRecordAuth(options: McpOptions | undefined, record: AuthRecord) {
+  if (record.requiresEntra || (record.auth === 'app' && mcpAppAuth(options, record)?.managedEntra)) return 'app';
+  if (record.extraNames.length || mcpHasSecretHeaders(record.declarations)) return 'vault';
+  return record.auth === 'app' ? 'app' : 'manual';
+}
+
+export function mcpRegistryAuth(options: McpOptions | undefined, remote: McpCatalogServer['remotes'][number]) {
+  return mcpRecordAuth(options, { ...remote, source: 'registry', auth: mcpAppAuth(options, { ...remote, source: 'registry' }) ? 'app' : 'manual', extraNames: [] });
+}
+
 function trustedMcpAuth(options: McpOptions | undefined, endpoint: string, declarations: readonly McpRemoteHeader[]) {
   if (mcpEndpoint(endpoint) !== endpoint) return;
   return options?.headersForExactEndpoint?.(declarations, endpoint) ??
@@ -109,14 +123,15 @@ export function agentCatalogMcpAuth(options: McpOptions | undefined, item: McpCa
   const remote = item?.remotes.find(remote => remote.endpoint === endpoint);
   if (!remote || mcpEndpoint(endpoint) !== endpoint) return { state: 'unavailable' } as const;
   const { requiresEntra, declarations } = remote;
-  if (declarations.some(header => header.manualOnly)) return { state: 'credentials' } as const;
-  if (!requiresEntra) try {
+  const secret = mcpHasSecretHeaders(declarations);
+  if (!requiresEntra && !secret) try {
     // Static and default headers are fine, but no profile secrets or user input are available here.
     resolveMcpHeaders(declarations, new Map(), []);
     return { state: 'connect', auth: 'manual', declarations } as const;
   } catch { /* Try a trusted, silent app adapter before asking for input. */ }
 
   const app = mcpAppAuth(options, { endpoint, declarations, source: 'registry' });
+  if (secret && !requiresEntra && !app?.managedEntra) return { state: 'credentials' } as const;
   if (app?.autoConnect && app.ready) return { state: 'connect', auth: 'app', declarations } as const;
   return { state: requiresEntra || app?.autoConnect ? 'unavailable' : 'credentials' } as const;
 }

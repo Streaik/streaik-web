@@ -1,4 +1,4 @@
-import { ChatApp, useAppTranslation } from '@streaik/chat';
+import { ChatApp, useAppTranslation, useCredentialVault } from '@streaik/chat';
 import type { McpOptions, ProviderDefaults } from '@streaik/chat';
 import { createAgentBackend, createGateway, GatewayError } from '@streaik/gateway';
 import { Button } from '@streaik/themes';
@@ -14,6 +14,9 @@ export function EntraApp({ appName, base, agentBase, contentBase, auth, mcpConfi
 }) {
   const { t } = useAppTranslation();
   const [account, setAccount] = useState(auth.getAccount);
+  const profile = account ? `entra:${account.environment}:${account.tenantId}:${account.homeAccountId}` : undefined;
+  const vaultScope = profile ? JSON.stringify([base.href, profile]) : undefined;
+  const vault = useCredentialVault(vaultScope, vaultScope && `streaik.entra.vault:${vaultScope}`);
   const [revision, setRevision] = useState(0);
   const [busy, setBusy] = useState(false);
   const [issue, setIssue] = useState('');
@@ -42,6 +45,7 @@ export function EntraApp({ appName, base, agentBase, contentBase, auth, mcpConfi
     working.current = true; setBusy(true); setIssue('');
     try {
       if (signOut) {
+        vault.forget();
         setAccount(null);
         await auth.signOut();
       } else {
@@ -55,7 +59,8 @@ export function EntraApp({ appName, base, agentBase, contentBase, auth, mcpConfi
 
   return <ChatApp key={account?.homeAccountId ?? 'signed-out'} appName={appName} gateway={gateway} agents={account ? appAgents : undefined} providerDefaults={providerDefaults} connection={{
     ready: !!account, modelRevision: revision, mcp, mcpSession: !!account, agentBackend: account ? agentBackend : undefined, cloudContent,
-    historyProfile: account && `entra:${account.environment}:${account.tenantId}:${account.homeAccountId}` || undefined,
+    historyProfile: profile,
+    credentialVault: account ? vault : undefined,
     userIdentity,
     emptyMessage: t(issue || 'Sign in with Microsoft to start chatting.'),
     account: account ? { name: account.name || account.username, busy, onLogout: () => { void authenticate(true); } } : undefined,

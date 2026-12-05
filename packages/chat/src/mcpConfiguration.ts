@@ -8,6 +8,7 @@ export type McpInput = {
 };
 export type McpRemoteHeader = McpInput & { name: string; value?: string; variables?: Record<string, McpInput>; manualOnly?: boolean };
 export type McpHeaderRow = { name: string; value: string };
+export type StoredMcpCredentials = { fields: [string, string][]; rows: McpHeaderRow[] };
 export type McpHeaderField = McpInput & { id: string; label: string; value: string; fixed?: boolean };
 export type McpServerRecord = {
   id: string;
@@ -17,6 +18,7 @@ export type McpServerRecord = {
   source: 'manual' | 'registry';
   declarations: McpRemoteHeader[];
   auth: 'manual' | 'app';
+  requiresEntra?: true;
   extraNames: string[];
   needsSession?: boolean;
 };
@@ -49,6 +51,24 @@ function headerValue(value: string) {
   return value.length <= 8192 && value.trim() && !/[^\x20-\x7e]/.test(value);
 }
 
+export function parseMcpCredentials(value: unknown): StoredMcpCredentials | undefined {
+  if (!isObject(value) || !Array.isArray(value.fields) || value.fields.length > maxHeaders ** 2 ||
+      !Array.isArray(value.rows) || value.rows.length > maxHeaders) return;
+  const fields: StoredMcpCredentials['fields'] = [];
+  const rows: McpHeaderRow[] = [];
+  for (const field of value.fields) {
+    if (!Array.isArray(field) || field.length !== 2 || typeof field[0] !== 'string' || field[0].length > 2180 ||
+        typeof field[1] !== 'string' || (field[1] !== '' && !headerValue(field[1]))) return;
+    fields.push([field[0], field[1]]);
+  }
+  for (const row of value.rows) {
+    if (!isObject(row) || typeof row.name !== 'string' || !validMcpHeaderName(row.name) ||
+        typeof row.value !== 'string' || !headerValue(row.value)) return;
+    rows.push({ name: row.name, value: row.value });
+  }
+  return { fields, rows };
+}
+
 function stringField(value: unknown, max: number) {
   return typeof value === 'string' && value.length <= max ? value : undefined;
 }
@@ -72,16 +92,22 @@ export function mcpDeclarations(value: unknown): McpRemoteHeader[] | undefined {
     const name = item.name;
     if (seen.has(name.toLowerCase())) return;
     seen.add(name.toLowerCase());
-    const secret = item.isSecret === true || /(?:authorization|token|api-key|secret)/i.test(name);
     const raw = stringField(item.value, 2048);
     const keys = raw ? [...new Set([...raw.matchAll(templateToken)].map(match => match[1]!))] : [];
     if (keys.length > maxHeaders) return;
+    const inputs = isObject(item.variables) ? item.variables : {};
+    const variableInput = (key: string) => {
+      const definition = Object.hasOwn(inputs, key) && inputs[key];
+      return isObject(definition) ? definition : {};
+    };
+    const secret = item.isSecret === true || /(?:authorization|token|api-key|secret)/i.test(name) ||
+      Object.keys(inputs).some(key => variableInput(key).isSecret === true);
     const template = !!keys.length && !!raw && !/[{}]/.test(raw.replace(templateToken, ''));
     // Secret templates may declare a variable or a known scheme, never a literal secret.
     const safeTemplate = template && (!secret || /^(?:Bearer )?\{[\w.-]+\}$/i.test(raw!) ||
       (name.toLowerCase() === 'authorization' && /^Client-ID \{[\w.-]+\}$/i.test(raw!)));
     const variables = safeTemplate ? Object.fromEntries(keys.map(key => {
-      const definition = isObject(item.variables) && Object.hasOwn(item.variables, key) && isObject(item.variables[key]) ? item.variables[key] : {};
+      const definition = variableInput(key);
       return [key, input(definition, secret || definition.isSecret === true)];
     })) : undefined;
     const manualOnly = item.manualOnly === true || (secret && ((!safeTemplate && item.isSecret !== true) || item.default !== undefined ||
@@ -142,6 +168,12 @@ export function resolveMcpHeaders(declarations: readonly McpRemoteHeader[], save
   return headers;
 }
 
+/** Use the sanitized form declarations, including template variables, rather than header names alone. */
+export function mcpHasSecretHeaders(declarations: readonly McpRemoteHeader[]) {
+  return declarations.some(header => header.manualOnly || header.isSecret ||
+    Object.values(header.variables ?? {}).some(variable => variable.isSecret));
+}
+
 export function parseMcpServer(value: unknown): McpServerRecord | undefined {
   if (!isObject(value) || typeof value.id !== 'string' || !/^[\w.-]{1,80}$/.test(value.id) || typeof value.endpoint !== 'string' ||
       typeof value.title !== 'string' || !value.title.trim() || value.title.length > 160 ||
@@ -155,5 +187,6 @@ export function parseMcpServer(value: unknown): McpServerRecord | undefined {
   const registryName = value.source === 'registry' ? stringField(value.registryName, 240) : undefined;
   return { id: value.id, title: value.title, endpoint, source: value.source, auth: value.auth, declarations, extraNames: value.extraNames,
     ...(registryName?.trim() && { registryName }),
+    ...(value.source === 'registry' && value.requiresEntra === true && { requiresEntra: true as const }),
     needsSession: value.needsSession === true };
 }

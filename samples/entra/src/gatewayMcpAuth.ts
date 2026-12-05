@@ -26,7 +26,7 @@ export function withEntraGatewayMcpAuth(config: McpOptions | undefined, base: UR
     const headersFor = endpoints.get(endpoint);
     if (!headersFor) return config?.headersForExactEndpoint?.(declarations, endpoint);
     if (!acceptsManagedEntraMcpToken(declarations)) return;
-    return { ready: !!auth.getAccount(), challengeOnly: true, autoConnect: true, headers: async signal => {
+    return { ready: !!auth.getAccount(), managedEntra: true, challengeOnly: true, autoConnect: true, headers: async signal => {
       signal?.throwIfAborted();
       const revision = auth.sessionVersion();
       if (!auth.getAccount()) throw new Error('Sign in to connect to the MCP server.');

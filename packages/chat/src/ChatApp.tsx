@@ -123,6 +123,10 @@ import type { McpEditorTarget } from './McpServersView';
 import { useAgentMcp } from './useAgentMcp';
 import { useMcpSelection, useMcpServers } from './useMcpServers';
 import type { McpServers } from './useMcpServers';
+import { CredentialSettings } from './CredentialSettings';
+import { VaultUnlockDialog } from './VaultUnlockDialog';
+import type { CredentialVault } from './useCredentialVault';
+export { useCredentialVault } from './useCredentialVault';
 export type { McpAppAuth, McpOptions, McpRemoteHeader } from './mcp';
 export { isMcpRuntime } from './mcp';
 import { agentModelDecisionInstructions, appDecisionRouter, chatDecisionInput, chatModelDecision, modelDecisionRouter, selectModelRoleId, useDecisionRoute } from './modelDecisions';
@@ -170,6 +174,8 @@ type Connection = {
   providerKeyRequired?: boolean;
   /** Present while the BYOK vault is locked. */
   vaultUnlock?: { busy: boolean; open: () => void };
+  credentialVault?: CredentialVault;
+  promptVaultOnLoad?: boolean;
   account?: ChatAccount;
   /** Optional identity shared with the model in the main chat's user context. */
   userIdentity?: RequestUserIdentity;
@@ -331,6 +337,12 @@ export function ChatApp({ appName = 'Streaik', gateway, connection, agents, prov
     if (chatLocation(location.pathname).kind === 'conversation') void navigate('/', { replace: true });
   }
   const mcpSession = connection.mcpSession ?? (!connection.signIn || connection.ready);
+  const vault = connection.credentialVault;
+  const mcpServers = useMcpServers(scope, connection.mcp, mcpSession, vault);
+  const [unlockRequested, setUnlockRequested] = useState(() => !!connection.promptVaultOnLoad && vault?.state === 'locked');
+  if (vault?.state === 'locked') connection = { ...connection, vaultUnlock: { busy: vault.busy, open: () => setUnlockRequested(true) } };
+  const apiKeySettings = vault ? <CredentialSettings key={scope} vault={vault} store={mcpServers} options={connection.mcp}
+    providerSettings={connection.apiKeySettings} /> : connection.apiKeySettings;
   const settings = useRef<HTMLDialogElement>(null);
   const [settingsTab, setSettingsTab] = useState('general');
   function openSettings(tab: 'general' | 'api-keys' = 'general') {
@@ -369,24 +381,29 @@ export function ChatApp({ appName = 'Streaik', gateway, connection, agents, prov
       <ProviderFilters key={scope} scope={scope} defaults={providerDefaults}>
         <McpElicitationProvider key={JSON.stringify([scope, mcpSession])} enabled={preferences.mcp.formElicitation}>
           <HistoryChat key={JSON.stringify([scope, storageMode, cloud?.base.href, cloud && connection.modelRevision])}
-            appName={appName} gateway={gateway} connection={connection} scope={scope} models={models} mcpSession={mcpSession}
+            appName={appName} gateway={gateway} connection={connection} scope={scope} models={models} mcpServers={mcpServers}
             contentStorage={contentStorage} storageMode={storageMode}
             route={route} onRoute={setRoute} decisions={decisions} images={images} transcriptions={transcriptions} speech={speech} onSettings={openSettings}
             preferences={preferences} onPreferences={updatePreferences} locationSharing={locationSharing} />
         </McpElicitationProvider>
       </ProviderFilters>
-      <SettingsDialog dialog={settings} selected={settingsTab} onSelect={setSettingsTab} apiKeySettings={connection.apiKeySettings} accountSettings={connection.settings}
+      <SettingsDialog dialog={settings} selected={settingsTab} onSelect={setSettingsTab} apiKeySettings={apiKeySettings} accountSettings={connection.settings}
         preferences={preferences} onPreferences={updatePreferences} geolocationIssue={geolocationIssue}
         storage={canUseCloud ? { mode: storageMode, onChange: changeStorage } : undefined} />
       {children}
+      {vault?.state === 'locked' && unlockRequested && <VaultUnlockDialog busy={vault.busy} onUnlock={async (password, signal) => {
+        const unlocked = await vault.unlock(password, signal);
+        if (unlocked) setUnlockRequested(false);
+        return unlocked;
+      }} onDismiss={() => setUnlockRequested(false)} />}
     </AgentsProvider>
   </ThemeRoot>;
 }
 
-function HistoryChat({ appName, gateway, connection, scope, contentStorage, storageMode, models, route, onRoute, decisions, images, transcriptions, speech, onSettings, preferences, onPreferences, mcpSession, locationSharing }: {
+function HistoryChat({ appName, gateway, connection, scope, contentStorage, storageMode, models, route, onRoute, decisions, images, transcriptions, speech, onSettings, preferences, onPreferences, mcpServers, locationSharing }: {
   appName: string; gateway: Gateway; connection: Connection; scope?: string; models: ReturnType<typeof useModels>; onSettings: (tab?: 'api-keys') => void;
   contentStorage?: ContentStorage; storageMode: StorageMode;
-  mcpSession: boolean;
+  mcpServers: McpServers;
   route: ChatRoute; onRoute: (route: ChatRoute) => void;
   decisions: ReturnType<typeof useDecisionRoute>;
   images: ImageRouteSetting;
@@ -429,7 +446,6 @@ function HistoryChat({ appName, gateway, connection, scope, contentStorage, stor
   const localSkills = useLocalSkills(scope);
   const agentPlugins = useAgentPlugins(scope);
   const pluginCredentials = useRef<PluginCredentials>(new Map()).current;
-  const mcpServers = useMcpServers(scope, connection.mcp, mcpSession);
   const remoteSkills = useRemoteSkills(gateway, connection.ready && gateway.historyScope !== 'direct', connection.modelRevision ?? 0);
   const view = target.kind === 'page' && (target.view !== 'agents' || agentsEnabled) ? target.view : 'chat';
   const videos = useVideoJobs(gateway, contentStorage?.videos, view === 'videos');
@@ -1077,27 +1093,44 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
         request.abortSignal?.throwIfAborted();
         const hostedOptions = { ...(hostedSkills?.length && { hostedSkills }), ...(pluginPayload && { hostedPlugins: pluginPayload.plugins }),
           ...(hostedModelSelection && { hostedModelSelection }) };
-        const store = latestMcpServers.current;
-        const mcpOptions = route?.mode === 'gateway' && body.hostedMcp?.length ? { hostedMcp: await withMcpHeaders(body.hostedMcp, async (endpoint, label, hosted) => {
-          const record = store.records.find(server => server.endpoint === endpoint);
-          const requiresCredentials = body.agentMcpCredentials?.[endpoint];
-          const anonymous = !!record && anonymousMcp.current.has(record);
-          if (!record && requiresCredentials === undefined)
-            throw new GatewayError(`MCP server “${label}” is no longer installed. Select it again and start a new turn.`);
-          try {
-            const resolved = await (requiresCredentials !== undefined
-              ? store.agentDescriptorHeaders(endpoint, requiresCredentials, request.abortSignal, anonymous, hosted)
-              : store.descriptorHeaders(record!, request.abortSignal, anonymous, hosted));
-            if (resolved !== undefined) return new Headers(resolved);
-          } catch (error) {
-            request.abortSignal?.throwIfAborted();
-            if (error instanceof McpDescriptorAuthUnsupported)
-              throw new GatewayError(`MCP server “${label}” requires a browser authentication challenge. Use Client execution or configure server credentials.`);
-            throw new GatewayError(`Could not resolve credentials for MCP server “${label}”. Check the connection and try again.`);
-          }
-          throw new GatewayError(`Credentials for MCP server “${label}” are unavailable. Sign in or configure its credentials in Model Context and try again.`);
-        }) } : {};
-        request.abortSignal?.throwIfAborted();
+        const resolvedMcp = async () => {
+          if (route?.mode !== 'gateway' || !body.hostedMcp?.length) return {};
+          const vaultChecks: (() => boolean)[] = [];
+          const hostedMcp = await withMcpHeaders(body.hostedMcp, async (endpoint, label, hosted) => {
+            const store = latestMcpServers.current;
+            const record = store.records.find(server => server.endpoint === endpoint);
+            const requiresCredentials = body.agentMcpCredentials?.[endpoint];
+            const anonymous = !!record && anonymousMcp.current.has(record);
+            if (!record && requiresCredentials === undefined)
+              throw new GatewayError(`MCP server “${label}” is no longer installed. Select it again and start a new turn.`);
+            try {
+              const resolved = await (requiresCredentials !== undefined
+                ? store.agentDescriptorHeaders(endpoint, requiresCredentials, request.abortSignal, anonymous, hosted)
+                : store.descriptorHeaders(record!, request.abortSignal, anonymous, hosted));
+              if (resolved !== undefined) {
+                const headers = new Headers(resolved);
+                if (record && store.auth(record) === 'vault') {
+                  vaultChecks.push(() => {
+                    const current = latestMcpServers.current;
+                    if (!current.records.includes(record)) return false;
+                    const active = current.descriptorHeaders(record, request.abortSignal);
+                    return active instanceof Headers && [...headers].every(([key, value]) => active.get(key) === value);
+                  });
+                }
+                return headers;
+              }
+            } catch (error) {
+              request.abortSignal?.throwIfAborted();
+              if (error instanceof McpDescriptorAuthUnsupported)
+                throw new GatewayError(`MCP server “${label}” requires a browser authentication challenge. Use Client execution or configure server credentials.`);
+              throw new GatewayError(`Could not resolve credentials for MCP server “${label}”. Check the connection and try again.`);
+            }
+            throw new GatewayError(`Credentials for MCP server “${label}” are unavailable. Sign in or configure its credentials in Model Context and try again.`);
+          });
+          request.abortSignal?.throwIfAborted();
+          if (vaultChecks.some(check => !check())) throw new GatewayError('MCP credentials changed before the request was sent. Try again.');
+          return { hostedMcp };
+        };
         let context = baseContext;
         if (locationSignal && !locationSignal.aborted) {
           const signal = request.abortSignal ? AbortSignal.any([locationSignal, request.abortSignal]) : locationSignal;
@@ -1122,7 +1155,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
             Object.values(metadata ?? {}).some(options => Array.isArray(options?.tools) && options.tools.length > 0);
           const toolChoice = body.toolChoice === 'required' && !hasTools ? undefined : body.toolChoice;
           const sent = apiChat.sendMessages({ ...request, headers, body: { ...request.body,
-            tools, toolChoice, ...hostedOptions, ...mcpOptions, ...(metadata && { providerMetadata: metadata }) },
+            tools, toolChoice, ...hostedOptions, ...await resolvedMcp(), ...(metadata && { providerMetadata: metadata }) },
             messages: withRequestContext(scopeManagedHistory(request.messages, model, !!managedAgentProvider(model)), context) });
           // Do not carry hosted receipts onto a different model or hosted-tool configuration.
           return reply(sent.then(stream => stream.pipeThrough(new TransformStream({ transform(chunk, controller) {
@@ -1138,7 +1171,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
           route?.endpoint === '/v1/responses' && provider.providerMetadata.openai) ? { providerMetadata: provider.providerMetadata } : {};
         if (route?.mode === 'gateway' && gatewayChatEndpoints.includes(route.endpoint)) {
           return reply(gateway.chatTransport(route.endpoint).sendMessages({ ...request, headers,
-            body: { ...request.body, ...nativeOptions, ...hostedOptions, ...mcpOptions, ...(context && { instructions: requestContextText(context) }) } }));
+            body: { ...request.body, ...nativeOptions, ...hostedOptions, ...await resolvedMcp(), ...(context && { instructions: requestContextText(context) }) } }));
         }
         if (route?.mode === 'direct' && direct && nativeChatEndpoints.includes(route.endpoint)) {
           // Direct native transports use this field for client-provided system context.
@@ -1209,6 +1242,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const agentMcp = useAgentMcp(mcpServers, declaredMcp, connection.mcp, {
     enabled: connection.ready, provider: providerMcp, revision: connection.modelRevision,
     browser: !providerMcp && (!mcpRoute || preferences.modelContext?.execution !== 'hosted'),
+    hosted: agentHostedMcpRoute ? hostedEndpoints : undefined,
   });
   const browserConnectedMcp = mcpSelection.connected.filter(({ record }) => !hostedEndpoints.has(record.endpoint) &&
     !agentMcp.connected.some(entry => entry.record.endpoint === record.endpoint));
@@ -1221,7 +1255,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const contextMcp = providerMcp ? [...agentMcp.entries, ...mcpSelection.entries.filter(({ record }) =>
     !hostedEndpoints.has(record.endpoint) && !agentMcp.entries.some(entry => entry.record === record))] : connectedMcp;
   const missingMcp = declaredMcp.filter(({ endpoint }) => !contextMcp.some(({ record }) => record.endpoint === endpoint));
-  const manualMcp = missingMcp.filter(({ endpoint }) => agentMcp.needsCredentials(endpoint));
+  const manualMcp = [...missingMcp, ...(agentHostedMcpRoute ? hostedDeclarations : [])].filter(({ endpoint }) => agentMcp.needsCredentials(endpoint));
   const unavailableMcp = missingMcp.filter(entry => !manualMcp.includes(entry));
   const connectingMcp = embeddedBrowser.loading || pluginMcp.loading || agentMcp.loading || (!hostedRoute && !providerMcp && mcpSelection.loading);
   const localToolSearch = preferences.plugins.includes(localToolSearchPluginId);
@@ -1566,7 +1600,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
       hostedSkills: selectedHostedSkills(),
       hostedPlugins: selectedPlugins,
       agentMcpCredentials: Object.fromEntries(hostedDeclarations.flatMap(({ endpoint, server }) => endpoint
-        ? [[endpoint, server.authorization != null || (typeof server.headers === 'object' && server.headers !== null && Object.keys(server.headers).length > 0)]] : [])),
+        ? [[endpoint, agentMcp.requiresVault(endpoint) || server.authorization != null || (typeof server.headers === 'object' && server.headers !== null && Object.keys(server.headers).length > 0)]] : [])),
       hostedMcp: selectedHostedMcp(),
       toolPolicy, toolChoice: hostedRoute ? undefined : toolPolicy.toolChoice, toolProgress: { seen, completed: 0 }, resolved: new Set(),
       requestTools: chatRequestTools(configuredTools), toolSearchAgent,
@@ -2136,7 +2170,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const modelFavoriteControls = { keys: modelFavorites, onToggle: toggleModelFavorite, container: menuContainer };
   const chatPicker = view === 'chat' && !locationIssue;
   const connectionAction = (view === 'chat' || mediaView || view === 'models' || view === 'mcp') && (vaultUnlock
-    ? { label: t('Unlock vault'), icon: 'key' as const, busy: vaultUnlock.busy, open: vaultUnlock.open }
+    ? { label: t('Unlock vault'), icon: 'lock' as const, busy: vaultUnlock.busy, open: vaultUnlock.open }
     : providerKeyRequired ? { label: t('Add provider key'), icon: 'providers' as const, busy: false, open: () => onSettings('api-keys') }
     : undefined);
   return <div ref={setMenuContainer} className="chat-shell" data-nav={nav ? 'expanded' : 'collapsed'} data-view={view}>
@@ -2277,7 +2311,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
       {review && <ToolApprovalDialog key={`${review.id}:${review.kind}`} review={review} onAnswer={answerTool} onStop={stopTurn} />}
       {view === 'chat' && mcpServers.available && modelContextOpen && <ModelContextDialog store={mcpServers} options={connection.mcp}
         selection={mcpSelection} locked={routesLocked} onEdit={setMcpEditor} close={() => setModelContextOpen(false)} />}
-      {mcpServers.available && mcpEditor && <McpServerEditor target={mcpEditor} options={connection.mcp} store={mcpServers} close={() => setMcpEditor(undefined)} />}
+      {mcpServers.available && mcpEditor && <McpServerEditor key={mcpServers.vault?.state} target={mcpEditor} options={connection.mcp} store={mcpServers} close={() => setMcpEditor(undefined)} />}
        <footer className="chat-disclaimer" hidden={view !== 'chat' || !!locationIssue}>{t('{{appName}} can make mistakes. Check important information.', { appName })}</footer>
       {view === 'images' ? <Suspense fallback={<main className="catalog-main"><p role="status">{t('Loading images…')}</p></main>}>
         <ImagesView gateway={gateway} scope={scope} library={contentStorage?.images} route={images.selected} toolbar={mediaToolbar} menuContainer={menuContainer} catalog={mediaModels?.catalog}
@@ -2301,6 +2335,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
           central={agentChat.directory} centralStatus={agentChat.directoryStatus} management={agentChat.management}
           centralBackend={connection.ready ? connection.agentBackend : undefined} /> : view !== 'chat' && <main className="catalog-main">
         {view === 'mcp' ? <McpServersView store={mcpServers} options={connection.mcp} locked={routesLocked} onEdit={setMcpEditor} toolbar={catalogToolbar}
+           onVaultSettings={mcpServers.vault ? () => onSettings('api-keys') : undefined}
            hideAccessNotice={!!vaultUnlock} />
           : view === 'models' ? <ModelsView models={result?.error ? undefined : result?.catalog}
           favorites={modelFavorites} onToggleFavorite={toggleModelFavorite}

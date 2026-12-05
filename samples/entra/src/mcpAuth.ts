@@ -38,7 +38,7 @@ export function withEntraMcpAuth(config: McpOptions | undefined, auth: Auth, cli
   const descriptorHeadersForEndpoint = (endpoint: string, signal?: AbortSignal, probeAnonymous?: boolean) =>
     auth.getAccount() ? headersFor(endpoint, signal, true, probeAnonymous) : undefined;
   return { ...config, headersForRemote: (headers, endpoint) => acceptsManagedEntraMcpToken(headers)
-    ? { ready: !!auth.getAccount(), headers: signal => headersFor(endpoint, signal), challengeOnly: true, autoConnect: true,
+    ? { ready: !!auth.getAccount(), headers: signal => headersFor(endpoint, signal), managedEntra: true, challengeOnly: true, autoConnect: true,
         // Headerless installs can be public or older protected entries. A successful anonymous
         // discovery of this installed endpoint distinguishes them without probing OAuth metadata.
         descriptorHeaders: (signal, anonymousDiscovery, probeAnonymous) => !headers.length && anonymousDiscovery ? {}

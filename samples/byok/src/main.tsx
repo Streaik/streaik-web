@@ -3,7 +3,6 @@ import { ChatRouter, localizationReady } from '@streaik/chat';
 import { createRoot } from 'react-dom/client';
 import { readMcpConfig } from '../../shared/mcpConfig';
 import { ByokApp } from './ByokApp';
-import './byok.css';
 
 const site = new URL(import.meta.env.BASE_URL, location.origin);
 

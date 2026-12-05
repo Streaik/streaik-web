@@ -7,9 +7,9 @@ import { ChatIcon } from './ChatIcon';
 import { DialogTabs } from './DialogTabs';
 import { websiteFavicon } from './favicons';
 import { useAppTranslation } from './i18n';
-import { mcpAppAuth, preferredMcpRemote } from './mcp';
+import { mcpAppAuth, mcpRegistryAuth, preferredMcpRemote } from './mcp';
 import type { McpCatalogServer, McpOptions } from './mcp';
-import { mcpEndpoint, mcpHeaderFields, resolveMcpHeaders } from './mcpConfiguration';
+import { mcpEndpoint, mcpHasSecretHeaders, mcpHeaderFields, resolveMcpHeaders } from './mcpConfiguration';
 import type { McpHeaderRow, McpServerRecord } from './mcpConfiguration';
 import { ProtocolLinks } from './ProtocolLinks';
 import { useCatalogSearch } from './useCatalogSearch';
@@ -72,21 +72,26 @@ export function McpEndpointEditor({ initial, save, close }: {
 export function McpServerEditor({ target, options, store, close }: { target: McpEditorTarget; options?: McpOptions; store: McpServers; close: () => void }) {
   const { t } = useAppTranslation();
   const { record, installing } = target;
-  const existing = record && store.credentials(record.id);
+  const existing = record && store.credentials(record);
   const declarations = record?.declarations ?? [];
-  const [selectedAuth, setAuth] = useState(record?.auth);
+  const [selectedAuth, setAuth] = useState<McpServerRecord['auth'] | undefined>(record && (store.auth(record) === 'app' ? 'app' : 'manual'));
   const [title, setTitle] = useState(record?.title ?? '');
   const [url, setUrl] = useState(record?.endpoint ?? '');
   const [fields, setFields] = useState(existing?.fields ?? new Map<string, string>());
   const [rows, setRows] = useState<readonly McpHeaderRow[]>(existing?.rows ?? (record?.extraNames ?? []).map(name => ({ name, value: '' })));
   const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
   const endpoint = mcpEndpoint(url);
   const appAuth = endpoint ? mcpAppAuth(options, { source: record?.source ?? 'manual', endpoint, declarations }) : undefined;
-  const auth = selectedAuth ?? (appAuth?.ready ? 'app' : 'manual');
+  const auth = record?.requiresEntra ? 'app' : selectedAuth ?? (appAuth?.ready ? 'app' : 'manual');
+  const vaultRequired = auth === 'manual' && (mcpHasSecretHeaders(declarations) || rows.length > 0);
+  const canEditSecret = store.vault?.state === 'unlocked';
   const id = useId();
 
-  function submit(event: FormEvent<HTMLFormElement>, closeDialog: () => void) {
-    event.preventDefault();
+  async function submit(event: FormEvent<HTMLFormElement>, closeDialog: () => void) {
+    event.preventDefault(); event.stopPropagation();
+    if (saving) return;
+    setSaving(true); setError('');
     try {
       if (!endpoint) throw new Error(invalidMcpUrl);
       const extra = rows.filter(row => row.name.trim() || row.value).map(row => ({ ...row, name: row.name.trim() }));
@@ -95,12 +100,13 @@ export function McpServerEditor({ target, options, store, close }: { target: Mcp
       if (auth === 'manual') resolveMcpHeaders(declarations, savedFields, extra);
       else if (!appAuth?.ready) throw new Error('App credentials are unavailable. Choose manual headers or update your app credentials.');
       const needsSession = auth === 'manual' && (savedFields.size > 0 || extra.length > 0);
-      store.save({ id: record?.id ?? crypto.randomUUID().slice(0, 12), title: title.trim() || new URL(endpoint).host,
+      await store.save({ id: record?.id ?? crypto.randomUUID().slice(0, 12), title: title.trim() || new URL(endpoint).host,
         endpoint, source: record?.source ?? 'manual', registryName: record?.registryName, auth, declarations,
-        extraNames: auth === 'manual' ? extra.map(row => row.name) : [], needsSession },
+        requiresEntra: record?.requiresEntra, extraNames: auth === 'manual' ? extra.map(row => row.name) : [], needsSession },
       needsSession ? { fields: savedFields, rows: extra } : undefined);
       closeDialog();
     } catch (error) { setError(error instanceof Error ? error.message : 'Could not save the MCP server.'); }
+    finally { setSaving(false); }
   }
 
   function changeRow(index: number, key: keyof McpHeaderRow, value: string) {
@@ -108,13 +114,14 @@ export function McpServerEditor({ target, options, store, close }: { target: Mcp
   }
 
   return <McpDialog title={t(installing ? 'Install MCP server' : record ? 'Model Context Server' : 'Add MCP server')} close={close}>{closeDialog =>
-    <form className="chat-settings-section mcp-form" onSubmit={event => submit(event, closeDialog)} autoComplete="off">
+    <form className="chat-settings-section mcp-form" onSubmit={event => { void submit(event, closeDialog); }} autoComplete="off">
       <McpEndpointFields name={title} url={url} onName={setTitle} onUrl={record ? undefined : setUrl} />
-      {(appAuth || auth === 'app') && <label>{t('Authentication')}<select value={auth} onChange={event => setAuth(event.target.value === 'app' ? 'app' : 'manual')}>
+      {!record?.requiresEntra && (appAuth || auth === 'app') && <label>{t('Authentication')}<select value={auth} onChange={event => setAuth(event.target.value === 'app' ? 'app' : 'manual')}>
         <option value="app">{t('Use app credentials')}</option><option value="manual">{t('Enter headers manually')}</option>
       </select></label>}
       {auth === 'app' && !appAuth?.ready && <p role="status">{t('App credentials are unavailable for this server.')}</p>}
-      {auth === 'manual' && <fieldset className="mcp-fields">
+      {vaultRequired && !canEditSecret && <p role="status">{t('Enable or unlock the vault in API keys to configure this MCP server.')}</p>}
+      {auth === 'manual' && (!vaultRequired || canEditSecret) && <fieldset className="mcp-fields" disabled={saving}>
         <legend>{t('Headers')}</legend>
         {mcpHeaderFields(declarations, fields).map(field => <label key={field.id}>
           {field.label}{field.description && <small>{field.description}</small>}
@@ -132,13 +139,14 @@ export function McpServerEditor({ target, options, store, close }: { target: Mcp
           <Button type="button" variant="subtle" aria-label={t('Remove header {{index, number}}', { index: index + 1 })}
             onClick={() => setRows(rows.filter((_, rowIndex) => rowIndex !== index))}><ChatIcon name="trash" /></Button>
         </div>)}
-        <Button className="mcp-add-header" variant="subtle" type="button" disabled={rows.length >= 24} onClick={() => setRows([...rows, { name: '', value: '' }])}>
+        <Button className="mcp-add-header" variant="subtle" type="button" disabled={!canEditSecret || rows.length >= 24}
+          title={!canEditSecret ? t('Enable or unlock the vault in API keys to configure this MCP server.') : undefined} onClick={() => setRows([...rows, { name: '', value: '' }])}>
           <ChatIcon name="add" />{t('Add header')}
         </Button>
       </fieldset>}
       {error && <p role="alert" className="chat-error">{t(error)}</p>}
       <div className="mcp-actions"><Button type="button" onClick={closeDialog}>{t('Cancel')}</Button>
-        <Button type="submit" variant="primary" disabled={auth === 'app' && !appAuth?.ready}>{t(installing ? 'Install server' : 'Save')}</Button>
+        <Button type="submit" variant="primary" disabled={saving || store.vault?.busy || (vaultRequired && !canEditSecret) || (auth === 'app' && !appAuth?.ready)}>{t(installing ? 'Install server' : 'Save')}</Button>
       </div>
     </form>}
   </McpDialog>;
@@ -151,7 +159,7 @@ function Configure({ record, disabled, onConfigure }: { record: McpServerRecord;
     aria-haspopup="dialog" disabled={disabled} onClick={onConfigure}><ChatIcon name="edit" /></Button></Tooltip>;
 }
 
-type ServerSectionsProps = { store: McpServers; options?: McpOptions; locked: boolean; onEdit: (target: McpEditorTarget) => void };
+type ServerSectionsProps = { store: McpServers; options?: McpOptions; locked: boolean; onEdit: (target: McpEditorTarget) => void; onVaultSettings?: () => void };
 
 const dialogRegistryLookupPageLimit = 8;
 
@@ -234,12 +242,13 @@ function InstalledServers({ store, selection, locked, onEdit, active, byEndpoint
         ? t('No compatible tools') : undefined;
     const removeLabel = t('Remove {{name}}', { name: record.title });
     const copyUrl = <CopyServerUrl key={record.endpoint} endpoint={record.endpoint} />;
+    const vaultLocked = store.auth(record) === 'vault' && store.vault?.state === 'locked';
     const actions = <>
-      <Configure record={record} disabled={disabled} onConfigure={() => onEdit({ record })} />
-      <Tooltip content={removeLabel}><Button className="chat-composer-icon" variant="subtle" type="button" disabled={disabled}
+      <Configure record={record} disabled={disabled || vaultLocked} onConfigure={() => onEdit({ record })} />
+      <Tooltip content={removeLabel}><Button className="chat-composer-icon" variant="subtle" type="button" disabled={disabled || vaultLocked}
         aria-label={removeLabel} onClick={() => {
           setError(false);
-          try { store.remove(record.id); } catch { setError(true); }
+          void store.remove(record.id).catch(() => setError(true));
       }}><ChatIcon name="trash" /></Button></Tooltip>
     </>;
     const statusId = `${id}-${record.id}`;
@@ -278,23 +287,32 @@ export function CopyServerUrl({ endpoint }: { endpoint: string }) {
 
 type AgentMcpCatalogPicker = { endpoints: ReadonlySet<string>; add: (item: McpCatalogServer, endpoint: string) => void };
 
-function CatalogCard({ item, installed, disabled, options, install, remove, picker, inDialog }: { item: McpCatalogServer; installed: ReadonlyMap<string, string>; disabled: boolean; options?: McpOptions;
+function CatalogCard({ item, installed, disabled, options, install, remove, picker, inDialog, vaultState, onVaultSettings }: { item: McpCatalogServer; installed: ReadonlyMap<string, string>; disabled: boolean; options?: McpOptions;
+  vaultState?: 'session' | 'locked' | 'unlocked'; onVaultSettings?: () => void;
   install: (item: McpCatalogServer, remote: McpCatalogServer['remotes'][number]) => void; remove: (id: string) => void; picker?: AgentMcpCatalogPicker; inDialog: boolean }) {
   const { t } = useAppTranslation();
   const [selected, setSelected] = useState('');
   const remote = item.remotes.find(choice => choice.endpoint === selected) ?? preferredMcpRemote(item.remotes, options);
   const installedId = remote && installed.get(remote.endpoint);
   const added = remote && picker?.endpoints.has(remote.endpoint);
+  const manualSecret = remote && mcpRegistryAuth(options, remote) === 'vault';
+  const blocked = manualSecret && vaultState !== 'unlocked';
+  const badgeLabel = t('Requires MCP credentials');
+  const vaultLabel = t('Enable vault');
+  const badge = manualSecret && (vaultState === 'session' && onVaultSettings && !picker
+    ? <Tooltip content={vaultLabel}><Button type="button" variant="subtle" className="chat-composer-icon" aria-label={vaultLabel} onClick={onVaultSettings}><ChatIcon name="lock" /></Button></Tooltip>
+    : <span className="mcp-credential-badge" role="img" aria-label={badgeLabel} title={badgeLabel}><ChatIcon name="lock" /></span>);
   const actionLabel = t(picker ? added ? 'Already on this agent' : 'Add {{name}} to agent' : installedId ? 'Remove {{name}}' : 'Install {{name}}', { name: item.title });
   const endpoint = item.remotes.length > 1 ? <label className="mcp-endpoint">{t('Server URL')} <select value={remote?.endpoint} onChange={event => setSelected(event.target.value)}>
       {item.remotes.map(choice => <option key={choice.endpoint}>{choice.endpoint}</option>)}
     </select></label> : undefined;
   const actions = !remote ? <small>{t('No compatible Streamable HTTP endpoint')}</small>
     : <Tooltip content={actionLabel}><Button type="button" variant="subtle" className="chat-composer-icon" aria-label={actionLabel}
-      disabled={disabled || added} onClick={() => picker ? picker.add(item, remote.endpoint) : installedId ? remove(installedId) : install(item, remote)}>
+      disabled={disabled || added || (!picker && blocked && (!installedId || vaultState === 'locked'))}
+      onClick={() => picker ? picker.add(item, remote.endpoint) : installedId ? remove(installedId) : install(item, remote)}>
       <ChatIcon name={picker ? added ? 'check' : 'add' : installedId ? 'trash' : 'download'} /></Button></Tooltip>;
   return <McpServerCard title={item.title} version={item.version} registryEntry={item}
-    endpoint={endpoint} actions={<>{remote && <CopyServerUrl key={remote.endpoint} endpoint={remote.endpoint} />}{actions}</>} inDialog={inDialog} />;
+    headerAction={badge} endpoint={endpoint} actions={<>{remote && <CopyServerUrl key={remote.endpoint} endpoint={remote.endpoint} />}{actions}</>} inDialog={inDialog} />;
 }
 
 function RefreshRegistry({ registry }: { registry: ReturnType<typeof useMcpRegistry> }) {
@@ -318,24 +336,26 @@ function McpRegistry({ management, picker, options, inDialog, active, registry, 
   const { results, message: searchMessage } = useCatalogSearch(registry.servers, active && registry.configured ? query : '', registrySearchDocument);
   const disabled = !!management && (management.locked || !management.store.available);
 
-  function install(item: McpCatalogServer, remote: McpCatalogServer['remotes'][number]) {
-    if (!management) return;
+  async function install(item: McpCatalogServer, remote: McpCatalogServer['remotes'][number]) {
+    if (!management || disabled) return;
     const { store, onEdit } = management;
     setError('');
     const slug = item.name.split('/').at(-1)?.toLowerCase().replace(/[^a-z0-9]+/g, '_').slice(0, 22);
     const id = slug && !store.records.some(record => record.id === slug) ? slug : crypto.randomUUID().slice(0, 12);
     const record: McpServerRecord = { ...remote, id, title: item.title, registryName: item.name, source: 'registry', auth: 'manual', extraNames: [] };
-    if (mcpAppAuth(options, record)?.ready) record.auth = 'app';
+    const mode = mcpRegistryAuth(options, remote);
+    if (mode === 'vault' && store.vault?.state !== 'unlocked') return;
+    if (mode === 'app') record.auth = 'app';
     else if (mcpHeaderFields(record.declarations, new Map()).some(field => !field.fixed)) { onEdit({ record, installing: true }); return; }
     try {
       if (record.auth === 'manual') resolveMcpHeaders(record.declarations, new Map(), []);
-      store.save(record);
+      await store.save(record);
     } catch (error) { setError(error instanceof Error ? error.message : 'Could not install this MCP server.'); }
   }
 
-  function remove(id: string) {
+  async function remove(id: string) {
     setError('');
-    try { management?.store.remove(id); }
+    try { await management?.store.remove(id); }
     catch { setError('Could not remove this MCP server.'); }
   }
 
@@ -351,7 +371,8 @@ function McpRegistry({ management, picker, options, inDialog, active, registry, 
         {registry.loading && <p role="status">{t('Loading MCP servers…')}</p>}
         {registry.error && <p role="alert" className="chat-error">{t('Could not load the MCP registry.')}</p>}
         {results.length ? <div className="catalog-grid">{results.map(item => <CatalogCard key={JSON.stringify([item.name, item.remotes[0]?.endpoint])} item={item} installed={installed}
-          disabled={disabled} options={options} install={install} remove={remove} picker={picker} inDialog={inDialog} />)}</div>
+          disabled={disabled} options={options} install={(item, remote) => { void install(item, remote); }} remove={id => { void remove(id); }}
+          vaultState={management?.store.vault?.state} onVaultSettings={management?.onVaultSettings} picker={picker} inDialog={inDialog} />)}</div>
           : !registry.loading && !registry.error && <p role="status">{t(searchMessage ?? (query.trim() ? 'No matching MCP servers.' : 'No MCP servers found in the registry.'))}</p>}
         {registry.hasMore && <Button type="button" className="catalog-more" disabled={registry.loading} onClick={registry.loadMore}>{t('Load more servers')}</Button>}
       </>}

@@ -1,9 +1,9 @@
-import { useAppTranslation } from '@streaik/chat';
+import { useAppTranslation } from './i18n';
 import { Button } from '@streaik/themes';
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 
-export const vaultUnlockFailure = 'Could not unlock the vault. Check your passphrase.';
+import { vaultUnlockFailure } from './useCredentialVault';
 
 export function VaultUnlockDialog({ busy, onUnlock, onDismiss }: {
   busy: boolean;

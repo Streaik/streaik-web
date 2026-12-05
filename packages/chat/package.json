@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "exports": { ".": "./src/ChatApp.tsx", "./mcp": "./src/mcp.ts" },
+  "exports": { ".": "./src/ChatApp.tsx", "./mcp": "./src/mcp.ts", "./credential-vault": "./src/credentialVault.ts" },
   "dependencies": {
     "@ai-sdk/react": "^4.0.183",
     "@modelcontextprotocol/client": "^2.4.0",

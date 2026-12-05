@@ -1,11 +1,13 @@
-import { useEffect, useRef, useState } from 'react';
-import { discoverMcpServer, isMcpRuntime, mcpAppAuth, mcpAppDescriptorHeaders } from './mcp';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { discoverMcpServer, isMcpRuntime, mcpAppAuth, mcpAppDescriptorHeaders, McpAuthenticationRequired, mcpRecordAuth } from './mcp';
 import type { McpDiscovery, McpOptions, McpServer } from './mcp';
-import { maxMcpServers, parseMcpServer, resolveMcpHeaders } from './mcpConfiguration';
+import { maxMcpServers, mcpHeaderFields, parseMcpCredentials, parseMcpServer, resolveMcpHeaders } from './mcpConfiguration';
 import type { McpHeaderRow, McpServerRecord } from './mcpConfiguration';
+import type { CredentialVault } from './useCredentialVault';
 
 export type McpCredentials = { fields: ReadonlyMap<string, string>; rows: readonly McpHeaderRow[] };
 const emptyCredentials: McpCredentials = { fields: new Map(), rows: [] };
+const vaultRequired = 'Enable or unlock the vault in API keys to configure this MCP server.';
 
 function load(key?: string): McpServerRecord[] {
   if (!key) return [];
@@ -23,56 +25,113 @@ function load(key?: string): McpServerRecord[] {
 
 type Library = { key?: string; available: boolean; records: McpServerRecord[]; session: Map<string, McpCredentials> };
 
-export function useMcpServers(scope: string | undefined, options: McpOptions | undefined, available: boolean) {
+export function useMcpServers(scope: string | undefined, options: McpOptions | undefined, available: boolean, vault?: CredentialVault) {
   const key = scope ? `streaik.mcp.servers:${JSON.stringify([scope, options?.base?.href, options?.registryUrl?.href])}` : undefined;
   // The profile controls metadata visibility; the session controls credentials and connections.
   const initial = (): Library => ({ key, available, records: load(key), session: new Map() });
   const [library, setLibrary] = useState(initial);
   const current = library.key === key && library.available === available ? library : initial();
   if (current !== library) setLibrary(current);
+  const latest = useRef<Library | undefined>(current);
+  useLayoutEffect(() => { latest.current = current; return () => { latest.current = undefined; }; }, [current]);
+  const auth = (record: McpServerRecord) => mcpRecordAuth(options, record);
+  const binding = ({ id, endpoint }: McpServerRecord) => JSON.stringify([key, id, endpoint]);
+
+  function credentials(record: McpServerRecord, active: Library | undefined = latest.current): McpCredentials | undefined {
+    if (!active?.available || active.key !== key || !active.records.includes(record)) return;
+    if (auth(record) !== 'vault') return active.session.get(record.id);
+    const saved = vault?.getMcp(binding(record));
+    if (saved) return { fields: new Map(saved.fields), rows: saved.rows };
+  }
 
   function commit(records: McpServerRecord[], session: Library['session']) {
-    if (!available) throw new Error('Sign in or unlock this profile to manage MCP servers.');
+    if (!available || latest.current !== current) throw new Error('MCP servers changed. Try again.');
     if (key) {
       try { localStorage.setItem(key, JSON.stringify(records)); }
       catch { throw new Error('Could not save MCP servers in this browser.'); }
     }
-    setLibrary({ key, available, records, session });
+    const next = { key, available, records, session };
+    latest.current = next;
+    setLibrary(next);
   }
 
-  function save(draft: McpServerRecord, credentials?: McpCredentials) {
+  async function save(draft: McpServerRecord, input?: McpCredentials) {
     const record = parseMcpServer(draft);
     if (!record) throw new Error('Enter a server name and a valid MCP URL.');
     if (current.records.some(item => item.id !== record.id && item.endpoint === record.endpoint)) throw new Error('This MCP URL is already installed.');
-    const existing = current.records.some(item => item.id === record.id);
+    const existing = current.records.find(item => item.id === record.id);
+    if (existing && existing.endpoint !== record.endpoint) throw new Error('The MCP URL cannot be changed.');
     if (!existing && current.records.length >= maxMcpServers) throw new Error('Remove a server before installing another.');
+    const mode = auth(record);
+    if (mode === 'vault' && vault?.state !== 'unlocked') throw new Error(vaultRequired);
+    if (mode === 'app' && !mcpAppAuth(options, record)?.ready) throw new Error('App credentials are unavailable for this server.');
+    if (mode !== 'app') {
+      const { fields, rows } = input ?? emptyCredentials;
+      const allowed = new Set(mcpHeaderFields(record.declarations, emptyCredentials.fields).map(field => field.id));
+      if ([...fields.keys()].some(id => !allowed.has(id)) || record.extraNames.length !== rows.length ||
+          record.extraNames.some((name, i) => name !== rows[i]?.name)) throw new Error('Enter a valid HTTP header name and value.');
+      resolveMcpHeaders(record.declarations, fields, rows);
+    }
+    const savedRecord: McpServerRecord = mode === 'vault' ? { ...record, auth: 'manual', needsSession: false } : record;
     const session = new Map(current.session);
-    if (credentials) session.set(record.id, credentials);
+    if (mode === 'manual' && input) session.set(record.id, input);
     else session.delete(record.id);
-    commit(existing ? current.records.map(item => item.id === record.id ? record : item) : [...current.records, record], session);
+    const saveRecord = () => commit(existing ? current.records.map(item => item === existing ? savedRecord : item) : [...current.records, savedRecord], session);
+    if (mode === 'vault') {
+      const value = parseMcpCredentials({ fields: [...input?.fields ?? []], rows: input?.rows ?? [] });
+      if (!value || !hasSecret(record, input)) throw new Error('Fill in the required header fields.');
+      if (!await vault?.changeMcp(binding(record), value, saveRecord)) throw new Error('Could not save MCP credentials.');
+    } else if (existing && vault?.getMcp(binding(existing))) {
+      if (!await vault.changeMcp(binding(existing), undefined, saveRecord)) throw new Error('Could not save MCP credentials.');
+    } else saveRecord();
   }
 
-  function remove(id: string) {
+  async function remove(id: string) {
+    const record = current.records.find(item => item.id === id);
+    if (!record) return;
+    if (auth(record) === 'vault' && vault?.state === 'locked') throw new Error(vaultRequired);
     const session = new Map(current.session);
     session.delete(id);
-    commit(current.records.filter(item => item.id !== id), session);
+    const removeRecord = () => commit(current.records.filter(item => item.id !== id), session);
+    if (vault?.getMcp(binding(record))) {
+      if (!await vault.changeMcp(binding(record), undefined, removeRecord)) throw new Error('Could not remove this MCP server.');
+    } else removeRecord();
+  }
+
+  async function clearCredentials(record: McpServerRecord) {
+    if (!current.records.includes(record) || !vault?.getMcp(binding(record))) return;
+    if (!await vault.changeMcp(binding(record))) throw new Error('Could not remove MCP credentials.');
+  }
+
+  function hasSecret(record: McpServerRecord, input?: McpCredentials) {
+    return !!input && (!!input.rows.length || mcpHeaderFields(record.declarations, emptyCredentials.fields)
+      .some(field => field.isSecret && !!input.fields.get(field.id)?.trim()));
   }
 
   function connection(record: McpServerRecord): McpServer | undefined {
     if (!available) return;
     const server = { id: record.id, title: record.title, endpoint: record.endpoint };
-    if (record.auth === 'app') {
-      const auth = mcpAppAuth(options, record);
-      if (auth?.ready) return { ...server, requestHeaders: auth.headers, challengeOnly: auth.challengeOnly };
+    const mode = auth(record);
+    if (mode === 'app') {
+      const managed = mcpAppAuth(options, record);
+      if (managed?.ready) return { ...server, requestHeaders: managed.headers, challengeOnly: managed.challengeOnly };
       return;
     }
-    const headers = manualHeaders(record);
-    if (headers) return { ...server, requestHeaders: () => headers };
+    if (manualHeaders(record, current)) return { ...server, requestHeaders: () => {
+      const active = latest.current;
+      // A previously discovered tool must not retain or replay headers after lock/removal.
+      if (!active?.available || active.key !== key || (current.records.includes(record) && !active.records.includes(record)))
+        throw new McpAuthenticationRequired();
+      const headers = manualHeaders(record, active);
+      if (!headers) throw new McpAuthenticationRequired();
+      return headers;
+    } };
   }
 
   function descriptorHeaders(record: McpServerRecord, signal?: AbortSignal, anonymousDiscovery?: boolean, probeAnonymous?: boolean) {
-    if (!available) return;
-    return record.auth === 'app' ? mcpAppDescriptorHeaders(options, record, signal, anonymousDiscovery, probeAnonymous) : manualHeaders(record);
+    const active = latest.current;
+    if (!active?.available || active.key !== key || !active.records.includes(record)) return;
+    return auth(record) === 'app' ? mcpAppDescriptorHeaders(options, { ...record, auth: 'app' }, signal, anonymousDiscovery, probeAnonymous) : manualHeaders(record, active);
   }
 
   async function agentDescriptorHeaders(endpoint: string, requiresCredentials: boolean, signal?: AbortSignal, anonymousDiscovery?: boolean, probeAnonymous?: boolean) {
@@ -88,18 +147,20 @@ export function useMcpServers(scope: string | undefined, options: McpOptions | u
     if (resolved !== undefined && (!requiresCredentials || !new Headers(resolved).keys().next().done)) return resolved;
   }
 
-  function manualHeaders(record: McpServerRecord) {
+  function manualHeaders(record: McpServerRecord, active: Library) {
     // Ephemeral catalog records must never inherit credentials from an installed ID.
-    const credentials = current.records.includes(record) ? current.session.get(record.id) : undefined;
-    if ((record.needsSession || record.extraNames.length) && !credentials) return;
+    const saved = credentials(record, active);
+    if (auth(record) === 'vault' && !hasSecret(record, saved)) return;
+    if ((record.needsSession || record.extraNames.length) && !saved) return;
     try {
-      const { fields, rows } = credentials ?? emptyCredentials;
+      const { fields, rows } = saved ?? emptyCredentials;
+      if (record.extraNames.length !== rows.length || record.extraNames.some((name, i) => name !== rows[i]?.name)) return;
       return resolveMcpHeaders(record.declarations, fields, rows);
     } catch { return; }
   }
 
-  return { available, records: current.records, credentials: (id: string) => current.session.get(id), save, remove, connection,
-    descriptorHeaders, agentDescriptorHeaders };
+  return { available, records: current.records, credentials: (record: McpServerRecord) => credentials(record, current), save, remove, connection,
+    descriptorHeaders, agentDescriptorHeaders, auth, clearCredentials, vault };
 }
 
 export type McpServers = ReturnType<typeof useMcpServers>;
@@ -121,7 +182,14 @@ export function useMcpSelection(store: McpServers, automatic?: readonly McpServe
   });
   const invalid = [...selected.values()].filter(entry => !readyRecords.includes(entry.record));
   useEffect(() => {
-    for (const { record } of invalid) clear(record.id);
+    for (const entry of invalid) {
+      const { record } = entry;
+      if (store.vault?.state === 'locked' && store.records.includes(record) && store.auth(record) === 'vault') {
+        requests.current.get(record.id)?.abort();
+        requests.current.delete(record.id);
+        if (entry.state !== 'selected') setSelected(previous => new Map(previous).set(record.id, { record, state: 'selected' }));
+      } else clear(record.id);
+    }
     for (const entry of current) {
       const descriptorOnly = provider || hosted?.has(entry.record.endpoint);
       if (descriptorOnly && entry.state === 'loading') {
