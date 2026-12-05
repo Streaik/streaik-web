@@ -85,7 +85,7 @@ test('location sharing requires a boolean opt-in and is isolated per profile', (
   assert.equal(loadChatPreferences('alpha').shareLocation, false);
 });
 
-test('call decision execution defaults to client and persists per profile', (t) => {
+test('decision execution defaults to Client, route decision defaults off, and both persist per profile', (t) => {
   const storage = new Map();
   const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
   t.after(() => { if (original) Object.defineProperty(globalThis, 'localStorage', original); else delete globalThis.localStorage; });
@@ -96,11 +96,17 @@ test('call decision execution defaults to client and persists per profile', (t) 
     assert.equal(normalizeChatPreferences({ decisionExecution }).decisionExecution, 'client');
   }
   assert.equal(loadChatPreferences().decisionExecution, 'client');
-  saveChatPreferences('alpha', { ...defaultChatPreferences, decisionExecution: 'hosted' });
+  for (const routeDecision of [undefined, false, 'true', 1]) {
+    assert.equal(normalizeChatPreferences({ routeDecision }).routeDecision, false);
+  }
+  saveChatPreferences('alpha', { ...defaultChatPreferences, decisionExecution: 'hosted', routeDecision: true });
   assert.equal(loadChatPreferences('alpha').decisionExecution, 'hosted');
+  assert.equal(loadChatPreferences('alpha').routeDecision, true);
   assert.equal(loadChatPreferences('beta').decisionExecution, 'client');
+  assert.equal(loadChatPreferences('beta').routeDecision, false);
   saveChatPreferences('alpha', defaultChatPreferences);
   assert.equal(loadChatPreferences('alpha').decisionExecution, 'client');
+  assert.equal(loadChatPreferences('alpha').routeDecision, false);
 });
 
 test('the reasoning level defaults to Default and all four choices persist per profile', (t) => {

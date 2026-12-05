@@ -1114,6 +1114,51 @@ test('an agent with a saved Responses route defaults to Gateway Responses and se
   expect(sequence).toEqual(['/v1/decisions', `/v1/responses:${alternate}`, '/api/decisions', `/v1/responses:${alternate}`, `/v1/responses:${model}`]);
 });
 
+for (const mode of ['Default', 'Explicit', 'Direct', 'Agents'] as const) test(`Route decision respects an agent chat's ${mode} route`, async ({ page }) => {
+  const name = 'Route test agent';
+  const endpoint = '/v1/chat/completions';
+  const transport = mode === 'Explicit' ? 'v1/chat/completions' : undefined;
+  await page.addInitScript(({ name, model, transport }) => {
+    const scope = JSON.stringify([new URL('/gateway/api/chat', location.href).href, 'byok']);
+    localStorage.setItem(`streaik-chat-preferences:${scope}`, JSON.stringify({ routeDecision: true }));
+    localStorage.setItem(`streaik.agents.v1:${scope}`, JSON.stringify({ version: 1, overrides: [],
+      assignments: { 'welcome-message': null, 'conversation-name': null }, local: [{ id: 'route-test',
+        definition: { name, description: 'Checks routing.', instructions: 'Respond briefly.', model: { id: model }, transport } }] }));
+  }, { name, model, transport });
+  const calls: string[] = [];
+  await page.route('**/test-agents/v1/models', route => route.fulfill({ json: { data: [] } }));
+  await page.route('**/gateway/v1/decisions', route => {
+    calls.push('decision');
+    expect(JSON.parse(route.request().postDataJSON().input).model).toBe(model);
+    return route.fulfill({ json: { answers: [{ name: 'chat_model', type: 'choice', choice: endpoint }] } });
+  });
+  await page.route('**/test-agents/api/chat', route => {
+    calls.push('agents');
+    return route.fulfill(stream('Route test reply'));
+  });
+  const headers = { 'access-control-allow-origin': app, 'access-control-allow-headers': 'authorization, content-type',
+    'access-control-allow-methods': 'GET, POST, OPTIONS' };
+  await page.route('https://api.openai.com/v1/models', route => route.fulfill({ headers, json: { data: [{ id: model.split('/')[1] }] } }));
+  for (const [url, source] of [[`**/gateway${endpoint}`, 'gateway'], [`https://api.openai.com${endpoint}`, 'direct']]) {
+    await page.route(url, route => {
+      if (route.request().method() === 'OPTIONS') return route.fulfill({ headers });
+      calls.push(source);
+      const frame = { id: 'route-fixture', object: 'chat.completion.chunk', created: 1, model,
+        choices: [{ index: 0, delta: { role: 'assistant', content: 'Route test reply' }, finish_reason: 'stop' }] };
+      return route.fulfill({ headers, contentType: 'text/event-stream', body: `data: ${JSON.stringify(frame)}\n\ndata: [DONE]\n\n` });
+    });
+  }
+  await start(page);
+  await pickAgents(page, name);
+  if (mode === 'Direct' || mode === 'Agents') {
+    await routeGroup(page, mode);
+    await page.getByRole('menuitemradio', { name: mode === 'Direct' ? endpoint : '/api/chat', exact: true }).click();
+  }
+  await send(page, 'Send a route test');
+  await expect(page.getByText('Route test reply', { exact: true })).toBeVisible();
+  expect(calls).toEqual({ Default: ['decision', 'gateway'], Explicit: ['gateway'], Direct: ['direct'], Agents: ['agents'] }[mode]);
+});
+
 for (const mode of ['Gateway', 'Direct', 'Agents'] as const) test(`saved agent skills use browser tools only on browser routes: ${mode}`, async ({ page }) => {
   const endpoint = '/v1/chat/completions';
   const skill = { id: 'openai/skill_agenda', name: 'agenda-check', description: 'Review an agenda.', default_version: '1', latest_version: '2' };

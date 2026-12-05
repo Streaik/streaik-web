@@ -6234,6 +6234,186 @@ async function selectTwoModels(page: Page) {
   await expect(modelPicker(page)).toHaveText(decisionModelSummary);
 }
 
+test('Route decision uses the model winner, catalog hint and overridden Select Route instructions', async ({ page }) => {
+  const instructions = 'Choose a Gateway endpoint for this turn.';
+  await page.addInitScript(instructions => {
+    const scope = JSON.stringify([new URL('/gateway/api/chat', location.href).href, 'byok']);
+    localStorage.setItem(`streaik.agents.v1:${scope}`, JSON.stringify({ version: 1, local: [], assignments: {}, overrides: [{
+      id: 'select-route', definition: { name: 'SelectRouteAgent', description: 'A custom route selector.', instructions,
+        model: { id: 'openai/gpt-6-luna', type: 'decision' } },
+    }] }));
+  }, instructions);
+  const sequence: string[] = [];
+  await page.route('**/gateway/v1/decisions', route => {
+    const body = route.request().postDataJSON();
+    const question = body.questions[0];
+    const choices = question.choices.map(({ value }: { value: string }) => value);
+    if (choices.includes(candidate)) {
+      sequence.push('model');
+      expect(choices).toEqual([model, candidate]);
+      return route.fulfill({ json: { answers: [{ name: 'chat_model', type: 'choice', choice: candidate }] } });
+    }
+    sequence.push('route');
+    expect(choices).toEqual(['/api/chat', '/v1/responses', '/v1/messages', '/v1/chat/completions']);
+    expect(question.instructions).toBe(instructions);
+    expect(JSON.parse(body.input)).toEqual({ model: candidate, currentRoute: '/api/chat', nativeEndpointHints: ['/v1/messages'],
+      browserTools: false, conversation: [{ role: 'user', text: 'Run the analysis end to end' }] });
+    return route.fulfill({ json: { answers: [{ name: 'chat_model', type: 'choice', choice: '/v1/messages' }] } });
+  });
+  await page.route('**/gateway/v1/messages', route => {
+    sequence.push('chat');
+    expect(route.request().postDataJSON().model).toBe(candidate);
+    return route.fulfill({ contentType: 'text/event-stream', body: nativeToolSse('/v1/messages', candidate, [], 'Native Messages reply.') });
+  });
+  await prepareModelDecisions(page);
+  await selectTwoModels(page);
+  const settings = await showSettings(page, 'Decisions');
+  await settings.getByRole('switch', { name: 'Route decision', exact: true }).check();
+  await closeSettings(page);
+  const composer = page.getByRole('textbox', { name: 'Message', exact: true });
+  await composer.fill('Run the analysis end to end'); await composer.press('Enter');
+  await expect(page.getByText('Native Messages reply.', { exact: true })).toBeVisible();
+  expect(sequence).toEqual(['model', 'route', 'chat']);
+  await openRoute(page, 'Gateway');
+  await expect(page.getByRole('menuitemradio', { name: '/api/chat', exact: true })).toBeChecked();
+});
+
+test('Route decision is off by default, falls back on invalid choices and does nothing when Hosted is selected', async ({ page }) => {
+  let decisions = 0;
+  let replies = 0;
+  await page.route('**/gateway/v1/decisions', route => {
+    decisions++;
+    return route.fulfill({ json: { answers: [{ name: 'chat_model', type: 'choice', choice: 'not-a-gateway-route' }] } });
+  });
+  await page.route('**/gateway/api/chat', route => route.fulfill(pluginResponse(++replies, undefined, `API Chat reply ${replies}.`)));
+  await prepareModelDecisions(page);
+  const composer = page.getByRole('textbox', { name: 'Message', exact: true });
+  const send = async (prompt: string, reply: number) => {
+    await composer.fill(prompt); await composer.press('Enter');
+    await expect(page.getByText(`API Chat reply ${reply}.`, { exact: true })).toBeVisible();
+  };
+  const settings = await showSettings(page, 'Decisions');
+  const toggle = settings.getByRole('switch', { name: 'Route decision', exact: true });
+  await expect(toggle).not.toBeChecked();
+  await closeSettings(page);
+  await send('Default route', 1);
+  expect(decisions).toBe(0);
+
+  await showSettings(page, 'Decisions'); await toggle.check(); await closeSettings(page);
+  await send('Choose a route', 2);
+  expect(decisions).toBe(1);
+
+  await showSettings(page, 'Decisions');
+  const execution = settings.getByRole('combobox', { name: 'Execution', exact: true });
+  const selectExecution = async (value: 'Client' | 'Hosted') => {
+    if (await execution.evaluate(el => el instanceof HTMLSelectElement)) await execution.selectOption(value.toLowerCase());
+    else await selectOptionByName(page, execution, value);
+  };
+  await selectExecution('Hosted');
+  await expect(toggle).toBeDisabled(); await closeSettings(page);
+  await send('Hosted execution with a single selected model', 3);
+  expect(decisions).toBe(1);
+  await page.reload();
+  await showSettings(page, 'Decisions');
+  await expect(toggle).toBeDisabled();
+  await selectExecution('Client');
+  await expect(toggle).toBeEnabled();
+  await expect(toggle).toBeChecked();
+});
+
+test('Route decision preserves the OpenAI encrypted reasoning opt-out and rejects incompatible endpoints', async ({ page }) => {
+  await page.addInitScript(() => {
+    const scope = JSON.stringify([new URL('/gateway/api/chat', location.href).href, 'byok']);
+    localStorage.setItem(`streaik-chat-preferences:${scope}`, JSON.stringify({ routeDecision: true,
+      providerSettings: { openai: { includeEncryptedReasoning: false } } }));
+  });
+  const sequence: string[] = [];
+  let routeDecisions = 0;
+  await page.route('**/gateway/v1/decisions', route => {
+    const { input, questions: [{ choices }] } = route.request().postDataJSON();
+    const values = choices.map(({ value }: { value: string }) => value);
+    const modelDecision = values.includes(model);
+    sequence.push(modelDecision ? 'model' : 'route');
+    if (!modelDecision) {
+      expect(values).toEqual(['/api/chat', '/v1/responses']);
+      expect(JSON.parse(input).model).toBe(model);
+    }
+    const choice = modelDecision ? model : ++routeDecisions === 1 ? '/v1/responses' : '/v1/messages';
+    return route.fulfill({ json: { answers: [{ name: 'chat_model', type: 'choice', choice }] } });
+  });
+  await page.route('**/gateway/v1/responses', route => {
+    sequence.push('responses');
+    expect(route.request().postDataJSON()).toMatchObject({ model, include: [] });
+    return route.fulfill({ contentType: 'text/event-stream', body: nativeToolSse('/v1/responses', model, [], 'Native opt-out reply.') });
+  });
+  await page.route('**/gateway/api/chat', route => {
+    sequence.push('api');
+    expect(route.request().postDataJSON()).toMatchObject({ model, providerMetadata: { openai: { include: [] } } });
+    return route.fulfill(pluginResponse(2, undefined, 'API opt-out fallback.'));
+  });
+  await prepareModelDecisions(page);
+  await selectTwoModels(page);
+  const composer = page.getByRole('textbox', { name: 'Message', exact: true });
+  await composer.fill('Choose a native route with encrypted reasoning off'); await composer.press('Enter');
+  await expect(page.getByText('Native opt-out reply.', { exact: true })).toBeVisible();
+  await composer.fill('Keep the opt-out if the choice was invalid'); await composer.press('Enter');
+  await expect(page.getByText('API opt-out fallback.', { exact: true })).toBeVisible();
+  expect(sequence).toEqual(['model', 'route', 'responses', 'model', 'route', 'api']);
+});
+
+test('Route decision can choose API Chat or native with tools enabled and pins each continuation', async ({ page }) => {
+  const plugin = 'local_ai_models_search';
+  let decisions = 0;
+  let apiCalls = 0;
+  let nativeCalls = 0;
+  await page.route('**/gateway/v1/decisions', route => {
+    decisions++;
+    const { input, questions: [{ choices }] } = route.request().postDataJSON();
+    expect(choices.map(({ value }: { value: string }) => value)).toEqual(['/api/chat', '/v1/responses', '/v1/messages', '/v1/chat/completions']);
+    expect(JSON.parse(input)).toMatchObject({ currentRoute: decisions === 1 ? '/v1/chat/completions' : '/api/chat', browserTools: true, model });
+    const choice = decisions === 1 ? '/api/chat' : '/v1/chat/completions';
+    return route.fulfill({ json: { answers: [{ name: 'chat_model', type: 'choice', choice }] } });
+  });
+  await page.route('**/gateway/api/chat', route => {
+    const request = route.request().postDataJSON();
+    expect(request.model).toBe(model);
+    expect(request.tools).toContainEqual(expect.objectContaining({ name: plugin }));
+    if (++apiCalls === 1) return route.fulfill(pluginResponse(1, { name: plugin, input: { query: 'GPT Mini' } }));
+    expect(request.messages.at(-1).parts).toContainEqual(expect.objectContaining({ state: 'output-available', toolCallId: 'plugin-call-1' }));
+    return route.fulfill({ ...pluginResponse(2, undefined, 'unused'), body: sse('Approved reply.', 2).replace(/^data: [^\n]+\n\n/, '') });
+  });
+  await page.route('**/gateway/v1/chat/completions', route => {
+    const request = route.request().postDataJSON();
+    expect(request.model).toBe(model);
+    expect(request.tools).toContainEqual(expect.objectContaining({ function: expect.objectContaining({ name: plugin }) }));
+    const first = ++nativeCalls === 1;
+    if (!first) expect(request.messages).toContainEqual(expect.objectContaining({ role: 'tool', tool_call_id: 'native-plugin' }));
+    return route.fulfill({ contentType: 'text/event-stream', body: nativeToolSse('/v1/chat/completions', model,
+      first ? [{ id: 'native-plugin', name: plugin, input: { query: 'GPT Mini' } }] : [], 'Native tool reply.') });
+  });
+  await prepareModelDecisions(page);
+  await enableLocalPlugins(page, 'Artificial Intelligence');
+  const settings = await showSettings(page, 'Decisions');
+  await settings.getByRole('switch', { name: 'Route decision', exact: true }).check();
+  await closeSettings(page);
+  const composer = page.getByRole('textbox', { name: 'Message', exact: true });
+  await openRoute(page, 'Gateway');
+  await page.getByRole('menuitemradio', { name: '/v1/chat/completions', exact: true }).click();
+  await composer.fill('Search for models and ask me to approve'); await composer.press('Enter');
+  const approve = page.getByRole('button', { name: 'Approve and run', exact: true });
+  await expect(approve).toBeVisible();
+  expect(apiCalls).toBe(1);
+  await approve.click();
+  await expect(page.getByText('Approved reply.', { exact: true })).toBeVisible();
+
+  await openRoute(page, 'Gateway');
+  await page.getByRole('menuitemradio', { name: '/api/chat', exact: true }).click();
+  await composer.fill('Run the native model search end to end'); await composer.press('Enter');
+  await expect(page.getByText('Native tool reply.', { exact: true })).toBeVisible();
+  await expect(approve).toHaveCount(0);
+  expect({ decisions, apiCalls, nativeCalls }).toEqual({ decisions: 2, apiCalls: 2, nativeCalls: 2 });
+});
+
 for (const endpoint of ['/api/chat', '/v1/responses'] as const) test(`Hosted Decisions can route to its own language model on ${endpoint}`, async ({ page }) => {
   const models = ['openai/gpt-6-luna', 'openai/gpt-6.1-terra', 'openai/gpt-6.2-sol'];
   const [luna, terra] = models;
@@ -6358,6 +6538,7 @@ test('Hosted Decisions is opt-in and an API Chat continuation uses the selected 
   const translated = page.getByRole('dialog', { name: 'Instellingen', exact: true });
   await translated.getByRole('tab', { name: 'Beslissen', exact: true }).click();
   await expect(translated.getByRole('combobox', { name: 'Uitvoering', exact: true })).toBeVisible();
+  await expect(translated.getByRole('switch', { name: 'Beslis route', exact: true })).toBeDisabled();
 });
 
 test('long shadcn conversations scroll without moving the composer or the page', async ({ page }) => {
