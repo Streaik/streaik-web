@@ -10,7 +10,6 @@ import { useLocation, useNavigate } from 'react-router';
 import { AssistantImages, AssistantVideo } from './AssistantAttachments';
 import { ChatComposer, AttachmentChip } from './ChatComposer';
 import type { ComposerBadge } from './ChatComposer';
-import { ComposerUsage } from './ComposerUsage';
 import { httpLink } from './chatAttachments';
 import { MessageActions } from './MessageActions';
 import { MessageClock, MessageTime } from './MessageTime';
@@ -166,6 +165,7 @@ type Connection = {
   /** BYOK provider IDs with configured keys. Otherwise use the authenticated gateway's model catalog. */
   skillUploadProviderIds?: string[];
   emptyMessage: string;
+  notReadyAction?: ReactNode;
   account?: ChatAccount;
   /** Optional identity shared with the model in the main chat's user context. */
   userIdentity?: RequestUserIdentity;
@@ -302,8 +302,9 @@ function Transcript({ messages, showMessageTokens, showProviderLogo, showMetrics
 
 type LocationSharing = { consent: RefObject<AbortSignal | undefined>; report: (issue: GeolocationIssue | undefined) => void };
 
-export function ChatApp({ appName = 'Streaik', gateway, connection, agents, providerDefaults }: {
+export function ChatApp({ appName = 'Streaik', gateway, connection, agents, providerDefaults, children }: {
   appName?: string; gateway: Gateway; connection: Connection; agents?: AgentsConfig;
+  children?: ReactNode;
   /** Picker defaults by type, using catalog provider IDs. Missing types enable all; empty lists enable none. */
   providerDefaults?: ProviderDefaults;
 }) {
@@ -371,6 +372,7 @@ export function ChatApp({ appName = 'Streaik', gateway, connection, agents, prov
       <SettingsDialog dialog={settings} selected={settingsTab} onSelect={setSettingsTab} apiKeySettings={connection.apiKeySettings} accountSettings={connection.settings}
         preferences={preferences} onPreferences={updatePreferences} geolocationIssue={geolocationIssue}
         storage={canUseCloud ? { mode: storageMode, onChange: changeStorage } : undefined} />
+      {children}
     </AgentsProvider>
   </ThemeRoot>;
 }
@@ -2133,8 +2135,9 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
            {!messages.length && !locationIssue && <WelcomeHeading request={welcomeRequest} discovering={!agentMode && modelsLoading && welcomeModels.length > 0} />}
            {storageIssue && !locationIssue && <div className="chat-notice" role="status">{t(storageIssue)}</div>}
            {launchNotice && <p className="chat-notice" role="status">{t(launchNotice)}</p>}
-           {modelStatus && !locationIssue && <div className="chat-notice" role="status">
-            {modelStatus}{connection.ready && (agentMode ? !hostedRoute && runResult : result) &&
+           {modelStatus && !locationIssue && <div className="chat-notice">
+            <span role="status">{modelStatus}</span>{!connection.ready && connection.notReadyAction}
+            {connection.ready && (agentMode ? !hostedRoute && runResult : result) &&
               <Button onClick={agentMode && fallbackSource ? fallbackModels.reload : reload}>{t('Refresh models')}</Button>}
           </div>}
           {agentMode && agentChat.hostedUnavailable && agentRoute && <p className="chat-notice" role="status">{t('Agent backend unavailable. Using a browser route.')}</p>}
@@ -2167,13 +2170,12 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
           {invalidHostedMcp && <p className="chat-notice" role="status">{t('Enter a valid MCP URL for each new or changed server.')}</p>}
            <div className="chat-progress" role="status">{(progress || restoringSkills || connectingMcp) && <><span className="chat-spinner" aria-hidden="true" />
              {progress || (restoringSkills ? t('Loading provider skills…') : t('Connecting to MCP servers…'))}</>}</div>
-          <ComposerUsage context={contextUsage} cost={totalCost} />
           <ChatComposer busy={busy || (status === 'ready' && toolParts.length > 0)} canSend={canSend} canSendWhileBusy={canSendWhileBusy} onStop={stopTurn} linkedDraft={linkedDraft}
             menuContainer={menuContainer} active={view === 'chat' && !locationIssue}
             voice={voiceRun.current || (voiceProtocol && !chatVoiceRun.current) ? { phase: voicePhase, start: () => { void startVoice(); }, stop: stopTurn,
               manualTurn: () => voiceRun.current?.session?.manualTurn() } : chatVoiceRun.current || (modelId && voiceTranscriber)
               ? { emptyOnly: true, phase: voicePhase, preview: voicePreview, start: startChatVoice, stop: stopTurn } : undefined}
-            convert={preferences.convertAttachmentsToText} badges={badges} dictation={dictateChat ? dictation : undefined}
+            convert={preferences.convertAttachmentsToText} badges={badges} usage={{ context: contextUsage, cost: totalCost }} dictation={dictateChat ? dictation : undefined}
              mcp={view === 'chat' && !hostedRoute && mcpServers.available ? { count: new Set([...mcpSelection.entries, ...agentMcp.entries, ...pluginMcp.connected].map(entry => entry.record.id)).size,
                disabled: routesLocked, open: () => setModelContextOpen(true), servers: allBrowserMcp, connect: browserConnection } : undefined}
             onChatSettings={() => chatSettings.current?.showModal()} onViewContext={() => setContextOpenedAt(new Date())}

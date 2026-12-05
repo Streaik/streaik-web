@@ -10,6 +10,7 @@ import type { ReasoningLevel } from './chatPreferences';
 import { appendDictation } from './composerDictation';
 import type { ComposerDictation } from './composerDictation';
 import { ComposerAttachmentMenu } from './ComposerAttachmentMenu';
+import { ComposerUsage } from './ComposerUsage';
 import { useAppTranslation } from './i18n';
 import { hasMcpPickerResources, McpComposerPicker } from './McpComposerPicker';
 import type { ConnectedMcpServer } from './mcpChatContext';
@@ -39,7 +40,8 @@ type ComposerMcp = { count: number; disabled: boolean; open: () => void; servers
   connect: (record: McpServerRecord) => McpServer | undefined };
 type ComposerProps = { busy: boolean; canSend: boolean; dictation?: ComposerDictation } & (
   { image?: undefined; video?: undefined; speech?: undefined; convert: boolean; onSend: (parts: AttachmentPart[]) => void; onChatSettings: () => void; onViewContext: () => void; linkedDraft?: string;
-    mcp?: ComposerMcp; badges?: readonly ComposerBadge[]; onStop: () => void; menuContainer: HTMLDivElement | null; active?: boolean; canSendWhileBusy?: boolean;
+    mcp?: ComposerMcp; badges?: readonly ComposerBadge[]; usage?: Parameters<typeof ComposerUsage>[0];
+    onStop: () => void; menuContainer: HTMLDivElement | null; active?: boolean; canSendWhileBusy?: boolean;
     voice?: { phase?: 'connecting' | 'active' | 'closing'; start: () => void; stop: () => void; manualTurn?: () => void;
       emptyOnly?: boolean; preview?: string };
     reasoning?: { value: ReasoningLevel; onChange: (value: ReasoningLevel) => void } } |
@@ -62,6 +64,8 @@ export function ChatComposer(props: ComposerProps) {
   if (filePicker && !browseFiles) setFilePicker(false);
   const mcp = !image && !video && !speech ? props.mcp : undefined;
   const badges = !image && !video && !speech ? props.badges : undefined;
+  const usage = !image && !video && !speech ? props.usage : undefined;
+  const hasUsage = usage && (!!usage.context || usage.cost !== undefined);
   const voice = !image && !video && !speech ? props.voice : undefined;
   const voiceLabel = t(voice?.phase === 'connecting' ? 'Cancel voice session' : voice?.phase ? 'Stop voice session' : 'Start voice session');
   const plusLabel = t(speech ? 'Import text files' : mcp ? 'Add to message' : 'Add attachments');
@@ -199,13 +203,16 @@ export function ChatComposer(props: ComposerProps) {
   }
 
   return <>
-    {!!badges?.length && <ul className="chat-attachments chat-context-badges" aria-label={t('Active chat context')}>
-      {badges.map(badge => <li key={badge.key}><AttachmentChip icon={badge.icon} name={badge.label}>
-        <Button type="button" variant="subtle" aria-label={t('Remove {{name}}', { name: badge.label })} disabled={busy || preparing} onClick={badge.remove}>
-          <ChatIcon name="close" />
-        </Button>
-      </AttachmentChip></li>)}
-    </ul>}
+    {(!!badges?.length || hasUsage) && <div className="chat-composer-meta">
+      {!!badges?.length && <ul className="chat-attachments chat-context-badges" aria-label={t('Active chat context')}>
+        {badges.map(badge => <li key={badge.key}><AttachmentChip icon={badge.icon} name={badge.label}>
+          <Button type="button" variant="subtle" aria-label={t('Remove {{name}}', { name: badge.label })} disabled={busy || preparing} onClick={badge.remove}>
+            <ChatIcon name="close" />
+          </Button>
+        </AttachmentChip></li>)}
+      </ul>}
+      {hasUsage && <ComposerUsage {...usage} />}
+    </div>}
     <form className="chat-composer" onSubmit={submit} aria-label={t(image ? 'Image composer' : video ? 'Video composer' : speech ? 'Speech composer' : 'Message composer')} data-file-drag={dragging || undefined}
       onDragEnter={event => {
         if (!event.dataTransfer.types.includes('Files')) return;

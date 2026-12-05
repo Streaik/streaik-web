@@ -1,6 +1,7 @@
 import { ChatApp, providerDirectory, useAppTranslation } from '@streaik/chat';
 import type { McpOptions } from '@streaik/chat';
 import { createAgentBackend, createDirectChat, createGateway, GatewayError } from '@streaik/gateway';
+import { Button } from '@streaik/themes';
 import { useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { appAgents } from '../../shared/appAgents';
@@ -11,6 +12,7 @@ import { ProviderKeySettings } from './ProviderKeySettings';
 import { agentProviderHeaders, directKeyProviderIds, providerHeaders, validProviderId, validProviderKey } from './providerKeys.ts';
 import type { ProviderKeys } from './providerKeys.ts';
 import { createVault, unlockVault } from './vault.ts';
+import { VaultUnlockDialog, vaultUnlockFailure } from './VaultUnlockDialog';
 
 type Encrypter = Awaited<ReturnType<typeof createVault>>;
 type Vault = { state: 'session' } | { state: 'locked' } | { state: 'unlocked'; encrypt: Encrypter };
@@ -26,6 +28,7 @@ export function ByokApp({ appName, base, agentBase, mcpConfig, enableKeylessEcho
     try { return { state: localStorage.getItem(storageKey) === null ? 'session' : 'locked' }; }
     catch { return { state: 'session' }; }
   });
+  const [showUnlock, setShowUnlock] = useState(vault.state === 'locked');
   const [revision, setRevision] = useState(0);
   const [notice, setNotice] = useState('');
   const working = useRef(false);
@@ -62,10 +65,11 @@ export function ByokApp({ appName, base, agentBase, mcpConfig, enableKeylessEcho
     setRevision((n) => n + 1);
   }
 
-  async function run(action: () => Promise<void>, failure: string) {
+  async function run(action: () => Promise<void>, failure: string, signal?: AbortSignal) {
     if (working.current) return false;
     working.current = true; setBusy(true); setNotice('');
-    try { await action(); return true; } catch { setNotice(failure); return false; }
+    try { await action(); return !signal?.aborted; }
+    catch { if (!signal?.aborted) setNotice(failure); return false; }
     finally { working.current = false; setBusy(false); }
   }
 
@@ -82,6 +86,19 @@ export function ByokApp({ appName, base, agentBase, mcpConfig, enableKeylessEcho
       updateKeys(next);
       setNotice(value === undefined ? 'Provider key removed.' : 'Provider key saved.');
     }, 'Could not update the encrypted vault. Provider keys were not changed.');
+  }
+
+  function unlockExistingVault(passphrase: string, signal?: AbortSignal) {
+    return run(async () => {
+      const raw = localStorage.getItem(storageKey);
+      if (!raw) throw new Error('Missing vault.');
+      const { keys: unlocked, encrypt } = await unlockVault(raw, passphrase, scope);
+      if (signal?.aborted) return;
+      updateKeys(unlocked);
+      setVault({ state: 'unlocked', encrypt });
+      setShowUnlock(false);
+      setNotice('Vault unlocked.');
+    }, vaultUnlockFailure, signal);
   }
 
   function submitPassphrase(event: FormEvent<HTMLFormElement>) {
@@ -108,12 +125,7 @@ export function ByokApp({ appName, base, agentBase, mcpConfig, enableKeylessEcho
         setNotice('Encrypted storage is on.');
       }, 'Could not enable encrypted storage. Use HTTPS or localhost and allow browser storage. Keys remain session-only.');
     } else if (vault.state === 'locked') {
-      void run(async () => {
-        const raw = localStorage.getItem(storageKey);
-        if (!raw) throw new Error('Missing vault.');
-        const { keys: unlocked, encrypt } = await unlockVault(raw, passphrase, scope);
-        updateKeys(unlocked); setVault({ state: 'unlocked', encrypt }); setNotice('Vault unlocked.');
-      }, 'Could not unlock the vault. Check your passphrase.');
+      void unlockExistingVault(passphrase);
     }
   }
 
@@ -132,12 +144,16 @@ export function ByokApp({ appName, base, agentBase, mcpConfig, enableKeylessEcho
     skillUploadProviderIds: locked ? [] : [...configured].sort(),
     ready: !locked && (configured.length > 0 || (enableKeylessEcho && !!base)), modelRevision: revision, mcp, direct, mcpSession: !locked,
     agentBackend: locked ? undefined : agentBackend,
-    emptyMessage: t(locked ? 'Unlock your provider keys in Settings to start chatting.' : 'Add a provider key in Settings to start chatting.'),
+    emptyMessage: t(locked ? 'Vault locked.' : 'Add a provider key in Settings to start chatting.'),
+    notReadyAction: locked && <Button className="byok-unlock-action" type="button" variant="subtle" aria-haspopup="dialog"
+      disabled={busy} onClick={() => setShowUnlock(true)}>{t('Unlock vault')}</Button>,
     account: { name: 'BYOK' },
     apiKeySettings: <ProviderKeySettings gatewayConfigured={!!base} configured={configured}
       vault={vault.state} busy={busy} notice={notice}
       onChangeKey={changeKey} onPassphrase={submitPassphrase} onLock={() => {
         updateKeys({}); setVault({ state: 'locked' }); setNotice('Vault locked.');
       }} onErase={eraseVault} />,
-  }} />;
+  }}>
+    {locked && showUnlock && <VaultUnlockDialog busy={busy} onUnlock={unlockExistingVault} onDismiss={() => setShowUnlock(false)} />}
+  </ChatApp>;
 }
