@@ -7140,7 +7140,7 @@ test('native provider settings match active chat models and send only the Decisi
   await expect(settings.getByRole('tab', { name: 'Together AI', exact: true })).toHaveCount(0);
 });
 
-test('Google settings are opt-in, persist native values, and clear independently', async ({ page }) => {
+test('Google settings and composer tool badges persist native values and clear independently', async ({ page }) => {
   const gemini = 'google/gemini-3.8-flash';
   const requests: { model: string; providerMetadata?: unknown }[] = [];
   await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [{ id: gemini, type: 'language' }] } }));
@@ -7197,29 +7197,48 @@ test('Google settings are opt-in, persist native values, and clear independently
   await save.click();
   const search = { type: 'google_search', search_types: ['web_search', 'image_search'] };
   const url = { type: 'url_context' };
+  const badges = page.getByRole('list', { name: 'Active chat context' });
+  const urlBadge = badges.getByRole('button', { name: 'Remove Google Url context', exact: true });
+  await expect(badges.getByRole('button', { name: 'Remove Google search', exact: true })).toBeVisible();
+  await expect(urlBadge).toBeVisible();
   expect(await send(2)).toEqual({ google: { generation_config: { thinking_level: 'low', seed: 0 },
     tools: [search, { type: 'google_maps', enable_widget: false, latitude: 0, longitude: 4.8 }, url, { type: 'tool_search' }] } });
 
+  await openRoute(page, 'Gateway');
+  await page.getByRole('menuitemradio', { name: '/v1/chat/completions', exact: true }).click();
+  await expect(urlBadge).toHaveCount(0);
+  await openRoute(page, 'Gateway');
+  await page.getByRole('menuitemradio', { name: '/api/chat', exact: true }).click();
+  await expect(urlBadge).toBeVisible();
+  await urlBadge.click();
+  await expect(urlBadge).toHaveCount(0);
   await expect(page).toHaveURL(/\/c\/[0-9a-f-]{36}$/);
   await page.reload();
   await addGoogleKey();
   await openGoogle();
   await expect(dialog.getByLabel('Thinking level', { exact: true })).toHaveValue('low');
   await expect(dialog.getByRole('spinbutton', { name: 'Longitude', exact: true })).toHaveValue('4.8');
+  await expect(toggle('Enable URL context')).not.toBeChecked();
   await toggle('Enable Thinking').uncheck();
   await toggle('Enable Google Maps').uncheck();
   await searchExecution.selectOption('client');
   await save.click();
-  expect(await send(3)).toEqual({ google: { generation_config: { seed: 0 }, tools: [search, url,
+  expect(await send(3)).toEqual({ google: { generation_config: { seed: 0 }, tools: [search,
     { type: 'tool_search', execution: 'client', name: 'search_tool_registry',
       description: 'Search the available tool registry for functions by name or capability.',
       parameters: { type: 'object', properties: { query: { type: 'string', description: 'The tool name or capability to look for.' } }, required: ['query'] } }] } });
+
+  await openGoogle();
+  await toggle('Enable URL context').check();
+  await save.click();
+  await expect(urlBadge).toBeVisible();
 
   await openGoogle();
   await dialog.getByRole('button', { name: 'Reset provider settings', exact: true }).click();
   await expect(toggle('Enable Google Search')).not.toBeChecked();
   await expect(toggle('Enable Generation settings')).not.toBeChecked();
   await save.click();
+  await expect(urlBadge).toHaveCount(0);
   expect(await send(4)).toBeUndefined();
 });
 
