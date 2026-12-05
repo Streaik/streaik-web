@@ -558,12 +558,13 @@ test('chat location: an automatic prompt and its title request never read or sen
 });
 
 test('model deep links: catalog cards offer an icon-only action for runnable models', async ({ page }) => {
-  await page.route('**/gateway/v1/models', route => route.fulfill({ json: launchCatalog }));
+  const newModel = { id: 'new-gateway-provider/beast-nano', type: 'language', name: 'New Provider Chat', path: '/' };
+  await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [...launchCatalog.data, newModel] } }));
   await page.goto('/models');
   await connectLaunchFixture(page);
   await expect(page.getByRole('heading', { name: 'Embeddings only' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Use Embeddings only' })).toHaveCount(0);
-  for (const entry of launchModels) {
+  for (const entry of [...launchModels, newModel]) {
     const card = page.getByRole('article').filter({ has: page.getByRole('heading', { name: entry.name, exact: true }) });
     const footer = card.locator('footer');
     const action = footer.getByRole('link', { name: `Use ${entry.name}`, exact: true });

@@ -123,18 +123,8 @@ export function normalizeGatewayBase(value: string, appUrl: string): URL {
   return url;
 }
 
-// /v1/models is shared across protocols. These are the text-chat providers
-// supported by the current gateway's Vercel adapter, not every listed provider.
-const apiChatProviders = new Set(['echo', 'openai', 'anthropic', 'openrouter', 'fireworks', 'deepseek', 'groq', 'together', 'cerebras', 'google', 'spacexsi', 'mistral', 'copilot']);
-
-function apiChatProvider(id: string): string | undefined {
-  const slash = id.indexOf('/');
-  const provider = id.slice(0, slash);
-  return slash > 0 && slash < id.length - 1 && apiChatProviders.has(provider) ? provider : undefined;
-}
-
 export function isTextModel(provider: string, nativeId: string, type: string | undefined) {
-  // Catalog classification is not a promise that /api/chat supports the model.
+  // Infer text support for direct provider catalogs and legacy gateway listings.
   if (provider === 'openai' && nativeId === 'chat-latest') return type === 'language';
   if (provider === 'openai' && /(?:^|[-_.])(audio|realtime|tts|transcribe|transcription|image|video|vision|search|embedding|chat|moderation)(?:[-_.]|$)/i.test(nativeId)) return false;
   if (provider === 'google' && (!/^gemini-/i.test(nativeId) || /(?:^|[-_.])(embedding|tts|audio|image)(?:[-_.]|$)/i.test(nativeId))) return false;
@@ -199,10 +189,13 @@ export function readModelCatalog(payload: unknown): CatalogModel[] {
 export function pickChatCatalogModels(models: readonly CatalogModel[]): CatalogModel[] {
   const result = new Map<string, CatalogModel>();
   for (const model of models) {
-    const { id, provider, tags, type } = model;
-    const googleAgent = provider === 'google' && type === 'language' && tags.includes('agent');
-    if (!apiChatProvider(id) || tags.includes('realtime') || (!googleAgent && !isTextModel(provider, id.slice(provider.length + 1), type))) continue;
-    result.set(id, model);
+    const { id, tags, type } = model;
+    const provider = qualifiedModelProvider(id);
+    if (!provider) continue;
+    // Trust explicit gateway classifications. Only infer text support for legacy records.
+    const legacyText = (type == null || type === 'model') && !tags.includes('realtime') &&
+      isTextModel(provider, id.slice(provider.length + 1), type);
+    if (type === 'language' || legacyText) result.set(id, model);
   }
   return [...result.values()];
 }
@@ -635,7 +628,7 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
     },
     async steerManagedAgent(endpoint: GatewayChatEndpoint, model: string, sessionReference: string, submissionId: string,
       text: string | undefined, signal: AbortSignal) {
-      const provider = apiChatProvider(model);
+      const provider = qualifiedModelProvider(model);
       if ((provider !== 'openai' && provider !== 'anthropic') || !gatewayChatEndpoints.includes(endpoint))
         throw new GatewayError('Choose a managed agent supported by this gateway route.');
       const url = root && new URL(endpoint.slice(1), root).href;
@@ -654,8 +647,8 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
     },
     chatTransport(endpoint: GatewayChatEndpoint = '/api/chat') {
       if (endpoint !== '/api/chat') return nativeChatTransport(endpoint, (model, skills, hostedMcp, selection) => {
-        const provider = apiChatProvider(model);
-        if (!provider) throw new GatewayError('Choose a model supported by this gateway route.');
+        const provider = qualifiedModelProvider(model);
+        if (!provider) throw new GatewayError('Choose a valid chat model.');
         if (!root) throw new GatewayError('No gateway is configured. Choose Route → Direct to chat with a provider.');
         const url = new URL(endpoint.slice(1), root).href;
         return { url, model, gateway: true, fetch: async (_input, init) => {
@@ -693,10 +686,8 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
           }
           const { model, tools } = JSON.parse(init.body) as { model?: unknown; tools?: unknown };
           const selection = readApiChatModelSelection(model, tools);
-          const provider = selection ? qualifiedModelProvider(selection.model) : typeof model === 'string' && apiChatProvider(model);
-          if (!provider) {
-            throw new GatewayError('Choose a model that supports API Chat.');
-          }
+          const provider = qualifiedModelProvider(selection?.model ?? model);
+          if (!provider) throw new GatewayError('Choose a valid chat model.');
           // An explicit protocol opt-in passes through this transport, never arbitrary SDK or body headers.
           const headers = new Headers(init.headers);
           const beta = headers.get('openai-beta');

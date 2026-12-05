@@ -7,6 +7,8 @@ import { providerHeaders } from '../samples/byok/src/providerKeys.ts';
 
 const root = normalizeGatewayBase('/gateway', 'http://localhost:5173');
 const model = 'openai/gpt-4.1-mini';
+const newProvider = 'new-gateway-provider';
+const newModel = `${newProvider}/beast-nano`;
 const keys = { openai: 'test-openai', anthropic: 'test-anthropic' };
 
 test('OpenAI speech-capable Realtime variants remain conversational audio and do not include transcription or legacy models', () => {
@@ -66,25 +68,29 @@ const examples = {
     { id: 'google/gemini-2.5-flash', type: 'language' },
     { id: 'spacexsi/grok-4', type: 'language' },
     { id: 'assemblyai/universal-streaming-english', type: 'transcription' },
-    { id: 'imagerouter/model', type: 'language' },
+    { id: 'imagerouter/model', type: 'image' },
+    { id: newModel, type: 'language' },
+    { id: `${newProvider}/untyped` },
+    { id: 'invalid provider/model', type: 'language' },
     null,
   ],
 };
 
-test('only model families usable with the current API Chat route appear', () => {
+test('gateway chat includes language models from any provider and retains legacy text models', () => {
   assert.deepEqual(readChatModels(examples).map(({ id }) => id),
-    ['anthropic/claude-sonnet-4-6', 'google/gemini-2.5-flash', model, 'openrouter/openai/gpt-4.1', 'spacexsi/grok-4']);
+    ['anthropic/claude-sonnet-4-6', 'google/gemini-2.5-flash', newModel, model, 'openrouter/openai/gpt-4.1', 'spacexsi/grok-4']);
   assert.throws(() => readChatModels({ data: {} }), /invalid model list/);
 });
 
-test('gateway chat admits the exact OpenAI chat-latest language alias', () => {
+test('explicit language classification wins over model names and tags', () => {
   const id = 'openai/chat-latest';
+  const preview = 'openai/chat-latest-preview';
   assert.deepEqual(readChatModels({ data: [
     { id, type: 'language' },
-    { id: 'openai/chat-latest-preview', type: 'language' },
-  ] }).map(model => model.id), [id]);
+    { id: preview, type: 'language', tags: ['realtime'] },
+  ] }).map(model => model.id), [id, preview]);
   assert.deepEqual(readChatModels({ data: [
-    { id }, { id, type: 'audio' }, { id, type: 'language', tags: ['realtime'] },
+    { id }, { id, type: 'audio' }, { id: model, tags: ['realtime'] },
   ] }), []);
 });
 
@@ -140,6 +146,33 @@ test('Mistral language models can use API Chat without exposing Mistral media or
   assert.deepEqual(await Array.fromAsync(stream), [{ type: 'finish' }]);
 });
 
+test('unlisted providers reach gateway chat with only their key and surface backend errors', async () => {
+  const newKey = 'test-new-provider';
+  const errorMessage = 'The model is not available on this route.';
+  const requests = [];
+  const gateway = createGateway(root, request => providerHeaders({ ...keys, [newProvider]: newKey }, request), async (url, init) => {
+    requests.push(url);
+    assert.equal(init.headers.get(`x-${newProvider}-key`), newKey);
+    assert.equal(init.headers.get('x-openai-key'), null);
+    assert.equal(init.headers.get('x-anthropic-key'), null);
+    assert.equal(JSON.parse(init.body).model, newModel);
+    return Response.json({ error: { message: errorMessage } }, { status: 400 });
+  });
+  for (const endpoint of ['/api/chat', '/v1/chat/completions']) {
+    const transport = gateway.chatTransport(endpoint);
+    const send = model => transport.sendMessages({ chatId: 'local', messages, body: { model }, trigger: 'submit-message' });
+    if (endpoint === '/api/chat') {
+      await assert.rejects(send(newModel), error =>
+        error instanceof GatewayError && error.httpStatus === 400 && error.message === errorMessage);
+    } else {
+      const parts = await Array.fromAsync(await send(newModel));
+      assert.equal(parts.find(part => part.type === 'error')?.errorText, errorMessage);
+    }
+    await assert.rejects(send('invalid provider/model'), /Choose a valid chat model/);
+  }
+  assert.deepEqual(requests, ['api/chat', 'v1/chat/completions'].map(path => new URL(path, root).href));
+});
+
 test('catalog preserves non-chat models, types, capabilities, limits and nested qualified IDs', async () => {
   const payload = { data: [
     { id: 'assemblyai/live', name: 'Live ASR', type: 'transcription', tags: [' real-time ', 'REALTIME', 'ASR', 1] },
@@ -160,7 +193,8 @@ test('catalog preserves non-chat models, types, capabilities, limits and nested 
   assert.deepEqual(catalog.filter(({ provider }) => provider === 'imagerouter').map(({ type, contextWindow }) => [type, contextWindow]),
     [['image', 4096], ['video', undefined]]);
   assert.equal(catalog.find(({ provider }) => provider === 'google').type, 'audio');
-  assert.deepEqual(pickChatModels(catalog).map(({ id }) => id), [model]);
+  assert.deepEqual(pickChatModels(catalog).map(({ id }) => id),
+    [model, 'openai/gpt-4o-realtime-preview', 'openai/gpt-5-chat-latest']);
 });
 
 test('catalog keeps valid USD-per-token prices isolated by model type and preserves zero rates', () => {
@@ -230,7 +264,7 @@ test('model listing gets both headers; chat gets only the selected provider and 
       headers: { 'Content-Type': 'text/event-stream', 'x-vercel-ai-ui-message-stream': 'v1' },
     });
   });
-  assert.equal((await gateway.listModels()).length, 5);
+  assert.equal((await gateway.listModels()).length, 6);
   const stream = await gateway.chatTransport().sendMessages({ chatId: 'local', messages, body: { model }, trigger: 'submit-message' });
   const parts = await Array.fromAsync(stream);
   assert.equal(parts.find((part) => part.type === 'text-delta').delta, 'Reply');
