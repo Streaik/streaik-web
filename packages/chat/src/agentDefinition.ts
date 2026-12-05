@@ -28,11 +28,16 @@ export function isModel(value: unknown): value is AgentModel {
   return isObject(value) && hasText(value.id);
 }
 
-export function isAgentDefinition(value: unknown): value is AgentDefinition {
-  return isObject(value) && hasText(value.name) && hasText(value.description) && hasText(value.instructions)
+/** A draft can start with empty description or instructions; saving still requires both. */
+export function isAgentDraftDefinition(value: unknown): value is AgentDefinition {
+  return isObject(value) && hasText(value.name) && typeof value.description === 'string' && typeof value.instructions === 'string'
     && (value.model == null || isModel(value.model))
     && (value.models == null || (Array.isArray(value.models) && value.models.every(isModel)))
     && (value.tags == null || (Array.isArray(value.tags) && value.tags.every((tag) => typeof tag === 'string')));
+}
+
+export function isAgentDefinition(value: unknown): value is AgentDefinition {
+  return isAgentDraftDefinition(value) && hasText(value.description) && hasText(value.instructions);
 }
 
 export function agentTransportEndpoint(transport: unknown) {

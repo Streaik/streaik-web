@@ -11,6 +11,7 @@ type AgentStore = {
   data: AgentData;
   notice?: string;
   save: (definition: AgentDefinition, entry?: AgentEntry) => void;
+  saveImported: (definitions: readonly AgentDefinition[]) => (string | undefined)[];
   removeChange: (entry: AgentEntry) => void;
   assign: (role: AgentRole, key: AgentKey | null | undefined) => void;
 };
@@ -37,13 +38,14 @@ export function AgentsProvider({ config, scope, children }: { config?: AgentsCon
     setStored(snapshot);
   }
 
-  function commit(data: AgentData, skillsChanged = false) {
+  function commit(data: AgentData, mode: 'default' | 'tools' | 'import' = 'default') {
     if (!key || snapshot.readFailed) { setStored({ ...snapshot, data }); return; }
     try {
       localStorage.setItem(key, serializeAgentData(data));
       setStored({ key, data });
     } catch {
-      if (skillsChanged) throw new AgentDraftError('skills', 'Could not save skills to this browser. For a large embedded copy, try using a link instead.');
+      if (mode === 'tools') throw new AgentDraftError('skills', 'Could not save skills to this browser. For a large embedded copy, try using a link instead.');
+      if (mode === 'import') throw new Error('Could not save the agent to this browser.');
       setStored({ key, data, notice: 'Could not save agents to this browser. Changes are kept only for this session.' });
     }
   }
@@ -54,7 +56,24 @@ export function AgentsProvider({ config, scope, children }: { config?: AgentsCon
     const entries = buildAgentCatalog(config, data);
     value = { config, data, entries, notice,
       save: (definition, entry) => commit(saveAgentDefinition(data, entries, definition, entry, entry ? undefined : crypto.randomUUID()),
-        definition.tools !== entry?.definition.tools),
+        definition.tools !== entry?.definition.tools ? 'tools' : 'default'),
+      saveImported(definitions) {
+        let current = data;
+        const existing = [...entries];
+        // Keep each successful file even if another conflicts or exceeds storage quota.
+        return definitions.map(definition => {
+          try {
+            const id = crypto.randomUUID();
+            const next = saveAgentDefinition(current, existing, definition, undefined, id);
+            commit(next, 'import');
+            current = next;
+            existing.push({ id, key: `local:${id}`, source: 'local', definition });
+            return undefined;
+          } catch (error) {
+            return error instanceof Error ? error.message : 'Could not save the agent to this browser.';
+          }
+        });
+      },
       removeChange: (entry) => commit(removeAgentChange(data, entry)),
       assign: (role, selection) => commit(setRoleAssignment(data, role, selection)),
     };

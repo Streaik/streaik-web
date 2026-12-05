@@ -1,14 +1,14 @@
 import * as Menu from '@radix-ui/react-dropdown-menu';
 import { Button, Tooltip, useColorScheme } from '@streaik/themes';
 import type { IconName } from '@streaik/themes';
-import type { CatalogModel, Gateway, HostedAgent } from '@streaik/gateway';
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { AgentBackend, CatalogModel, Gateway, HostedAgent } from '@streaik/gateway';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router';
 import { AgentEditor, ConfirmAgentChange } from './AgentEditor';
 import { remoteAgentKey } from './agentCatalog';
 import type { AgentEntry } from './agentCatalog';
-import { primaryAgentModel } from './agentDefinition';
+import { isAgentDraftDefinition, isObject, primaryAgentModel } from './agentDefinition';
 import type { AgentDefinition } from './agentDefinition';
 import { agentIconSources } from './agentDraft';
 import { importAgentFile, maxAgentFileBytes } from './agentFileImport';
@@ -24,12 +24,36 @@ import { useAppTranslation } from './i18n';
 import type { AgentDirectoryStatus, AgentManagement } from './useAgentChat';
 import { useCatalogSearch } from './useCatalogSearch';
 
-type Action = { kind: 'create'; seed?: AgentDefinition } | { kind: 'edit' | 'remove'; entry: AgentEntry } | ManagedAgentAction;
+type Action = { kind: 'create'; seed?: AgentDefinition } | { kind: 'edit' | 'remove'; entry: AgentEntry }
+  | { kind: 'duplicate-central'; id: string; copyName: string } | ManagedAgentAction;
 type CardAction = { label: string; icon: IconName; action: Action; danger?: boolean };
+type ImportFailure = { file: string; reason: string };
 
 const noAgents: readonly AgentEntry[] = [];
 type CatalogAgent = AgentEntry | (HostedAgent & { key: string; source: 'remote' });
 type SourceTab = 'all' | 'favorites' | 'local' | 'central';
+const invalidAgentFile = 'Could not import the agent JSON file. Check its fields and tool configuration.';
+
+async function readAgentFile(file: File) {
+  if (file.size > maxAgentFileBytes) throw new Error('Agent file is too large.');
+  return importAgentFile(await file.text());
+}
+
+async function getCentralDefinition(backend: AgentBackend | undefined, id: string, signal: AbortSignal) {
+  const value = await backend?.getAgent(id, signal);
+  if (!isObject(value) || typeof value.name !== 'string' || !value.name.trim()) throw new Error('Missing agent definition.');
+  return value;
+}
+
+function downloadDefinition(definition: object, name: string) {
+  const filename = name.trim().replace(/[<>:"/\\|?*\p{Cc}]/gu, '_').slice(0, 120).replace(/[. ]+$/, '');
+  const url = URL.createObjectURL(new Blob([JSON.stringify(definition, null, 2)], { type: 'application/json' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `${filename || 'agent'}.json`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 
 function agentSearchDocument(entry: CatalogAgent) {
   if (entry.source === 'remote') return { title: entry.name, text: [entry.description, entry.id, entry.owned_by, ...(entry.tags ?? [])].join('\n') };
@@ -74,11 +98,11 @@ import type { LocalSkills } from './useLocalSkills';
 import type { RemoteSkills } from './useRemoteSkills';
 
 export function AgentsView({ catalog, catalogStatus, toolbar, menuContainer, mcpServers, mcpOptions, localSkills, remoteSkills, gateway,
-  favorites, onToggleFavorite, central, centralStatus, management }: {
+  favorites, onToggleFavorite, central, centralStatus, management, centralBackend }: {
   catalog: readonly CatalogModel[]; catalogStatus?: string; toolbar: HTMLDivElement | null; menuContainer: HTMLDivElement | null;
   mcpServers: McpServers; mcpOptions?: McpOptions; localSkills: LocalSkills; remoteSkills: RemoteSkills; gateway: Gateway;
   favorites: ReadonlySet<string>; onToggleFavorite: (key: string) => void;
-  central?: readonly HostedAgent[]; centralStatus: AgentDirectoryStatus; management?: AgentManagement;
+  central?: readonly HostedAgent[]; centralStatus: AgentDirectoryStatus; management?: AgentManagement; centralBackend?: AgentBackend;
 }) {
   const { t, i18n } = useAppTranslation();
   const store = useAgents();
@@ -87,6 +111,13 @@ export function AgentsView({ catalog, catalogStatus, toolbar, menuContainer, mcp
   const [tab, setTab] = useState<SourceTab>('all');
   const [action, setAction] = useState<Action>();
   const [importError, setImportError] = useState(false);
+  const [dropFailures, setDropFailures] = useState<ImportFailure[]>([]);
+  const [transferError, setTransferError] = useState<string>();
+  const [dragging, setDragging] = useState(false);
+  const dragDepth = useRef(0);
+  const dropInProgress = useRef(false);
+  const latestStore = useRef(store);
+  const centralDownloads = useRef<AbortController | null>(null);
   const search = useRef<HTMLInputElement>(null);
   const importInput = useRef<HTMLInputElement>(null);
   const addButton = useRef<HTMLButtonElement>(null);
@@ -102,6 +133,29 @@ export function AgentsView({ catalog, catalogStatus, toolbar, menuContainer, mcp
   const visible = results.filter(entry => tab === 'all' || (tab === 'favorites' ? favorites.has(entry.key)
     : tab === 'central' ? entry.source === 'remote' : entry.source !== 'remote'));
   useLayoutEffect(() => {
+    latestStore.current = store;
+    return () => { latestStore.current = undefined; };
+  }, [store]);
+  useLayoutEffect(() => {
+    const controller = new AbortController();
+    centralDownloads.current = controller;
+    return () => controller.abort();
+  }, [centralBackend]);
+  useEffect(() => {
+    if (action?.kind !== 'duplicate-central') return;
+    const controller = new AbortController();
+    void getCentralDefinition(centralBackend, action.id, controller.signal).then(definition => {
+      const seed = { ...definition, name: action.copyName, description: definition.description ?? '', instructions: definition.instructions ?? '' };
+      if (!isAgentDraftDefinition(seed)) throw new Error('Invalid agent draft.');
+      if (!controller.signal.aborted) setAction(current => current === action ? { kind: 'create', seed } : current);
+    }).catch(() => {
+      if (controller.signal.aborted) return;
+      setTransferError('Could not duplicate the agent.');
+      setAction(current => current === action ? undefined : current);
+    });
+    return () => controller.abort();
+  }, [action, centralBackend]);
+  useLayoutEffect(() => {
     if (action || !opener.current) return;
     const target = opener.current;
     opener.current = null;
@@ -112,16 +166,48 @@ export function AgentsView({ catalog, catalogStatus, toolbar, menuContainer, mcp
 
   const tagOptions = [...new Set(store.entries.flatMap(({ definition }) => definition.tags ?? []).map((tag) => tag.trim()).filter(Boolean))].sort();
 
-  function start(next: Action, button: HTMLElement) { opener.current = button; setAction(next); }
+  function start(next: Action, button: HTMLElement) { setTransferError(undefined); opener.current = button; setAction(next); }
   function end() { setAction(undefined); }
+
+  async function download(entry: CatalogAgent) {
+    setTransferError(undefined);
+    const signal = centralDownloads.current?.signal;
+    try {
+      if (entry.source !== 'remote') downloadDefinition(entry.definition, entry.definition.name);
+      else if (signal) {
+        const definition = await getCentralDefinition(centralBackend, entry.id, signal);
+        if (!signal.aborted) downloadDefinition(definition, entry.name);
+      }
+    } catch { if (!signal?.aborted) setTransferError('Could not download the agent.'); }
+  }
 
   async function importFile(file: File) {
     setImportError(false);
+    setDropFailures([]);
     try {
-      if (file.size > maxAgentFileBytes) throw new Error('Agent file is too large.');
-      const seed = importAgentFile(await file.text());
+      const seed = await readAgentFile(file);
       if (addButton.current) start({ kind: 'create', seed }, addButton.current);
     } catch { setImportError(true); }
+  }
+
+  async function importDroppedFiles(files: readonly File[]) {
+    if (!files.length || dropInProgress.current) return;
+    dropInProgress.current = true;
+    setImportError(false);
+    setDropFailures([]);
+    const valid: { file: string; definition: AgentDefinition }[] = [];
+    const failures: ImportFailure[] = [];
+    try {
+      for (const file of files) {
+        try { valid.push({ file: file.name, definition: await readAgentFile(file) }); }
+        catch { failures.push({ file: file.name, reason: invalidAgentFile }); }
+        if (!latestStore.current) return;
+      }
+      const saved = latestStore.current?.saveImported(valid.map(({ definition }) => definition));
+      if (!saved) return;
+      saved.forEach((reason, index) => { if (reason) failures.push({ file: valid[index].file, reason }); });
+      setDropFailures(failures);
+    } finally { dropInProgress.current = false; }
   }
 
   const addMenu = <Menu.Root modal={false}>
@@ -145,7 +231,24 @@ export function AgentsView({ catalog, catalogStatus, toolbar, menuContainer, mcp
     </Menu.Portal>}
   </Menu.Root>;
 
-  return <section className="catalog-content" aria-labelledby="agents-title">
+  return <main className="catalog-main agents-main" aria-labelledby="agents-title" data-file-drag={dragging || undefined}
+    onDragEnter={event => {
+      if (!event.dataTransfer.types.includes('Files')) return;
+      event.preventDefault();
+      if (!action && !dropInProgress.current) { dragDepth.current++; setDragging(true); }
+    }} onDragOver={event => {
+      if (!event.dataTransfer.types.includes('Files')) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = action || dropInProgress.current ? 'none' : 'copy';
+    }} onDragLeave={() => {
+      if (dragDepth.current > 0 && --dragDepth.current === 0) setDragging(false);
+    }} onDrop={event => {
+      if (!event.dataTransfer.types.includes('Files')) return;
+      event.preventDefault();
+      dragDepth.current = 0;
+      setDragging(false);
+      if (!action) void importDroppedFiles(Array.from(event.dataTransfer.files));
+    }}><section className="catalog-content" aria-labelledby="agents-title">
     {toolbar && createPortal(addMenu, toolbar)}
     <input hidden ref={importInput} type="file" accept=".json,application/json" aria-label={t('Agent JSON file')} onChange={event => {
       const file = event.currentTarget.files?.[0];
@@ -156,7 +259,11 @@ export function AgentsView({ catalog, catalogStatus, toolbar, menuContainer, mcp
       <h1 id="agents-title">{t('Agents')}</h1>
     </header>
     {store.notice && <p className="chat-notice" role="status">{t(store.notice)}</p>}
-    {importError && <p className="chat-notice" role="alert">{t('Could not import the agent JSON file. Check its fields and tool configuration.')}</p>}
+    {importError && <p className="chat-notice" role="alert">{t(invalidAgentFile)}</p>}
+    {!!dropFailures.length && <ul className="chat-notice" role="alert">
+      {dropFailures.map(({ file, reason }, index) => <li key={index}>{file}: {t(reason)}</li>)}
+    </ul>}
+    {transferError && <p className="chat-notice" role="alert">{t(transferError)}</p>}
     <div className="catalog-search-toolbar">
       {!toolbar && addMenu}
       <input ref={search} className="ui-input agent-input" aria-label={t('Search agents')} type="search" placeholder={t('Search...')}
@@ -180,7 +287,10 @@ export function AgentsView({ catalog, catalogStatus, toolbar, menuContainer, mcp
         const model = definition && primaryAgentModel(definition, ({ id, type }) => (type ?? catalog.find((item) => item.id === id && item.type === 'language')?.type
           ?? catalog.find((item) => item.id === id)?.type) === 'decision');
         const provider = model?.id.includes('/') ? model.id.split('/')[0] : '';
-        const actions: CardAction[] = [];
+        const copyName = t('{{name}} copy', { name });
+        const actions: CardAction[] = [{ label: 'Duplicate', icon: 'copy', action: source === 'remote'
+          ? { kind: 'duplicate-central', id: entry.id, copyName }
+          : { kind: 'create', seed: { ...entry.definition, name: copyName } } }];
         if (source === 'remote') {
           if (management?.names.has(entry.id)) actions.push(
             { label: 'Update', icon: 'edit', action: { kind: 'update', name: entry.id } },
@@ -190,7 +300,6 @@ export function AgentsView({ catalog, catalogStatus, toolbar, menuContainer, mcp
           if (management) actions.push({ label: 'Upload', icon: 'upload', action: { kind: 'upload', definition: entry.definition } });
           actions.push({ label: 'Delete', icon: 'trash', action: { kind: 'remove', entry }, danger: true });
         } else {
-          actions.push({ label: 'Duplicate', icon: 'copy', action: { kind: 'create', seed: { ...entry.definition, name: t('{{name}} copy', { name }) } } });
           if (entry.overridden) actions.push({ label: 'Reset to sample default', icon: 'back', action: { kind: 'remove', entry } });
         }
         return <article className="catalog-card agent-card" aria-label={name} key={entry.key}>
@@ -204,7 +313,6 @@ export function AgentsView({ catalog, catalogStatus, toolbar, menuContainer, mcp
             {!!actions.length && <AgentCardMenu name={name} actions={actions} container={menuContainer} onAction={start} />}
           </header>
           {description && <p className="catalog-description">{description}</p>}
-          {model && <p className="agent-hint">{model.id}</p>}
           {!!tags?.length && <div className="catalog-badges">{tags.map((tag, index) => <span key={`${tag}:${index}`}>{tag}</span>)}</div>}
           <footer className="catalog-card-footer">
             <Tooltip content={chatLabel} visualOnly>
@@ -212,6 +320,8 @@ export function AgentsView({ catalog, catalogStatus, toolbar, menuContainer, mcp
             </Tooltip>
             {source !== 'remote' && <Tooltip content={t('Edit')}><button type="button" className="chat-row-button" aria-label={t('Edit')}
               onClick={(event) => start({ kind: 'edit', entry }, event.currentTarget)}><ChatIcon name="edit" /></button></Tooltip>}
+            <Tooltip content={t('Download')}><button type="button" className="chat-row-button" aria-label={t('Download')}
+              onClick={() => void download(entry)}><ChatIcon name="download" /></button></Tooltip>
             <FavoriteButton item={{ key: entry.key, name }} pressed={favorites.has(entry.key)}
               onToggle={key => { if (tab === 'favorites') search.current?.focus(); onToggleFavorite(key); }} />
           </footer>
@@ -221,7 +331,7 @@ export function AgentsView({ catalog, catalogStatus, toolbar, menuContainer, mcp
     {action?.kind === 'remove' ? <ConfirmAgentChange entry={action.entry} onConfirm={() => store.removeChange(action.entry)} onClose={end} />
       : action?.kind === 'upload' || action?.kind === 'update' || action?.kind === 'delete-central'
         ? <AgentManagementDialog action={action} management={management} local={local.filter(entry => entry.source === 'local')} onClose={end} />
-      : action && <AgentEditor entry={action.kind === 'edit' ? action.entry : undefined} seed={action.kind === 'create' ? action.seed : undefined}
+       : (action?.kind === 'create' || action?.kind === 'edit') && <AgentEditor entry={action.kind === 'edit' ? action.entry : undefined} seed={action.kind === 'create' ? action.seed : undefined}
         {...{ catalog, catalogStatus, mcpServers, mcpOptions, localSkills, remoteSkills, gateway }} tags={tagOptions} onSave={store.save} onClose={end} />}
-  </section>;
+  </section></main>;
 }

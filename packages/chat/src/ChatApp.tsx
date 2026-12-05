@@ -2295,17 +2295,18 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
         <TranscriptionsView gateway={gateway} scope={scope} library={contentStorage?.transcriptions} storageMode={storageMode} route={transcriptions.selected} toolbar={mediaToolbar} catalog={mediaModels?.catalog}
           menuContainer={menuContainer} loading={mediaReady && !mediaModels} status={mediaStatus} blocked={mediaBlocked} splitting={preferences.transcriptionSplit} launch={launch}
           showVoiceModels={preferences.showVoiceModels} showProviderLogo={preferences.showProviderLogo} favorites={modelFavoriteControls} />
-       </Suspense> : view === 'files' ? <FilesView toolbar={catalogToolbar} historyIssue={storageIssue} /> : view !== 'chat' && <main className="catalog-main">
+       </Suspense> : view === 'files' ? <FilesView toolbar={catalogToolbar} historyIssue={storageIssue} /> : view === 'agents'
+        ? <AgentsView key={scope} catalog={agentModels?.catalog ?? []} catalogStatus={agentModelStatus} mcpOptions={connection.mcp} {...{ mcpServers, localSkills, remoteSkills, gateway }}
+          toolbar={catalogToolbar} menuContainer={menuContainer} favorites={agentFavorites} onToggleFavorite={toggleAgentFavorite}
+          central={agentChat.directory} centralStatus={agentChat.directoryStatus} management={agentChat.management}
+          centralBackend={connection.ready ? connection.agentBackend : undefined} /> : view !== 'chat' && <main className="catalog-main">
         {view === 'mcp' ? <McpServersView store={mcpServers} options={connection.mcp} locked={routesLocked} onEdit={setMcpEditor} toolbar={catalogToolbar}
            hideAccessNotice={!!vaultUnlock} />
           : view === 'models' ? <ModelsView models={result?.error ? undefined : result?.catalog}
           favorites={modelFavorites} onToggleFavorite={toggleModelFavorite}
            status={!connection.ready ? notReadyMessage : !result ? t('Loading models…') : result.error}
            supportsDirect={route.mode === 'direct' ? model => !!direct?.supports(model.provider, route.endpoint) : undefined}
-           refresh={connection.ready && result ? reload : undefined} /> : view === 'agents'
-          ? <AgentsView catalog={agentModels?.catalog ?? []} catalogStatus={agentModelStatus} mcpOptions={connection.mcp} {...{ mcpServers, localSkills, remoteSkills, gateway }}
-            toolbar={catalogToolbar} menuContainer={menuContainer} favorites={agentFavorites} onToggleFavorite={toggleAgentFavorite}
-            central={agentChat.directory} centralStatus={agentChat.directoryStatus} management={agentChat.management} /> : view === 'skills'
+           refresh={connection.ready && result ? reload : undefined} /> : view === 'skills'
           ? <SkillsView store={localSkills} gateway={gateway} remote={remoteSkills} uploadTargets={skillUploadTargets} toolbar={catalogToolbar} menuContainer={menuContainer} />
           : view === 'plugins' ? <PluginsView store={agentPlugins} skills={localSkills.skills} installedMcp={mcpServers.records}
             toolbar={catalogToolbar} menuContainer={menuContainer} onChanged={disableAgentPlugin} />
