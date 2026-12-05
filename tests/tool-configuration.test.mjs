@@ -4,6 +4,8 @@ import { normalizeChatPreferences } from '../packages/chat/src/chatPreferences.t
 import { createAgentDraft, saveAgentDraft } from '../packages/chat/src/agentDraft.ts';
 import { agentMcpAllows, agentMcpServers, enableAgentSearch, patchAgentMcp, patchAgentTool } from '../packages/chat/src/agentTools.ts';
 import { apiChatTools, chatRequestTools, configureChatTools } from '../packages/chat/src/chatToolRequest.ts';
+import { filterLocalToolReplay } from '../packages/chat/src/localPlugins.ts';
+import { clientReadResourceName, mcpResourceCatalog, readResourceTool } from '../packages/chat/src/mcpChatContext.ts';
 import { extendNativeTools } from '../packages/gateway/src/nativeToolOptions.ts';
 
 const schema = { type: 'object', properties: {} };
@@ -76,4 +78,21 @@ test('native Responses decorates client functions and replays their namespace wi
   assert.equal(native.input[0].namespace, 'inventory');
   assert.equal(native.input[1].call_id, 'call-1');
   assert.equal(extendNativeTools(body, definitions, '/v1/chat/completions', 'openai/test'), body);
+});
+
+test('mixed execution gives browser resource reads a distinct name and leaves saved deferral intact', () => {
+  const browserRead = { ...readResourceTool, name: clientReadResourceName };
+  const configured = configureChatTools([{ source: 'mcp-resource', definition: browserRead }],
+    { read_resource: { defer_loading: true } }, false);
+  const definitions = chatRequestTools(configured, true);
+  assert.equal(definitions[0].name, clientReadResourceName);
+  assert.equal(definitions[0].defer_loading, undefined);
+  assert.equal(chatRequestTools(configured)[0].defer_loading, true);
+  const catalog = mcpResourceCatalog([{ record: tool.server, discovery: { hasResources: true, resources: [], resourceTemplates: [] } }], clientReadResourceName);
+  assert.equal(catalog.mcpResourceCatalog.readTool, clientReadResourceName);
+
+  const messages = [{ id: 'assistant', role: 'assistant', parts: [{ type: 'dynamic-tool', toolName: clientReadResourceName,
+    toolCallId: 'read', input: { serverId: tool.server.id, uri: 'fixture://manual' }, state: 'output-available', output: {} }] }];
+  assert.deepEqual(filterLocalToolReplay(messages, definitions, false, undefined, new Set()), []);
+  assert.deepEqual(filterLocalToolReplay(messages, definitions, false, undefined, new Set([tool.server.id])), messages);
 });

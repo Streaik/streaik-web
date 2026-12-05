@@ -3644,7 +3644,10 @@ for (const path of ['/v1/messages', '/v1/chat/completions'] as const) test(`Chat
   await expect(approval).toBeDisabled();
   await expect(approval).toHaveText('Never');
   await expect(settings.getByText('This route cannot resume hosted MCP approvals.', { exact: false })).toHaveCount(0);
-  await settings.getByRole('switch', { name: 'Resource search', exact: true }).check();
+  await settings.getByRole('tab', { name: 'Tools', exact: true }).click();
+  const resourceSearch = settings.getByRole('region', { name: 'Resource search', exact: true });
+  await resourceSearch.getByRole('switch').check();
+  await selectOptionByName(page, resourceSearch.getByRole('combobox', { name: 'Execution' }), 'Hosted');
   await settings.getByRole('button', { name: 'Close', exact: true }).click();
   const composer = page.getByRole('textbox', { name: 'Message', exact: true });
   await composer.fill('Use hosted resources'); await composer.press('Enter');
@@ -3652,7 +3655,10 @@ for (const path of ['/v1/messages', '/v1/chat/completions'] as const) test(`Chat
 });
 
 test('chat Model Context opts into Gateway-hosted MCP and preserves per-route approvals', async ({ page }) => {
-  await mockModels(page);
+  const selector = 'openai/search-override';
+  await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [
+    { id: model, type: 'language' }, { id: selector, name: 'Decision override', type: 'decision' },
+  ] } }));
   const methods: string[] = [];
   await page.route('**/mcp-chat-context-fixture', route => {
     const { id, method } = route.request().postDataJSON();
@@ -3722,12 +3728,14 @@ test('chat Model Context opts into Gateway-hosted MCP and preserves per-route ap
   const allowed = panel.getByRole('button', { name: 'Allowed tools', exact: true });
   const callers = panel.getByRole('button', { name: 'Allowed callers', exact: true });
   const serverSearch = panel.getByRole('switch', { name: 'Search', exact: true });
-  const toolSearch = panel.getByRole('switch', { name: 'Tool search', exact: true });
-  const resourceSearch = panel.getByRole('switch', { name: 'Resource search', exact: true });
   const readOnly = panel.getByRole('switch', { name: 'Read-only', exact: true });
   const toolsTab = settings.getByRole('tab', { name: 'Tools', exact: true });
   const toolsPanel = settings.getByRole('tabpanel', { name: 'Tools', exact: true });
-  const localSearch = toolsPanel.getByRole('switch', { name: 'Tool search', exact: true });
+  const toolCard = toolsPanel.getByRole('region', { name: 'Tool search', exact: true });
+  const resourceCard = toolsPanel.getByRole('region', { name: 'Resource search', exact: true });
+  const toolSearch = toolCard.getByRole('switch');
+  const searchExecution = (card: Locator) => card.getByRole('combobox', { name: 'Execution', exact: true });
+  const searchModel = (card: Locator) => card.getByRole('button', { name: 'Model', exact: true });
   const configTab = settings.getByRole('tab', { name: 'Tool configuration', exact: true });
   const chartSearch = settings.getByRole('switch', { name: 'Search for local_chart_instructions', exact: true });
   const bulkSearch = settings.getByRole('switch', { name: 'Search for All tools', exact: true });
@@ -3755,7 +3763,18 @@ test('chat Model Context opts into Gateway-hosted MCP and preserves per-route ap
   await expect(approval).toBeDisabled();
   await expect(callers).toHaveCount(0);
   await expect(serverSearch).toHaveCount(0);
-  await expect(toolSearch).toHaveCount(0);
+  await expect(panel.getByRole('switch', { name: /^(Tool|Resource) search$/ })).toHaveCount(0);
+  await toolsTab.click();
+  await expect(toolsPanel.getByRole('heading', { level: 3 })).toHaveText(['Tool search', 'Resource search', 'Local']);
+  await expect(searchExecution(resourceCard)).toHaveCount(0);
+  await resourceCard.getByRole('switch').check();
+  await expect(searchExecution(resourceCard)).toHaveText('Client');
+  await expect(searchModel(resourceCard)).toHaveText('Default');
+  const [executionBox, modelBox] = await Promise.all([searchExecution(resourceCard).boundingBox(), searchModel(resourceCard).boundingBox()]);
+  expect(modelBox!.x).toBeGreaterThan(executionBox!.x + executionBox!.width);
+  await selectOptionByName(page, searchExecution(resourceCard), 'Hosted');
+  await tab.click();
+  await expect(execution).toHaveText('Default');
   await closeSettingsDialog();
   const composer = page.getByRole('textbox', { name: 'Message', exact: true });
   const submit = async (text: string, reply: string) => {
@@ -3785,28 +3804,26 @@ test('chat Model Context opts into Gateway-hosted MCP and preserves per-route ap
   await selectOptionByName(page, callers, 'Programmatic');
   await page.keyboard.press('Escape');
   await toolsTab.click();
-  await localSearch.check();
+  await toolSearch.check();
+  await expect(searchExecution(toolCard)).toHaveText('Client');
+  await expect(searchModel(toolCard)).toHaveText('Default');
   await toolsPanel.getByRole('switch', { name: 'Charts', exact: true }).check();
   await tab.click();
-  await expect(toolSearch).toBeDisabled();
-  await expect(toolSearch).not.toBeChecked();
-  await expect(serverSearch).toBeDisabled();
-  await resourceSearch.check();
-  await toolsTab.click();
-  await expect(localSearch).toBeEnabled();
-  await localSearch.uncheck();
+  await expect(panel.getByRole('switch', { name: /^(Tool|Resource) search$/ })).toHaveCount(0);
+  await expect(serverSearch).toBeEnabled();
+  await serverSearch.check();
   await configTab.click();
   await chartSearch.check();
-  await tab.click();
-  await toolSearch.check();
-  await expect(serverSearch).toBeChecked();
   await toolsTab.click();
-  await expect(localSearch).toBeDisabled();
-  await expect(localSearch).not.toBeChecked();
+  await selectOptionByName(page, searchExecution(toolCard), 'Hosted');
+  await selectOptionByName(page, searchModel(toolCard), 'Decision override');
+  await expect(toolSearch).toBeChecked();
+  await tab.click();
+  await expect(serverSearch).toBeChecked();
   await configTab.click();
-  await expect(chartSearch).toBeDisabled();
-  await expect(chartSearch).not.toBeChecked();
-  await expect(bulkSearch).toBeDisabled();
+  await expect(chartSearch).toBeEnabled();
+  await expect(chartSearch).toBeChecked();
+  await expect(bulkSearch).toBeEnabled();
   await closeSettingsDialog();
   await page.getByRole('button', { name: 'View context', exact: true }).click();
   const requestContext = page.getByRole('dialog', { name: 'Context', exact: true });
@@ -3825,10 +3842,10 @@ test('chat Model Context opts into Gateway-hosted MCP and preserves per-route ap
   await expect(review).toContainText('abc');
   expect(requests).toHaveLength(3);
   const descriptor = { server_label: 'Inventory fixture', server_url: endpoint, allowed_tools: { read_only: true, tool_names: ['lookup'] }, allowed_callers: ['direct'] };
-  const searches = ['tool_search', 'resource_search'];
+  const searches = [{ type: 'tool_search', model: selector }, { type: 'resource_search' }];
   const expectedTools = [expect.objectContaining({ name: 'local_chart_instructions' }),
     { name: 'mcp', inputSchema: { type: 'object', mcp: { ...descriptor, defer_loading: true, require_approval: 'always' } } },
-    ...searches.map(name => ({ name, inputSchema: { type: 'object', [name]: {} } }))];
+    ...searches.map(({ type: name, ...options }) => ({ name, inputSchema: { type: 'object', [name]: options } }))];
   expect(requests[2].tools).toEqual(expectedTools);
   expect(requests[2].tools?.find(tool => tool.name === 'local_chart_instructions')).not.toHaveProperty('defer_loading');
   expect(requests[2].id).toBeTruthy();
@@ -3862,12 +3879,16 @@ test('chat Model Context opts into Gateway-hosted MCP and preserves per-route ap
   await expect(readOnly).toBeChecked();
   await selectOptionByName(page, approval, 'Never');
   await serverSearch.uncheck();
+  await toolsTab.click();
   await expect(toolSearch).toBeChecked();
+  await expect(searchModel(toolCard)).toHaveText('Decision override');
+  await selectOptionByName(page, searchModel(toolCard), 'Default');
+  await expect(searchModel(toolCard)).toHaveText('Default');
   await closeSettingsDialog();
   await submit('Use hosted Responses with no approval', 'Responses follow-up');
   expect(responsesRequests[2].tools).toEqual([expect.objectContaining({ type: 'function', name: 'local_chart_instructions' }),
     { type: 'mcp', name: 'mcp', ...descriptor, require_approval: 'never' },
-    ...searches.map(type => ({ type, name: type }))]);
+    ...searches.map(({ type }) => ({ type, name: type }))]);
   expect(responsesRequests[2].tools.find(tool => tool.name === 'local_chart_instructions')).not.toHaveProperty('defer_loading');
   expect(responsesRequests[2].input).toEqual(expect.arrayContaining([expect.objectContaining({ type: 'mcp_call', id: nativeResult.id })]));
   expect(responsesRequests[2].streaik_mcp_history).toEqual({ [nativeResult.id]: 'gateway-history-receipt' });
@@ -3882,12 +3903,13 @@ test('chat Model Context opts into Gateway-hosted MCP and preserves per-route ap
   await expect(approval).toBeDisabled();
   await expect(callers).toHaveCount(0);
   await expect(serverSearch).toHaveCount(0);
-  await expect(resourceSearch).toHaveCount(0);
+  await expect(panel.getByRole('switch', { name: /^(Tool|Resource) search$/ })).toHaveCount(0);
   await configTab.click();
   await expect(chartSearch).toBeEnabled();
   await expect(chartSearch).toBeChecked();
   await toolsTab.click();
-  await expect(localSearch).toBeEnabled();
+  await expect(toolSearch).toBeEnabled();
+  await expect(searchExecution(toolCard)).toHaveText('Hosted');
   await tab.click();
   await panel.getByRole('combobox', { name: 'Execution', exact: true }).click();
   await page.getByRole('option', { name: 'Default', exact: true }).click();
@@ -3895,6 +3917,7 @@ test('chat Model Context opts into Gateway-hosted MCP and preserves per-route ap
     .find(key => key.startsWith('streaik-chat-preferences:'))!)!));
   expect(preferences.modelContext).not.toHaveProperty('execution');
   expect(preferences.modelContext.servers[endpoint]).toMatchObject({ allowedCallers: ['direct'], deferLoading: false });
+  expect(preferences.search.toolSearch).toEqual({ enabled: true, execution: 'hosted' });
   await closeSettingsDialog();
   await page.getByRole('button', { name: 'Remove Inventory fixture', exact: true }).click();
   await openSettings();
@@ -7342,10 +7365,10 @@ const browserToolRoutes = [
 ] as const;
 
 for (const endpoint of ['/v1/responses', '/v1/messages'] as const) test(`browser resource search defers metadata and reads on ${endpoint}`, async ({ page }) => {
-  const selector = 'openai/gpt-6-luna', uri = 'fixture://deferred/manual';
+  const selector = 'openai/resource-override', uri = 'fixture://deferred/manual';
   let rounds = 0, decisions = 0, reads = 0, serverId = '';
   await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [
-    { id: model, type: 'language' }, { id: selector, type: 'decision' },
+    { id: model, type: 'language' }, { id: 'openai/gpt-6-luna', type: 'decision' }, { id: selector, name: 'Resource override', type: 'decision' },
   ] } }));
   await page.route('**/mcp-deferred-resources', route => {
     const { id, method, params } = route.request().postDataJSON();
@@ -7401,6 +7424,8 @@ for (const endpoint of ['/v1/responses', '/v1/messages'] as const) test(`browser
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
   await settings.getByRole('tab', { name: 'Tools', exact: true }).click();
   await settings.getByRole('switch', { name: 'Resource search', exact: true }).check();
+  const search = settings.getByRole('region', { name: 'Resource search', exact: true });
+  await selectOptionByName(page, search.getByRole('button', { name: 'Model', exact: true }), 'Resource override');
   await settings.getByRole('button', { name: 'Close', exact: true }).click();
   await page.getByRole('button', { name: 'Add to message', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Model Context', exact: true }).click();
@@ -7412,12 +7437,57 @@ for (const endpoint of ['/v1/responses', '/v1/messages'] as const) test(`browser
   await editor.getByLabel('URL', { exact: true }).fill(new URL('/mcp-deferred-resources', page.url()).href);
   await editor.getByRole('button', { name: 'Save', exact: true }).click();
   await context.getByRole('switch', { name: 'Deferred resources fixture' }).check();
-  await expect(context.getByRole('status')).toHaveText('Connected');
+  await expectMcpConnected(context, 'Deferred resources fixture');
   await context.getByRole('button', { name: 'Close', exact: true }).click();
   const composer = page.getByRole('textbox', { name: 'Message', exact: true });
   await composer.fill('Find and read the manual.'); await composer.press('Enter');
   await expect(page.getByText('Deferred resource read complete.', { exact: true })).toBeVisible();
   expect([rounds, decisions, reads]).toEqual([3, 1, 1]);
+});
+
+test('browser tool search uses the chat decision override', async ({ page }) => {
+  const selector = 'openai/tool-override';
+  let rounds = 0, decisions = 0;
+  await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [
+    { id: model, type: 'language' }, { id: 'openai/gpt-6-luna', type: 'decision' }, { id: selector, name: 'Tool override', type: 'decision' },
+  ] } }));
+  await page.route('**/gateway/v1/decisions', route => {
+    const body = route.request().postDataJSON();
+    expect(body.model).toBe(selector);
+    expect(body.questions).toHaveLength(1);
+    expect(body.questions[0].instructions).toContain('local_chart_instructions');
+    decisions++;
+    return route.fulfill({ json: { answers: [{ type: 'predicate', name: body.questions[0].name, probability: .9 }] } });
+  });
+  await page.route('**/gateway/v1/responses', route => {
+    const body = route.request().postDataJSON();
+    const calls: FixtureToolCall[] = [];
+    if (rounds++ === 0) {
+      expect(body.tools.map((tool: { name: string }) => tool.name)).toEqual(expect.arrayContaining(['client_tool_search', 'local_chart_instructions']));
+      calls.push({ id: 'find_chart_tool', name: 'client_tool_search', input: { goal: 'Create a chart' } });
+    } else {
+      expect(JSON.stringify(body.input)).toContain('local_chart_instructions');
+    }
+    return route.fulfill({ contentType: 'text/event-stream', body: nativeToolSse('/v1/responses', model, calls, 'Tool search complete.') });
+  });
+
+  await page.goto('/');
+  await openRoute(page, 'Gateway');
+  await page.getByRole('menuitemradio', { name: '/v1/responses', exact: true }).click();
+  await showSettings(page); await addKey(page, 'OpenAI'); await closeSettings(page);
+  await chooseChatModel(page);
+  await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+  await settings.getByRole('tab', { name: 'Tools', exact: true }).click();
+  await settings.getByRole('switch', { name: 'Charts', exact: true }).check();
+  const search = settings.getByRole('region', { name: 'Tool search', exact: true });
+  await search.getByRole('switch').check();
+  await selectOptionByName(page, search.getByRole('button', { name: 'Model', exact: true }), 'Tool override');
+  await settings.getByRole('button', { name: 'Close', exact: true }).click();
+  const composer = page.getByRole('textbox', { name: 'Message', exact: true });
+  await composer.fill('Find a chart tool.'); await composer.press('Enter');
+  await expect(page.getByText('Tool search complete.', { exact: true })).toBeVisible();
+  expect([rounds, decisions]).toEqual([2, 1]);
 });
 
 for (const { mode, endpoint } of browserToolRoutes) test(`${mode} ${endpoint} runs browser tools and continues without review`, async ({ page }) => {

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { defaultChatPreferences, loadChatPreferences, normalizeChatPreferences, saveChatPreferences } from '../packages/chat/src/chatPreferences.ts';
 import { modelFavoriteKey, toggleFavorite } from '../packages/chat/src/favorites.ts';
-import { chatHostedMcp, withMcpHeaders } from '../packages/chat/src/chatModelContext.ts';
+import { chatHostedMcp, chatHostedSearch, withMcpHeaders } from '../packages/chat/src/chatModelContext.ts';
 import { apiChatHostedMcp, withResponsesHostedMcp } from '../packages/gateway/src/hostedMcp.ts';
 import { defaultMcpPreferences } from '../packages/chat/src/mcpPreferences.ts';
 import { conversationCost, latestContextUsage, messageCost } from '../packages/chat/src/messageMetadata.ts';
@@ -30,6 +30,21 @@ test('plugin execution omits Default and preserves saved Client and Hosted prefe
     const saved = JSON.stringify(normalizeChatPreferences({ agentPluginExecution }));
     assert.equal(normalizeChatPreferences(JSON.parse(saved)).agentPluginExecution, agentPluginExecution);
   }
+});
+
+test('search preferences migrate the two legacy sources and round-trip independently', () => {
+  const saved = normalizeChatPreferences({ plugins: ['local-charts', 'local-tool-search'],
+    modelContext: { execution: 'hosted', toolSearch: true, resourceSearch: true } });
+  assert.deepEqual(saved.search, { toolSearch: { enabled: true, execution: 'client' }, resourceSearch: { enabled: true, execution: 'hosted' } });
+  assert.deepEqual(saved.modelContext, { execution: 'hosted' });
+  assert.deepEqual(saved.plugins, ['local-charts']);
+  const updated = normalizeChatPreferences({ ...saved, search: {
+    toolSearch: { enabled: false, execution: 'hosted', model: ' openai/decision ' },
+    resourceSearch: { enabled: true, execution: 'client', model: '' },
+  } });
+  assert.deepEqual(updated.search, { toolSearch: { enabled: false, execution: 'hosted', model: 'openai/decision' },
+    resourceSearch: { enabled: true, execution: 'client' } });
+  assert.deepEqual(normalizeChatPreferences(JSON.parse(JSON.stringify(updated))), updated);
 });
 
 test('showing voice models defaults to on and a saved opt-out is scoped to the profile', (t) => {
@@ -148,7 +163,7 @@ test('hosted MCP normalizes per-server callers and deferral, and honors a saved 
   const eager = 'https://eager.example/mcp';
   const configured = 'https://configured.example/mcp';
   const inherited = 'https://inherited.example/mcp';
-  const { modelContext } = normalizeChatPreferences({ modelContext: {
+  const { modelContext, search } = normalizeChatPreferences({ modelContext: {
     execution: 'hosted', toolSearch: true, resourceSearch: true, servers: {
       [eager]: { allowedCallers: ['programmatic', 'unsupported', 'programmatic'], deferLoading: false },
       [configured]: { deferLoading: true },
@@ -160,12 +175,24 @@ test('hosted MCP normalizes per-server callers and deferral, and honors a saved 
   const descriptors = servers.map(({ record }) => ({ type: 'mcp', server_label: record.title, server_url: record.endpoint }));
   const first = { ...descriptors[0], allowed_callers: ['programmatic'] };
   const deferred = { ...descriptors[1], defer_loading: true };
-  const resourceSearch = { type: 'resource_search' };
-  assert.deepEqual(chatHostedMcp(modelContext, servers), [first, deferred, { ...descriptors[2], defer_loading: true },
-    { type: 'tool_search' }, resourceSearch]);
-  assert.deepEqual(chatHostedMcp({ ...modelContext, toolSearch: undefined }, servers), [first, deferred, descriptors[2], resourceSearch]);
-  assert.deepEqual(chatHostedMcp(modelContext, servers, true), [first, ...descriptors.slice(1), resourceSearch]);
+  assert.deepEqual(chatHostedMcp(modelContext, servers, { hostedToolSearch: true }), [first, deferred, { ...descriptors[2], defer_loading: true }]);
+  assert.deepEqual(chatHostedMcp(modelContext, servers), [first, deferred, descriptors[2]]);
+  assert.deepEqual(chatHostedMcp(modelContext, servers, { clientToolSearch: true }), [first, ...descriptors.slice(1)]);
+  assert.deepEqual(chatHostedMcp(modelContext, servers), [first, deferred, descriptors[2]]);
   assert.deepEqual(chatHostedMcp({ ...modelContext, execution: 'client' }, servers), []);
+  assert.deepEqual(chatHostedSearch(search, true), [{ type: 'tool_search' }, { type: 'resource_search' }]);
+  assert.deepEqual(chatHostedSearch(search, false), []);
+});
+
+test('hosted search sends each explicit model and omits the client side and disabled search', () => {
+  const toolSearch = { enabled: true, execution: 'hosted', model: 'openai/tool-ranker' };
+  const resourceSearch = { enabled: true, execution: 'hosted', model: 'openai/resource-ranker' };
+  assert.deepEqual(chatHostedSearch({ toolSearch, resourceSearch }, true), [
+    { type: 'tool_search', model: toolSearch.model }, { type: 'resource_search', model: resourceSearch.model },
+  ]);
+  assert.deepEqual(chatHostedSearch({ toolSearch: { ...toolSearch, execution: 'client' }, resourceSearch }, true),
+    [{ type: 'resource_search', model: resourceSearch.model }]);
+  assert.deepEqual(chatHostedSearch({ toolSearch: { ...toolSearch, enabled: false } }, true), []);
 });
 
 test('provider MCP survives preference normalization and sends only the MCP descriptor with its own wire headers', async () => {

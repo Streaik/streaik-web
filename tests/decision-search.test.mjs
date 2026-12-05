@@ -22,6 +22,15 @@ test('search model variants survive catalog order, typed and untyped agent confi
   assert.deepEqual(searchModels([language], [language, { ...decision, id: 'other/dual' }], () => true), { decision: undefined, language });
 });
 
+test('a chat decision model overrides the role assignment, including when there is no role model', () => {
+  const override = { id: 'openai/override', type: 'decision' };
+  const catalog = [language, decision, override];
+  assert.deepEqual(searchModels([language, decision], catalog, () => true, override.id), { decision: { id: override.id }, language });
+  assert.equal(searchModels([], catalog, () => false, override.id).decision.id, override.id);
+  assert.equal(searchModels([decision], catalog, () => false, 'missing/model').decision, decision);
+  assert.deepEqual(searchModels([], [language], () => true, language.id), { decision: undefined, language: undefined });
+});
+
 function fixture(endpoint, scores, status = 200) {
   const calls = [];
   const native = endpoint === '/v1/decisions';

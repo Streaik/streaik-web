@@ -606,7 +606,7 @@ for (const endpoint of ['/api/chat', ...directToolRoutes] as const) test(`single
   await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
   await settings.getByRole('tab', { name: 'Tools', exact: true }).click();
   await settings.getByRole('switch', { name: 'Charts', exact: true }).check();
-  await expect(settings.getByRole('switch', { name: 'Resource search', exact: true })).toBeDisabled();
+  await expect(settings.getByRole('switch', { name: 'Resource search', exact: true })).toBeEnabled();
   await expect(settings.getByRole('tab', { name: 'Tool configuration', exact: true })).toBeEnabled();
   await settings.getByRole('button', { name: 'Close', exact: true }).click();
   await send(page, 'Use the chart tool.');
