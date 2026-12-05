@@ -1,26 +1,52 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { InteractionRequiredAuthError } from '@azure/msal-browser';
-import { createVault, unlockVault } from '../samples/byok/src/vault.ts';
+import { createVault, unlockVault } from '../packages/chat/src/credentialVault.ts';
 import { createEntraAuth } from '../samples/entra/src/auth.ts';
 import { createGateway } from '../packages/gateway/src/index.ts';
 
 test('vault authenticates its gateway scope and ciphertext, and uses a fresh IV for each save', async () => {
   const passphrase = 'a test-only passphrase';
   const scope = 'https://example.invalid/gateway/';
-  const keys = { openai: 'test-provider-key' };
+  const binding = JSON.stringify(['scope', 'maps', 'https://example.invalid/mcp/maps']);
+  const data = { providers: { openai: 'test-provider-key' }, mcp: { [binding]: {
+    fields: [['x-key:key', 'a dedicated MCP key'], ['x-secret:secret', 'another secret']], rows: [],
+  } } };
   const encrypt = await createVault(passphrase, scope);
-  const encoded = await encrypt(keys);
-  assert.ok(!encoded.includes(keys.openai) && !encoded.includes(passphrase));
+  const encoded = await encrypt(data);
+  for (const value of ['test-provider-key', 'a dedicated MCP key', 'another secret', passphrase]) assert.ok(!encoded.includes(value));
   const record = JSON.parse(encoded);
-  assert.notEqual(record.iv, JSON.parse(await encrypt(keys)).iv);
+  assert.notEqual(record.iv, JSON.parse(await encrypt(data)).iv);
   const unlocked = await unlockVault(encoded, passphrase, scope);
-  assert.deepEqual(unlocked.keys, keys);
-  assert.deepEqual((await unlockVault(await unlocked.encrypt({}), passphrase, scope)).keys, {});
+  assert.deepEqual(unlocked.data, data);
+  const cleared = { ...data, mcp: {} };
+  assert.deepEqual((await unlockVault(await unlocked.encrypt(cleared), passphrase, scope)).data, cleared);
   await assert.rejects(unlockVault(encoded, 'not the passphrase', scope));
   await assert.rejects(unlockVault(encoded, passphrase, 'https://other.invalid/gateway/'));
   record.iv = (record.iv.startsWith('A') ? 'B' : 'A') + record.iv.slice(1);
   await assert.rejects(unlockVault(JSON.stringify(record), passphrase, scope));
+});
+
+test('a version 1 provider-only vault opens without rewriting its data and can be upgraded on save', async () => {
+  const password = 'legacy-fixture-password';
+  const scope = 'https://gateway.example.test/';
+  const enc = new TextEncoder();
+  const salt = new Uint8Array(16).fill(42);
+  const iv = new Uint8Array(12).fill(7);
+  const secret = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveKey']);
+  const key = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: 600_000, hash: 'SHA-256' }, secret,
+    { name: 'AES-GCM', length: 256 }, false, ['encrypt']);
+  const encrypted = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: enc.encode(`streaik/provider-keys/1\n${scope}`) },
+    key, enc.encode(JSON.stringify({ google: 'keep-this', xai: 'retired' })));
+  const encode = value => Buffer.from(value).toString('base64');
+  const legacy = JSON.stringify({ version: 1, salt: encode(salt), iv: encode(iv), ciphertext: encode(encrypted) });
+  const { data, encrypt } = await unlockVault(legacy, password, scope);
+  assert.deepEqual(data, { providers: { google: 'keep-this' }, mcp: {} });
+  const binding = JSON.stringify(['profile', 'mcp', 'https://example.invalid/mcp']);
+  const updated = { ...data, mcp: { [binding]: { fields: [], rows: [{ name: 'X-Api-Key', value: 'dedicated' }] } } };
+  const upgraded = await encrypt(updated);
+  assert.equal(JSON.parse(upgraded).version, 2);
+  assert.deepEqual((await unlockVault(upgraded, password, scope)).data, updated);
 });
 
 test('Entra uses a delegated gateway scope, sends only the access token, and disarms on sign-out', async () => {

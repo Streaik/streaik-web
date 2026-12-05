@@ -851,6 +851,18 @@ test('browser agents send Hosted MCP without browser discovery and keep Client M
   await expect(page.getByText(/Credentials for MCP server “Manual MCP” are unavailable/)).toBeVisible();
   expect(sent).toBe(0);
 
+  await page.getByRole('button', { name: 'Account menu' }).click();
+  await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+  await settings.getByRole('tab', { name: 'API keys', exact: true }).click();
+  const vault = settings.getByRole('region', { name: 'Vault', exact: true });
+  await vault.getByRole('button', { name: 'Enable', exact: true }).click();
+  await vault.getByLabel('Password', { exact: true }).fill('agent-mcp-fixture-password');
+  await vault.getByLabel('Confirm password', { exact: true }).fill('agent-mcp-fixture-password');
+  await vault.getByRole('button', { name: 'Enable', exact: true }).click();
+  await expect(vault.getByRole('button', { name: 'Lock vault', exact: true })).toBeEnabled();
+  await settings.getByRole('button', { name: 'Close', exact: true }).click();
+
   await page.getByRole('button', { name: 'Add to message', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Model Context', exact: true }).click();
   const context = page.getByRole('dialog', { name: 'Model Context', exact: true });
@@ -866,6 +878,7 @@ test('browser agents send Hosted MCP without browser discovery and keep Client M
       await editor.getByLabel('Header value').fill(authorization);
     }
     await editor.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(editor).toHaveCount(0);
   }
   await install('Client MCP', clientUrl);
   await install('Manual MCP', manualUrl, 'Bearer manual-fixture');

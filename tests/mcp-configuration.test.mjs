@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { callMcpTool, completeMcpArgument, discoverMcpServer, mcpAppAuth } from '../packages/chat/src/mcp.ts';
+import { callMcpTool, completeMcpArgument, discoverMcpServer, mcpAppAuth, mcpRecordAuth, mcpRegistryAuth } from '../packages/chat/src/mcp.ts';
 import { mcpDeclarations, mcpEndpoint, mcpHeaderFields, parseMcpServer, resolveMcpHeaders } from '../packages/chat/src/mcpConfiguration.ts';
-import { acceptsEntraMcpToken, byokMcpProvider } from '../samples/shared/mcpConfig.ts';
+import { acceptsEntraMcpToken } from '../samples/shared/mcpConfig.ts';
 
 test('MCP endpoints accept HTTPS and local HTTP without credentials or ambiguous paths', () => {
   assert.equal(mcpEndpoint(' HTTPS://mcp.example.org:443/tools '), 'https://mcp.example.org/tools');
@@ -55,7 +55,7 @@ test('Unsplash Client-ID templates fill a manual secret and never request an app
   assert.equal(field.id, 'authorization:unsplash_access_key');
   assert.equal(field.isSecret, true);
   assert.equal(field.value, '');
-  assert.equal(byokMcpProvider(declarations), undefined);
+  assert.equal(mcpRegistryAuth(undefined, { endpoint: 'https://example.invalid/unsplash', declarations }), 'vault');
   assert.equal(acceptsEntraMcpToken(declarations), false);
   assert.throws(() => resolveMcpHeaders(declarations, new Map(), []), /required/);
   const headers = resolveMcpHeaders(declarations, new Map([[field.id, 'fixture-key']]), []);
@@ -78,17 +78,30 @@ test('Rijksoverheid MCPs use manual Omgevingswet keys, not the Anthropic key', a
   }]);
   for (const headers of [declarations, plans]) {
     assert.ok(headers);
-    assert.equal(byokMcpProvider(headers), undefined);
+    assert.equal(mcpRegistryAuth(undefined, { endpoint: 'https://example.invalid/dso', declarations: headers }), 'vault');
     assert.throws(() => resolveMcpHeaders(headers, new Map(), []), /required/);
     assert.equal(resolveMcpHeaders(headers, new Map([['x-api-key:omgevingswet_api_key', 'fixture-dso']]), []).get('x-api-key'), 'fixture-dso');
   }
-  assert.equal(byokMcpProvider(mcpDeclarations([{ name: 'x-api-key', isSecret: true, isRequired: true }])), 'anthropic');
   const key = new Map([['x-api-key:omgevingswet_api_key', 'fixture-dso']]);
   assert.equal(resolveMcpHeaders(plans, key, []).get('Accept-Crs'), 'epsg:4258');
   assert.equal(resolveMcpHeaders(plans, new Map(key).set('accept-crs:accept_crs', 'epsg:28992'), []).get('Accept-Crs'), 'epsg:28992');
   assert.throws(() => resolveMcpHeaders(plans, new Map(key).set('accept-crs:accept_crs', 'epsg:4326'), []), /valid value/);
   for (const name of ['Accept', 'Accept-Language', 'Accept-Encoding', 'Content-Crs'])
     assert.equal(mcpDeclarations([{ name, value: 'fixture' }]), undefined);
+});
+
+test('manual-secret classification follows the exact remote and only exempts managed Entra', () => {
+  const endpoint = 'https://example.invalid/mcp/openai-images';
+  const record = { source: 'registry', endpoint, auth: 'app', extraNames: [], declarations: mcpDeclarations([
+    { name: 'X-Provider', value: '{key}', variables: { key: { isSecret: true, default: 'do-not-use' } } },
+  ]) };
+  const options = { base: new URL('https://example.invalid/mcp/'), headersForRemote: () => ({ ready: true, headers: () => ({}) }) };
+  assert.equal(mcpRecordAuth(options, record), 'vault');
+  assert.equal(mcpRegistryAuth(options, record), 'vault');
+  assert.equal(mcpHeaderFields(record.declarations, new Map())[0].value, '');
+  assert.equal(mcpRegistryAuth(undefined, { endpoint, declarations: [] }), 'manual');
+  assert.equal(mcpRegistryAuth(undefined, { ...record, requiresEntra: true }), 'app');
+  assert.equal(mcpRegistryAuth({ ...options, headersForRemote: () => ({ ready: false, managedEntra: true, headers: () => ({}) }) }, record), 'app');
 });
 
 test('installed MCP records round-trip the registry name separately from their display title and local ID', () => {

@@ -3205,6 +3205,7 @@ test('Provider Model Context sends authenticated MCP upstream without browser di
   await page.goto('/');
   await showSettings(page); await addKey(page); await closeSettings(page);
   await chooseChatModel(page);
+  await enableVault(page);
   const endpoint = new URL('/mcp-provider-only-fixture', page.url()).href;
   const openMcp = async () => {
     await page.getByRole('button', { name: 'Add to message', exact: true }).click();
@@ -3260,21 +3261,33 @@ test('Provider Model Context sends authenticated MCP upstream without browser di
   expect(browserCalls).toBe(0);
 });
 
-test('BYOK app-managed and public MCP reach both Gateway transports', async ({ page }) => {
+async function enableVault(page: Page, password = 'mcp-vault-fixture-password') {
+  const settings = await showSettings(page, 'API keys');
+  const vault = settings.getByRole('region', { name: 'Vault', exact: true });
+  await vault.getByRole('button', { name: 'Enable', exact: true }).click();
+  await vault.getByLabel('Password', { exact: true }).fill(password);
+  await vault.getByLabel('Confirm password', { exact: true }).fill(password);
+  await vault.getByRole('button', { name: 'Enable', exact: true }).click();
+  await expect(vault.getByRole('button', { name: 'Lock vault', exact: true })).toBeEnabled();
+  await closeSettings(page);
+}
+
+test('BYOK dedicated vault credentials and public MCP reach both Gateway transports', async ({ page }) => {
   const site = 'http://localhost:15175';
   const appEndpoint = `${site}/byok-mcp-fixture/openai-images`;
   const publicEndpoint = `${site}/byok-mcp-fixture/countries`;
+  const mcpKey = 'dedicated-mcp-fixture-key';
   await mockModels(page);
   await page.route('**/test-mcp-registry*', route => route.fulfill({ json: { servers: [
     { server: { name: 'test.example.mcp/byok-images', title: 'BYOK Images', remotes: [{ type: 'streamable-http', url: appEndpoint,
-      headers: [{ name: 'Authorization', value: 'Bearer {openai_api_key}', isSecret: true }] }] } },
+      headers: [{ name: 'Authorization', value: 'Bearer {openai_api_key}', isRequired: true, variables: { openai_api_key: { isSecret: true } } }] }] } },
     { server: { name: 'test.example.mcp/countries', title: 'Public Countries', remotes: [{ type: 'streamable-http', url: publicEndpoint }] } },
   ] } }));
   const discoveries: string[] = [];
   for (const endpoint of [appEndpoint, publicEndpoint]) {
     await page.route(endpoint, async route => {
       const { method, id } = route.request().postDataJSON();
-      expect(await route.request().headerValue('authorization')).toBe(endpoint === appEndpoint ? `Bearer ${fakeKey}` : null);
+      expect(await route.request().headerValue('authorization')).toBe(endpoint === appEndpoint ? `Bearer ${mcpKey}` : null);
       if (method === 'server/discover') discoveries.push(endpoint);
       return route.fulfill({ json: { jsonrpc: '2.0', id, result: method === 'server/discover'
         ? { supportedVersions: ['2026-07-28'], capabilities: { tools: {} } }
@@ -3285,21 +3298,21 @@ test('BYOK app-managed and public MCP reach both Gateway transports', async ({ p
     const body = route.request().postDataJSON();
     const descriptors = body.tools.filter((tool: { name: string }) => tool.name === 'mcp').map((tool: { inputSchema: { mcp: unknown } }) => tool.inputSchema.mcp);
     expect(descriptors).toEqual(expect.arrayContaining([
-      { server_label: 'BYOK Images', server_url: appEndpoint, headers: { authorization: `Bearer ${fakeKey}` } },
+      { server_label: 'BYOK Images', server_url: appEndpoint, headers: { authorization: `Bearer ${mcpKey}` } },
       { server_label: 'Public Countries', server_url: publicEndpoint },
     ]));
     expect(descriptors).toHaveLength(2);
-    expect(JSON.stringify(body.messages)).not.toContain(fakeKey);
+    expect(JSON.stringify(body.messages)).not.toContain(mcpKey);
     return route.fulfill({ headers: { 'content-type': 'text/event-stream', 'x-vercel-ai-ui-message-stream': 'v1' }, body: sse('BYOK Hosted reply', 1) });
   });
   await page.route('**/gateway/v1/responses', route => {
     const body = route.request().postDataJSON();
     expect(body.tools).toEqual(expect.arrayContaining([
       { type: 'mcp', name: 'mcp', server_label: 'test_example_mcp_byok-images', server_url: appEndpoint, execution: 'server',
-        headers: { authorization: `Bearer ${fakeKey}` } },
+        headers: { authorization: `Bearer ${mcpKey}` } },
       { type: 'mcp', name: 'mcp', server_label: 'test_example_mcp_countries', server_url: publicEndpoint, execution: 'server' },
     ]));
-    expect(JSON.stringify(body.input)).not.toContain(fakeKey);
+    expect(JSON.stringify(body.input)).not.toContain(mcpKey);
     return route.fulfill({ contentType: 'text/event-stream', body: nativeToolSse('/v1/responses', model, [], 'BYOK Provider reply') });
   });
   await page.goto(site);
@@ -3319,8 +3332,18 @@ test('BYOK app-managed and public MCP reach both Gateway transports', async ({ p
   };
   await openMcp();
   await mcp.getByRole('tab', { name: 'Registry', exact: true }).click();
-  await mcp.getByRole('button', { name: 'Install BYOK Images', exact: true }).click();
+  await expect(mcp.getByRole('button', { name: 'Install BYOK Images', exact: true })).toBeDisabled();
+  await expect(mcp.getByRole('img', { name: 'Requires MCP credentials' })).toHaveCount(1);
   await mcp.getByRole('button', { name: 'Install Public Countries', exact: true }).click();
+  await mcp.getByRole('button', { name: 'Close', exact: true }).click();
+  await enableVault(page);
+  await openMcp();
+  await mcp.getByRole('tab', { name: 'Registry', exact: true }).click();
+  await mcp.getByRole('button', { name: 'Install BYOK Images', exact: true }).click();
+  const editor = page.getByRole('dialog', { name: 'Install MCP server' });
+  await editor.getByLabel('openai_api_key').fill(mcpKey);
+  await editor.getByRole('button', { name: 'Install server', exact: true }).click();
+  await expect(editor).toHaveCount(0);
   await mcp.getByRole('button', { name: 'Close', exact: true }).click();
   await setExecution('Provider');
   await openMcp();
@@ -3347,6 +3370,81 @@ test('BYOK app-managed and public MCP reach both Gateway transports', async ({ p
   await page.getByRole('menuitemradio', { name: '/api/chat', exact: true }).click();
   await composer.fill('Use hosted tools'); await composer.press('Enter');
   await expect(page.getByText('BYOK Hosted reply', { exact: true })).toBeVisible();
+});
+
+test('Entra users can rotate and clear grouped MCP credentials after reload, without sharing them across accounts', async ({ page }) => {
+  const site = 'http://localhost:15174';
+  const title = 'Simplicate fixture';
+  const endpoint = `${site}/manual-mcp`;
+  const password = 'mcp-entra-fixture-password';
+  await page.route(url => url.origin === site && url.pathname === '/src/auth.ts', route => route.fulfill({
+    contentType: 'application/javascript', body: `export const readMcpScopes = () => undefined;
+    export async function createEntraAuth() {
+      const homeAccountId = sessionStorage.getItem('test-account') || 'first-account';
+      return { getAccount: () => ({ homeAccountId, environment: 'test', tenantId: 'test', name: 'Test User' }),
+        headers: () => ({ Authorization: 'Bearer gateway-fixture-token' }), hasMcpScope: false, sessionVersion: () => 1 };
+    }`,
+  }));
+  await page.route(`${site}/gateway/v0.1/servers**`, route => route.fulfill({ json: { servers: [] } }));
+  await page.route(`${site}/entra-mcp-registry-fixture**`, route => route.fulfill({ json: { servers: [{ server: {
+    name: 'example.test/simplicate', title, remotes: [{ type: 'streamable-http', url: endpoint, headers: [
+      { name: 'Authentication-Key', value: '{api_key}', variables: { api_key: { isSecret: true, isRequired: true } } },
+      { name: 'Authentication-Secret', value: '{api_secret}', isSecret: true, isRequired: true },
+    ] }],
+  } }] } }));
+  await page.goto(`${site}/model-context`);
+  await page.getByRole('tab', { name: 'Registry', exact: true }).click();
+  const install = page.getByRole('button', { name: `Install ${title}`, exact: true });
+  await expect(install).toBeDisabled();
+  await enableVault(page, password);
+  await install.click();
+  let editor = page.getByRole('dialog', { name: 'Install MCP server' });
+  await editor.getByLabel('api_key', { exact: true }).fill('server-fixture-key-original');
+  await editor.getByLabel('api_secret', { exact: true }).fill('server-fixture-secret-original');
+  await editor.getByRole('button', { name: 'Install server', exact: true }).click();
+  await expect(editor).toHaveCount(0);
+  expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain('server-fixture-');
+
+  await page.reload();
+  await expect(page.getByText('Credentials needed', { exact: true })).toBeVisible();
+  await page.locator('.chat-toolbar').getByRole('button', { name: 'Unlock vault', exact: true }).click();
+  const unlock = page.getByRole('dialog', { name: 'Unlock', exact: true });
+  await unlock.getByLabel('Password', { exact: true }).fill(password);
+  await unlock.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await expect(unlock).toHaveCount(0);
+  await expect(page.getByText('Credentials needed', { exact: true })).toHaveCount(0);
+
+  let settings = await showSettings(page, 'API keys');
+  let groups = settings.getByRole('region', { name: 'MCP credentials', exact: true });
+  await expect(groups.getByRole('listitem')).toHaveCount(1);
+  await groups.getByRole('button', { name: `Configure ${title}`, exact: true }).click();
+  editor = page.getByRole('dialog', { name: 'Model Context Server', exact: true });
+  await expect(editor.getByLabel('api_key', { exact: true })).toHaveValue('server-fixture-key-original');
+  await expect(editor.getByLabel('api_secret', { exact: true })).toHaveValue('server-fixture-secret-original');
+  await editor.getByLabel('api_key', { exact: true }).fill('server-fixture-key-rotated');
+  await editor.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(editor).toHaveCount(0);
+  await groups.getByRole('button', { name: `Configure ${title}`, exact: true }).click();
+  await expect(editor.getByLabel('api_key', { exact: true })).toHaveValue('server-fixture-key-rotated');
+  await editor.getByRole('button', { name: 'Cancel', exact: true }).click();
+
+  await page.evaluate(() => sessionStorage.setItem('test-account', 'second-account'));
+  await page.reload();
+  await expect(page.getByRole('heading', { name: title, exact: true })).toHaveCount(0);
+  settings = await showSettings(page, 'API keys');
+  await expect(settings.getByRole('button', { name: 'Enable', exact: true })).toBeEnabled();
+  await expect(settings.getByRole('region', { name: 'MCP credentials', exact: true })).toHaveCount(0);
+
+  await page.evaluate(() => sessionStorage.removeItem('test-account'));
+  await page.reload();
+  settings = await showSettings(page, 'API keys');
+  await settings.getByLabel('Password', { exact: true }).fill(password);
+  await settings.getByRole('button', { name: 'Unlock vault', exact: true }).click();
+  groups = settings.getByRole('region', { name: 'MCP credentials', exact: true });
+  await groups.getByRole('button', { name: `Remove credentials for ${title}`, exact: true }).click();
+  await expect(groups.getByText('Credentials needed', { exact: true })).toBeVisible();
+  await closeSettings(page);
+  await expect(page.getByRole('region', { name: 'Installed', exact: true }).getByText('Credentials needed', { exact: true })).toBeVisible();
 });
 
 test('Entra app-managed MCP keeps RESTCountries anonymous in Hosted chat and sends an endpoint-bound token only to protected MCP', async ({ page }) => {
@@ -4427,6 +4525,7 @@ for (const approved of [true, false]) test(`MCP composer discovers resources and
   await openMenu();
   await expect(page.getByRole('menuitem', { name: 'Prompts', exact: true })).toHaveCount(0);
   await page.keyboard.press('Escape');
+  await enableVault(page);
   const context = await openContext();
   await context.getByRole('tab', { name: 'Installed', exact: true }).click();
   await context.getByRole('button', { name: 'Add by URL' }).click();
@@ -5157,11 +5256,11 @@ test('Images uses explicit routes and persists compatible records only for the c
   await page.goto('/');
   await showSettings(page); await addKey(page);
   const panel = page.getByRole('region', { name: 'Vault', exact: true });
-  await panel.getByRole('button', { name: 'Set up encrypted storage' }).click();
-  await page.getByLabel('Vault passphrase').fill(passphrase);
-  await page.getByLabel('Confirm passphrase').fill(passphrase);
-  await page.getByRole('button', { name: 'Enable encrypted storage' }).click();
-  await expect(page.getByText('Encrypted storage is on.')).toBeVisible();
+  await panel.getByRole('button', { name: 'Enable', exact: true }).click();
+  await panel.getByLabel('Password', { exact: true }).fill(passphrase);
+  await panel.getByLabel('Confirm password').fill(passphrase);
+  await panel.getByRole('button', { name: 'Enable', exact: true }).click();
+  await expect(panel.getByRole('button', { name: 'Lock vault', exact: true })).toBeEnabled();
   await closeSettings(page);
   await chooseChatModel(page);
   await openRoute(page);
@@ -5273,9 +5372,9 @@ test('Images uses explicit routes and persists compatible records only for the c
   await expect(page.getByRole('menuitemradio', { name: '/v1/images/edits', exact: true })).toHaveAttribute('aria-checked', 'true');
   await page.keyboard.press('Escape');
   const settings = await showSettings(page, 'API keys');
-  await settings.getByLabel('Vault passphrase').fill(passphrase);
+  await settings.getByLabel('Password', { exact: true }).fill(passphrase);
   await settings.getByRole('button', { name: 'Unlock vault', exact: true }).click();
-  await expect(settings.getByText('Vault unlocked.')).toBeVisible();
+  await expect(settings.getByRole('button', { name: 'Lock vault', exact: true })).toBeEnabled();
   await closeSettings(page);
   await imagesPage.click();
   await expect(generated).toHaveCount(3);
@@ -8581,12 +8680,12 @@ test('the BYOK vault protects keys but leaves saved content visible when locked'
   expect(await storage()).not.toContain('streaik.byok.vault');
   const vault = page.getByRole('region', { name: 'Vault', exact: true });
   await expect(vault.getByText('Session only', { exact: true })).toHaveCount(0);
-  await expect(vault.getByLabel('Vault passphrase')).toHaveCount(0);
-  await vault.getByRole('button', { name: 'Set up encrypted storage' }).click();
-  await page.getByLabel('Vault passphrase').fill(passphrase);
-  await page.getByLabel('Confirm passphrase').fill(passphrase);
-  await page.getByRole('button', { name: 'Enable encrypted storage' }).click();
-  await expect(page.getByText('Encrypted storage is on.')).toBeVisible();
+  await expect(vault.getByLabel('Password', { exact: true })).toHaveCount(0);
+  await vault.getByRole('button', { name: 'Enable', exact: true }).click();
+  await vault.getByLabel('Password', { exact: true }).fill(passphrase);
+  await vault.getByLabel('Confirm password').fill(passphrase);
+  await vault.getByRole('button', { name: 'Enable', exact: true }).click();
+  await expect(vault.getByRole('button', { name: 'Lock vault', exact: true })).toBeEnabled();
   expect(await storage()).toContain('ciphertext');
   expect(await storage()).not.toContain(fakeKey);
   expect(await storage()).not.toContain(passphrase);
@@ -8695,8 +8794,9 @@ test('the BYOK vault protects keys but leaves saved content visible when locked'
   await contextPage.click();
   await expect(server).toBeVisible();
   await checkHeaderUnlock(false);
-  await expect(addServer).toBeDisabled();
-  await expect(page.getByRole('button', { name: 'Configure Vault fixture', exact: true })).toBeDisabled();
+  // Public MCPs and metadata management are not protected by the credential vault.
+  await expect(addServer).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Configure Vault fixture', exact: true })).toBeEnabled();
 
   await page.goto(conversation);
   await expect(unlockInput).toBeFocused();
@@ -8713,7 +8813,7 @@ test('the BYOK vault protects keys but leaves saved content visible when locked'
   await expect(unlockInput).toHaveValue('');
   await unlockInput.fill('Incorrect passphrase');
   await unlock.getByRole('button', { name: 'Unlock', exact: true }).click();
-  await expect(unlock.getByRole('alert')).toHaveText('Could not unlock the vault. Check your passphrase.');
+  await expect(unlock.getByRole('alert')).toHaveText('Could not unlock the vault. Check your password.');
   await expect(unlockInput).toHaveValue('');
   await expect(unlockInput).toBeFocused();
   page.off('request', trackRequests);

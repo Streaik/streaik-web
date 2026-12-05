@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import directory from '../packages/chat/src/provider-directory.json' with { type: 'json' };
 import { agentProviderHeaders, catalogKeyProviders, providerHeaders } from '../samples/byok/src/providerKeys.ts';
-import { createVault, unlockVault } from '../samples/byok/src/vault.ts';
+import { createVault, unlockVault } from '../packages/chat/src/credentialVault.ts';
 import { createGateway } from '../packages/gateway/src/index.ts';
 
 test('the BYOK Echo demo opts in only on the configured gateway model-list request', async () => {
@@ -54,16 +54,8 @@ test('the encrypted vault keeps active and additional provider IDs, even beyond 
   const passphrase = 'test-only-passphrase';
   const scope = 'https://gateway.example.test/';
   const encrypt = await createVault(passphrase, scope);
-  const raw = await encrypt(keys);
+  const raw = await encrypt({ providers: keys, mcp: {} });
   assert.ok(raw.length > 14_000);
   assert.ok(!raw.includes('fixture-mistral'));
-  assert.deepEqual((await unlockVault(raw, passphrase, scope)).keys, keys);
-});
-
-test('unlocking an old vault keeps unrelated keys without migrating a retired key', async () => {
-  const passphrase = 'test-only-passphrase';
-  const scope = 'https://gateway.example.test/';
-  const encrypt = await createVault(passphrase, scope);
-  const raw = await encrypt({ xai: 'old-key', spacexai: 'other-old-key', google: 'fixture-google' });
-  assert.deepEqual((await unlockVault(raw, passphrase, scope)).keys, { google: 'fixture-google' });
+  assert.deepEqual((await unlockVault(raw, passphrase, scope)).data.providers, keys);
 });
