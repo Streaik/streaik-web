@@ -27,7 +27,7 @@ import type { LocalSkills } from './useLocalSkills';
 import type { RemoteSkills } from './useRemoteSkills';
 
 const baseTabs = [['general', 'General'], ['details', 'Details'], ['realtime', 'Realtime'], ['model-context', 'Model Context'], ['skills', 'Skills'], ['tools', 'Tools'],
-  ['tool-configuration', 'Tool configuration']] as const;
+  ['tool-configuration', 'Configuration']] as const;
 type EditorTab = AgentTab | `provider-${ChatProviderId}`;
 
 export function AgentDialog({ title, children, onClose, pending }: {

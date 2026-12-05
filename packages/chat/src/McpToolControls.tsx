@@ -1,3 +1,4 @@
+import type { ComponentProps } from 'react';
 import { agentMcpPolicy } from './agentMcpClient';
 import { AgentSelectField, AgentSwitch } from './AgentToolControls';
 import { mcpPolicyFlags } from './chatModelContext';
@@ -17,16 +18,15 @@ export function McpPolicyCard({ policy, onChange }: {
 
 const toolValue = (name: string) => `tool:${name}`;
 
-export function McpAllowedToolsField({ available, names, custom, onChange, disabled, readOnly }: {
+function McpAllowedToolsField({ available, names, custom, onChange, disabled }: {
   available: readonly string[]; names?: readonly string[]; custom?: boolean; disabled?: boolean;
   onChange: (names: readonly string[] | undefined) => void;
-  readOnly?: { checked: boolean; onChange?: (checked: boolean) => void };
 }) {
   const { t } = useAppTranslation();
   // Saved names remain visible if the server no longer advertises them.
   const choices = [...new Set([...available, ...(names ?? [])])].sort();
   const selected = names?.length ? names.map(toolValue) : [names ? 'none' : custom ? 'custom' : 'all'];
-  const picker = <AgentSelectField multiple label={t('Allowed tools')} value={selected} disabled={disabled} options={[
+  return <AgentSelectField multiple label={t('Allowed tools')} value={selected} disabled={disabled} options={[
     { value: 'all', label: t('All tools') }, { value: 'none', label: t('No tools') },
     ...(selected.includes('custom') ? [{ value: 'custom', label: t('Custom filter') }] : []),
     ...choices.map(name => ({ value: toolValue(name), label: name })),
@@ -39,12 +39,9 @@ export function McpAllowedToolsField({ available, names, custom, onChange, disab
       if (picked.length || names?.length) onChange(picked);
     }
   }} />;
-  return readOnly ? <div className="agent-mcp-allowed-tools">
-    {picker}<AgentSwitch label={t('Read-only')} checked={readOnly.checked} onChange={readOnly.onChange} />
-  </div> : picker;
 }
 
-export function McpApprovalField({ approval, onChange, disabled }: {
+function McpApprovalField({ approval, onChange, disabled }: {
   approval?: unknown; onChange: (approval: 'always' | 'never' | undefined) => void; disabled?: boolean;
 }) {
   const { t } = useAppTranslation();
@@ -55,4 +52,17 @@ export function McpApprovalField({ approval, onChange, disabled }: {
   ]} onValueChange={next => {
     if (next !== 'custom') onChange(next === 'always' || next === 'never' ? next : undefined);
   }} />;
+}
+
+export function McpToolAccessFields({ allowedTools, readOnly, approval }: {
+  allowedTools: ComponentProps<typeof McpAllowedToolsField>;
+  readOnly?: { checked: boolean; onChange?: (checked: boolean) => void };
+  approval: ComponentProps<typeof McpApprovalField>;
+}) {
+  const { t } = useAppTranslation();
+  return <div className="agent-mcp-tool-access">
+    <McpAllowedToolsField {...allowedTools} />
+    {readOnly && <AgentSwitch label={t('Read-only')} {...readOnly} />}
+    <McpApprovalField {...approval} />
+  </div>;
 }

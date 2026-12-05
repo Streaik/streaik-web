@@ -471,9 +471,10 @@ body { margin: 0; }
 .agent-mcp-columns, .agent-mcp-usage { display: grid; gap: .65rem; align-items: center; }
 .agent-mcp-columns { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .agent-mcp-usage { grid-template-columns: minmax(0, 1fr) auto auto; }
-.agent-mcp-allowed-tools { display: flex; flex-wrap: wrap; align-items: end; gap: .35rem .65rem; min-width: 0; }
-.agent-mcp-allowed-tools .agent-field { min-width: 0; max-width: 100%; }
-.agent-mcp-usage .agent-switch, .agent-mcp-allowed-tools .agent-switch { align-self: end; min-height: 2.25rem; }
+.agent-mcp-tool-access { display: flex; flex-wrap: wrap; align-items: end; gap: .65rem; min-width: 0; }
+.agent-mcp-tool-access .agent-field { flex: 1 1 9.5rem; min-width: min(100%, 9.5rem); }
+.agent-mcp-tool-access .agent-switch { flex: none; max-width: 100%; }
+.agent-mcp-usage .agent-switch, .agent-mcp-tool-access .agent-switch { align-self: end; min-height: 2.25rem; }
 .agent-mcp-heading, .agent-mcp-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
 .agent-mcp-heading { justify-content: space-between; }
 .agent-mcp-server-fields { display: grid; gap: .65rem; }

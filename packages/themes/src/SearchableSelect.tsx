@@ -1,12 +1,12 @@
 import { autoUpdate, flip, offset, shift, size, useFloating } from '@floating-ui/react-dom';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import type { ComponentType } from 'react';
+import type { ComponentType, KeyboardEvent } from 'react';
 import type { IconSet, MultiSelectProps, SelectOption, SelectProps, SelectSearch, TooltipProps } from './contract';
 import { groupSelectOptions } from './selectOptions';
 import './searchableSelect.css';
 
 type Props = (SelectProps | MultiSelectProps) & {
-  search: SelectSearch; icons: Pick<IconSet, 'check' | 'chevronDown' | 'close' | 'search'>; Tooltip: ComponentType<TooltipProps>;
+  search: SelectSearch | false; icons: Pick<IconSet, 'check' | 'chevronDown' | 'close' | 'search'>; Tooltip: ComponentType<TooltipProps>;
 };
 const gutter = 8;
 // An option may share its selected value with a row in another group.
@@ -24,6 +24,9 @@ export function SearchableSelect(props: Props) {
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const open = expanded && !disabled;
+  const searchable = search !== false;
+  const searchOptions = search || {};
+  const focusTarget = searchable ? input : list;
 
   const { refs, floatingStyles, isPositioned } = useFloating<HTMLButtonElement>({
     open, placement: 'bottom-start', strategy: 'fixed', whileElementsMounted: autoUpdate,
@@ -43,14 +46,15 @@ export function SearchableSelect(props: Props) {
     .map(option => [option.value, option])).values()];
   const summary = multiple && selected.length > 1
     ? props.selectionSummary ?? selected.map(({ label }) => label).join(', ') : selected[0]?.label;
-  const clearLabel = !disabled && selected.length > 0 ? search.clearLabel : undefined;
-  const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const clearLabel = !disabled && selected.length > 0 ? searchOptions.clearLabel : undefined;
+  const terms = (searchable ? query : '').trim().toLowerCase().split(/\s+/).filter(Boolean);
   const sections = open ? groupSelectOptions(terms.length ? options.filter(({ label, value, group }) => {
     const fields = [label, value, group?.label ?? '', group?.id ?? ''].map(text => text.toLowerCase());
     return terms.every(term => fields.some(field => field.includes(term)));
   }) : options) : [];
   const visible = sections.flatMap(({ items }) => items);
-  const active = visible.find(option => rowKey(option) === activeKey) ?? (terms.length ? visible[0] : undefined);
+  const active = visible.find(option => rowKey(option) === activeKey) ?? (searchable
+    ? (terms.length ? visible[0] : undefined) : visible.find(option => selectedValues.has(option.value)) ?? visible[0]);
   const optionIndices = new Map(open ? options.map((option, index) => [option, index] as const) : []);
   const optionId = (option: SelectOption) => `${baseId}-option-${optionIndices.get(option)}`;
   const activeId = active && optionId(active);
@@ -68,12 +72,31 @@ export function SearchableSelect(props: Props) {
       props.onValueChange(selectedValues.has(option.value)
         ? props.value.filter(value => value !== option.value) : [...props.value, option.value]);
       setActiveKey(rowKey(option));
-      input.current?.focus({ preventScroll: true });
+      focusTarget.current?.focus({ preventScroll: true });
       return;
     }
     close(true);
     if (option.value !== props.value) props.onValueChange(option.value);
-    else if (search.allowDeselect) props.onValueChange('');
+    else if (searchOptions.allowDeselect) props.onValueChange('');
+  }
+
+  function navigateOptions(event: KeyboardEvent<HTMLInputElement | HTMLDivElement>) {
+    if (event.nativeEvent.isComposing) return;
+    if (event.key === 'Enter' || (!searchable && event.key === ' ')) {
+      event.preventDefault();
+      if (active) choose(active);
+    } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      const index = active ? visible.indexOf(active) : -1;
+      const next = event.key === 'ArrowDown' ? Math.min(index + 1, visible.length - 1)
+        : index < 0 ? visible.length - 1 : Math.max(0, index - 1);
+      const nextOption = visible[next];
+      setActiveKey(nextOption && rowKey(nextOption));
+    } else if (!searchable && (event.key === 'Home' || event.key === 'End')) {
+      event.preventDefault();
+      const next = event.key === 'Home' ? visible[0] : visible.at(-1);
+      setActiveKey(next && rowKey(next));
+    }
   }
 
   useEffect(() => {
@@ -91,8 +114,8 @@ export function SearchableSelect(props: Props) {
   }, [open]);
 
   useLayoutEffect(() => {
-    if (open && isPositioned) input.current?.focus({ preventScroll: true });
-  }, [open, isPositioned]);
+    if (open && isPositioned) focusTarget.current?.focus({ preventScroll: true });
+  }, [open, isPositioned, focusTarget]);
 
   useLayoutEffect(() => {
     const scroll = list.current;
@@ -119,7 +142,7 @@ export function SearchableSelect(props: Props) {
           const next = event.key === 'ArrowDown' ? ordered[0] : ordered.at(-1);
           setActiveKey(next && rowKey(next));
           setExpanded(true);
-          if (open) input.current?.focus({ preventScroll: true });
+          if (open) focusTarget.current?.focus({ preventScroll: true });
         }}>
         <span id={`${baseId}-value`}>{summary ?? placeholder ?? label}</span>
         <Chevron width={16} height={16} aria-hidden="true" focusable="false" />
@@ -132,7 +155,7 @@ export function SearchableSelect(props: Props) {
         }}><Close width={16} height={16} aria-hidden="true" focusable="false" /></button></Tooltip>}
     </div>
     {open && <div ref={refs.setFloating} style={floatingStyles} className="ui-searchable-popup" id={popupId}
-      role="dialog" aria-label={label} data-positioned={isPositioned} onKeyDown={(event) => {
+      role="dialog" aria-label={label} data-positioned={isPositioned} data-search={searchable} onKeyDown={(event) => {
         if (event.nativeEvent.isComposing) return;
         if (event.key === 'Escape' || (event.key === 'Tab' && event.shiftKey)) {
           event.preventDefault();
@@ -143,7 +166,7 @@ export function SearchableSelect(props: Props) {
           window.setTimeout(() => close(), 0);
         }
       }}>
-      <div className="ui-searchable-field">
+       {search && <div className="ui-searchable-field">
         <Search width={16} height={16} aria-hidden="true" focusable="false" />
         <input ref={input} role={multiple ? 'searchbox' : 'combobox'} aria-label={search.label ?? `Search ${label.toLowerCase()}`}
           aria-controls={listId} aria-expanded={multiple ? undefined : true}
@@ -152,23 +175,11 @@ export function SearchableSelect(props: Props) {
             setQuery(event.currentTarget.value);
             setActiveKey(undefined);
             if (list.current) list.current.scrollTop = 0;
-          }} onKeyDown={(event) => {
-            if (event.nativeEvent.isComposing) return;
-            if (event.key === 'Enter') {
-              event.preventDefault();
-              if (active) choose(active);
-            } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-              event.preventDefault();
-              const index = active ? visible.indexOf(active) : -1;
-              const next = event.key === 'ArrowDown' ? Math.min(index + 1, visible.length - 1)
-                : index < 0 ? visible.length - 1 : Math.max(0, index - 1);
-              const nextOption = visible[next];
-              setActiveKey(nextOption && rowKey(nextOption));
-            }
-          }} />
-      </div>
-      <div ref={list} id={listId} role="listbox" aria-label={label} aria-multiselectable={multiple || undefined}
-        className="ui-searchable-list" tabIndex={-1}
+           }} onKeyDown={navigateOptions} />
+       </div>}
+       <div ref={list} id={listId} role="listbox" aria-label={label} aria-multiselectable={multiple || undefined}
+         className="ui-searchable-list" tabIndex={-1} aria-activedescendant={searchable ? undefined : activeId}
+         onKeyDown={searchable ? undefined : navigateOptions}
         onMouseDown={(event) => { if (event.target !== event.currentTarget) event.preventDefault(); }}>
         {sections.map(({ group, items }) => <div key={group ? `group:${group.id}` : 'ungrouped'}
           role={group ? 'group' : 'presentation'} aria-label={group?.label} className="ui-searchable-section">
@@ -183,7 +194,7 @@ export function SearchableSelect(props: Props) {
           })}
         </div>)}
       </div>
-      {!visible.length && <div className="ui-searchable-empty" role="status">{search.emptyMessage ?? 'No matches found.'}</div>}
+       {!visible.length && <div className="ui-searchable-empty" role="status">{searchOptions.emptyMessage ?? 'No matches found.'}</div>}
     </div>}
   </div>;
 }

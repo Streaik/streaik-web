@@ -160,7 +160,7 @@ export function ChatSettingsDialog({ dialog, value, onChange, gateway, hostedSki
   const showSkills = hasSkills || (canBrowseRemote && error !== undefined) || (requestedTab === 'skills' && remoteLoading);
   const tabs: [ChatSettingsTab, string, boolean?][] = [['general', t('General')]];
   if (hasModelContext) tabs.push(['model-context', t('Model Context')]);
-  tabs.push(['tools', t('Tools')], ['tool-configuration', t('Tool configuration'), !toolRows.length]);
+  tabs.push(['tools', t('Tools')], ['tool-configuration', t('Configuration'), !toolRows.length]);
   if (showSkills) tabs.push(['skills', t('Skills')]);
   if (hasPlugins) tabs.push(['plugins', t('Plugins')]);
   if (voice) tabs.push(['realtime', voiceLabel]);

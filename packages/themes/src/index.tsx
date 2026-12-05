@@ -184,7 +184,7 @@ export function Select(props: SelectProps | MultiSelectProps) {
   const adapter = active?.adapter ?? html;
   const className = `ui-select ${props.className ?? ''}`;
   if (props.multiple || props.search) {
-    return <SearchableSelect {...props} search={typeof props.search === 'object' ? props.search : {}}
+    return <SearchableSelect {...props} search={props.search === false ? false : typeof props.search === 'object' ? props.search : {}}
       icons={adapter.icons} Tooltip={Tooltip} className={className} />;
   }
   const Control = adapter.Select;

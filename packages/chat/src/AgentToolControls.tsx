@@ -2,6 +2,12 @@ import { Select, Switch } from '@streaik/themes';
 import { useId } from 'react';
 import type { ComponentProps } from 'react';
 import { useAppTranslation } from './i18n';
+import { toolCallers } from './toolConfiguration';
+
+export function useToolMethodOptions() {
+  const { t } = useAppTranslation();
+  return toolCallers.map(value => ({ value, label: t(value === 'direct' ? 'Direct' : 'Code') }));
+}
 
 export function AgentSelectField(props: ComponentProps<typeof Select>) {
   const id = useId();

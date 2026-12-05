@@ -40,6 +40,7 @@ export type SelectProps = {
   onValueChange: (value: string) => void;
   disabled?: boolean;
   placeholder?: string;
+  /** Multi-selects search by default; pass false to show only the options. */
   search?: boolean | SelectSearch;
 };
 export type MultiSelectProps = Omit<SelectProps, 'multiple' | 'value' | 'onValueChange'> & {

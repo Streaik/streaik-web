@@ -1,10 +1,10 @@
 import { Select, Switch } from '@streaik/themes';
-import { useAppTranslation, useSelectSearch } from './i18n';
+import { useToolMethodOptions } from './AgentToolControls';
+import { useAppTranslation } from './i18n';
 import { toolCallers } from './toolConfiguration';
 import type { ToolCaller, ToolOptions } from './toolConfiguration';
 
 export type ToolConfigurationRow = { key: string; configKey?: string; label: string; source: string; options: ToolOptions; namespace?: string };
-const labels = { direct: 'Direct', programmatic: 'Programmatic' } as const;
 
 export function ToolConfigurationEditor({ rows, onChange, namespaces, disabled, usageSupported = true }: {
   rows: readonly ToolConfigurationRow[];
@@ -13,16 +13,15 @@ export function ToolConfigurationEditor({ rows, onChange, namespaces, disabled, 
   disabled?: boolean; usageSupported?: boolean;
 }) {
   const { t } = useAppTranslation();
-  const selectSearch = useSelectSearch();
+  const callerOptions = useToolMethodOptions();
   const sorted = [...rows].sort((a, b) => (a.namespace ?? '').localeCompare(b.namespace ?? '') || a.label.localeCompare(b.label));
   const all = t('All tools');
   const allKeys = sorted.map(row => row.configKey ?? row.key);
   const allCallers = toolCallers.filter(caller => sorted.every(row => row.options.allowed_callers?.includes(caller)));
-  const callerOptions = toolCallers.map(value => ({ value, label: t(labels[value]) }));
   function callers(label: string, values: readonly ToolCaller[], keys: readonly string[]) {
-    const name = t('Usage method for {{tool}}', { tool: label });
+    const name = t('Method for {{tool}}', { tool: label });
     return <Select multiple label={name} value={values} options={callerOptions} disabled={disabled}
-      placeholder={t('Select...')} search={selectSearch(name)} onValueChange={next => {
+      placeholder={t('Select...')} search={false} onValueChange={next => {
         onChange(keys, { allowed_callers: next.filter((value): value is ToolCaller => toolCallers.some(caller => caller === value)) });
       }} />;
   }
@@ -31,10 +30,10 @@ export function ToolConfigurationEditor({ rows, onChange, namespaces, disabled, 
       disabled={disabled} onCheckedChange={defer_loading => onChange(keys, { defer_loading })} />;
   }
   return <div className="tool-config-editor">
-    {namespaces && <Switch className="tool-config-namespaces" label={t('Use namespaces')} checked={namespaces.checked}
+    {namespaces && <Switch className="tool-config-namespaces" label={t('Namespace')} checked={namespaces.checked}
       disabled={disabled || namespaces.disabled} onCheckedChange={namespaces.onChange} />}
     {!sorted.length ? <p>{t('No tools enabled.')}</p> : <table className="tool-config-table">
-      <thead><tr><th scope="col">{t('Tool')}</th>{usageSupported && <th scope="col">{t('Usage method')}</th>}<th scope="col">{t('Search')}</th></tr></thead>
+      <thead><tr><th scope="col">{t('Tool')}</th>{usageSupported && <th scope="col">{t('Method')}</th>}<th scope="col">{t('Search')}</th></tr></thead>
       <tbody>
         <tr><th scope="row">{all}</th>{usageSupported && <td>{callers(all, allCallers, allKeys)}</td>}
           <td>{search(all, sorted.every(row => row.options.defer_loading === true), allKeys)}</td></tr>

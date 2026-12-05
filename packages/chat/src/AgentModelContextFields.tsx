@@ -6,12 +6,12 @@ import type { AgentDraft } from './agentDraft';
 import type { JsonValue } from './agentDefinition';
 import { agentMcpClientSettings, setAgentElicitation, setAgentMcpPolicy } from './agentMcpClient';
 import { agentMcpServers, agentMcpToolFilter, agentMcpToolNames, editAgentMcpAllowedTools, patchAgentMcp } from './agentTools';
-import { AgentExecutionField, AgentSelectField, AgentSwitch } from './AgentToolControls';
+import { AgentExecutionField, AgentSelectField, AgentSwitch, useToolMethodOptions } from './AgentToolControls';
 import { ChatIcon } from './ChatIcon';
 import { useAppTranslation } from './i18n';
 import type { McpCatalogServer, McpOptions } from './mcp';
 import { AgentMcpCatalogDialog, CopyServerUrl, McpEndpointEditor, McpServerCard } from './McpServersView';
-import { McpAllowedToolsField, McpApprovalField, McpPolicyCard } from './McpToolControls';
+import { McpPolicyCard, McpToolAccessFields } from './McpToolControls';
 import { toolCallers, toolOptions } from './toolConfiguration';
 import { useMcpRegistry } from './useMcpRegistry';
 import type { McpSelection, McpServers } from './useMcpServers';
@@ -24,6 +24,7 @@ function AgentMcpServerFields({ entry, change, installed, discovery, registryEnt
   registryEntry?: McpCatalogServer; onEdit: () => void; onRemove: () => void;
 }) {
   const { t } = useAppTranslation();
+  const callerOptions = useToolMethodOptions();
   const { key, server, endpoint } = entry;
   const record = installed.records.find(item => item.endpoint === endpoint);
   const status = discovery.entries.find(item => item.record === record);
@@ -61,21 +62,17 @@ function AgentMcpServerFields({ entry, change, installed, discovery, registryEnt
     <div className="agent-mcp-server-fields">
       <AgentExecutionField execution={server.execution} allowProvider onChange={execution => change({ execution })} />
       <div className="agent-mcp-usage">
-        <AgentSelectField multiple label={t('Allowed callers')} value={callers} options={toolCallers.map(caller => ({
-          value: caller, label: t(caller === 'direct' ? 'Direct' : 'Programmatic'),
-        }))} onValueChange={next => {
+        <AgentSelectField multiple label={t('Method')} value={callers} options={callerOptions} search={false} onValueChange={next => {
           if (next.length) change({ allowed_callers: next.length === toolCallers.length ? undefined : next });
         }} />
         <AgentSwitch label={t('Search')} checked={server.defer_loading === true} onChange={checked => change({ defer_loading: checked || undefined })} />
         <AgentSwitch label={t('Namespace')} checked={server.namespace === true} onChange={checked => change({ namespace: checked || undefined })} />
       </div>
-      <div className="agent-mcp-columns">
-        <McpAllowedToolsField available={discoveredNames} names={names} custom={custom} disabled={!connected}
-          onChange={next => change({ allowed_tools: editAgentMcpAllowedTools(server, { names: next }) })} readOnly={hosted ? {
-            checked: readOnly === true, onChange: checked => change({ allowed_tools: editAgentMcpAllowedTools(server, { readOnly: checked }) }),
-          } : undefined} />
-        <McpApprovalField approval={server.require_approval} onChange={require_approval => change({ require_approval })} />
-      </div>
+      <McpToolAccessFields allowedTools={{ available: discoveredNames, names, custom, disabled: !connected,
+        onChange: next => change({ allowed_tools: editAgentMcpAllowedTools(server, { names: next }) }),
+      }} readOnly={hosted ? {
+        checked: readOnly === true, onChange: checked => change({ allowed_tools: editAgentMcpAllowedTools(server, { readOnly: checked }) }),
+      } : undefined} approval={{ approval: server.require_approval, onChange: require_approval => change({ require_approval }) }} />
     </div>
   </McpServerCard>;
 }

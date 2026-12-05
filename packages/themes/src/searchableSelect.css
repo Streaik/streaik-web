@@ -47,7 +47,8 @@
 .ui-searchable-list {
   min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; padding: 0 .35rem .35rem;
 }
-.ui-searchable-list:empty { display: none; }
+.ui-searchable-popup[data-search=false] .ui-searchable-list { padding-block-start: .35rem; outline-offset: -2px; }
+.ui-searchable-popup[data-search=true] .ui-searchable-list:empty { display: none; }
 .ui-searchable-section + .ui-searchable-section { border-top: 1px solid var(--border); margin-top: .2rem; padding-top: .2rem; }
 .ui-searchable-heading { padding: .4rem .55rem .2rem; color: var(--muted); font-size: .8rem; font-weight: 650; }
 .ui-searchable-option {
