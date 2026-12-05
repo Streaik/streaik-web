@@ -132,10 +132,17 @@ export function createAgentBackend(base: URL, credentials: AgentBackendCredentia
         requestBody(value) {
           if (typeof value !== 'string') throw new GatewayError('Unexpected agent request.');
           const { model: _model, ...body } = JSON.parse(value);
+          // Responses uses implicit auto; the SDK emits an explicit default when tools are present.
+          if (endpoint === '/v1/responses') delete body.tool_choice;
           return JSON.stringify({ ...body, ...selector });
         } }));
       return {
-        sendMessages: request => transport.sendMessages({ ...request, body: { model: selection.id } }),
+        sendMessages: request => {
+          const tools = asRecord(request.body)?.tools;
+          return transport.sendMessages({ ...request, body: { model: selection.id,
+            ...(!selection.workflow && Array.isArray(tools) && { tools }),
+          } });
+        },
         reconnectToStream: request => transport.reconnectToStream(request),
       };
     },

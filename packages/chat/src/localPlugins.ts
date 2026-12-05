@@ -243,6 +243,10 @@ export function filterLocalToolReplay(messages: ChatMessage[], definitions: read
     const parts = message.parts.flatMap((part): ChatMessage['parts'] => {
       const name = toolPartName(part);
       if (!name || !('toolCallId' in part)) return [part];
+      if (part.toolMetadata?.streaikAgentNative !== undefined) {
+        changed = true;
+        return [];
+      }
       if (part.providerExecuted && name === 'streaik_hosted_mcp_result') {
         if (apiChat && part.state === 'output-available' && !part.toolMetadata?.streaikAgent) return [part];
         changed = true;

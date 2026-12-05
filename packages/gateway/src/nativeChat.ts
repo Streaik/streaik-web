@@ -285,7 +285,9 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
           ? chatToolChoice(toolChoice) : undefined,
         ...(typeof anthropicLimit === 'number' && { maxOutputTokens: anthropicLimit }),
         abortSignal, maxRetries: 0, includeRawChunks: target.gateway || target.gatewayErrors || !!direct || !!mcpOutput,
-        ...(endpoint === '/v1/responses' ? { providerOptions: { openai: { store: false, passThroughUnsupportedFiles: true } } }
+        // The Agents Responses endpoint accepts plain (non-strict) function schemas only.
+        ...(endpoint === '/v1/responses' ? { providerOptions: { openai: { store: false, passThroughUnsupportedFiles: true,
+          ...(target.requestBody && { strictJsonSchema: false }) } } }
           : endpoint === '/v1/chat/completions' && (target.gateway || model.startsWith('openai/'))
           ? { providerOptions: { openai: { store: false } } } : {}),
         // URLs pass to the provider only where supported. Never download them in the browser.

@@ -692,7 +692,9 @@ function HistoryChat({ appName, gateway, connection, scope, contentStorage, stor
     readHistory={scope ? () => latestHistory.current : undefined} /></FileLibraryProvider>;
 }
 
-type HostedTurn = { endpoint: GatewayChatEndpoint; selection: HostedAgentSelection };
+type HostedTurn = { endpoint: GatewayChatEndpoint; selection: HostedAgentSelection; key?: string };
+const hostedNativeToolScope = ({ endpoint, key, selection }: HostedTurn) =>
+  endpoint !== '/api/chat' && !selection.workflow && key ? JSON.stringify([endpoint, key]) : undefined;
 type VoiceRun = { controller: AbortController; session?: VoiceSession };
 type ChatVoiceRun = { controller: AbortController; output?: ReturnType<typeof createChatVoiceOutput>; queue: string[];
   hearing: boolean; reply?: { userId: string; settled: boolean; silent: boolean; interrupted?: boolean } };
@@ -991,15 +993,26 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
         if (hosted) {
           if (!connection.agentBackend) throw new GatewayError('The agent backend is not configured.');
           const api = hosted.endpoint === '/api/chat';
-          const tools = api ? (body.tools ?? []).map(({ name, description, inputSchema }) => ({ name, description, inputSchema })) : [];
+          const nativeScope = hostedNativeToolScope(hosted);
+          const tools = hosted.selection.workflow ? [] : (body.tools ?? []).map(({ name, description, inputSchema }) => ({ name, description, inputSchema }));
           const names = new Set(tools.map(tool => tool.name));
-          // Replay only reviews from this hosted agent, not gateway tools or browser MCP credentials.
+          // Replays are scoped to the agent and protocol that produced the call.
           const messages = request.messages.flatMap(message => {
             const parts = message.parts.flatMap((part): ChatMessage['parts'] => {
               if (part.type === 'text' || (message.role === 'user' && part.type === 'file')) return [part];
+              if (!api && part.type === 'step-start') return [part];
               if (!api && 'toolCallId' in part && isNativeMcpApproval(part)) return [part];
-              if (!api || hosted.selection.workflow || message.role !== 'assistant' || !('toolCallId' in part) || !toolComplete(part)
-                || !('toolMetadata' in part) || typeof part.toolMetadata !== 'object' || part.toolMetadata === null
+              if (hosted.selection.workflow || message.role !== 'assistant' || !('toolCallId' in part) || !toolComplete(part)) return [];
+              if (!api) {
+                if (!nativeScope || part.toolMetadata?.streaikAgentNative !== nativeScope || part.providerExecuted ||
+                    !names.has(toolPartName(part) ?? '') || !part.approval) return [];
+                const { toolMetadata: _private, approval, ...replay } = part;
+                // Native protocols consume ordinary call/results, not browser approval records.
+                if (part.state === 'approval-responded' && !approval.approved) return [{ ...replay,
+                  state: 'output-error', errorText: 'The user declined to run this tool.' } as Invocation];
+                return approval.approved && (part.state === 'output-available' || part.state === 'output-error') ? [replay as Invocation] : [];
+              }
+              if (!('toolMetadata' in part) || typeof part.toolMetadata !== 'object' || part.toolMetadata === null
                 || !('streaikAgent' in part.toolMetadata) || part.toolMetadata.streaikAgent !== hosted.selection.id) return [];
               if (isHostedMcpApproval(part)) return part.state === 'approval-responded' ? [part] : [];
               if (isHostedMcpResult(part)) return part.state === 'output-available' ? [part] : [];
@@ -1011,15 +1024,25 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
               }
               return !part.providerExecuted && names.has(toolPartName(part) ?? '') ? [replay] : [];
             });
-            return parts.length ? [{ ...message, parts }] : [];
+            return parts.some(part => part.type !== 'step-start') ? [{ ...message, parts }] : [];
           });
           try {
             const stream = await connection.agentBackend.chatTransport(hosted.endpoint, hosted.selection)
-              .sendMessages({ ...request, body: { tools }, messages });
-            const reply = withReplyMetadata(api ? stream.pipeThrough(new TransformStream({ transform(chunk, controller) {
-              controller.enqueue(chunk.type === 'tool-input-available' ? { ...chunk,
-                toolMetadata: { ...chunk.toolMetadata, streaikAgent: hosted.selection.id } } : chunk);
-            } })) : stream, body.model, previous, usedIds);
+              .sendMessages({ ...request, body: { tools }, messages: api ? messages : filterToolOutputContent(messages, preferences.toolOutput) });
+            const reply = withReplyMetadata(stream.pipeThrough(new TransformStream({ transform(chunk, controller) {
+              if (chunk.type === 'tool-input-available') {
+                if (api) {
+                  controller.enqueue({ ...chunk, toolMetadata: { ...chunk.toolMetadata, streaikAgent: hosted.selection.id } });
+                  return;
+                }
+                if (nativeScope && !chunk.providerExecuted && names.has(chunk.toolName)) {
+                  controller.enqueue({ ...chunk, toolMetadata: { ...chunk.toolMetadata, streaikAgentNative: nativeScope } });
+                  controller.enqueue({ type: 'tool-approval-request', toolCallId: chunk.toolCallId, approvalId: crypto.randomUUID() });
+                  return;
+                }
+              }
+              controller.enqueue(chunk);
+            } })), body.model, previous, usedIds);
             return activity ? withDecisionActivity({ stream: reply }, activity, body.model) : reply;
           } catch (error) {
             request.abortSignal?.throwIfAborted();
@@ -1303,8 +1326,9 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
       tool.annotations?.readOnlyHint === true)) && browserMcpAllows(tool, preferences.modelContext));
   }).filter((tool, index, all) => all.findIndex(other => other.name === tool.name) === index);
   const skillSearchSupported = !hostedRoute && !useHostedSkills;
-  const enabledTools = hostedRoute ? hostedRoute.endpoint === '/api/chat' && !activeWorkflow
-    ? activeChatTools({ mode: 'gateway', endpoint: '/api/chat' }, preferences.plugins, hasHistory, [], false, undefined, false).filter(tool => tool.source === 'local') : []
+  const localToolsSupported = !hostedRoute || !activeWorkflow;
+  const enabledTools = hostedRoute ? localToolsSupported
+    ? activeChatTools({ mode: 'gateway', endpoint: hostedRoute.endpoint }, preferences.plugins, hasHistory, [], false, undefined, false) : []
     : activeChatTools(runRoute, preferences.plugins, hasHistory, mcpTools, hasSkills,
       deferredResources ? deferredReadResourceTool : mcpCatalog ? readResourceTool : undefined, skillSearchSupported);
   const configuredTools = configureChatTools(enabledTools, preferences.toolRequestConfig, preferences.useToolNamespaces, chatAgent, hostedToolSearch);
@@ -1326,7 +1350,10 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const toolParts = parts.flatMap(part => {
     if (!('toolCallId' in part) || !turn || turn.toolProgress.seen.has(part.toolCallId)) return [];
     if (isResponsesTurn(turn) && isNativeMcpApproval(part)) return [{ part, tool: undefined }];
-    if (turn.hosted && !isApiChatTurn(turn)) return [];
+    if (turn.hosted && !isApiChatTurn(turn)) {
+      const scope = hostedNativeToolScope(turn.hosted);
+      if (!scope || part.toolMetadata?.streaikAgentNative !== scope) return [];
+    }
     if (isApiChatTurn(turn) && (isConvertedMcpReview(part) || isProviderMcpApproval(part) || isHostedMcpApproval(part))) return [{ part, tool: undefined }];
     if (part.providerExecuted || (!turn.voiceMessage && turn.toolChoice === 'none')) return [];
     const name = toolPartName(part);
@@ -1359,7 +1386,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
       if (turn.liveClient && last?.role === 'assistant' && last.id !== turn.liveClient.lastId) finishLiveClient(turn, last);
       return;
     }
-    if (pending && isApiChatTurn(turn)) {
+    if (pending && (isApiChatTurn(turn) || (turn.hosted && pending.tool))) {
       const { part, tool } = pending;
       if (isConvertedMcpReview(part) || isProviderMcpApproval(part) || isHostedMcpApproval(part)) return;
       if (turn.model === echoInputModel && isEchoInputCall(part) && part.state === 'approval-requested') {
@@ -1384,7 +1411,8 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
       return;
     }
     if (toolParts.every(({ part }) => toolComplete(part) && !waitingForBrowserOutput(part))) {
-      turn.toolChoice = continueToolPolicy(turn.toolPolicy, parts, turn.toolProgress);
+      const choice = continueToolPolicy(turn.toolPolicy, parts, turn.toolProgress);
+      if (!turn.hosted) turn.toolChoice = choice;
       if (turn.voiceMessage) {
         voiceRun.current?.session?.continueTools(turn.toolChoice, turn.toolChoice === 'none' && (voiceProtocol === 'live' || voiceProtocol === 'spacexsi'));
         setTurn(undefined);
@@ -1590,7 +1618,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
       requestTools: chatRequestTools(configuredTools), toolSearchAgent,
       resourceSearchAgent: deferredResources ? searchAgentFor(resourceSearchRoleId) : undefined,
       resourceServers: new Map(resourceServers.map(({ record }) => [record.id, record.endpoint])),
-      hosted: hostedRoute && hostedSelection ? { endpoint: hostedRoute.endpoint, selection: hostedSelection } : undefined,
+      hosted: hostedRoute && hostedSelection ? { endpoint: hostedRoute.endpoint, selection: hostedSelection, key: agentChat.option?.key } : undefined,
       providerSettings: !hostedRoute ? turnProviderSettings : undefined,
       reasoning: !hostedRoute && !voiceProtocol && preferences.reasoning !== 'none' ? preferences.reasoning : undefined,
       skillArchives: chatSkills.archives.length ? { skills: chatSkills.archives, bundles: new Map() } : undefined };
@@ -1678,7 +1706,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
       const reviewed = mcpReviewOutput(part);
       if (reviewed) return { ...details, kind: 'result', ...reviewed };
     }
-    if (isApiChatTurn(turn) && (tool || isSearch(part))) return { ...details, kind: 'execution' };
+    if (turn.hosted ? tool : isApiChatTurn(turn) && (tool || isSearch(part))) return { ...details, kind: 'execution' };
   }
   const review = pendingReview();
   const busy = status === 'submitted' || status === 'streaming';
@@ -1808,7 +1836,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     selected.every(({ id }) => !managedAgentProvider(id) && id !== echoInputModel)
     ? { model: modelChoice.model, models: modelChoice.choices.map(({ value }) => value) } : undefined;
   const routesLocked = busy || !!voicePhase || toolBusy || cancelPending || (status === 'ready' && toolParts.length > 0);
-  const toolCapabilities = chatToolCapabilities(runRoute, modelId);
+  const toolCapabilities = hostedRoute ? { namespaces: false, options: false } : chatToolCapabilities(runRoute, modelId);
   const providerModels = agentMode ? [] : selected.filter(model => !isVoiceCatalogModel(model) &&
     (isApiChat(route) || route.endpoint === '/v1/responses' && model.provider === 'openai' ||
       route.endpoint === '/v1/messages' && model.provider === 'anthropic'));
@@ -2309,7 +2337,8 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
           descriptions: new Map(declaredMcp.flatMap(({ endpoint, server }) => endpoint && typeof server.server_description === 'string'
             ? [[endpoint, server.server_description]] : [])) }}
         voice={voiceProtocol ? { protocol: voiceProtocol, models: textCatalog, agents: voiceAgents.map(({ key, definition }) => ({ id: key, name: definition.name })) } : undefined}
-        browserToolsSupported={!hostedRoute} skillSearchSupported={skillSearchSupported} hasHistory={hasHistory} locked={routesLocked} localSkills={localSkills} remoteSkills={remoteSkills}
+        browserToolsSupported={!hostedRoute} localToolsSupported={localToolsSupported} skillSearchSupported={skillSearchSupported}
+        hasHistory={hasHistory} locked={routesLocked} localSkills={localSkills} remoteSkills={remoteSkills}
         providerModels={providerModels} namespaceSupported={toolCapabilities.namespaces} toolOptionsSupported={toolCapabilities.options}
         toolUsageSupported={!modelId?.startsWith('google/')}
         toolRows={configuredTools.map(({ tool, source, options, namespace }) => ({ key: tool.definition.name, label: tool.definition.name, source,
