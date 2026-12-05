@@ -1,4 +1,4 @@
-import { Button, ColorModeSettings, Switch, ThemeSettings, Tooltip } from '@streaik/themes';
+import { Button, ColorModeSettings, DropdownSelect, Switch, ThemeSettings, Tooltip } from '@streaik/themes';
 import type { IconName } from '@streaik/themes';
 import { useId, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
@@ -104,16 +104,15 @@ export function SettingsDialog({ dialog, selected, onSelect, apiKeySettings, acc
     <div className="chat-settings-section">
       <h3>{t('General')}</h3>
       <div className="appearance-row"><label htmlFor={`${id}-language`}>{t('Language')}</label>
-        <select id={`${id}-language`} value={i18n.resolvedLanguage ?? 'en'} onChange={(event) => { void i18n.changeLanguage(event.currentTarget.value); }}>
-          {Object.entries(languages).map(([code, name]) => <option key={code} value={code} lang={code}>{name}</option>)}
-        </select>
+        <DropdownSelect id={`${id}-language`} label={t('Language')} value={i18n.resolvedLanguage ?? 'en'}
+          options={Object.entries(languages).map(([value, label]) => ({ value, label, lang: value }))}
+          onValueChange={value => { void i18n.changeLanguage(value); }} />
       </div>
       <ColorModeSettings translate={t} />
       {storage && <div className="appearance-row"><label htmlFor={`${id}-storage`}>{t('Storage')}</label>
-        <select id={`${id}-storage`} value={storage.mode} onChange={(event) => storage.onChange(event.currentTarget.value === 'local' ? 'local' : 'cloud')}>
-          <option value="cloud">{t('Cloud')}</option>
-          <option value="local">{t('Local')}</option>
-        </select>
+        <DropdownSelect id={`${id}-storage`} label={t('Storage')} value={storage.mode} options={[
+          { value: 'cloud', label: t('Cloud') }, { value: 'local', label: t('Local') },
+        ]} onValueChange={value => storage.onChange(value === 'local' ? 'local' : 'cloud')} />
       </div>}
       <div className="chat-tool-switches"><Switch label={t('Share location')} checked={preferences.shareLocation}
         onCheckedChange={shareLocation => onPreferences({ ...preferences, shareLocation })} /></div>

@@ -1,14 +1,12 @@
-import * as RadixSelect from '@radix-ui/react-select';
 import * as RadixSwitch from '@radix-ui/react-switch';
 import * as RadixTabs from '@radix-ui/react-tabs';
 import * as RadixTooltip from '@radix-ui/react-tooltip';
-import { Check, ChevronDown, ChevronUp } from 'lucide-react';
 import { lazy, useCallback, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { choices } from './contract';
-import type { SelectProps, ThemeAdapter, TooltipProps } from './contract';
+import type { ThemeAdapter, TooltipProps } from './contract';
+import { DropdownSelect as Select } from './DropdownSelect';
 import { lucideIcons } from './lucideIcons';
-import { groupSelectOptions } from './selectOptions';
 import './shadcn.css';
 
 const JsonViewer = lazy(() => import('./ShadcnJsonViewer'));
@@ -19,36 +17,6 @@ const colors = {
   blue: { light: ['#1d4ed8', '#ffffff', '#1d4ed8', '#eff6ff'], dark: ['#93c5fd', '#172554', '#93c5fd', '#172947'] },
   rose: { light: ['#be123c', '#ffffff', '#be123c', '#fff1f2'], dark: ['#fda4af', '#4c0519', '#fda4af', '#391823'] },
 };
-
-function Select({ label, id, className = '', value, options, onValueChange, disabled, placeholder }: SelectProps) {
-  const [container, setContainer] = useState<HTMLElement | null>(null);
-  const attach = useCallback((node: HTMLButtonElement | null) => {
-    if (node) setContainer(node.closest('dialog') ?? node.closest('.streaik-theme'));
-  }, []);
-  return <RadixSelect.Root value={value} disabled={disabled} onValueChange={onValueChange}>
-    <RadixSelect.Trigger id={id} aria-label={label} className={`${className} shadcn-select`} ref={attach}>
-      <RadixSelect.Value placeholder={placeholder} />
-      <RadixSelect.Icon asChild><ChevronDown className="shadcn-select-icon" size={16} aria-hidden="true" focusable="false" /></RadixSelect.Icon>
-    </RadixSelect.Trigger>
-    {container && <RadixSelect.Portal container={container}>
-      <RadixSelect.Content position="popper" align="start" sideOffset={4} className="shadcn-select-content">
-        <RadixSelect.ScrollUpButton className="shadcn-select-scroll" aria-hidden="true"><ChevronUp size={16} focusable="false" /></RadixSelect.ScrollUpButton>
-        <RadixSelect.Viewport>
-          {groupSelectOptions(options).map(({ group, items }) => {
-            const children = items.map((option) => <RadixSelect.Item key={option.value} value={option.value} className="shadcn-select-item">
-              <RadixSelect.ItemText>{option.label}</RadixSelect.ItemText>
-              <RadixSelect.ItemIndicator aria-hidden="true"><Check size={16} focusable="false" /></RadixSelect.ItemIndicator>
-            </RadixSelect.Item>);
-            return group ? <RadixSelect.Group key={group.id} className="shadcn-select-group">
-              <RadixSelect.Label className="shadcn-select-label">{group.label}</RadixSelect.Label>{children}
-            </RadixSelect.Group> : children;
-          })}
-        </RadixSelect.Viewport>
-        <RadixSelect.ScrollDownButton className="shadcn-select-scroll" aria-hidden="true"><ChevronDown size={16} focusable="false" /></RadixSelect.ScrollDownButton>
-      </RadixSelect.Content>
-    </RadixSelect.Portal>}
-  </RadixSelect.Root>;
-}
 
 function Tooltip({ children, content, side }: TooltipProps) {
   const [container, setContainer] = useState<HTMLElement | null>(null);

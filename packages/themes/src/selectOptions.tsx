@@ -13,7 +13,7 @@ export function groupSelectOptions(options: readonly SelectOption[]) {
 
 export function nativeSelectOptions(options: readonly SelectOption[]) {
   return groupSelectOptions(options).map(({ group, items }) => {
-    const children = items.map(({ value, label }) => <option key={value} value={value}>{label}</option>);
+    const children = items.map(({ value, label, lang }) => <option key={value} value={value} lang={lang}>{label}</option>);
     return group ? <optgroup key={group.id} label={group.label}>{children}</optgroup> : children;
   });
 }

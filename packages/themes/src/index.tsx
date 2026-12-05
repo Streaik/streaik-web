@@ -4,6 +4,7 @@ import type { ButtonProps, ColorMode, IconName, JsonViewerProps, MultiSelectProp
 import { ChartFigure } from './charts/ChartFigure';
 import type { ChartProps } from './charts/ChartFigure';
 import type { CsvViewerProps } from './csv/types';
+import { DropdownSelect } from './DropdownSelect';
 import { FallbackJsonViewer } from './FallbackJsonViewer';
 import { html } from './html';
 import { SearchableSelect } from './SearchableSelect';
@@ -21,6 +22,7 @@ export type { ChartSpec } from './charts/spec';
 export type { ChartProps } from './charts/ChartFigure';
 export type { CsvViewerProps } from './csv/types';
 export type { MultiSelectProps, SelectGroup, SelectOption, SelectProps, SelectSearch, SwitchProps } from './contract';
+export { DropdownSelect };
 const themes = Object.keys(registry) as ThemeId[];
 const fallback: ThemeEnv = { scheme: 'light', preferences: html.parse(undefined) };
 const darkQuery = '(prefers-color-scheme: dark)';
@@ -197,12 +199,15 @@ export function Textarea({ className = '', ...props }: TextareaProps) {
 
 export function ColorModeSettings({ translate = (key: string) => key }: { translate?: (key: string) => string } = {}) {
   const active = useContext(Appearance);
+  const id = useId();
   if (!active) return null;
-  return <div className="appearance-row"><label htmlFor="color-choice">{translate('Color mode')}</label>
-    <select id="color-choice" value={active.mode} onChange={(event) => {
-      const next = event.currentTarget.value;
+  const label = translate('Color mode');
+  return <div className="appearance-row"><label htmlFor={id}>{label}</label>
+    <DropdownSelect id={id} label={label} value={active.mode} options={[
+      { value: 'system', label: translate('System') }, { value: 'light', label: translate('Light') }, { value: 'dark', label: translate('Dark') },
+    ]} onValueChange={next => {
       if (next === 'light' || next === 'dark' || next === 'system') active.chooseMode(next);
-    }}><option value="system">{translate('System')}</option><option value="light">{translate('Light')}</option><option value="dark">{translate('Dark')}</option></select>
+    }} />
   </div>;
 }
 
@@ -211,16 +216,18 @@ export function ThemeSettings({ translate = (key: string) => key, themeText }: {
   themeText?: (theme: string, action: 'settings' | 'reset') => string;
 } = {}) {
   const active = useContext(Appearance);
+  const id = useId();
   if (!active) return null;
   const { theme, env, phase, adapter, chooseTheme, changeOptions } = active;
   const Settings = adapter.Settings;
-  // Keep the picker native and mounted so switching adapters preserves focus.
+  const label = translate('Theme');
   return <>
-    <div className="appearance-row"><label htmlFor="theme-choice">{translate('Theme')}</label>
-      <select id="theme-choice" value={theme} onChange={(event) => {
-        const next = themes.find((id) => id === event.target.value);
-        if (next) chooseTheme(next);
-      }}>{themes.map((id) => <option key={id} value={id}>{registry[id].label}</option>)}</select>
+    <div className="appearance-row"><label htmlFor={id}>{label}</label>
+      <DropdownSelect id={id} label={label} value={theme} options={themes.map(value => ({ value, label: registry[value].label }))}
+        onValueChange={value => {
+          const next = themes.find(theme => theme === value);
+          if (next) chooseTheme(next);
+        }} />
     </div>
     {phase === 'ready' ? Settings && <fieldset className="appearance-fields">
       <legend>{themeText?.(registry[theme].label, 'settings') ?? `${registry[theme].label} settings`}</legend>

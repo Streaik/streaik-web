@@ -150,7 +150,7 @@ export function ByokApp({ appName, base, agentBase, mcpConfig, enableKeylessEcho
     apiKeySettings: <ProviderKeySettings gatewayConfigured={!!base} configured={configured}
       vault={vault.state} busy={busy} notice={notice}
       onChangeKey={changeKey} onPassphrase={submitPassphrase} onLock={() => {
-        updateKeys({}); setVault({ state: 'locked' }); setNotice('Vault locked.');
+        updateKeys({}); setVault({ state: 'locked' }); setNotice('');
       }} onErase={eraseVault} />,
   }}>
     {locked && showUnlock && <VaultUnlockDialog busy={busy} onUnlock={unlockExistingVault} onDismiss={() => setShowUnlock(false)} />}

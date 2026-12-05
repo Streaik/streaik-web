@@ -1,6 +1,6 @@
 import {
   Activity, ArrowLeft, ArrowUp, ArrowUpToLine, BookOpen, Bot, Boxes, Brackets, Brain, Check, ChevronDown, ChevronRight, CircleDollarSign, Code, Copy, Download, Ellipsis, EllipsisVertical,
-  FileText, Gauge, GitFork, Globe, Grid3x3, Images, Info, KeyRound, LayoutGrid, Link, ListOrdered, LogIn, LogOut, MessageSquareText, Mic, MicOff, Palette, PanelLeft, Paperclip, Pencil,
+  FileText, Gauge, GitFork, Globe, Grid3x3, Images, Info, KeyRound, LayoutGrid, Link, ListOrdered, Lock, LockOpen, LogIn, LogOut, MessageSquareText, Mic, MicOff, Palette, PanelLeft, Paperclip, Pencil,
   Pin, PinOff, Plug, Plus, Puzzle, RefreshCw, Route, Scale, Search, Settings, Shapes, Shield, ShieldCheck, Square, SquarePen, Tag, Terminal, Timer, Trash2, Upload, UserRound, Video, Volume2, Wrench, X,
 } from 'lucide-react';
 import type { IconSet } from './contract';
@@ -38,6 +38,8 @@ export const lucideIcons: IconSet = {
   tool: Wrench,
   palette: Palette,
   key: KeyRound,
+  lock: Lock,
+  lockOpen: LockOpen,
   logout: LogOut,
   more: Ellipsis,
   moreVertical: EllipsisVertical,

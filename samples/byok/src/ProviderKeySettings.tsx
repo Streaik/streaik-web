@@ -35,6 +35,9 @@ export function ProviderKeySettings({ gatewayConfigured, configured, vault, busy
     .sort((a, b) => alphabetical.compare(a.label, b.label) || alphabetical.compare(a.value, b.value));
   const available = sorted((gatewayConfigured ? catalogProviderIds : directKeyProviderIds).filter(provider => !configured.includes(provider)));
   const selectedId = editor?.id;
+  const addLabel = t('Add API key');
+  const vaultAction = t(vault === 'locked' ? 'Unlock vault' : 'Lock vault');
+  const eraseLabel = t('Erase vault');
 
   useLayoutEffect(() => {
     if (selectedId) keyInput.current?.focus();
@@ -71,9 +74,17 @@ export function ProviderKeySettings({ gatewayConfigured, configured, vault, busy
   }
 
   return <section className="chat-settings-section byok-settings" aria-labelledby={`${id}-title`}>
-    <h3 ref={heading} tabIndex={-1} id={`${id}-title`}>{t('API keys')}</h3>
+    <header className="byok-heading">
+      <h3 ref={heading} tabIndex={-1} id={`${id}-title`}>{t('API keys')}</h3>
+      {vault !== 'locked' && available.length > 0 && <Tooltip content={addLabel} visualOnly>
+        <Button variant="subtle" aria-label={addLabel} disabled={busy} aria-expanded={editor?.mode === 'add'} onClick={event => {
+          if (editor?.mode === 'add') setEditor(undefined);
+          else edit({ mode: 'add' }, event.currentTarget);
+        }}><Icon name="add" /></Button>
+      </Tooltip>}
+    </header>
     {vault !== 'locked' && <>
-      {configured.length ? <ul className="byok-providers" aria-label={t('Configured providers')}>
+      {configured.length > 0 && <ul className="byok-providers" aria-label={t('Configured providers')}>
         {sorted(configured).map(({ value: provider, label }) => {
           const replaceLabel = t('Replace {{provider}} key', { provider: label });
           const removeLabel = t('Remove {{provider}} key', { provider: label });
@@ -91,12 +102,7 @@ export function ProviderKeySettings({ gatewayConfigured, configured, vault, busy
             </div>
           </li>;
         })}
-      </ul> : <p className="byok-empty">{t('No API keys added yet. Add a key to use models from that provider.')}</p>}
-      {available.length > 0 && <div><Button variant="primary" disabled={busy} aria-expanded={editor?.mode === 'add'}
-        onClick={(event) => {
-          if (editor?.mode === 'add') setEditor(undefined);
-          else edit({ mode: 'add' }, event.currentTarget);
-        }}>{t('Add API key')}</Button></div>}
+      </ul>}
       {editor && <div className="byok-editor">
         {editor.mode === 'add' && <div ref={picker} className="byok-key-form">
           <label htmlFor={`${id}-provider`}>{t('Provider')}</label>
@@ -116,33 +122,44 @@ export function ProviderKeySettings({ gatewayConfigured, configured, vault, busy
       </div>}
     </>}
     <section className="byok-storage" aria-labelledby={`${id}-storage`}>
-      <div className="byok-storage-heading">
-        <h4 id={`${id}-storage`}>{t('Encrypted storage')}</h4>
-        <span className="byok-storage-state">{t(vault === 'session' ? 'Session only' : vault === 'locked' ? 'Locked' : 'On')}</span>
-      </div>
+      <header className="byok-heading">
+        <h4 id={`${id}-storage`}>{t('Vault')}</h4>
+        {vault !== 'session' && <div className="byok-actions">
+          <Tooltip content={vaultAction} visualOnly>
+            <Button variant="subtle" aria-label={vaultAction} disabled={busy}
+              type={vault === 'locked' ? 'submit' : 'button'} form={vault === 'locked' ? `${id}-vault-form` : undefined}
+              onClick={vault === 'unlocked' ? lock : undefined}>
+              <Icon name={vault === 'locked' ? 'lock' : 'lockOpen'} />
+            </Button>
+          </Tooltip>
+          <Tooltip content={eraseLabel} visualOnly>
+            <Button variant="subtle" aria-label={eraseLabel} aria-expanded={confirmErase} aria-controls={confirmErase ? `${id}-erase` : undefined}
+              disabled={busy} onClick={() => setConfirmErase(value => !value)}><Icon name="trash" /></Button>
+          </Tooltip>
+        </div>}
+      </header>
       {vault === 'session' && <p>{t('Keys are session-only unless you create a vault. Choose a strong passphrase; there is no recovery.')}</p>}
       {vault === 'session' && !setup && <div><Button disabled={busy} onClick={() => setSetup(true)}>{t('Set up encrypted storage')}</Button></div>}
-      {(vault === 'locked' || (vault === 'session' && setup)) && <form className="byok-key-form" onSubmit={onPassphrase} key={vault}>
+      {(vault === 'locked' || (vault === 'session' && setup)) && <form id={`${id}-vault-form`} className="byok-key-form" onSubmit={onPassphrase} key={vault}>
         <label htmlFor={`${id}-passphrase`}>{t('Vault passphrase')}</label>
         <input ref={passphrase} className="ui-input" id={`${id}-passphrase`} type="password" name="passphrase" required maxLength={256}
           autoComplete={vault === 'session' ? 'new-password' : 'current-password'} disabled={busy} />
         {vault === 'session' && <>
           <label htmlFor={`${id}-confirm`}>{t('Confirm passphrase')}</label>
           <input className="ui-input" id={`${id}-confirm`} type="password" name="confirm" required maxLength={256} autoComplete="new-password" disabled={busy} />
+          <div className="byok-actions">
+            <Button type="submit" disabled={busy}>{t('Enable encrypted storage')}</Button>
+            <Button disabled={busy} onClick={() => setSetup(false)}>{t('Cancel setup')}</Button>
+          </div>
         </>}
-        <div className="byok-actions">
-          <Button type="submit" disabled={busy}>{t(vault === 'session' ? 'Enable encrypted storage' : 'Unlock vault')}</Button>
-          {vault === 'session' && <Button disabled={busy} onClick={() => setSetup(false)}>{t('Cancel setup')}</Button>}
-        </div>
       </form>}
-      {vault === 'unlocked' && <div><Button disabled={busy} onClick={lock}>{t('Lock vault')}</Button></div>}
-      {vault !== 'session' && confirmErase && <p>{t('This permanently removes all keys saved in this vault.')}</p>}
-      {vault !== 'session' && <div className="byok-actions">
-        {confirmErase ? <><Button disabled={busy} onClick={() => {
+      {vault !== 'session' && confirmErase && <div id={`${id}-erase`} className="byok-key-form">
+        <p>{t('This permanently removes all keys saved in this vault.')}</p>
+        <div className="byok-actions"><Button disabled={busy} onClick={() => {
           void onErase().then((erased) => { if (erased) { setEditor(undefined); setSetup(false); setConfirmErase(false); } });
         }}>{t('Confirm erase vault')}</Button>
-          <Button onClick={() => setConfirmErase(false)} disabled={busy}>{t('Cancel erase')}</Button></>
-          : <Button disabled={busy} onClick={() => setConfirmErase(true)}>{t('Erase vault')}</Button>}
+          <Button onClick={() => setConfirmErase(false)} disabled={busy}>{t('Cancel erase')}</Button>
+        </div>
       </div>}
     </section>
     <p className="byok-notice" role="status">{notice && t(notice)}</p>

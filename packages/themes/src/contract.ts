@@ -28,7 +28,7 @@ export type TabListProps<T extends string = string> = {
   label: string; moreLabel: string; className?: string; items: readonly TabItem<T>[]; value: T; onValueChange: (value: T) => void;
 };
 export type SelectGroup = { id: string; label: string };
-export type SelectOption = { value: string; label: string; group?: SelectGroup };
+export type SelectOption = { value: string; label: string; lang?: string; group?: SelectGroup };
 export type SelectSearch = { label?: string; placeholder?: string; emptyMessage?: string; allowDeselect?: boolean; clearLabel?: string };
 export type SelectProps = {
   multiple?: false;
@@ -51,7 +51,7 @@ export type MultiSelectProps = Omit<SelectProps, 'multiple' | 'value' | 'onValue
 export type TextareaProps = Omit<ComponentPropsWithoutRef<'textarea'>, 'value' | 'defaultValue'> & { value?: string; defaultValue?: string };
 export type ThemeSettingsProps = ThemeEnv & { onChange: (value: Preferences) => void; translate: (key: string) => string };
 export type IconName = 'images' | 'videos' | 'models' | 'providers' | 'route' | 'agents' | 'plugins' | 'sidebar' | 'compose' | 'user' | 'settings' | 'logout' | 'more' | 'moreVertical' | 'pin' | 'unpin' | 'trash' |
-  'copy' | 'download' | 'upload' | 'check' | 'tokens' | 'cost' | 'timer' | 'speed' | 'stop' | 'send' | 'search' | 'chevronDown' | 'chevronRight' | 'key' | 'add' | 'edit' | 'palette' | 'refresh' | 'tag' |
+  'copy' | 'download' | 'upload' | 'check' | 'tokens' | 'cost' | 'timer' | 'speed' | 'stop' | 'send' | 'search' | 'chevronDown' | 'chevronRight' | 'key' | 'lock' | 'lockOpen' | 'add' | 'edit' | 'palette' | 'refresh' | 'tag' |
   'back' | 'close' | 'website' | 'docs' | 'pricing' | 'terms' | 'privacy' | 'console' | 'info' | 'brain' | 'tool' | 'attachment' | 'link' | 'mic' | 'micOff' | 'input' | 'output' |
   'grid' | 'language' | 'decision' | 'ranking' | 'realtime' | 'transcription' | 'embedding' | 'audio' | 'moderation' | 'shapes' | 'contextWindow' | 'outputLimit';
 type IconGlyphProps = Pick<ComponentPropsWithoutRef<'svg'>, 'className' | 'width' | 'height' | 'aria-hidden' | 'focusable'>;

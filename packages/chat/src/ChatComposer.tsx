@@ -18,10 +18,10 @@ import type { McpOutput, McpServer } from './mcp';
 import type { McpServerRecord } from './mcpConfiguration';
 import { useComposerDictation } from './useComposerDictation';
 import { importSpeechText, isSpeechTextFile, speechFileAccept } from './speechFiles';
-import { useFileLibrary } from './FileLibraryProvider';
-import { FilePicker } from './FilePicker';
+import { useFileLibrary, useLibraryFiles } from './FileLibraryProvider';
+import { FilePicker, isSelectableLibraryFile } from './FilePicker';
 import { isRemoteFile } from './fileLibrary';
-import type { PickedFile } from './fileLibrary';
+import type { LibraryFile, PickedFile } from './fileLibrary';
 import { isVideoInputMedia, videoAttachmentAccept } from './videoDraft';
 import type { VideoDraft } from './videoDraft';
 
@@ -60,6 +60,10 @@ export function ChatComposer(props: ComposerProps) {
   const library = useFileLibrary();
   const active = image || video || speech ? true : props.active !== false;
   const browseFiles = !!library?.scope && active;
+  const libraryFiles = useLibraryFiles(browseFiles ? library : undefined);
+  const acceptsFile = (file: LibraryFile) => image ? file.mediaType.startsWith('image/')
+    : video ? isVideoInputMedia(file.mediaType) : !speech || !isRemoteFile(file) && isSpeechTextFile(file.name, file.mediaType);
+  const canSearchFiles = libraryFiles.some(file => isSelectableLibraryFile(file) && acceptsFile(file));
   const [filePicker, setFilePicker] = useState(false);
   if (filePicker && !browseFiles) setFilePicker(false);
   const mcp = !image && !video && !speech ? props.mcp : undefined;
@@ -264,7 +268,7 @@ export function ChatComposer(props: ComposerProps) {
       <div className="chat-composer-actions">
         {active && <ComposerAttachmentMenu label={plusLabel} container={props.menuContainer} side={visual ? 'bottom' : 'top'}
           disabled={capture || preparing || media && busy || !!speech && dictating} icon={speech ? 'attachment' : 'add'} direct={!!speech && !browseFiles}
-          onSelectFile={() => picker.current?.click()} onSearchFiles={browseFiles ? () => setFilePicker(true) : undefined}>
+          onSelectFile={() => picker.current?.click()} onSearchFiles={canSearchFiles ? () => setFilePicker(true) : undefined}>
           {deferDialog => <>
             {!speech && <Menu.Item className="chat-menu-item" aria-haspopup="dialog" onSelect={() => deferDialog(() => {
               setLinkInput(''); setLinkType(''); setLinkError(false);
@@ -319,8 +323,7 @@ export function ChatComposer(props: ComposerProps) {
         </div>
       </div>
     </form>
-    {browseFiles && filePicker && <FilePicker accepts={file => image ? file.mediaType.startsWith('image/')
-      : video ? isVideoInputMedia(file.mediaType) : !speech || !isRemoteFile(file) && isSpeechTextFile(file.name, file.mediaType)} onPick={files => { void addFiles(files); }} close={() => setFilePicker(false)} />}
+    {browseFiles && filePicker && <FilePicker accepts={acceptsFile} onPick={files => { void addFiles(files); }} close={() => setFilePicker(false)} />}
     {mcp && mcpPicker && <McpComposerPicker mode={mcpPicker} servers={mcp.servers} canSend={canSend && !dictating} connect={mcp.connect}
       onPrompt={sendText} onResource={attachResource} close={() => setMcpPicker(undefined)} />}
     {!speech && <dialog ref={dialog} className="chat-settings chat-link-dialog" aria-labelledby={`${id}-link-title`}>

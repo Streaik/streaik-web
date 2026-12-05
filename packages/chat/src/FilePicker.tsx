@@ -6,12 +6,16 @@ import { pickLibraryFile } from './fileLibrary';
 import type { LibraryFile, PickedFile } from './fileLibrary';
 import { useAppTranslation } from './i18n';
 
+export function isSelectableLibraryFile(file: LibraryFile) {
+  return !('reference' in file && file.reference);
+}
+
 export function FilePicker({ accepts, onPick, close }: {
   accepts: (file: LibraryFile) => boolean; onPick: (files: PickedFile[]) => void; close: () => void;
 }) {
   const { t } = useAppTranslation();
   const library = useFileLibrary();
-  const files = useLibraryFiles(library).filter(file => !('reference' in file && file.reference) && accepts(file));
+  const files = useLibraryFiles(library).filter(file => isSelectableLibraryFile(file) && accepts(file));
   const title = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const run = useRef<AbortController>(undefined);
