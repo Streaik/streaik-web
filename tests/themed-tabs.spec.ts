@@ -1,16 +1,27 @@
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
+import { BlobWriter, TextReader, ZipWriter } from '@zip.js/zip.js';
 
 async function openChatSettings(page: Page, theme: 'shadcn' | 'fluent' | 'html' | 'bootstrap') {
   await page.addInitScript(theme => localStorage.setItem('streaik.theme', theme), theme);
   await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [] } }));
+  await page.route('**/gateway/v1/skills?*', route => route.fulfill({ json: { data: [], has_more: false } }));
   await page.goto('/');
+  await page.getByRole('button', { name: 'Skills', exact: true }).click();
+  const zip = new ZipWriter(new BlobWriter('application/zip'));
+  await zip.add('test-notes/SKILL.md', new TextReader('---\nname: test-notes\ndescription: Summarize notes.\n---\n\n# Notes\n'), { useWebWorkers: false });
+  await page.getByLabel('Skill ZIP').setInputFiles({ name: 'test-notes.zip', mimeType: 'application/zip',
+    buffer: Buffer.from(await (await zip.close()).arrayBuffer()) });
+  await expect(page.getByRole('article', { name: 'test-notes', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'New chat', exact: true }).click();
   await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
   await expect(dialog).toBeVisible();
   await page.setViewportSize({ width: 320, height: 720 });
   const list = dialog.getByRole('tablist', { name: 'Chat settings sections', exact: true });
-  return { dialog, list, general: list.getByRole('tab', { name: 'General', exact: true }) };
+  const config = list.getByRole('tab', { name: 'Tool configuration', exact: true, includeHidden: true });
+  await expect(config).toBeDisabled();
+  return { dialog, list, general: list.getByRole('tab', { name: 'General', exact: true }), tools: list.getByRole('tab', { name: 'Tools', exact: true }) };
 }
 
 function rowCount(list: Locator) {
@@ -25,14 +36,14 @@ async function expectSelected(dialog: Locator, tab: Locator, label: string) {
   await expect(tab).toHaveAttribute('aria-controls', (await panel.getAttribute('id'))!);
 }
 
-test('shadcn chat tabs scroll in one row and reveal the focused tab', async ({ page }) => {
-  const { dialog, list, general } = await openChatSettings(page, 'shadcn');
+test('shadcn chat tabs scroll in one row and skip disabled tabs', async ({ page }) => {
+  const { dialog, list, general, tools } = await openChatSettings(page, 'shadcn');
   await expect(general).toHaveAttribute('data-state', 'active');
   await expect.poll(() => list.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true);
   expect(await rowCount(list)).toBe(1);
 
   const skills = list.getByRole('tab', { name: 'Skills', exact: true });
-  await general.press('End');
+  await tools.press('ArrowRight');
   await expectSelected(dialog, skills, 'Skills');
   await expect.poll(() => list.evaluate(el => el.scrollLeft)).toBeGreaterThan(0);
   await skills.press('ArrowRight');
@@ -40,7 +51,7 @@ test('shadcn chat tabs scroll in one row and reveal the focused tab', async ({ p
 });
 
 test('Fluent chat tabs make overflow accessible from an ellipsis inside the modal', async ({ page }) => {
-  const { dialog, list, general } = await openChatSettings(page, 'fluent');
+  const { dialog, list, general, tools } = await openChatSettings(page, 'fluent');
   const more = dialog.getByRole('button', { name: 'More tabs', exact: true });
   const menu = dialog.getByRole('menu', { name: 'More tabs', exact: true });
   const skills = list.getByRole('tab', { name: 'Skills', exact: true });
@@ -53,6 +64,7 @@ test('Fluent chat tabs make overflow accessible from an ellipsis inside the moda
   await more.press('Enter');
   await expect(menu).toBeVisible();
   await expect(menu.getByRole('menuitem', { name: 'General', exact: true })).toHaveCount(0);
+  await expect(menu.getByRole('menuitem', { name: 'Tool configuration', exact: true })).toBeDisabled();
   await page.keyboard.press('Escape');
   await expect(menu).toBeHidden();
   await expect(dialog).toBeVisible();
@@ -65,6 +77,9 @@ test('Fluent chat tabs make overflow accessible from an ellipsis inside the moda
 
   await skills.press('Home');
   await expectSelected(dialog, general, 'General');
+  await tools.press('ArrowRight');
+  await expectSelected(dialog, skills, 'Skills');
+  await skills.press('Home');
   await general.press('End');
   await expectSelected(dialog, skills, 'Skills');
 
@@ -74,23 +89,23 @@ test('Fluent chat tabs make overflow accessible from an ellipsis inside the moda
 });
 
 test('HTML chat tabs keep their plain buttons and wrapping layout', async ({ page }) => {
-  const { dialog, list, general } = await openChatSettings(page, 'html');
+  const { dialog, list, tools } = await openChatSettings(page, 'html');
   await expect(list.locator(':scope > button[role=tab]')).toHaveCount(4);
   expect(await rowCount(list)).toBeGreaterThan(1);
   await expect(dialog.getByRole('button', { name: 'More tabs', exact: true })).toHaveCount(0);
-  await general.press('End');
+  await tools.press('ArrowRight');
   await expectSelected(dialog, list.getByRole('tab', { name: 'Skills', exact: true }), 'Skills');
 });
 
 test('Bootstrap chat tabs keep their panels linked, and reveal keyboard focus on mobile', async ({ page }) => {
-  const { dialog, list, general } = await openChatSettings(page, 'bootstrap');
+  const { dialog, list, general, tools } = await openChatSettings(page, 'bootstrap');
   await expect(list).toHaveClass(/\bnav-tabs\b/);
   await expect(general).toHaveClass(/\bnav-link\b/);
   await expect.poll(() => list.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true);
   expect(await rowCount(list)).toBe(1);
 
   const skills = list.getByRole('tab', { name: 'Skills', exact: true });
-  await general.press('End');
+  await tools.press('ArrowRight');
   await expectSelected(dialog, skills, 'Skills');
   await expect.poll(() => list.evaluate(el => el.scrollLeft)).toBeGreaterThan(0);
   await skills.press('ArrowRight');

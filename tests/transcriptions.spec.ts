@@ -746,10 +746,11 @@ test('Finished searches transcript text, models, and filenames, including when n
   const search = finished.getByRole('searchbox', { name: 'Search transcriptions', exact: true });
   const cards = finished.getByRole('article');
   const transcripts = cards.locator('.transcription-copy');
-  await expect(search).toHaveAttribute('placeholder', 'Search transcriptions…');
-  await expect(finished.getByRole('status')).toHaveText('No finished transcriptions yet.');
+  await expect(search).toHaveCount(0);
+  await expect(finished.getByRole('status')).toHaveCount(0);
 
   await upload('interview.wav');
+  await expect(search).toHaveAttribute('placeholder', 'Search transcriptions…');
   await expect(cards.getByRole('heading', { name: batchModel, exact: true })).toBeVisible();
   await expect(cards.locator('.chat-provider-logo')).toHaveCount(0);
   await search.fill('budget');

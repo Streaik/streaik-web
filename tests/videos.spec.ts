@@ -71,6 +71,8 @@ test('a pending video resumes after reload and its playable result is saved', as
   await page.goto('/');
   await addKey(page);
   await openVideos(page);
+  await expect(page.getByRole('heading', { name: 'My videos', exact: true })).toBeVisible();
+  await expect(page.getByText('No videos yet.', { exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Model', exact: true })).toHaveText('Select a model');
   await page.getByRole('button', { name: 'Model', exact: true }).click();
   await expect(page.getByRole('listbox', { name: 'Model', exact: true }).getByRole('option')).toHaveText(['Veo']);

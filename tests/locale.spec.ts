@@ -280,18 +280,17 @@ test('uses Dutch single-word chat settings headings and composer menu labels', a
   await expect(settings.getByRole('heading', { name: 'Instellingen', exact: true })).toBeVisible();
   await settings.getByRole('tab', { name: 'Tools', exact: true }).click();
   await expect(settings.getByRole('tabpanel', { name: 'Tools', exact: true }).getByRole('heading', { level: 3 })).toHaveText('Lokaal');
-  await settings.getByRole('tab', { name: 'Skills', exact: true }).click();
-  await expect(settings.getByRole('region', { name: 'Lokaal', exact: true })).toBeVisible();
-  await expect(settings.getByRole('region', { name: 'Centraal', exact: true })).toBeVisible();
+  await expect(settings.getByRole('tab', { name: 'Skills', exact: true })).toHaveCount(0);
 });
 
-test('localizes the transcription search field in Dutch', async ({ page }) => {
+test('hides transcription search and empty copy without saved results in Dutch', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Transcripties', exact: true }).click();
   const finished = page.getByRole('tabpanel', { name: 'Voltooid', exact: true });
-  const search = finished.getByRole('searchbox', { name: 'Transcripties zoeken', exact: true });
-  await expect(search).toBeVisible();
-  await expect(search).toHaveAttribute('placeholder', 'Transcripties zoeken…');
+  await expect(page.getByRole('tab', { name: 'Voltooid', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(finished).toHaveCount(1);
+  await expect(finished.getByRole('searchbox')).toHaveCount(0);
+  await expect(finished.getByRole('status')).toHaveCount(0);
 });
 
 test('translates the Dutch Skills overview and shows a simplified skill editor', async ({ page }) => {

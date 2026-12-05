@@ -1839,6 +1839,37 @@ test('local Skills tabs persist versions and chat progressively discloses approv
   await expect(card).toContainText('v1');
 });
 
+test('chat settings hide empty Skills and Plugins tabs and enable configuration only when there are tools', async ({ page }) => {
+  await mockModels(page);
+  await page.goto('/');
+  await showSettings(page); await addKey(page); await closeSettings(page);
+  await chooseChatModel(page);
+  let checkedSkills = 0;
+  await page.route('**/gateway/v1/skills?*', route => {
+    checkedSkills++;
+    return route.fulfill({ json: { data: [], has_more: false } });
+  });
+  await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+  const tab = (name: string) => settings.getByRole('tab', { name, exact: true });
+  await expect.poll(() => checkedSkills).toBe(1);
+  await expect(tab('Skills')).toHaveCount(0);
+  await expect(tab('Plugins')).toHaveCount(0);
+  const config = tab('Tool configuration');
+  await expect(config).toBeVisible();
+  await expect(config).toBeDisabled();
+  const tools = tab('Tools');
+  await tools.click();
+  const charts = settings.getByRole('switch', { name: 'Charts', exact: true });
+  await charts.check();
+  await expect(config).toBeEnabled();
+  await config.click();
+  await expect(settings.getByRole('tabpanel', { name: 'Tool configuration' })).toBeVisible();
+  await tools.click();
+  await charts.uncheck();
+  await expect(config).toBeDisabled();
+});
+
 test('the Skills plus menu imports a ZIP without enabling the imported skill', async ({ page }) => {
   const zip = new ZipWriter(new BlobWriter('application/zip'));
   await zip.add('weekly-notes/SKILL.md', new TextReader('---\nname: weekly-notes\ndescription: Summarize weekly notes.\n---\n\n# Notes\n'), { useWebWorkers: false });
@@ -1854,6 +1885,65 @@ test('the Skills plus menu imports a ZIP without enabling the imported skill', a
   await page.getByRole('button', { name: 'New chat', exact: true }).click();
   const settings = await showChatSkills(page);
   await expect(settings.getByRole('switch', { name: 'weekly-notes', exact: true })).not.toBeChecked();
+});
+
+test('skill card footer downloads local and provider ZIPs, prompting only for multiple versions', async ({ page }) => {
+  const local = 'weekly-notes';
+  const single = { id: 'openai/skill_single', name: 'single-notes', description: 'One version.', default_version: '1', latest_version: '1' };
+  // Equal default and latest versions don't imply there's only one version.
+  const multiple = { id: 'openai/skill_multiple', name: 'study-notes', description: 'Multiple versions.', default_version: '2', latest_version: '2' };
+  const zip = new ZipWriter(new BlobWriter('application/zip'));
+  await zip.add(`${local}/SKILL.md`, new TextReader(`---\nname: ${local}\ndescription: Summarize weekly notes.\n---\n\n# Notes\n`), { useWebWorkers: false });
+  const bytes = Buffer.from(await (await zip.close()).arrayBuffer());
+  await mockModels(page);
+  await page.route('**/gateway/v1/skills?*', route => route.fulfill({ json: { data: [single, multiple], has_more: false } }));
+  const contentRequests: string[] = [];
+  await page.route(/\/gateway\/v1\/skills\/openai\/skill_(single|multiple)\/.*(versions|content)(\?|$)/, route => {
+    const url = new URL(route.request().url());
+    const path = url.pathname.slice('/gateway/v1/skills/'.length);
+    if (path.endsWith('/content')) {
+      contentRequests.push(path);
+      return route.fulfill({ contentType: 'application/zip', body: bytes });
+    }
+    const after = url.searchParams.get('after');
+    if (path.includes('single')) return route.fulfill({ json: { data: [{ version: '1' }], has_more: false } });
+    return route.fulfill({ json: after ? { data: [{ version: '1' }], has_more: false }
+      : { data: [{ version: '2' }], has_more: true, last_id: 'second' } });
+  });
+  await page.goto('/');
+  await showSettings(page); await addKey(page); await closeSettings(page);
+  await page.getByRole('button', { name: 'Skills', exact: true }).click();
+  const card = (name: string) => page.getByRole('article', { name, exact: true });
+  const button = (name: string) => card(name).locator('footer').getByRole('button', { name: 'Download', exact: true });
+  const menu = page.getByRole('menu', { name: 'Download', exact: true });
+  async function assertZip(filename: string, activate: () => Promise<void>) {
+    const saved = page.waitForEvent('download');
+    await activate();
+    const download = await saved;
+    expect(download.suggestedFilename()).toBe(filename);
+    return readFileSync((await download.path())!);
+  }
+
+  await page.getByLabel('Skill ZIP').setInputFiles({ name: `${local}.zip`, mimeType: 'application/zip', buffer: bytes });
+  expect((await assertZip(`${local}-v1.zip`, () => button(local).press('Enter'))).subarray(0, 4)).toEqual(Buffer.from([80, 75, 3, 4]));
+  await expect(menu).toHaveCount(0);
+  await card(local).getByRole('button', { name: 'Edit', exact: true }).click();
+  const editor = page.getByRole('dialog', { name: 'Edit skill', exact: true });
+  await editor.getByRole('tab', { name: 'SKILL.md', exact: true }).click();
+  await editor.getByRole('textbox', { name: 'Instructions', exact: true }).fill('# Updated notes');
+  await editor.getByRole('button', { name: 'Save', exact: true }).click();
+  await button(local).press('Enter');
+  await expect(menu.getByRole('menuitem')).toHaveCount(2);
+  await assertZip(`${local}-v2.zip`, () => menu.getByRole('menuitem', { name: /^v2\b/ }).press('Enter'));
+  await expect(button(local)).toBeFocused();
+
+  expect(await assertZip(`${single.name}.zip`, () => button(single.name).click())).toEqual(bytes);
+  await expect(menu).toHaveCount(0);
+  await button(multiple.name).press('Enter');
+  await expect(menu.getByRole('menuitem')).toHaveText(['2 (Default)', '1']);
+  expect(contentRequests).toEqual(['openai/skill_single/content']);
+  expect(await assertZip(`${multiple.name}-1.zip`, () => menu.getByRole('menuitem', { name: '1', exact: true }).click())).toEqual(bytes);
+  expect(contentRequests).toEqual(['openai/skill_single/content', 'openai/skill_multiple/versions/1/content']);
 });
 
 test('chat settings list and remember remote skills without downloading until the model activates one', async ({ page }) => {
