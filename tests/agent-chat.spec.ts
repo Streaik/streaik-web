@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { exportSkillZip } from '../packages/chat/src/skillBundles';
 import { faviconEndpoint, iconResponse } from './icon-fixtures';
+import { directToolRoutes, nativeToolSse } from './native-tool-fixtures';
 import { selectKeyProvider } from './provider-key-picker';
 
 const app = 'http://localhost:15175';
@@ -550,6 +551,84 @@ test('SelectAgent routing runs in the browser and sends only the hosted winner, 
   await page.getByRole('dialog', { name: 'Approve tool execution' }).getByRole('button', { name: 'Approve and run', exact: true }).click();
   await expect(page.getByText('Specialist reply', { exact: true })).toBeVisible();
   expect(sequence).toEqual(['single', 'browser decision', 'winner', 'winner continuation']);
+});
+
+for (const endpoint of ['/api/chat', ...directToolRoutes] as const) test(`single-agent local tools round-trip on ${endpoint}`, async ({ page }) => {
+  const toolName = 'local_chart_instructions';
+  const toolCallId = 'call_agent_chart';
+  const decline = endpoint === '/v1/messages';
+  let calls = 0;
+  await page.route('**/test-agents/v1/models', route => route.fulfill({ json: { data: [] } }));
+  await page.route('**/gateway/api/chat', route => route.fulfill(stream('Welcome')));
+  await page.route(`**/test-agents${endpoint}`, route => {
+    const body = route.request().postDataJSON();
+    expect(body.agent.name).toBe('ChatAgent');
+    expect(body.model).toBeUndefined();
+    expect(body.tool_choice).toEqual(endpoint === '/v1/messages' ? { type: 'auto' } : endpoint === '/v1/chat/completions' ? 'auto' : undefined);
+    const definition = { name: toolName };
+    expect(body.tools).toContainEqual(expect.objectContaining(endpoint === '/v1/chat/completions'
+      ? { type: 'function', function: expect.objectContaining(definition) }
+      : endpoint === '/v1/responses' ? { ...definition, type: 'function', strict: false } : definition));
+    const continuation = ++calls > 1;
+    if (continuation) {
+      if (endpoint === '/api/chat') {
+        const part = body.messages.at(-1).parts.find((part: { toolCallId?: string }) => part.toolCallId === toolCallId);
+        expect(part).toMatchObject({ state: 'output-available', approval: { approved: true, signature: 'fixture-signature' } });
+        expect(part.output.structuredContent).toBeDefined();
+      } else {
+        expect(JSON.stringify(body)).not.toContain('approval');
+        const result = endpoint === '/v1/responses'
+          ? body.input.find((item: { type: string }) => item.type === 'function_call_output')
+          : endpoint === '/v1/chat/completions'
+          ? body.messages.find((message: { role: string }) => message.role === 'tool')
+          : body.messages.flatMap((message: { content: unknown[] }) => message.content).find((item: { type: string }) => item.type === 'tool_result');
+        expect(result).toMatchObject(endpoint === '/v1/responses' ? { call_id: toolCallId }
+          : endpoint === '/v1/chat/completions' ? { tool_call_id: toolCallId } : { tool_use_id: toolCallId });
+        expect(JSON.stringify(body)).toContain(toolName);
+        expect(JSON.stringify(result)).toContain(decline ? 'The user declined to run this tool.' : 'structuredContent');
+      }
+    }
+    if (endpoint !== '/api/chat') return route.fulfill({ contentType: 'text/event-stream', body: nativeToolSse(endpoint, model,
+      continuation ? [] : [{ id: toolCallId, name: toolName, input: {} }], 'Hosted tool round complete.') });
+    if (continuation) return route.fulfill(stream('Hosted tool round complete.'));
+    const chunks = [{ type: 'start' }, { type: 'start-step' },
+      { type: 'tool-input-available', toolCallId, toolName, input: {}, dynamic: true },
+      { type: 'tool-approval-request', toolCallId, approvalId: 'chart-approval', signature: 'fixture-signature' },
+      { type: 'finish-step' }, { type: 'finish', finishReason: 'tool-calls' }];
+    return route.fulfill({ ...stream(''), body: chunks.map(chunk => `data: ${JSON.stringify(chunk)}\n\n`).join('') + 'data: [DONE]\n\n' });
+  });
+  await start(page);
+  await pickChatAgent(page);
+  await routeGroup(page, 'Agents');
+  await page.getByRole('menuitemradio', { name: endpoint, exact: true }).click();
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+  await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
+  await settings.getByRole('tab', { name: 'Tools', exact: true }).click();
+  await settings.getByRole('switch', { name: 'Charts', exact: true }).check();
+  await expect(settings.getByRole('switch', { name: 'Resource search', exact: true })).toBeDisabled();
+  await expect(settings.getByRole('tab', { name: 'Tool configuration', exact: true })).toBeEnabled();
+  await settings.getByRole('button', { name: 'Close', exact: true }).click();
+  await send(page, 'Use the chart tool.');
+  const review = page.getByRole('dialog', { name: 'Approve tool execution' });
+  await expect(review).toBeVisible();
+  expect(calls).toBe(1);
+  await review.getByRole('button', { name: decline ? 'Decline' : 'Approve and run', exact: true }).click();
+  await expect(page.getByText('Hosted tool round complete.', { exact: true })).toBeVisible();
+  expect(calls).toBe(2);
+
+  if (endpoint === '/v1/responses') {
+    const next = '/v1/chat/completions';
+    await page.route(`**/test-agents${next}`, route => {
+      const body = route.request().postDataJSON();
+      expect(JSON.stringify(body.messages)).not.toContain(toolCallId);
+      expect(JSON.stringify(body.messages)).toContain('Use the chart tool.');
+      return route.fulfill({ contentType: 'text/event-stream', body: nativeToolSse(next, model, [], 'Switched route.') });
+    });
+    await routeGroup(page, 'Agents');
+    await page.getByRole('menuitemradio', { name: next, exact: true }).click();
+    await send(page, 'Follow up on a different route.');
+    await expect(page.getByText('Switched route.', { exact: true })).toBeVisible();
+  }
 });
 
 test('hosted workflows are opt-in; explicit Decisions skips browser routing', async ({ page }) => {
