@@ -648,6 +648,7 @@ export const chatMessages = {
   'Direct': ['Direct', 'Directa'],
   'Decisions': ['Beslissingen', 'Decisiones'],
   'Decisions_settings': ['Beslissen', 'Decisiones'],
+  'Choosing a route…': ['Een route kiezen…', 'Eligiendo una ruta…'],
   'Off': ['Uit', 'Desactivado'],
   'Account menu': ['Accountmenu', 'Menú de cuenta'],
   'Settings': ['Instellingen', 'Configuración'],

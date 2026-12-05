@@ -1,6 +1,7 @@
 export const agentMessages = {
   'General': ['Algemeen', 'General'],
   'Execution': ['Uitvoering', 'Ejecución'],
+  'Route decision': ['Beslis route', 'Decisión de ruta'],
   'Hosted': ['Gehost', 'Alojada'],
   'Details': ['Details', 'Detalles'],
   'Create agent': ['Agent maken', 'Crear agente'],
@@ -117,4 +118,5 @@ export const agentMessages = {
   'This agent’s Hosted MCP servers are only available on Gateway API Chat or Responses.': ['De gehoste MCP-servers van deze agent zijn alleen beschikbaar via Gateway API Chat of Responses.', 'Los servidores MCP alojados de este agente solo están disponibles en Gateway API Chat o Responses.'],
   'Enter a valid MCP URL for each new or changed server.': ['Voer een geldige MCP-URL in voor elke nieuwe of gewijzigde server.', 'Introduce una URL de MCP válida para cada servidor nuevo o modificado.'],
   'Select a model': ['Een model kiezen', 'Seleccionar un modelo'],
+  'Select route': ['Route kiezen', 'Seleccionar ruta'],
 } satisfies Record<string, readonly [string, string]>;

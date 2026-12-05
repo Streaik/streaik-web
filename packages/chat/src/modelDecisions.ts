@@ -34,8 +34,12 @@ export function useDecisionRoute(scope?: string) {
 }
 
 export function modelDecisionRouter(store: ReturnType<typeof useAgents>, catalog: readonly CatalogModel[], endpoint: DecisionRoute): ModelRouter | undefined {
+  return appDecisionRouter(store, catalog, endpoint, selectModelRoleId);
+}
+
+export function appDecisionRouter(store: ReturnType<typeof useAgents>, catalog: readonly CatalogModel[], endpoint: DecisionRoute, roleId: string): ModelRouter | undefined {
   if (endpoint === 'off') return;
-  const agent = assignedAgent(store, selectModelRoleId);
+  const agent = assignedAgent(store, roleId);
   const model = agentModels(agent)[0];
   if (!agent || !model) return;
   // Some catalogs do not publish a separate decision entry for a dual-use model.
@@ -44,13 +48,17 @@ export function modelDecisionRouter(store: ReturnType<typeof useAgents>, catalog
 }
 
 export function chatDecisionInput(messages: ChatMessage[], agent?: DecisionAgentContext) {
+  const conversation = chatDecisionConversation(messages);
+  return JSON.stringify(agent ? { agent: { name: agent.name, description: agent.description, instructions: agent.instructions }, conversation } : conversation);
+}
+
+export function chatDecisionConversation(messages: ChatMessage[]) {
   // Only conversation text is needed here, not tool inputs/outputs, files, reasoning or metadata.
-  const conversation = messages.flatMap(({ role, parts }) => {
+  return messages.flatMap(({ role, parts }) => {
     if (role !== 'user' && role !== 'assistant') return [];
     const text = parts.flatMap((part) => part.type === 'text' && !convertedAttachmentName(part) ? [part.text] : []).join('\n');
     return text.trim() ? [{ role, text }] : [];
   });
-  return JSON.stringify(agent ? { agent: { name: agent.name, description: agent.description, instructions: agent.instructions }, conversation } : conversation);
 }
 
 const providers: readonly { id: string; tokenPricing?: Readonly<Partial<Record<string, TokenRates>>> }[] = directory.providers;

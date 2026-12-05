@@ -103,7 +103,7 @@ import type { RemoteSkills } from './useRemoteSkills';
 import { assignedAgent, selectAgentRoleId } from './agentCatalog';
 import type { AgentsConfig } from './agentCatalog';
 import { browserChatSkills, hostedChatSkills } from './agentChatSkills';
-import { agentModels as configuredAgentModels } from './agentDefinition';
+import { agentModels as configuredAgentModels, agentTransportEndpoint } from './agentDefinition';
 import { agentChatProviderSettings, agentProviderOptions, agentProviderRequest } from './agentProviderSettings';
 import { conversationOpeningText, newConversation, newestFirst } from './conversations';
 import type { Conversation } from './conversations';
@@ -125,8 +125,9 @@ import { useMcpSelection, useMcpServers } from './useMcpServers';
 import type { McpServers } from './useMcpServers';
 export type { McpAppAuth, McpOptions, McpRemoteHeader } from './mcp';
 export { isMcpRuntime } from './mcp';
-import { agentModelDecisionInstructions, chatDecisionInput, chatModelDecision, modelDecisionRouter, selectModelRoleId, useDecisionRoute } from './modelDecisions';
-import type { DecisionAgentContext, ModelDecision } from './modelDecisions';
+import { agentModelDecisionInstructions, appDecisionRouter, chatDecisionInput, chatModelDecision, modelDecisionRouter, selectModelRoleId, useDecisionRoute } from './modelDecisions';
+import type { DecisionAgentContext, ModelDecision, ModelRouter } from './modelDecisions';
+import { decideGatewayChatRoute, selectRouteRoleId } from './routeDecisions';
 import type { HostedModelSelection } from '@streaik/gateway';
 import { decisionActivity, withDecisionActivity, withoutDecisionActivity } from './decisionActivity';
 import { conversationNameRoleId, resourceSearchRoleId, runTextAppAgent, toolSearchRoleId, welcomeRoleId } from './textAppAgents';
@@ -776,7 +777,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const chatLaunch = view === 'chat' ? launch : undefined;
   const [linkedDraft, setLinkedDraft] = useState<string>();
   const [pendingModel, setPendingModel] = useState<string>();
-  const [deciding, setDeciding] = useState<'agent' | 'model'>();
+  const [deciding, setDeciding] = useState<'agent' | 'model' | 'route'>();
   const [workflow, setWorkflow] = useState<AgentWorkflowPreference>('none');
   const [workflowLead, setWorkflowLead] = useState<string>();
   const [winnerKey, setWinnerKey] = useState<string>();
@@ -884,8 +885,8 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
             return withDecisionActivity({ error }, activity ?? decisionActivity(agentSelection.choice, undefined, undefined, 'agent'));
           } finally { setDeciding(undefined); }
         }
-        const { route, decision, hostedModelSelection, context: baseContext, locationSignal, resourceServerIds, skillDiscoveryCalls, providerSettings: initialSettings, clientToolSearch, hosted, loadHostedSkills, loadHostedPlugins, ...body } = (request.body ?? {}) as {
-          model?: string; route?: ChatRoute; decision?: TurnDecision; context?: RequestContext; tools?: ChatRequestTool[];
+        const { route: initialRoute, decision, routeDecision, hostedModelSelection, context: baseContext, locationSignal, resourceServerIds, skillDiscoveryCalls, providerSettings: initialSettings, clientToolSearch, hosted, loadHostedSkills, loadHostedPlugins, ...body } = (request.body ?? {}) as {
+          model?: string; route?: ChatRoute; decision?: TurnDecision; routeDecision?: ModelRouter; context?: RequestContext; tools?: ChatRequestTool[];
           hostedModelSelection?: HostedModelSelection;
           locationSignal?: AbortSignal;
           providerSettings?: ProviderChatSettings; hosted?: HostedTurn; reasoning?: ChatReasoning; toolChoice?: ChatToolChoice;
@@ -894,6 +895,59 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
           agentMcpCredentials?: Turn['agentMcpCredentials'];
           resourceServerIds?: string[]; skillDiscoveryCalls?: ReadonlySet<string>;
         };
+        let route = initialRoute;
+        let model = body.model;
+        let providerSettings = initialSettings;
+        async function selectModel(decision: TurnDecision) {
+          const { endpoint, ...choice } = decision.choice;
+          const input = chatDecisionInput(request.messages, decision.agent?.context);
+          setDeciding('model');
+          try {
+            let result: DecisionChoiceResult | undefined;
+            try {
+              result = await gateway.decideChoiceResult(endpoint, { ...choice, input }, request.abortSignal);
+            } catch (error) {
+              request.abortSignal?.throwIfAborted();
+              if (error instanceof Error && error.name === 'AbortError') throw error;
+              // Browser agents can still answer with their first candidate when model selection fails.
+              if (!decision.agent) return withDecisionActivity({ error }, decisionActivity(decision.choice, undefined));
+            }
+            request.abortSignal?.throwIfAborted();
+            const { choice: winner, ...scores } = result ?? {};
+            if (winner) {
+              model = winner;
+              if (decision.agent) providerSettings = decision.agent.settings.get(winner);
+              setTurn(current => current && { ...current, model: winner, providerSettings });
+            }
+            activity = [...activity ?? [], ...decisionActivity(decision.choice, decision.agent?.context,
+              winner ? { selectedModel: winner, ...scores } : { selectedModel: model, fallback: true })];
+            setPendingModel(model);
+          } finally { setDeciding(undefined); }
+        }
+
+        // Decide before building protocol-specific history and before acquiring tool credentials.
+        // A continuation keeps the protocol that supplied its tool calls and approvals.
+        const chooseRoute = routeDecision && initialRoute?.mode === 'gateway' && !hosted && !hostedModelSelection && !previous;
+        if (chooseRoute) {
+          if (decision) {
+            const failure = await selectModel(decision);
+            if (failure) return failure;
+          }
+          // The interactive provider form requires API Chat rather than a native endpoint.
+          if (model && model !== echoInputModel) {
+            setDeciding('route');
+            try {
+              const endpoint = await decideGatewayChatRoute(gateway, routeDecision, initialRoute.endpoint, model, request.messages, {
+                tools: body.toolChoice === 'none' ? undefined : body.tools, hostedMcp: body.hostedMcp, providerSettings, clientToolSearch,
+              }, request.abortSignal);
+              if (endpoint !== initialRoute.endpoint) {
+                const chosen = { mode: 'gateway', endpoint } as const;
+                route = chosen;
+                setTurn(current => current && { ...current, route: chosen });
+              }
+            } finally { setDeciding(undefined); }
+          }
+        }
         const endpoint = hosted?.endpoint ?? route?.endpoint;
         const apiRoute = hosted ? endpoint === '/api/chat' : isApiChat(route);
         if (endpoint === '/v1/responses' || apiRoute) {
@@ -955,8 +1009,6 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
             return withDecisionActivity({ error }, activity, body.model);
           }
         }
-        let model = body.model;
-        let providerSettings = initialSettings;
         const reply = async (send: ReturnType<typeof apiChat.sendMessages>) => {
           try {
             const source = await send;
@@ -1006,34 +1058,11 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
         const replay = filterLocalToolReplay(history, body.tools ?? [], isApiChat(route), enabledSkillIds, resourceServers,
           route?.endpoint === '/v1/responses', skillDiscoveryCalls);
         request = { ...request, body, messages: filterToolOutputContent(replay, preferences.toolOutput) };
-        if (route?.mode === 'gateway' && decision) {
-          const { endpoint, ...choice } = decision.choice;
-          const input = chatDecisionInput(request.messages, decision.agent?.context);
-          setDeciding('model');
-          try {
-            let result: DecisionChoiceResult | undefined;
-            try {
-              result = await gateway.decideChoiceResult(endpoint, { ...choice, input }, request.abortSignal);
-            } catch (error) {
-              request.abortSignal?.throwIfAborted();
-              if (error instanceof Error && error.name === 'AbortError') throw error;
-              // Like the hosted runtime, browser agents can still answer with
-              // their first candidate when routing is unavailable or invalid.
-              if (!decision.agent) return withDecisionActivity({ error }, decisionActivity(decision.choice, undefined));
-            }
-            request.abortSignal?.throwIfAborted();
-            const { choice: winner, ...scores } = result ?? {};
-            if (winner) {
-              model = winner;
-              if (decision.agent) providerSettings = decision.agent.settings.get(winner);
-              setTurn((current) => current && { ...current, model: winner, providerSettings });
-              request = { ...request, body: { ...body, model: winner } };
-            }
-            activity = [...activity ?? [], ...decisionActivity(decision.choice, decision.agent?.context,
-              winner ? { selectedModel: winner, ...scores } : { selectedModel: model, fallback: true })];
-            setPendingModel(model);
-          } finally { setDeciding(undefined); }
+        if (!chooseRoute && route?.mode === 'gateway' && decision) {
+          const failure = await selectModel(decision);
+          if (failure) return failure;
         }
+        if (model !== body.model) request = { ...request, body: { ...body, model } };
         // A provider form is a continuation, not a historical tool result that can go to another model.
         request = { ...request, messages: request.messages.flatMap((message, index, history) => {
           if (isApiChat(route) && model === echoInputModel && index === history.length - 1 && message.role === 'assistant') return [message];
@@ -1583,7 +1612,11 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     locationTurn.current = controller;
     // Only the initial request carries this signal; automatic continuations use requestBody alone.
     const locationSignal = consent && controller ? AbortSignal.any([consent, controller.signal]) : undefined;
+    const routeDecision = preferences.routeDecision && preferences.decisionExecution === 'client' && !next.hosted &&
+      next.route.mode === 'gateway' && !voiceProtocol && !agentTransportEndpoint(chatAgent?.transport)
+      ? appDecisionRouter(agents, next.catalog, decisions.selected, selectRouteRoleId) : undefined;
     return { ...requestBody(next), ...(hostedModelSelection ? { hostedModelSelection } : decision && { decision }),
+      ...(routeDecision && { routeDecision }),
       ...(locationSignal && { locationSignal }) };
   }
 
@@ -1634,7 +1667,8 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const contextTurn = busy || toolParts.length > 0 ? turn : undefined;
   // Ready can also mean waiting for approval or about to submit a tool continuation.
   const latestReplySettled = status === 'ready' && !toolBusy && !toolParts.length && !voiceRun.current;
-  const progress = busy ? deciding === 'agent' ? t('Choosing an agent…') : deciding ? t('Choosing a model…') : t('Assistant is responding…')
+  const progress = busy ? deciding === 'agent' ? t('Choosing an agent…') : deciding === 'route' ? t('Choosing a route…')
+    : deciding === 'model' ? t('Choosing a model…') : t('Assistant is responding…')
     : toolBusy && turn ? t('Running tool…') : undefined;
   const agentModels = route.mode === 'direct' ? gatewayModels.result : result;
   const skillUploadTargets: SkillUploadTargets | undefined = connection.skillUploadProviderIds

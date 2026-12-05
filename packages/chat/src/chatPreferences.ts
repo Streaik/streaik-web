@@ -46,6 +46,7 @@ export type ChatPreferences = {
   showMetrics: boolean;
   showDecisions: boolean;
   decisionExecution: 'client' | 'hosted';
+  routeDecision: boolean;
   showVoiceModels: boolean;
   toolOutput: ToolOutputPreferences;
   mcp: McpPreferences;
@@ -66,7 +67,7 @@ export const composerToolDefaults: Pick<ChatPreferences, 'delay' | 'plugins' | '
 export const defaultChatPreferences: ChatPreferences = { ...composerToolDefaults, ...toolConfigurationDefaults, enabledAgentPluginIds: [], convertAttachmentsToText: false, pinnedViews: [],
   favoriteModelKeys: [], favoriteAgentKeys: [],
   shareLocation: false, dictate: true, showContextSize: true, showMessageTokens: true, showProviderLogo: true, showMetrics: false, showDecisions: false,
-  decisionExecution: 'client', showVoiceModels: true, toolOutput: toolOutputDefaults, mcp: defaultMcpPreferences,
+  decisionExecution: 'client', routeDecision: false, showVoiceModels: true, toolOutput: toolOutputDefaults, mcp: defaultMcpPreferences,
   transcriptionSplit: defaultTranscriptionSplit, providerSettings: {}, reasoning: 'none' };
 
 type StoredPreferences = Partial<Omit<ChatPreferences, 'toolOutput' | 'mcp' | 'providerSettings'> & {
@@ -106,6 +107,7 @@ export function normalizeChatPreferences(value: StoredPreferences | null | undef
     showMetrics: booleanPreference(value?.showMetrics, defaultChatPreferences.showMetrics),
     showDecisions: booleanPreference(value?.showDecisions, defaultChatPreferences.showDecisions),
     decisionExecution: value?.decisionExecution === 'hosted' ? 'hosted' : defaultChatPreferences.decisionExecution,
+    routeDecision: value?.routeDecision === true,
     showVoiceModels: booleanPreference(value?.showVoiceModels, defaultChatPreferences.showVoiceModels),
     toolOutput,
     transcriptionSplit: normalizeTranscriptionSplit(value?.transcriptionSplit),

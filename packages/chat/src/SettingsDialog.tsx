@@ -171,11 +171,15 @@ export function SettingsDialog({ dialog, selected, onSelect, apiKeySettings, acc
     <div className="chat-tool-switches">{preference('showVoiceModels', 'Show Voice Models')}</div>,
   });
   tabs.push({ id: 'decisions', label: t('Decisions', { context: 'settings' }), icon: 'models', content:
-    <AgentSelectField label={t('Execution')} value={preferences.decisionExecution} options={[
-      { value: 'client', label: t('Client') }, { value: 'hosted', label: t('Hosted') },
-    ]} onValueChange={decisionExecution => {
-      if (decisionExecution === 'client' || decisionExecution === 'hosted') onPreferences({ ...preferences, decisionExecution });
-    }} />,
+    <>
+      <AgentSelectField label={t('Execution')} value={preferences.decisionExecution} options={[
+        { value: 'client', label: t('Client') }, { value: 'hosted', label: t('Hosted') },
+      ]} onValueChange={decisionExecution => {
+        if (decisionExecution === 'client' || decisionExecution === 'hosted') onPreferences({ ...preferences, decisionExecution });
+      }} />
+      <div className="chat-tool-switches"><Switch label={t('Route decision')} checked={preferences.routeDecision}
+        disabled={preferences.decisionExecution === 'hosted'} onCheckedChange={routeDecision => onPreferences({ ...preferences, routeDecision })} /></div>
+    </>,
   });
   const active = tabs.some((tab) => tab.id === selected) ? selected : 'general';
 
