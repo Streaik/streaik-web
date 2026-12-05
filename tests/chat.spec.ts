@@ -3918,6 +3918,17 @@ test('global Chat preferences persist and control badges and context independent
   await closeSettings(page);
   await chooseChatModel(page);
 
+  await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
+  const chatSettings = page.getByRole('dialog', { name: 'Settings', exact: true });
+  await chatSettings.getByRole('tab', { name: 'Tools', exact: true }).click();
+  await chatSettings.getByRole('switch', { name: 'Artificial Intelligence', exact: true }).check();
+  await chatSettings.getByRole('button', { name: 'Close', exact: true }).click();
+  const meta = page.locator('.chat-composer-meta');
+  const badges = meta.getByRole('list', { name: 'Active chat context', exact: true });
+  const chip = badges.getByText('Artificial Intelligence', { exact: true });
+  await expect(chip).toBeVisible();
+  expect((await badges.boundingBox())!.width).toBeCloseTo((await meta.boundingBox())!.width, 0);
+
   const bar = page.getByRole('progressbar', { name: 'Context window', exact: true });
   const cost = page.getByRole('img', { name: /^Conversation cost:/ });
   const send = async (text: string) => {
@@ -3938,6 +3949,28 @@ test('global Chat preferences persist and control badges and context independent
 
   await send('Second usage question');
   await expect(cost).toHaveText('0.125');
+  await expect(meta.getByRole('progressbar', { name: 'Context window', exact: true })).toBeVisible();
+  const chipBox = (await chip.boundingBox())!;
+  const costBox = (await cost.boundingBox())!;
+  expect(costBox.x).toBeGreaterThan(chipBox.x + chipBox.width);
+  expect(costBox.y).toBeLessThan(chipBox.y + chipBox.height);
+  expect(chipBox.y).toBeLessThan(costBox.y + costBox.height);
+  expect((await badges.boundingBox())!.width / (await meta.boundingBox())!.width).toBeCloseTo(.6, 1);
+  const desktop = page.viewportSize()!;
+  await page.setViewportSize({ width: 390, height: 800 });
+  const mobileChip = (await chip.boundingBox())!;
+  const mobileCost = (await cost.boundingBox())!;
+  const mobileMeta = (await meta.boundingBox())!;
+  expect(mobileCost.y).toBeGreaterThan(mobileChip.y + mobileChip.height);
+  expect(mobileCost.x + mobileCost.width).toBeCloseTo(mobileMeta.x + mobileMeta.width, 0);
+  await page.setViewportSize(desktop);
+
+  await badges.getByRole('button', { name: 'Remove Artificial Intelligence', exact: true }).click();
+  await expect(badges).toHaveCount(0);
+  const costOnly = (await cost.boundingBox())!;
+  const usageRow = (await meta.boundingBox())!;
+  expect(costOnly.x + costOnly.width).toBeCloseTo(usageRow.x + usageRow.width, 0);
+
   await showSettings(page, 'Chat');
   for (const name of ['Show context size', 'Show tokens per message', 'Show provider logo', 'Links']) await toggle(name).uncheck();
   await toggle('Show metrics').check();
@@ -5127,6 +5160,7 @@ test('Images uses explicit routes and persists compatible records only for the c
     usage: { inputTokens: 4, outputTokens: 8, totalTokens: 12 },
   } });
   await page.reload();
+  await page.getByRole('dialog', { name: 'Unlock vault', exact: true }).getByRole('button', { name: 'Cancel', exact: true }).click();
   await imagesPage.click();
   await expect(gallery).toBeVisible();
   await expect(generated).toHaveCount(3);
@@ -8194,7 +8228,10 @@ test('the BYOK vault protects keys but leaves saved content visible when locked'
   });
   const endpoint = new URL('/vault-mcp-fixture', baseURL).href;
   await page.route(endpoint, route => route.abort());
-  await page.goto('/'); await showSettings(page); await addKey(page);
+  await page.goto('/');
+  const unlock = page.getByRole('dialog', { name: 'Unlock vault', exact: true });
+  await expect(unlock).toHaveCount(0);
+  await showSettings(page); await addKey(page);
   const storage = () => page.evaluate(() => JSON.stringify(localStorage));
   expect(await storage()).not.toContain(fakeKey);
   expect(await storage()).not.toContain('streaik.byok.vault');
@@ -8246,7 +8283,7 @@ test('the BYOK vault protects keys but leaves saved content visible when locked'
   await page.goBack();
   await page.goBack();
   await expect(page).toHaveURL(conversation);
-  await showSettings(page, 'API keys');
+  const apiKeySettings = await showSettings(page, 'API keys');
   const requests: string[] = [];
   const trackRequests = (request: { url(): string }) => {
     const url = request.url();
@@ -8254,12 +8291,21 @@ test('the BYOK vault protects keys but leaves saved content visible when locked'
   };
   page.on('request', trackRequests);
   await vault.getByRole('button', { name: 'Lock vault' }).click();
-  await expect(page.getByText('Vault locked.')).toBeVisible();
+  await expect(apiKeySettings.getByText('Vault locked.', { exact: true })).toBeVisible();
   await closeSettings(page);
+  const unlockAction = page.locator('.chat-dock').getByRole('button', { name: 'Unlock vault', exact: true });
+  await expect(unlockAction).toBeVisible();
+  await expect(unlock).toHaveCount(0);
   await expect(savedReply).toBeVisible();
   await page.reload();
+  const unlockInput = unlock.getByLabel('Vault passphrase');
+  await expect(unlock).toBeVisible();
+  await expect(unlockInput).toBeFocused();
+  await unlockInput.fill('Discard this passphrase');
+  await unlock.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(unlock).toHaveCount(0);
   await expect(savedReply).toBeVisible();
-  await expect(page.getByText(/Unlock your provider keys/)).toBeVisible();
+  await expect(unlockAction).toBeVisible();
   await expect(modelPicker(page)).toBeDisabled();
   await composer.fill('Do not send while locked');
   await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
@@ -8274,22 +8320,33 @@ test('the BYOK vault protects keys but leaves saved content visible when locked'
   await expect(page.getByRole('button', { name: 'Configure Vault fixture', exact: true })).toBeDisabled();
 
   await page.goto(conversation);
+  await expect(unlockInput).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(unlock).toHaveCount(0);
   const keys = (await showSettings(page, 'API keys')).getByRole('tabpanel', { name: 'API keys', exact: true });
   await expect(keys.getByRole('heading', { name: 'API keys', exact: true })).toBeVisible();
   await expect(keys.getByText('Locked', { exact: true })).toBeVisible();
   await expect(keys.getByRole('button', { name: 'Add API key', exact: true })).toHaveCount(0);
   await expect(keys.getByRole('list', { name: 'Configured providers' })).toHaveCount(0);
+  await closeSettings(page);
+  await unlockAction.click();
+  await expect(unlockInput).toHaveValue('');
+  await unlockInput.fill('Incorrect passphrase');
+  await unlock.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await expect(unlock.getByRole('alert')).toHaveText('Could not unlock the vault. Check your passphrase.');
+  await expect(unlockInput).toHaveValue('');
+  await expect(unlockInput).toBeFocused();
   page.off('request', trackRequests);
   expect(requests).toEqual([]);
-  await page.getByLabel('Vault passphrase').fill(passphrase);
-  await page.getByRole('button', { name: 'Unlock vault' }).click();
-  await expect(page.getByText('Vault unlocked.')).toBeVisible();
-  await expect(page.getByRole('list', { name: 'Configured providers' })).toContainText('OpenAI');
-  await closeSettings(page);
+  await unlockInput.fill(passphrase);
+  await unlockInput.press('Enter');
+  await expect(unlock).toHaveCount(0);
+  await expect(unlockAction).toHaveCount(0);
   await chooseChatModel(page);
   await composer.fill('Continue after unlocking.'); await composer.press('Enter');
   await expect(page.getByText('Vault reply 2', { exact: true })).toBeVisible();
   await showSettings(page, 'API keys');
+  await expect(keys.getByRole('list', { name: 'Configured providers' })).toContainText('OpenAI');
   await page.getByRole('button', { name: 'Erase vault', exact: true }).click();
   await page.getByRole('button', { name: 'Confirm erase vault', exact: true }).click();
   await expect(page.getByText('Encrypted vault erased.')).toBeVisible();

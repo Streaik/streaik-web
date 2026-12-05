@@ -430,6 +430,7 @@ test('Model Context links to vault unlock and restores registry install and inst
   await settings.getByRole('button', { name: 'Enable encrypted storage' }).click();
   await expect(settings.getByText('Encrypted storage is on.')).toBeVisible();
   await page.reload();
+  await page.getByRole('dialog', { name: 'Unlock vault', exact: true }).getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(page.getByText('Unlock your API key vault to install or edit MCP servers.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Configure Local MCP' })).toBeDisabled();
   await page.getByRole('tab', { name: 'Registry', exact: true }).click();
