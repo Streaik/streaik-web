@@ -1,6 +1,7 @@
 import type { ChatRoute, HostedMcpTool } from '@streaik/gateway';
 import { agentMcpPolicy } from './agentMcpClient.ts';
 import type { agentMcpServers } from './agentTools.ts';
+import type { ChatSearchPreferences } from './chatPreferences.ts';
 import type { McpTool } from './mcp.ts';
 import { isObject, maxMcpServers, mcpEndpoint } from './mcpConfiguration.ts';
 import type { McpServerRecord } from './mcpConfiguration.ts';
@@ -18,8 +19,6 @@ export type ChatModelContext = {
   execution?: ChatExecution;
   policy?: McpPolicy;
   servers?: Record<string, ChatMcpServerOptions>;
-  toolSearch?: boolean;
-  resourceSearch?: boolean;
 };
 
 // New policy settings must not change the tools available to existing browser chats.
@@ -45,13 +44,11 @@ export function normalizeChatModelContext(value: unknown): ChatModelContext | un
       ...(allowed_callers?.length && { allowedCallers: allowed_callers }), ...(defer_loading !== undefined && { deferLoading: defer_loading }) };
     return Object.keys(server).length ? [[endpoint, server] as const] : [];
   });
-  const { execution, toolSearch, resourceSearch } = value;
+  const { execution } = value;
   const settings: ChatModelContext = {
     ...(execution === 'client' || execution === 'hosted' || execution === 'provider' ? { execution } : {}),
     ...(flags.length > 0 && { policy: Object.fromEntries(flags) }),
     ...(servers.length > 0 && { servers: Object.fromEntries(servers) }),
-    ...(toolSearch === true && { toolSearch: true }),
-    ...(resourceSearch === true && { resourceSearch: true }),
   };
   return Object.keys(settings).length ? settings : undefined;
 }
@@ -89,11 +86,6 @@ export function agentHostedMcp({ key, endpoint, server }: AgentMcpServer): Hoste
     defer_loading: server.defer_loading as HostedServer['defer_loading'] };
 }
 
-export function hostedMcpDefers(options: ChatMcpServerOptions | undefined, hostedToolSearch: boolean, localToolSearch: boolean) {
-  // Existing servers follow the global switch until explicitly configured.
-  return !localToolSearch && (options?.deferLoading ?? hostedToolSearch);
-}
-
 // Registry names can contain dots and slashes; upstream labels cannot.
 function providerMcpLabel(name: string) {
   const label = name.replace(/[^A-Za-z0-9_-]+/g, '_');
@@ -102,12 +94,11 @@ function providerMcpLabel(name: string) {
 
 export function chatHostedMcp(settings: ChatModelContext | undefined,
   servers: readonly { record: Pick<McpServerRecord, 'id' | 'title' | 'endpoint' | 'registryName'> }[],
-  localToolSearch = false): HostedMcpTool[] {
+  { hostedToolSearch = false, clientToolSearch = false } = {}): HostedServer[] {
   if ((settings?.execution !== 'hosted' && settings?.execution !== 'provider') || !servers.length) return [];
   const hosted = settings.execution === 'hosted';
-  const hostedToolSearch = hosted && settings.toolSearch === true && !localToolSearch;
   const labels = new Set<string>();
-  const tools: HostedMcpTool[] = servers.map(({ record: { id, title, endpoint, registryName } }) => {
+  return servers.map(({ record: { id, title, endpoint, registryName } }) => {
     const base = hosted ? title : providerMcpLabel(registryName ?? id);
     let label = base;
     for (let index = 2; labels.has(label.toLowerCase()); index++) label = hosted ? `${base} (${index})` : `${base}_${index}`;
@@ -117,14 +108,17 @@ export function chatHostedMcp(settings: ChatModelContext | undefined,
     const allowed = options?.readOnly === true ? { read_only: true, ...(names !== undefined && { tool_names: names }) } : names;
     return { type: 'mcp', server_label: label, server_url: endpoint,
       ...(!hosted && { execution: 'server' }),
-      ...(hosted && hostedMcpDefers(options, hostedToolSearch, localToolSearch) && { defer_loading: true }),
+      ...(hosted && !clientToolSearch && (options?.deferLoading ?? hostedToolSearch) && { defer_loading: true }),
       ...(hosted && options?.allowedCallers?.length && { allowed_callers: options.allowedCallers }),
       ...(allowed !== undefined && { allowed_tools: allowed }),
       ...(options?.requireApproval && { require_approval: options.requireApproval }) };
   });
-  if (hostedToolSearch) tools.push({ type: 'tool_search' });
-  if (hosted && settings.resourceSearch) tools.push({ type: 'resource_search' });
-  return tools;
+}
+
+export function chatHostedSearch(search: ChatSearchPreferences, hasHostedServers: boolean): HostedMcpTool[] {
+  if (!hasHostedServers) return [];
+  return ([['tool_search', search.toolSearch], ['resource_search', search.resourceSearch]] as const).flatMap(([type, settings]) =>
+    settings?.enabled && settings.execution === 'hosted' ? [{ type, ...(settings.model && { model: settings.model }) }] : []);
 }
 
 /** Make a wire-only copy so credentials do not enter turn state or review metadata. */

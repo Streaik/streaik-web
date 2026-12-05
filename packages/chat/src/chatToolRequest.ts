@@ -3,6 +3,7 @@ import { clientToolSearchName } from '@streaik/gateway';
 import type { ChatTool, ToolDefinition } from './localPlugins.ts';
 import type { AgentDefinition } from './agentDefinition.ts';
 import { agentMcpServers, agentToolOptions } from './agentTools.ts';
+import { readResourceTool } from './mcpChatContext.ts';
 import { namespaceName, toolOptions, wireToolOptions } from './toolConfiguration.ts';
 import type { ToolConfiguration, ToolOptions } from './toolConfiguration.ts';
 
@@ -10,17 +11,19 @@ export type Namespace = { id: string; name: string };
 export type ConfiguredChatTool = { tool: ChatTool; source: string; options: ToolOptions; namespace?: Namespace };
 export type ChatRequestTool = ToolDefinition & ToolOptions & { namespace?: Namespace };
 
+export const toolConfigurationKey = (tool: ChatTool) => tool.source === 'mcp-resource' ? readResourceTool.name : tool.definition.name;
+
 export function configureChatTools(tools: readonly ChatTool[], config: ToolConfiguration, useNamespaces: boolean,
-  agent?: AgentDefinition, deferLoadingDisabled = false): ConfiguredChatTool[] {
+  agent?: AgentDefinition): ConfiguredChatTool[] {
   const declarations = agentMcpServers(agent?.tools).filter(({ server }) => server.execution !== 'server');
   return tools.map(tool => {
     const mcp = tool.source === 'mcp' ? tool.tool : undefined;
     const declaration = mcp && declarations.find(entry => entry.endpoint === mcp.server.endpoint);
+    const key = toolConfigurationKey(tool);
     const options = { ...toolOptions(declaration?.server),
       ...(mcp ? agentToolOptions(agent?.tools, { type: 'function', name: mcp.remoteName })
         : tool.source === 'mcp-resource' ? agentToolOptions(agent?.tools, { type: 'read_resource' }) : {}),
-      ...(Object.hasOwn(config, tool.definition.name) ? config[tool.definition.name] : {}) };
-    if (deferLoadingDisabled) delete options.defer_loading;
+      ...(Object.hasOwn(config, key) ? config[key] : {}) };
     const source = declaration?.key ?? mcp?.server.title ?? (tool.source === 'local' ? tool.plugin.id : tool.source === 'skill' ? 'Skills' : 'MCP');
     const namespace = useNamespaces || declaration?.server.namespace === true
       ? mcp ? { id: `mcp:${mcp.server.id}`, name: source } : { id: 'local', name: 'local' } : undefined;
@@ -28,7 +31,7 @@ export function configureChatTools(tools: readonly ChatTool[], config: ToolConfi
   });
 }
 
-export function chatRequestTools(rows: readonly ConfiguredChatTool[]): ChatRequestTool[] {
+export function chatRequestTools(rows: readonly ConfiguredChatTool[], hostedToolSearch = false): ChatRequestTool[] {
   const namespaces = new Map<string, Namespace>();
   const used = new Set<string>();
   return rows.map(({ tool: { definition: { name, description, inputSchema } }, options, namespace }) => {
@@ -43,7 +46,8 @@ export function chatRequestTools(rows: readonly ConfiguredChatTool[]): ChatReque
       group = { id: namespace.id, name: candidate };
       namespaces.set(namespace.id, group);
     }
-    return { name, description, inputSchema, ...wireToolOptions(options), ...(group && { namespace: group }) };
+    return { name, description, inputSchema, ...wireToolOptions(hostedToolSearch ? { ...options, defer_loading: undefined } : options),
+      ...(group && { namespace: group }) };
   });
 }
 

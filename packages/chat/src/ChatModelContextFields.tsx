@@ -1,7 +1,6 @@
 import { AgentSelectField, AgentSwitch } from './AgentToolControls';
-import { agentSearchTools } from './agentTools';
 import { ChatExecutionField } from './ChatExecutionField';
-import { browserMcpPolicy, hostedMcpDefers, normalizeChatModelContext, supportsProviderMcp } from './chatModelContext';
+import { browserMcpPolicy, normalizeChatModelContext, supportsProviderMcp } from './chatModelContext';
 import type { ChatMcpServerOptions, ChatModelContext, hostedMcpRoute } from './chatModelContext';
 import { useAppTranslation } from './i18n';
 import type { McpOptions } from './mcp';
@@ -19,9 +18,9 @@ export type ChatModelContextServers = {
   installed?: boolean;
 };
 
-export function ChatModelContextFields({ servers, registry, descriptions, route, value, onChange, locked, hostedToolSearch, localToolSearch }: ChatModelContextServers & {
+export function ChatModelContextFields({ servers, registry, descriptions, route, value, onChange, locked, hostedToolSearch }: ChatModelContextServers & {
   value?: ChatModelContext; onChange: (value: ChatModelContext | undefined) => void; locked: boolean;
-  hostedToolSearch: boolean; localToolSearch: boolean;
+  hostedToolSearch: boolean;
 }) {
   const { t } = useAppTranslation();
   const { byEndpoint } = useMcpRegistry(registry, false, servers.map(({ record }) => record));
@@ -51,8 +50,8 @@ export function ChatModelContextFields({ servers, registry, descriptions, route,
               const callers = toolCallers.filter(caller => next.includes(caller));
               if (callers.length) changeServer(endpoint, { allowedCallers: callers.length === toolCallers.length ? undefined : callers });
             }} />
-          <AgentSwitch label={t('Search')} checked={hostedMcpDefers(options, hostedToolSearch, localToolSearch)}
-            onChange={locked || localToolSearch ? undefined : deferLoading => changeServer(endpoint, { deferLoading })} />
+          <AgentSwitch label={t('Search')} checked={options?.deferLoading ?? hostedToolSearch}
+            onChange={locked ? undefined : deferLoading => changeServer(endpoint, { deferLoading })} />
         </div>}
         <div className="agent-mcp-columns">
           <McpAllowedToolsField available={discovery?.tools.map(tool => tool.remoteName) ?? options?.allowedTools ?? []} names={options?.allowedTools} disabled={locked || !discovery}
@@ -63,16 +62,6 @@ export function ChatModelContextFields({ servers, registry, descriptions, route,
             onChange={requireApproval => changeServer(endpoint, { requireApproval })} />
         </div>
       </McpServerCard>;
-    })}
-    {hosted && (['toolSearch', 'resourceSearch'] as const).map(key => {
-      const isToolSearch = key === 'toolSearch';
-      const label = t(agentSearchTools[isToolSearch ? 'tool_search' : 'resource_search']);
-      return <section key={key} className="agent-field-group" aria-label={label}>
-        <header className="agent-mcp-heading"><h3>{label}</h3>
-          <AgentSwitch label={label} hideLabel checked={isToolSearch ? hostedToolSearch : value?.resourceSearch === true}
-            onChange={locked || (isToolSearch && localToolSearch) ? undefined : checked => change({ [key]: checked })} />
-        </header>
-      </section>;
     })}
   </div>;
 }

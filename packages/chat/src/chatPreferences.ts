@@ -1,5 +1,5 @@
 import type { ChatReasoning } from '@streaik/gateway';
-import { localPlugins } from './localPlugins.ts';
+import { localPlugins, localResourceSearchPluginId, localToolSearchPluginId } from './localPlugins.ts';
 import type { LocalPluginId } from './localPlugins.ts';
 import { defaultMcpPreferences, mcpTimeoutRange } from './mcpPreferences.ts';
 import type { McpPreferences } from './mcpPreferences.ts';
@@ -26,9 +26,18 @@ const toolOutputDefaults = { text: true, links: true, images: false, audio: fals
 export type ToolOutputPreferences = typeof toolOutputDefaults;
 export type SkillExecution = ChatExecution;
 
+export const chatSearchPlugins = { toolSearch: localToolSearchPluginId, resourceSearch: localResourceSearchPluginId } as const;
+export const chatSearchKinds = ['toolSearch', 'resourceSearch'] as const;
+export type ChatSearchKind = (typeof chatSearchKinds)[number];
+export type ChatSearchSettings = { enabled: boolean; execution: 'client' | 'hosted'; model?: string };
+export type ChatSearchPreferences = Partial<Record<ChatSearchKind, ChatSearchSettings>>;
+export const defaultChatSearch: ChatSearchSettings = { enabled: false, execution: 'client' };
+export const isChatSearchPlugin = (id: LocalPluginId) => chatSearchKinds.some(kind => chatSearchPlugins[kind] === id);
+
 export type ChatPreferences = {
   delay: number;
   plugins: LocalPluginId[];
+  search: ChatSearchPreferences;
   enabledAgentPluginIds: string[];
   remoteSkillIds: string[];
   skillExecution?: SkillExecution;
@@ -64,14 +73,15 @@ export const toolConfigurationDefaults: Pick<ChatPreferences, 'toolRequestConfig
 export const composerToolDefaults: Pick<ChatPreferences, 'delay' | 'plugins' | 'remoteSkillIds' | 'toolPolicy'> = {
   delay: 40, plugins: [], remoteSkillIds: [], toolPolicy: { stopTools: [] },
 };
-export const defaultChatPreferences: ChatPreferences = { ...composerToolDefaults, ...toolConfigurationDefaults, enabledAgentPluginIds: [], convertAttachmentsToText: false, pinnedViews: [],
+export const defaultChatPreferences: ChatPreferences = { ...composerToolDefaults, ...toolConfigurationDefaults, search: {}, enabledAgentPluginIds: [], convertAttachmentsToText: false, pinnedViews: [],
   favoriteModelKeys: [], favoriteAgentKeys: [],
   shareLocation: false, dictate: true, showContextSize: true, showMessageTokens: true, showProviderLogo: true, showMetrics: false, showDecisions: false,
   decisionExecution: 'client', routeDecision: false, showVoiceModels: true, toolOutput: toolOutputDefaults, mcp: defaultMcpPreferences,
   transcriptionSplit: defaultTranscriptionSplit, providerSettings: {}, reasoning: 'none' };
 
-type StoredPreferences = Partial<Omit<ChatPreferences, 'toolOutput' | 'mcp' | 'providerSettings'> & {
+type StoredPreferences = Partial<Omit<ChatPreferences, 'toolOutput' | 'mcp' | 'providerSettings' | 'modelContext'> & {
   toolOutput: Partial<ToolOutputPreferences>; mcp: Partial<McpPreferences>; providerSettings: unknown;
+  modelContext: ChatModelContext & Partial<Record<ChatSearchKind, boolean>>;
 }>;
 
 const booleanPreference = (value: unknown, fallback: boolean) => typeof value === 'boolean' ? value : fallback;
@@ -82,13 +92,26 @@ export function normalizeChatPreferences(value: StoredPreferences | null | undef
   const pinned = value?.pinnedViews;
   const timeout = value?.mcp?.toolTimeoutMinutes;
   const modelContext = normalizeChatModelContext(value?.modelContext);
+  const search: ChatSearchPreferences = {};
+  for (const kind of chatSearchKinds) {
+    const saved = value?.search?.[kind];
+    if (typeof saved?.enabled === 'boolean') {
+      const model = typeof saved.model === 'string' ? saved.model.trim() : '';
+      search[kind] = { enabled: saved.enabled, execution: saved.execution === 'hosted' ? 'hosted' : 'client', ...(model && { model }) };
+    } else if (Array.isArray(plugins) && plugins.includes(chatSearchPlugins[kind])) {
+      search[kind] = { enabled: true, execution: 'client' };
+    } else if (value?.modelContext?.[kind] === true) {
+      search[kind] = { enabled: true, execution: 'hosted' };
+    }
+  }
   const toolOutput = { ...toolOutputDefaults };
   for (const key of Object.keys(toolOutput) as (keyof ToolOutputPreferences)[]) {
     toolOutput[key] = booleanPreference(value?.toolOutput?.[key], toolOutputDefaults[key]);
   }
   return {
     delay: typeof delay === 'number' && Number.isFinite(delay) ? Math.round(Math.max(0, Math.min(1000, delay)) / 10) * 10 : composerToolDefaults.delay,
-    plugins: localPlugins.filter(({ id }) => Array.isArray(plugins) && plugins.includes(id)).map(({ id }) => id),
+    plugins: localPlugins.filter(({ id }) => !isChatSearchPlugin(id) && Array.isArray(plugins) && plugins.includes(id)).map(({ id }) => id),
+    search,
     enabledAgentPluginIds: Array.isArray(value?.enabledAgentPluginIds)
       ? [...new Set(value.enabledAgentPluginIds.filter(id => typeof id === 'string' && /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/.test(id)))] : [],
     remoteSkillIds: Array.isArray(value?.remoteSkillIds) ? [...new Set(value.remoteSkillIds.filter(id => typeof id === 'string' && id.trim()))] : [],

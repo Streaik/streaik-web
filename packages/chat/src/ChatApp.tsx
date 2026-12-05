@@ -56,9 +56,9 @@ import { ChatSettingsDialog, ToolApprovalDialog, ViewContextDialog } from './Cha
 import type { ToolReview } from './ChatToolsDialogs';
 import { ChatActivity, groupMessageParts, invocationName } from './ChatActivity';
 import type { Invocation } from './ChatActivity';
-import { loadChatPreferences, saveChatPreferences } from './chatPreferences';
+import { chatSearchPlugins, loadChatPreferences, saveChatPreferences } from './chatPreferences';
 import type { ChatPreferences } from './chatPreferences';
-import { agentHostedMcp, browserMcpAllows, chatHostedMcp, hostedMcpRoute, supportsProviderMcp, withMcpHeaders } from './chatModelContext';
+import { agentHostedMcp, browserMcpAllows, chatHostedMcp, chatHostedSearch, hostedMcpRoute, supportsProviderMcp, withMcpHeaders } from './chatModelContext';
 import { chatProviderForModel, chatProviderRequest, chatProviders } from './providerChat/settings';
 import type { ProviderChatSettings } from './providerChat/settings';
 import { chatProviderTools, removeNativeTool } from './providerChat/tools';
@@ -70,7 +70,7 @@ import type { ChatCoordinates, GeolocationIssue } from './chatGeolocation';
 import { activeChatTools, clientResourceSearchName, filterLocalToolReplay, localPlugins, localResourceSearchPluginId, localToolSearchPluginId, runLocalTool, searchSkillsName, skillEditorPluginId, toolPartName } from './localPlugins';
 import type { ChatTool } from './localPlugins';
 import { agentMcpAllowsDiscoveredTool, agentMcpServers, agentSkillsTool } from './agentTools';
-import { apiChatTools, chatRequestTools, chatToolCapabilities, configureChatTools } from './chatToolRequest';
+import { apiChatTools, chatRequestTools, chatToolCapabilities, configureChatTools, toolConfigurationKey } from './chatToolRequest';
 import type { ChatRequestTool } from './chatToolRequest';
 import { isClientToolSearch, searchClientTools, searchGoogleClientTools, searchLocalToolCatalog } from './clientToolSearch';
 import { googleTool } from './providerChat/google/options';
@@ -118,7 +118,7 @@ import { callMcpTool, McpDescriptorAuthUnsupported, mcpFailureOutput, readMcpRes
 import type { McpOptions } from './mcp';
 import { McpElicitationProvider, useMcpElicitation } from './McpElicitation';
 import { echoInputModel, isEchoInputCall, providerElicitationForm } from './providerElicitation';
-import { deferredReadResourceTool, mcpResourceCatalog, readResourceTool, resolveResourceRead } from './mcpChatContext';
+import { clientReadResourceName, deferredReadResourceTool, mcpResourceCatalog, readResourceTool, resolveResourceRead } from './mcpChatContext';
 import { McpServerEditor, McpServersView, ModelContextDialog } from './McpServersView';
 import type { McpEditorTarget } from './McpServersView';
 import { useAgentMcp } from './useAgentMcp';
@@ -1282,12 +1282,21 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const manualMcp = [...missingMcp, ...(agentHostedMcpRoute ? hostedDeclarations : [])].filter(({ endpoint }) => agentMcp.needsCredentials(endpoint));
   const unavailableMcp = missingMcp.filter(entry => !manualMcp.includes(entry));
   const connectingMcp = embeddedBrowser.loading || pluginMcp.loading || agentMcp.loading || (!hostedRoute && !providerMcp && mcpSelection.loading);
-  const localToolSearch = preferences.plugins.includes(localToolSearchPluginId);
+  const { toolSearch, resourceSearch } = preferences.search;
+  const localToolSearch = toolSearch?.enabled && toolSearch.execution === 'client';
+  const localResourceSearch = !hostedRoute && resourceSearch?.enabled && resourceSearch.execution === 'client';
   const preferenceMcp = view === 'chat' && mcpRoute && (preferences.modelContext?.execution !== 'provider' || providerMcp)
-    ? chatHostedMcp(preferences.modelContext, contextMcp, localToolSearch) : [];
-  const hostedMcp = [...(agentHostedMcpRoute ? hostedDeclarations.flatMap(entry => agentHostedMcp(entry) ?? []) : []), ...preferenceMcp];
+    ? chatHostedMcp(preferences.modelContext, contextMcp, { clientToolSearch: localToolSearch,
+      hostedToolSearch: toolSearch?.enabled && toolSearch.execution === 'hosted' }) : [];
+  const agentHostedServers = agentHostedMcpRoute ? hostedDeclarations.flatMap(entry => agentHostedMcp(entry) ?? []) : [];
+  const hostedServers = [...agentHostedServers, ...preferenceMcp];
+  const hasHostedServers = hostedServers.some(server => server.execution !== 'server') ||
+    selectedPlugins?.preview.some(plugin => plugin.mcpServers !== 0) === true;
+  const hostedSearch = view === 'chat' && gatewayRoute && !voiceProtocol ? chatHostedSearch(preferences.search, hasHostedServers) : [];
+  const hostedMcp = [...hostedServers.map(server => localToolSearch && server.defer_loading ? { ...server, defer_loading: undefined } : server), ...hostedSearch];
   const useHostedMcp = preferenceMcp.length > 0;
-  const hostedToolSearch = hostedMcp.some(({ type }) => type === 'tool_search');
+  const hostedToolSearch = hostedSearch.some(({ type }) => type === 'tool_search') ||
+    !localToolSearch && hostedServers.some(server => server.defer_loading === true);
   const appAgentContext = useMemo(() => buildRequestContext(appName, language, darkMode), [appName, language, darkMode]);
   const appAgentTransport = useMemo(() => route.mode === 'direct' ? direct?.chatTransport(route.endpoint)
     : gateway.chatTransport(route.endpoint), [gateway, direct, route]);
@@ -1314,10 +1323,12 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const hasSkills = chatSkills.archives.length > 0 || chatSkills.local.some(({ enabled }) => enabled);
   const localMcp = useHostedMcp ? pluginMcp.connected : allBrowserMcp;
   const resourceServers = localMcp.filter(({ discovery }) => discovery.hasResources);
-  const deferredResources = resourceServers.length > 0 && preferences.plugins.includes(localResourceSearchPluginId);
-  const mcpCatalog = deferredResources ? undefined : mcpResourceCatalog(resourceServers);
+  const deferredResources = resourceServers.length > 0 && localResourceSearch;
+  // The gateway can also expose read_resource; keep browser resource calls distinct on mixed turns.
+  const resourceReadName = hasHostedServers ? clientReadResourceName : readResourceTool.name;
+  const mcpCatalog = deferredResources ? undefined : mcpResourceCatalog(resourceServers, resourceReadName);
   const resourceSearchInstructions = deferredResources ?
-    `Use ${clientResourceSearchName} to find resources and templates, and read_resource to fetch selected content. Connected MCP servers (metadata only): ${JSON.stringify(resourceServers.map(({ record }) => ({ serverId: record.id, title: record.title })))}` : undefined;
+    `Use ${clientResourceSearchName} to find resources and templates, and ${resourceReadName} to fetch selected content. Connected MCP servers (metadata only): ${JSON.stringify(resourceServers.map(({ record }) => ({ serverId: record.id, title: record.title })))}` : undefined;
   const mcpTools = localMcp.flatMap(({ record, discovery }) => {
     if (pluginMcp.connection(record)) return discovery.tools;
     const declaration = declaredMcp.find(entry => entry.endpoint === record.endpoint);
@@ -1326,11 +1337,15 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   }).filter((tool, index, all) => all.findIndex(other => other.name === tool.name) === index);
   const skillSearchSupported = !hostedRoute && !useHostedSkills;
   const localToolsSupported = !hostedRoute || !activeWorkflow;
+  const enabledPlugins = [...preferences.plugins];
+  if (localToolSearch) enabledPlugins.push(localToolSearchPluginId);
+  if (deferredResources) enabledPlugins.push(localResourceSearchPluginId);
+  const resourceRead = deferredResources ? deferredReadResourceTool : mcpCatalog ? readResourceTool : undefined;
   const enabledTools = hostedRoute ? localToolsSupported
-    ? activeChatTools({ mode: 'gateway', endpoint: hostedRoute.endpoint }, preferences.plugins, hasHistory, [], false, undefined, false) : []
-    : activeChatTools(runRoute, preferences.plugins, hasHistory, mcpTools, hasSkills,
-      deferredResources ? deferredReadResourceTool : mcpCatalog ? readResourceTool : undefined, skillSearchSupported);
-  const configuredTools = configureChatTools(enabledTools, preferences.toolRequestConfig, preferences.useToolNamespaces, chatAgent, hostedToolSearch);
+    ? activeChatTools({ mode: 'gateway', endpoint: hostedRoute.endpoint }, enabledPlugins, hasHistory, [], false, undefined, false) : []
+    : activeChatTools(runRoute, enabledPlugins, hasHistory, mcpTools, hasSkills,
+      resourceRead && { ...resourceRead, name: resourceReadName }, skillSearchSupported);
+  const configuredTools = configureChatTools(enabledTools, preferences.toolRequestConfig, preferences.useToolNamespaces, chatAgent);
   const baseContext = useMemo(() => gatewayRoute || hasSkills
     ? buildRequestContext(appName, language, darkMode, chatSkills.local, chatSkills.archives, connection.userIdentity) : undefined,
     [gatewayRoute, hasSkills, appName, language, darkMode, chatSkills, connection.userIdentity]);
@@ -1582,22 +1597,13 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     return useHostedSkills ? hostedChatSkills(localSkills.skills, chatSkills.preferenceSkills) : undefined;
   }
 
-  function selectedHostedMcp() {
-    return hostedMcp.map(tool => {
-      if (tool.type === 'mcp' || tool.model) return tool;
-      const role = tool.type === 'tool_search' ? toolSearchRoleId : resourceSearchRoleId;
-      const { decision, language } = searchModels(configuredAgentModels(assignedAgent(agents, role)), catalog, id => compatibleById.has(id));
-      return { ...tool, model: (decision ?? language)?.id };
-    });
-  }
-
-  function searchAgentFor(role: SearchRole): SearchAgent | undefined {
+  function searchAgentFor(role: SearchRole, override?: string): SearchAgent | undefined {
+    if (hostedRoute) return;
     const agent = assignedAgent(agents, role);
-    if (!agent || hostedRoute) return;
-    const { decision, language } = searchModels(configuredAgentModels(agent), catalog, id => compatibleById.has(id));
+    const { decision, language } = searchModels(configuredAgentModels(agent), catalog, id => compatibleById.has(id), override);
     if (gateway.hasEndpoint && decision && decisions.selected !== 'off')
-      return { decision: { model: decision.id, instructions: agent.instructions, endpoint: decisions.selected, gateway } };
-    if (language && appAgentTransport)
+      return { decision: { model: decision.id, instructions: agent?.instructions ?? '', endpoint: decisions.selected, gateway } };
+    if (agent && language && appAgentTransport)
       return { model: language.id, instructions: agent.instructions, transport: appAgentTransport, context: appAgentContext,
         provider: chatProviderRequest(undefined, language.id) };
   }
@@ -1612,10 +1618,10 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
       hostedPlugins: selectedPlugins,
       agentMcpCredentials: Object.fromEntries(hostedDeclarations.flatMap(({ endpoint, server }) => endpoint
         ? [[endpoint, agentMcp.requiresVault(endpoint) || server.authorization != null || (typeof server.headers === 'object' && server.headers !== null && Object.keys(server.headers).length > 0)]] : [])),
-      hostedMcp: selectedHostedMcp(),
+      hostedMcp,
       toolPolicy, toolChoice: hostedRoute ? undefined : toolPolicy.toolChoice, toolProgress: { seen, completed: 0 }, resolved: new Set(),
-      requestTools: chatRequestTools(configuredTools), toolSearchAgent,
-      resourceSearchAgent: deferredResources ? searchAgentFor(resourceSearchRoleId) : undefined,
+      requestTools: chatRequestTools(configuredTools, hostedToolSearch), toolSearchAgent,
+      resourceSearchAgent: deferredResources ? searchAgentFor(resourceSearchRoleId, resourceSearch?.model) : undefined,
       resourceServers: new Map(resourceServers.map(({ record }) => [record.id, record.endpoint])),
       hosted: hostedRoute && hostedSelection ? { endpoint: hostedRoute.endpoint, selection: hostedSelection, key: agentChat.option?.key } : undefined,
       providerSettings: !hostedRoute ? turnProviderSettings : undefined,
@@ -1765,7 +1771,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const agentModelStatus = !connection.ready ? t('Connect to the gateway to browse models. You can still edit this agent.')
     : !agentModels ? t('Loading gateway models…') : agentModels.error;
   const compatibleById = new Map((route.mode === 'direct' ? compatible : textCatalog).map(model => [model.id, model]));
-  const toolSearchAgent = searchAgentFor(toolSearchRoleId);
+  const toolSearchAgent = hostedToolSearch ? undefined : searchAgentFor(toolSearchRoleId, localToolSearch ? toolSearch.model : undefined);
   const runResult = fallbackSource ? fallbackModels.result : result;
   const runCatalog = runResult?.catalog ?? [];
   const runCompatible = runRoute.mode === 'direct' ? runCatalog.filter(item => direct?.supports(item.provider, runRoute.endpoint))
@@ -1845,10 +1851,14 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     ...(hostedRoute ? [] : browserConnectedMcp)
       .map(({ record }) => ({ key: `mcp:${record.id}`, label: record.title, icon: 'providers' as const,
       remove: () => mcpSelection.set(record, false) })),
-    ...localPlugins.filter(plugin => enabledTools.some(tool => tool.source === 'local' && tool.plugin === plugin)).map(plugin => ({
-      key: `tool:${plugin.id}`, label: t(plugin.label), icon: 'tool' as const,
-      remove: () => onPreferences({ ...preferences, plugins: preferences.plugins.filter(id => id !== plugin.id) }),
-    })),
+    ...localPlugins.filter(plugin => enabledTools.some(tool => tool.source === 'local' && tool.plugin === plugin)).map(plugin => {
+      const kind = plugin.id === chatSearchPlugins.toolSearch ? 'toolSearch' : plugin.id === chatSearchPlugins.resourceSearch ? 'resourceSearch' : undefined;
+      const search = kind && preferences.search[kind];
+      return { key: `tool:${plugin.id}`, label: t(plugin.label), icon: 'tool' as const,
+        remove: () => onPreferences(kind && search
+          ? { ...preferences, search: { ...preferences.search, [kind]: { ...search, enabled: false } } }
+          : { ...preferences, plugins: preferences.plugins.filter(id => id !== plugin.id) }) };
+    }),
     ...(gatewayRoute ? localSkills.skills.filter(skill => skill.enabled).map(skill => ({ key: `skill:${skill.id}`,
       label: defaultSkillVersion(skill).metadata.name, icon: 'docs' as const,
       remove: () => localSkills.update(items => items.map(item => item.id === skill.id ? { ...item, enabled: false } : item)),
@@ -2332,7 +2342,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
         agentPlugins={agentPlugins} pluginMcp={pluginMcp} pluginSettingsRequest={pluginSettingsRequest} hostedPluginsSupported={gatewayPlugins}
         workflow={hostedRoute ? { value: workflow, onChange: value => { setWinnerKey(undefined); setWorkflow(value); },
           agents: agentChat.selection, lead: workflowLead, onLead: setWorkflowLead, issue: workflowRequest?.issue } : undefined}
-        hostedToolSearch={hostedToolSearch} localToolSearch={localToolSearch}
+        decisionModels={catalog.filter(model => model.type === 'decision')}
         modelContext={{ servers: contextMcp, registry: connection.mcp, route: mcpRoute, installed: mcpServers.records.length > 0,
           descriptions: new Map(declaredMcp.flatMap(({ endpoint, server }) => endpoint && typeof server.server_description === 'string'
             ? [[endpoint, server.server_description]] : [])) }}
@@ -2341,12 +2351,12 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
         hasHistory={hasHistory} locked={routesLocked} localSkills={localSkills} remoteSkills={remoteSkills}
         providerModels={providerModels} namespaceSupported={toolCapabilities.namespaces} toolOptionsSupported={toolCapabilities.options}
         toolUsageSupported={!modelId?.startsWith('google/')}
-        toolRows={configuredTools.map(({ tool, source, options, namespace }) => ({ key: tool.definition.name, label: tool.definition.name, source,
+        toolRows={configuredTools.map(({ tool, source, options, namespace }) => ({ key: tool.definition.name, configKey: toolConfigurationKey(tool), label: tool.definition.name, source,
           options, namespace: toolCapabilities.namespaces ? namespace?.name : undefined }))} />
       {contextOpenedAt && <ViewContextDialog onClose={() => setContextOpenedAt(undefined)}
         context={withUserLocation(contextTurn ? contextTurn.context : context && snapshotRequestContext(context, contextOpenedAt),
           preferences.shareLocation && !sharedTurnLocation?.signal.aborted ? sharedTurnLocation?.coordinates : undefined)}
-        tools={contextTurn?.tools ?? enabledTools} hostedMcp={contextTurn?.hostedMcp ?? selectedHostedMcp()}
+        tools={contextTurn?.tools ?? enabledTools} hostedMcp={contextTurn?.hostedMcp ?? hostedMcp}
         hostedSkills={(contextTurn ? contextTurn.hostedSkills : selectedHostedSkills())?.preview}
         hostedPlugins={(contextTurn ? contextTurn.hostedPlugins : selectedPlugins)?.preview} />}
       {review && <ToolApprovalDialog key={`${review.id}:${review.kind}`} review={review} onAnswer={answerTool} onStop={stopTurn} />}

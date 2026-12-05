@@ -1,25 +1,27 @@
 import { Button, Select, Switch } from '@streaik/themes';
-import type { ChatModel, HostedMcpTool, RemoteSkill } from '@streaik/gateway';
+import type { CatalogModel, ChatModel, HostedMcpTool, RemoteSkill } from '@streaik/gateway';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 import { ChatIcon } from './ChatIcon';
 import { AgentWorkflowCard } from './AgentWorkflowCard';
 import type { AgentWorkflowSettings } from './AgentWorkflowCard';
+import { AgentSelectField, AgentSwitch } from './AgentToolControls';
+import { agentSearchTools } from './agentTools';
 import { DialogTabs } from './DialogTabs';
 import { ToolDetails, ToolValue } from './ToolDetails';
 import { describeToolOutput } from './toolOutputContent';
 import type { HostedSkillPreview } from './agentChatSkills';
-import { composerToolDefaults, toolConfigurationDefaults } from './chatPreferences';
+import { chatSearchKinds, composerToolDefaults, defaultChatSearch, isChatSearchPlugin, toolConfigurationDefaults } from './chatPreferences';
 import { ChatExecutionField } from './ChatExecutionField';
 import { ChatModelContextFields } from './ChatModelContextFields';
 import type { ChatModelContextServers } from './ChatModelContextFields';
-import type { ChatPreferences } from './chatPreferences';
+import type { ChatPreferences, ChatSearchSettings } from './chatPreferences';
 import { normalizeToolPolicy, toolPolicyForTurn } from './chatToolPolicy';
 import type { ChatToolPolicy } from './chatToolPolicy';
 import type { RequestContext } from './chatContext';
-import { localPlugins, localResourceSearchPluginId, localToolSearchPluginId, skillSearchPluginId } from './localPlugins';
+import { localPlugins, skillSearchPluginId } from './localPlugins';
 import type { ChatTool } from './localPlugins';
-import { useAppTranslation } from './i18n';
+import { useAppTranslation, useSelectSearch } from './i18n';
 import { defaultSkillVersion } from './skillBundles';
 import type { LocalSkill } from './skillBundles';
 import { localSkillSearchDocument, remoteSkillSearchDocument } from './skillSearch';
@@ -89,16 +91,40 @@ function ToolPolicyFields({ value, onChange, rows, disabled }: {
   </section>;
 }
 
-export function ChatSettingsDialog({ dialog, value, onChange, gateway, hostedSkillsSupported, hostedPluginsSupported, browserToolsSupported, localToolsSupported, skillSearchSupported, hasHistory, locked, localSkills, remoteSkills, agentPlugins, pluginMcp, pluginSettingsRequest, providerModels, toolRows, namespaceSupported, toolOptionsSupported, toolUsageSupported, voice, modelContext, hostedToolSearch, localToolSearch, workflow }: {
+function ChatSearchCard({ title, value = defaultChatSearch, models, onChange, locked }: {
+  title: string; value?: ChatSearchSettings; models: readonly CatalogModel[];
+  onChange: (settings: ChatSearchSettings) => void; locked: boolean;
+}) {
+  const { t } = useAppTranslation();
+  const selectSearch = useSelectSearch();
+  const id = useId();
+  const modelOptions = new Map(models.map(model => [model.id, model.name || model.id]));
+  if (value.model && !modelOptions.has(value.model)) modelOptions.set(value.model, value.model);
+  return <section className="chat-tool-card" aria-labelledby={id}>
+    <header className="agent-mcp-heading"><h3 id={id}>{title}</h3>
+      <AgentSwitch label={title} hideLabel checked={value.enabled} onChange={locked ? undefined : enabled => onChange({ ...value, enabled })} />
+    </header>
+    {value.enabled && <div className="chat-search-fields">
+      <AgentSelectField label={t('Execution')} value={value.execution} disabled={locked} options={[
+        { value: 'client', label: t('Client') }, { value: 'hosted', label: t('Hosted') },
+      ]} onValueChange={execution => onChange({ ...value, execution: execution === 'hosted' ? 'hosted' : 'client' })} />
+      <AgentSelectField label={t('Model')} value={value.model ?? ''} disabled={locked} search={selectSearch(t('Search models'))}
+        options={[{ value: '', label: t('Default') }, ...[...modelOptions].map(([value, label]) => ({ value, label }))]}
+        onValueChange={model => onChange({ ...value, model: model || undefined })} />
+    </div>}
+  </section>;
+}
+
+export function ChatSettingsDialog({ dialog, value, onChange, gateway, hostedSkillsSupported, hostedPluginsSupported, browserToolsSupported, localToolsSupported, skillSearchSupported, hasHistory, locked, localSkills, remoteSkills, agentPlugins, pluginMcp, pluginSettingsRequest, providerModels, decisionModels, toolRows, namespaceSupported, toolOptionsSupported, toolUsageSupported, voice, modelContext, workflow }: {
   dialog: DialogRef; value: ChatPreferences; onChange: (preferences: ChatPreferences) => void;
   hostedSkillsSupported: boolean; hostedPluginsSupported: boolean; skillSearchSupported: boolean;
   gateway: boolean; browserToolsSupported: boolean; localToolsSupported: boolean; hasHistory: boolean; locked: boolean; localSkills: LocalSkills; remoteSkills: RemoteSkills;
   agentPlugins: AgentPlugins; pluginMcp: ReturnType<typeof usePluginMcp>; pluginSettingsRequest: number;
   providerModels: readonly ChatModel[];
+  decisionModels: readonly CatalogModel[];
   voice?: { protocol: VoiceProtocol; models: readonly ChatModel[]; agents: readonly LiveClientAgent[] };
   toolRows: readonly ToolConfigurationRow[]; namespaceSupported: boolean; toolOptionsSupported: boolean; toolUsageSupported?: boolean;
   modelContext: ChatModelContextServers;
-  hostedToolSearch: boolean; localToolSearch: boolean;
   workflow?: AgentWorkflowSettings;
 }) {
   const { t } = useAppTranslation();
@@ -173,27 +199,31 @@ export function ChatSettingsDialog({ dialog, value, onChange, gateway, hostedSki
     </div>
     {hasModelContext && <div id={`${id}-model-context-panel`} role="tabpanel" aria-labelledby={`${id}-model-context-tab`} hidden={tab !== 'model-context'}>
       {tab === 'model-context' && <ChatModelContextFields {...modelContext} locked={locked} value={value.modelContext}
-        hostedToolSearch={hostedToolSearch} localToolSearch={localToolSearch}
+        hostedToolSearch={value.search.toolSearch?.enabled === true && value.search.toolSearch.execution === 'hosted'}
         onChange={modelContext => onChange({ ...value, modelContext })} />}
     </div>}
     <div id={`${id}-tools-panel`} role="tabpanel" aria-labelledby={`${id}-tools-tab`} hidden={tab !== 'tools'}>
-      <section className="chat-tool-card">
-        <h3>{t('Local')}</h3>
-        <div className="chat-tool-switches">
-          {localPlugins.map(plugin => <Switch key={plugin.id} label={t(plugin.label)} checked={value.plugins.includes(plugin.id)}
-            disabled={locked || !localToolsSupported || (plugin.requiresHistory && !hasHistory) ||
-              (!browserToolsSupported && plugin.id === localResourceSearchPluginId) ||
-              (hostedToolSearch && plugin.id === localToolSearchPluginId) || (!skillSearchSupported && plugin.id === skillSearchPluginId)}
-            onCheckedChange={checked => onChange({ ...value, plugins: checked ? [...value.plugins, plugin.id]
-              : value.plugins.filter(id => id !== plugin.id) })} />)}
-        </div>
-        {localToolsSupported && !hasHistory && <p>{t('Chat History requires a local history profile.')}</p>}
-      </section>
+      <div className="chat-tool-list">
+        {chatSearchKinds.map(kind => <ChatSearchCard key={kind} title={t(agentSearchTools[kind === 'toolSearch' ? 'tool_search' : 'resource_search'])}
+          value={value.search[kind]} models={decisionModels} locked={locked}
+          onChange={settings => onChange({ ...value, search: { ...value.search, [kind]: settings } })} />)}
+        <section className="chat-tool-card">
+          <h3>{t('Local')}</h3>
+          <div className="chat-tool-switches">
+            {localPlugins.filter(plugin => !isChatSearchPlugin(plugin.id)).map(plugin => <Switch key={plugin.id} label={t(plugin.label)} checked={value.plugins.includes(plugin.id)}
+              disabled={locked || !localToolsSupported || (plugin.requiresHistory && !hasHistory) ||
+                (!skillSearchSupported && plugin.id === skillSearchPluginId)}
+              onCheckedChange={checked => onChange({ ...value, plugins: checked ? [...value.plugins, plugin.id]
+                : value.plugins.filter(id => id !== plugin.id) })} />)}
+          </div>
+          {localToolsSupported && !hasHistory && <p>{t('Chat History requires a local history profile.')}</p>}
+        </section>
+      </div>
     </div>
     <div id={`${id}-tool-configuration-panel`} role="tabpanel" aria-labelledby={`${id}-tool-configuration-tab`} hidden={tab !== 'tool-configuration'}>
       {tab === 'tool-configuration' && <>
         {!toolOptionsSupported && <p>{t('This route does not send tool usage or search options.')}</p>}
-        <ToolConfigurationEditor rows={toolRows} disabled={locked} deferLoadingDisabled={hostedToolSearch} usageSupported={toolUsageSupported}
+        <ToolConfigurationEditor rows={toolRows} disabled={locked} usageSupported={toolUsageSupported}
           namespaces={{ checked: value.useToolNamespaces, disabled: !namespaceSupported,
           onChange: useToolNamespaces => onChange({ ...value, useToolNamespaces }) }} onChange={(keys, patch) => {
           const toolRequestConfig = { ...value.toolRequestConfig, ...Object.fromEntries(keys.map(key =>
@@ -312,6 +342,7 @@ export function ChatSettingsDialog({ dialog, value, onChange, gateway, hostedSki
           onChange({ ...value, enabledAgentPluginIds: [], ...(hostedPluginsSupported && { agentPluginExecution: undefined }) });
         }
         else onChange({ ...value, ...(tab === 'tool-configuration' ? toolConfigurationDefaults : composerToolDefaults),
+          ...(tab === 'tools' && { search: {} }),
           ...(tab === 'skills' && hostedSkillsSupported && { skillExecution: undefined }) });
       }}>{t(providerTab ? 'Reset provider settings' : 'Defaults')}</Button>
       <Button variant={draft || voiceDraft ? 'subtle' : undefined} onClick={() => dialog.current?.close()}>{t(draft || voiceDraft ? 'Cancel' : 'Close')}</Button>

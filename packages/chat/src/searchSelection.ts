@@ -7,10 +7,11 @@ type DecisionSearch = { model: string; instructions: string; endpoint: GatewayDe
 export type SearchAgent = TextAppRequest | { decision: DecisionSearch };
 export type SearchCandidate = { key: string; name: string; description?: string; group?: string };
 
-export function searchModels(models: readonly AgentModel[], catalog: readonly CatalogModel[], languageAllowed: (id: string) => boolean) {
+export function searchModels(models: readonly AgentModel[], catalog: readonly CatalogModel[], languageAllowed: (id: string) => boolean, override?: string) {
   const eligible = models.filter(({ type }) => !type || type === 'language' || type === 'decision');
   const has = (id: string, type: CatalogModel['type']) => catalog.some(entry => entry.id === id && entry.type === type);
-  const decision = eligible.find(({ id, type }) => type === 'decision' && has(id, 'decision')) ?? eligible.find(({ id }) => has(id, 'decision'));
+  const decision = override && has(override, 'decision') ? { id: override } :
+    eligible.find(({ id, type }) => type === 'decision' && has(id, 'decision')) ?? eligible.find(({ id }) => has(id, 'decision'));
   const language = eligible.find(({ id, type }) => languageAllowed(id) && (has(id, 'language') || !type && !catalog.some(entry => entry.id === id)));
   return { decision, language };
 }

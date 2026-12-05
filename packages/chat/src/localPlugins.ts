@@ -11,7 +11,7 @@ import { define, string } from './localToolSpec.ts';
 import type { LocalToolSpec, PluginContext, Property, ToolDefinition } from './localToolSpec.ts';
 import { skillEditorTools } from './skillEditorTools.ts';
 import { activateSkill, readSkillResource, skillTools } from './skillTools.ts';
-import { readResourceTool } from './mcpChatContext.ts';
+import { clientReadResourceName, readResourceTool } from './mcpChatContext.ts';
 
 export type { ToolDefinition } from './localToolSpec.ts';
 type LocalResult = { content: { type: 'text'; text: string }[]; structuredContent?: Record<string, unknown>; isError?: boolean };
@@ -182,6 +182,7 @@ if (registeredNames.size !== localPlugins.reduce((total, plugin) => total + plug
 }
 for (const skill of skillTools) registeredNames.add(skill.name);
 registeredNames.add(readResourceTool.name);
+registeredNames.add(clientReadResourceName);
 
 export function activeChatTools(route: ChatRoute, enabled: readonly LocalPluginId[], historyAvailable: boolean, mcpTools: readonly McpTool[], hasSkills = false,
   resourceTool?: ToolDefinition, skillSearchSupported = true): ChatTool[] {
@@ -275,7 +276,7 @@ export function filterLocalToolReplay(messages: ChatMessage[], definitions: read
       const skillId = skillCall && part.input && typeof part.input === 'object' && 'skill_id' in part.input ? part.input.skill_id : undefined;
       const sharesSkill = skillCall && part.state === 'output-available' &&
         !(part.output && typeof part.output === 'object' && 'isError' in part.output && part.output.isError === true);
-      const isResource = name === readResourceTool.name || name === clientResourceSearchName;
+      const isResource = name === readResourceTool.name || name === clientReadResourceName || name === clientResourceSearchName;
       const sourceId = isResource && part.input && typeof part.input === 'object' && 'serverId' in part.input ? part.input.serverId : undefined;
       const disconnectedResource = isResource && typeof sourceId === 'string' && !enabledMcpResourceServers?.has(sourceId);
       const outsideSkillScope = (name === searchSkillsName || sharesSkill && (typeof skillId !== 'string' || !enabledSkillIds?.has(skillId))) &&

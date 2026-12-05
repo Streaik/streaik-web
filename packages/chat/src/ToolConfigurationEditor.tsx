@@ -3,20 +3,20 @@ import { useAppTranslation, useSelectSearch } from './i18n';
 import { toolCallers } from './toolConfiguration';
 import type { ToolCaller, ToolOptions } from './toolConfiguration';
 
-export type ToolConfigurationRow = { key: string; label: string; source: string; options: ToolOptions; namespace?: string };
+export type ToolConfigurationRow = { key: string; configKey?: string; label: string; source: string; options: ToolOptions; namespace?: string };
 const labels = { direct: 'Direct', programmatic: 'Programmatic' } as const;
 
-export function ToolConfigurationEditor({ rows, onChange, namespaces, disabled, deferLoadingDisabled, usageSupported = true }: {
+export function ToolConfigurationEditor({ rows, onChange, namespaces, disabled, usageSupported = true }: {
   rows: readonly ToolConfigurationRow[];
   onChange: (keys: readonly string[], patch: ToolOptions) => void;
   namespaces?: { checked: boolean; onChange: (checked: boolean) => void; disabled?: boolean };
-  disabled?: boolean; deferLoadingDisabled?: boolean; usageSupported?: boolean;
+  disabled?: boolean; usageSupported?: boolean;
 }) {
   const { t } = useAppTranslation();
   const selectSearch = useSelectSearch();
   const sorted = [...rows].sort((a, b) => (a.namespace ?? '').localeCompare(b.namespace ?? '') || a.label.localeCompare(b.label));
   const all = t('All tools');
-  const allKeys = sorted.map(row => row.key);
+  const allKeys = sorted.map(row => row.configKey ?? row.key);
   const allCallers = toolCallers.filter(caller => sorted.every(row => row.options.allowed_callers?.includes(caller)));
   const callerOptions = toolCallers.map(value => ({ value, label: t(labels[value]) }));
   function callers(label: string, values: readonly ToolCaller[], keys: readonly string[]) {
@@ -27,8 +27,8 @@ export function ToolConfigurationEditor({ rows, onChange, namespaces, disabled, 
       }} />;
   }
   function search(label: string, checked: boolean, keys: readonly string[]) {
-    return <Switch label={t('Search for {{tool}}', { tool: label })} hideLabel checked={!deferLoadingDisabled && checked}
-      disabled={disabled || deferLoadingDisabled} onCheckedChange={defer_loading => onChange(keys, { defer_loading })} />;
+    return <Switch label={t('Search for {{tool}}', { tool: label })} hideLabel checked={checked}
+      disabled={disabled} onCheckedChange={defer_loading => onChange(keys, { defer_loading })} />;
   }
   return <div className="tool-config-editor">
     {namespaces && <Switch className="tool-config-namespaces" label={t('Use namespaces')} checked={namespaces.checked}
@@ -41,8 +41,8 @@ export function ToolConfigurationEditor({ rows, onChange, namespaces, disabled, 
         {sorted.map((row, index) => <tr key={row.key}>
           <th scope="row">{row.namespace && row.namespace !== sorted[index - 1]?.namespace && <small>{t('Namespace')}: {row.namespace}</small>}
             {row.label}<small>{row.source}</small>
-          </th>{usageSupported && <td>{callers(row.label, row.options.allowed_callers ?? [], [row.key])}</td>}
-          <td>{search(row.label, row.options.defer_loading === true, [row.key])}</td>
+          </th>{usageSupported && <td>{callers(row.label, row.options.allowed_callers ?? [], [row.configKey ?? row.key])}</td>}
+          <td>{search(row.label, row.options.defer_loading === true, [row.configKey ?? row.key])}</td>
         </tr>)}
       </tbody>
     </table>}
