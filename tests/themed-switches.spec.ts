@@ -82,19 +82,26 @@ for (const theme of themes) {
     await ai.click();
     await expect(ai).toBeChecked();
 
-    await openTab('Tool configuration');
-    const config = chatSettings.getByRole('tabpanel', { name: 'Tool configuration', exact: true });
+    await openTab('Configuration');
+    const config = chatSettings.getByRole('tabpanel', { name: 'Configuration', exact: true });
     await expectThemedSwitch(config.getByRole(role, { name: 'Search for All tools', exact: true }), theme);
-    const callers = config.getByRole('button', { name: 'Usage method for All tools', exact: true });
+    const method = 'Method for All tools';
+    const callers = config.getByRole('button', { name: method, exact: true });
     await callers.press('ArrowDown');
-    const direct = config.getByRole('option', { name: 'Direct', exact: true });
-    const search = config.getByRole('searchbox');
-    await expect(search).toBeFocused();
-    await search.press('Enter');
+    const list = config.getByRole('listbox', { name: method, exact: true });
+    await expect(list).toBeFocused();
+    await expect(config.getByRole('searchbox')).toHaveCount(0);
+    const direct = list.getByRole('option', { name: 'Direct', exact: true });
+    const code = list.getByRole('option', { name: 'Code', exact: true });
+    await list.press('Enter');
     await expect(direct).toHaveAttribute('aria-selected', 'true');
-    await search.press('Escape');
+    await list.press('ArrowDown');
+    await expect(list).toHaveAttribute('aria-activedescendant', (await code.getAttribute('id'))!);
+    await list.press('Space');
+    await expect(code).toHaveAttribute('aria-selected', 'true');
+    await list.press('Escape');
     await expect(callers).toBeFocused();
-    await expect(callers).toHaveText('Direct');
+    await expect(callers).toHaveText('Direct, Code');
 
     await openTab('OpenAI');
     const provider = chatSettings.getByRole('tabpanel', { name: 'OpenAI', exact: true });

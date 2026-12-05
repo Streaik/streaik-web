@@ -375,6 +375,7 @@ test('agent tool configuration preserves portable fields and auto-attaches only 
   const selected = reopenedPanel.getByRole('button', { name: 'Allowed tools', exact: true });
   await expect(selected).toHaveText('All tools');
   await selected.click();
+  await expect(reopenedPanel.getByRole('dialog', { name: 'Allowed tools', exact: true }).getByRole('searchbox')).toBeFocused();
   const options = page.getByRole('listbox', { name: 'Allowed tools', exact: true });
   await expect(options.getByRole('option')).toHaveText(['All tools', 'No tools', 'excluded', 'lookup']);
   await options.getByRole('option', { name: 'No tools' }).click();
@@ -383,11 +384,12 @@ test('agent tool configuration preserves portable fields and auto-attaches only 
   await page.getByRole('option', { name: 'lookup', exact: true }).click();
   await page.keyboard.press('Escape');
   await expect(selected).toHaveText('lookup');
-  await reopened.getByRole('tab', { name: 'Tool configuration', exact: true }).click();
-  const configuration = reopened.getByRole('tabpanel', { name: 'Tool configuration' });
+  await reopened.getByRole('tab', { name: 'Configuration', exact: true }).click();
+  const configuration = reopened.getByRole('tabpanel', { name: 'Configuration', exact: true });
   await configuration.getByRole('switch', { name: 'Search for lookup', exact: true }).uncheck();
-  const callers = configuration.getByRole('button', { name: 'Usage method for lookup', exact: true });
+  const callers = configuration.getByRole('button', { name: 'Method for lookup', exact: true });
   await callers.click();
+  await expect(configuration.getByRole('searchbox')).toHaveCount(0);
   const direct = configuration.getByRole('option', { name: 'Direct', exact: true });
   await direct.click();
   await expect(direct).toHaveAttribute('aria-selected', 'true');
@@ -1201,7 +1203,7 @@ for (const theme of ['html', 'fluent']) {
     await general.press('ArrowRight');
     await expect(editor.getByRole('tab', { name: 'Details', exact: true })).toBeFocused();
     await page.keyboard.press('End');
-    await expect(editor.getByRole('tabpanel', { name: 'Tool configuration', exact: true })).toBeVisible();
+    await expect(editor.getByRole('tabpanel', { name: 'Configuration', exact: true })).toBeVisible();
     await page.keyboard.press('Home');
     await expect(general).toBeFocused();
     await expect(editor.getByLabel('Instructions', { exact: true })).toHaveValue('Write something helpful.');

@@ -45,6 +45,61 @@ test('uses the localized Agent title and Save label in the agent editor', async 
   const editor = page.getByRole('dialog', { name: 'Agent', exact: true });
   await expect(editor.getByRole('heading', { name: 'Agent', exact: true })).toBeVisible();
   await expect(editor.getByRole('button', { name: 'Opslaan', exact: true })).toBeVisible();
+  await expect(editor.getByRole('tab', { name: 'Configuratie', exact: true })).toBeVisible();
+});
+
+test('localizes the Configuration tab and its Method choices in chat settings', async ({ page }) => {
+  await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [] } }));
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Chatinstellingen', exact: true }).click();
+  const settings = page.getByRole('dialog', { name: 'Instellingen', exact: true });
+  await settings.getByRole('tab', { name: 'Tools', exact: true }).click();
+  await settings.getByRole('switch', { name: 'Chatgeschiedenis', exact: true }).check();
+  await settings.getByRole('tab', { name: 'Configuratie', exact: true }).click();
+  const config = settings.getByRole('tabpanel', { name: 'Configuratie', exact: true });
+  await expect(config.getByRole('columnheader', { name: 'Methode', exact: true })).toBeVisible();
+  await expect(config.getByRole('switch', { name: 'Namespace', exact: true })).toBeVisible();
+  await config.getByRole('button', { name: 'Methode voor Alle tools', exact: true }).click();
+  await expect(config.getByRole('option')).toHaveText(['Direct', 'Code']);
+  await expect(config.getByRole('searchbox')).toHaveCount(0);
+});
+
+test('localizes the Agent Model Context Method and wraps the access controls only when needed', async ({ page }) => {
+  await page.setViewportSize({ width: 1000, height: 900 });
+  await page.goto('/agents');
+  await page.getByRole('article', { name: 'ChatAgent', exact: true }).getByRole('button', { name: 'Bewerken', exact: true }).click();
+  const agent = page.getByRole('dialog', { name: 'Agent', exact: true });
+  await agent.getByRole('tab', { name: 'Model Context', exact: true }).click();
+  const panel = agent.getByRole('tabpanel', { name: 'Model Context', exact: true });
+  await panel.getByRole('button', { name: 'Toevoegen via URL', exact: true }).click();
+  const add = page.getByRole('dialog', { name: 'MCP-server toevoegen', exact: true });
+  await add.getByLabel('Naam', { exact: true }).fill('Inventory');
+  await add.getByLabel('URL', { exact: true }).fill(new URL('/mcp-inventory', page.url()).href);
+  await add.getByRole('button', { name: 'MCP-server toevoegen', exact: true }).click();
+  const card = panel.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Inventory', exact: true }) });
+  await selectDropdown(page, card.getByRole('combobox', { name: 'Uitvoering', exact: true }), 'Gehost');
+  const trigger = card.getByRole('button', { name: 'Methode', exact: true });
+  await trigger.click();
+  const method = card.getByRole('dialog', { name: 'Methode', exact: true });
+  await expect(method.getByRole('option')).toHaveText(['Direct', 'Code']);
+  await expect(method.getByRole('searchbox')).toHaveCount(0);
+  await method.getByRole('option', { name: 'Direct', exact: true }).click();
+  await page.keyboard.press('Escape');
+  await expect(trigger).toHaveText('Code');
+
+  const allowed = card.getByRole('button', { name: 'Toegestane tools', exact: true });
+  const readOnly = card.getByRole('switch', { name: 'Alleen-lezen', exact: true });
+  const approval = card.getByRole('combobox', { name: 'Goedkeuring vereisen', exact: true });
+  const [allowedBox, readOnlyBox, approvalBox] = await Promise.all([allowed.boundingBox(), readOnly.boundingBox(), approval.boundingBox()]);
+  expect(readOnlyBox!.x).toBeGreaterThan(allowedBox!.x + allowedBox!.width);
+  expect(approvalBox!.x).toBeGreaterThan(readOnlyBox!.x + readOnlyBox!.width);
+  expect(readOnlyBox!.y).toBeLessThan(allowedBox!.y + allowedBox!.height);
+  expect(approvalBox!.y).toBeLessThan(allowedBox!.y + allowedBox!.height);
+
+  await page.setViewportSize({ width: 390, height: 900 });
+  const [narrowAllowed, narrowApproval] = await Promise.all([allowed.boundingBox(), approval.boundingBox()]);
+  expect(narrowApproval!.y).toBeGreaterThan(narrowAllowed!.y + narrowAllowed!.height);
+  expect(narrowApproval!.x + narrowApproval!.width).toBeLessThan(390);
 });
 
 test('localizes the Skills overview search placeholder', async ({ page }) => {

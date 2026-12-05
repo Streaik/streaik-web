@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { BlobWriter, TextReader, ZipWriter } from '@zip.js/zip.js';
 
-async function openChatSettings(page: Page, theme: 'shadcn' | 'fluent' | 'html' | 'bootstrap') {
+async function openChatSettings(page: Page, theme: 'shadcn' | 'fluent' | 'html' | 'bootstrap', width = 320) {
   await page.addInitScript(theme => localStorage.setItem('streaik.theme', theme), theme);
   await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [] } }));
   await page.route('**/gateway/v1/skills?*', route => route.fulfill({ json: { data: [], has_more: false } }));
@@ -17,10 +17,10 @@ async function openChatSettings(page: Page, theme: 'shadcn' | 'fluent' | 'html' 
   await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
   await expect(dialog).toBeVisible();
-  await page.setViewportSize({ width: 320, height: 720 });
   const list = dialog.getByRole('tablist', { name: 'Chat settings sections', exact: true });
-  const config = list.getByRole('tab', { name: 'Tool configuration', exact: true, includeHidden: true });
+  const config = list.getByRole('tab', { name: 'Configuration', exact: true });
   await expect(config).toBeDisabled();
+  await page.setViewportSize({ width, height: 720 });
   return { dialog, list, general: list.getByRole('tab', { name: 'General', exact: true }), tools: list.getByRole('tab', { name: 'Tools', exact: true }) };
 }
 
@@ -51,7 +51,7 @@ test('shadcn chat tabs scroll in one row and skip disabled tabs', async ({ page 
 });
 
 test('Fluent chat tabs make overflow accessible from an ellipsis inside the modal', async ({ page }) => {
-  const { dialog, list, general, tools } = await openChatSettings(page, 'fluent');
+  const { dialog, list, general, tools } = await openChatSettings(page, 'fluent', 280);
   const more = dialog.getByRole('button', { name: 'More tabs', exact: true });
   const menu = dialog.getByRole('menu', { name: 'More tabs', exact: true });
   const skills = list.getByRole('tab', { name: 'Skills', exact: true });
@@ -64,7 +64,7 @@ test('Fluent chat tabs make overflow accessible from an ellipsis inside the moda
   await more.press('Enter');
   await expect(menu).toBeVisible();
   await expect(menu.getByRole('menuitem', { name: 'General', exact: true })).toHaveCount(0);
-  await expect(menu.getByRole('menuitem', { name: 'Tool configuration', exact: true })).toBeDisabled();
+  await expect(menu.getByRole('menuitem', { name: 'Configuration', exact: true })).toBeDisabled();
   await page.keyboard.press('Escape');
   await expect(menu).toBeHidden();
   await expect(dialog).toBeVisible();
