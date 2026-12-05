@@ -8117,6 +8117,62 @@ test('settings uses an accessible vertical tab rail with an icon-only mobile lay
   await expect(generalPanel).toBeVisible();
 });
 
+test('BYOK opens API keys directly from the icon-only header action when a key is needed', async ({ page }) => {
+  await mockModels(page);
+  await page.goto('/');
+  const toolbar = page.locator('.chat-toolbar');
+  const action = toolbar.getByRole('button', { name: 'Add provider key', exact: true });
+  const oldPrompt = page.getByText('Add a provider key in Settings to start chatting.', { exact: true });
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+  const apiKeys = settings.getByRole('tab', { name: 'API keys', exact: true });
+  const panel = settings.getByRole('tabpanel', { name: 'API keys', exact: true });
+
+  async function checkHeaderAction(afterFavorites: boolean) {
+    await expect(action).toBeVisible();
+    await expect(action).toHaveText('');
+    await expect(action.locator('svg')).toBeVisible();
+    await expect(oldPrompt).toHaveCount(0);
+    if (afterFavorites) {
+      await expect(modelPicker(page)).toBeDisabled();
+      const favorites = toolbar.getByRole('button', { name: 'Manage model favorites', exact: true });
+      await expect(favorites).toBeVisible();
+      const bounds = (await favorites.boundingBox())!;
+      expect((await action.boundingBox())!.x).toBeGreaterThanOrEqual(bounds.x + bounds.width);
+    } else {
+      expect((await action.boundingBox())!.x - (await toolbar.boundingBox())!.x).toBeLessThan(16);
+    }
+  }
+
+  await checkHeaderAction(true);
+  await action.hover();
+  await expect(page.getByRole('tooltip', { name: 'Add provider key', exact: true })).toBeVisible();
+  await action.press('Enter');
+  await expect(apiKeys).toHaveAttribute('aria-selected', 'true');
+  await expect(panel).toBeVisible();
+  await closeSettings(page);
+  await expect(action).toBeFocused();
+
+  for (const name of ['Images', 'Videos', 'Speech', 'Transcriptions']) {
+    await page.getByRole('button', { name, exact: true }).click();
+    await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
+    await checkHeaderAction(true);
+  }
+  await openCatalog(page, 'Models');
+  await expect(page.getByRole('heading', { name: 'Models', exact: true })).toBeVisible();
+  await checkHeaderAction(false);
+  await action.click();
+  await expect(panel).toBeVisible();
+  await addKey(page);
+  await closeSettings(page);
+  await expect(action).toHaveCount(0);
+
+  await showSettings(page, 'API keys');
+  await panel.getByRole('button', { name: 'Remove OpenAI key', exact: true }).click();
+  await expect(panel.getByRole('status')).toHaveText('Provider key removed.');
+  await closeSettings(page);
+  await checkHeaderAction(false);
+});
+
 test('API keys lists only configured providers and opens one empty editor at a time', async ({ page }) => {
   const requests: (string | null)[] = [];
   await page.route('**/gateway/v1/models', async (route) => {
@@ -8329,6 +8385,7 @@ test('the BYOK vault protects keys but leaves saved content visible when locked'
 
   async function checkHeaderUnlock(afterFavorites: boolean) {
     await expect(unlockAction).toBeVisible();
+    await expect(toolbar.getByRole('button', { name: 'Add provider key', exact: true })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Unlock vault', exact: true })).toHaveCount(1);
     await expect(unlockAction).toHaveText('');
     await expect(unlockAction.locator('svg')).toBeVisible();
@@ -8408,6 +8465,8 @@ test('Entra sample starts signed out, without a provider-key surface or model re
   await page.goto('http://localhost:15174');
   await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
   await expect(modelPicker(page)).toBeDisabled();
+  await expect(page.getByText('Sign in with Microsoft to start chatting.', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Add provider key', exact: true })).toHaveCount(0);
   const dialog = await showSettings(page);
   await expect(dialog.getByRole('tab', { name: 'API keys', exact: true })).toHaveCount(0);
   await expect(dialog.getByRole('tab', { name: 'Agents', exact: true })).toHaveCount(0);
@@ -8454,6 +8513,7 @@ test('signed-in Entra can chat with Mistral on a gateway route, browse live mode
   await expect((await showSettings(page)).getByLabel('Storage', { exact: true })).toHaveCount(0);
   await closeSettings(page);
   await chooseModel(page, 'mistral-small-latest');
+  await expect(page.getByRole('button', { name: 'Add provider key', exact: true })).toHaveCount(0);
   await modelPicker(page).click();
   await page.getByRole('searchbox', { name: 'Search models', exact: true }).fill('MISTRAL');
   const mistralModels = page.getByRole('group', { name: 'Mistral', exact: true }).getByRole('option');
