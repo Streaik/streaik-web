@@ -124,7 +124,7 @@ export function normalizeGatewayBase(value: string, appUrl: string): URL {
 
 // /v1/models is shared across protocols. These are the text-chat providers
 // supported by the current gateway's Vercel adapter, not every listed provider.
-const apiChatProviders = new Set(['echo', 'openai', 'anthropic', 'openrouter', 'fireworks', 'deepseek', 'groq', 'together', 'cerebras', 'google', 'xai', 'mistral', 'copilot']);
+const apiChatProviders = new Set(['echo', 'openai', 'anthropic', 'openrouter', 'fireworks', 'deepseek', 'groq', 'together', 'cerebras', 'google', 'spacexsi', 'mistral', 'copilot']);
 
 function apiChatProvider(id: string): string | undefined {
   const slash = id.indexOf('/');
@@ -137,7 +137,7 @@ export function isTextModel(provider: string, nativeId: string, type: string | u
   if (provider === 'openai' && nativeId === 'chat-latest') return type === 'language';
   if (provider === 'openai' && /(?:^|[-_.])(audio|realtime|tts|transcribe|transcription|image|video|vision|search|embedding|chat|moderation)(?:[-_.]|$)/i.test(nativeId)) return false;
   if (provider === 'google' && (!/^gemini-/i.test(nativeId) || /(?:^|[-_.])(embedding|tts|audio|image)(?:[-_.]|$)/i.test(nativeId))) return false;
-  if (provider === 'xai' && (!/^grok-/i.test(nativeId) || /(?:^|[-_.])(voice|image|video|imagine|tts|stt|audio)(?:[-_.]|$)/i.test(nativeId))) return false;
+  if (provider === 'spacexsi' && (!/^grok-/i.test(nativeId) || /(?:^|[-_.])(voice|image|video|imagine|tts|stt|audio)(?:[-_.]|$)/i.test(nativeId))) return false;
   // The gateway passes through OpenAI's untyped listing and Anthropic's
   // `type: "model"` records on older deployments.
   if (type != null && type !== 'model') return type === 'language';
@@ -217,10 +217,10 @@ export function openAiVoiceProtocol(id: string): 'live' | 'realtime' | undefined
   if (/^openai\/gpt-(?:4o-)?realtime(?:-|$)/i.test(id)) return 'realtime';
 }
 
-export type SocketVoiceProvider = 'google' | 'xai';
+export type SocketVoiceProvider = 'google' | 'spacexsi';
 
 export function socketVoiceProvider(id: string): SocketVoiceProvider | undefined {
-  if (id === 'xai/grok-voice-latest') return 'xai';
+  if (id === 'spacexsi/grok-voice-latest') return 'spacexsi';
   if (/^google\/gemini-[a-z0-9.-]+$/.test(id) && /-(?:live|native-audio)(?:-|$)/.test(id) &&
     !/-(?:transcribe|transcription|tts|stt|asr)(?:-|$)/.test(id)) return 'google';
 }
@@ -248,7 +248,7 @@ function voiceSocketCredential(provider: SocketVoiceProvider, payload: unknown, 
     return { url: destination.href };
   }
   if (destination.hostname !== 'api.x.ai' || destination.pathname !== '/v1/realtime' ||
-    destination.search !== `?model=${model.slice(4)}` || !/^[A-Za-z0-9._~-]+$/.test(token)) throw invalid();
+    destination.search !== `?model=${model.slice(provider.length + 1)}` || !/^[A-Za-z0-9._~-]+$/.test(token)) throw invalid();
   return { url: destination.href, protocols: [token.startsWith('xai-client-secret.') ? token : `xai-client-secret.${token}`] };
 }
 

@@ -1333,7 +1333,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     if (toolParts.every(({ part }) => toolComplete(part) && !waitingForBrowserOutput(part))) {
       turn.toolChoice = continueToolPolicy(turn.toolPolicy, parts, turn.toolProgress);
       if (turn.voiceMessage) {
-        voiceRun.current?.session?.continueTools(turn.toolChoice, turn.toolChoice === 'none' && (voiceProtocol === 'live' || voiceProtocol === 'xai'));
+        voiceRun.current?.session?.continueTools(turn.toolChoice, turn.toolChoice === 'none' && (voiceProtocol === 'live' || voiceProtocol === 'spacexsi'));
         setTurn(undefined);
       } else {
         turn.nativeApprovalSubmitting = toolParts.some(({ part }) => (isNativeMcpApproval(part) || isHostedMcpApproval(part)) && part.approval?.approved === true);
@@ -1690,7 +1690,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const hostedSelection = activeWorkflow ? workflowRequest?.selection
     : hostedRoute && agentChat.option ? hostedAgentSelection(agentChat.option, preferred) : undefined;
   const modelId = agentMode ? hostedSelection?.id ?? browserModel?.id : selected[0]?.id;
-  const socketVoice = voiceProtocol === 'google' || voiceProtocol === 'xai';
+  const socketVoice = voiceProtocol === 'google' || voiceProtocol === 'spacexsi';
   const canUseVoice = microphone && (socketVoice ? capture.socket : capture.peer);
   const voiceAgents = (agents?.entries ?? []).filter(({ definition }) => !!browserAgentModel(definition, textCatalog));
   const totalCost = useMemo(() => conversationCost(messages), [messages]);
@@ -2024,7 +2024,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
           },
       };
       let voice: VoiceSession;
-      if (voiceProtocol === 'google' || voiceProtocol === 'xai') {
+      if (voiceProtocol === 'google' || voiceProtocol === 'spacexsi') {
         const setup = socketVoiceSetup(voiceProtocol, modelId, preferencesVoice, history, instructions, functions, nativeTurn.toolChoice !== 'none');
         voice = await startSocketVoiceConversation(gateway, modelId, setup, run.controller.signal, events);
       } else {

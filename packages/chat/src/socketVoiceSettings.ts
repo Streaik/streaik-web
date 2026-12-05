@@ -2,8 +2,8 @@ import type { SocketVoiceProvider } from '@streaik/gateway';
 import type { VoiceHistoryItem } from './realtimeSettings';
 
 export const googleVoices = ['Achernar', 'Aoede', 'Charon', 'Fenrir', 'Kore', 'Leda', 'Orus', 'Puck', 'Zephyr'] as const;
-export const xaiVoices = ['eve', 'ara', 'rex', 'sal', 'leo'] as const;
-export const xaiPcmRates = [8000, 16000, 22050, 24000, 32000, 44100, 48000] as const;
+export const spacexsiVoices = ['eve', 'ara', 'rex', 'sal', 'leo'] as const;
+export const spacexsiPcmRates = [8000, 16000, 22050, 24000, 32000, 44100, 48000] as const;
 export type VoiceFormat = { type: 'audio/pcm'; rate: number } | { type: 'audio/pcma' | 'audio/pcmu' };
 export type GoogleVoiceSettings = {
   uses?: number; expireTime?: string; newSessionExpireTime?: string;
@@ -15,10 +15,10 @@ export type GoogleVoiceSettings = {
     tools?: { googleSearch: Record<string, never> }[];
   };
 };
-export type XaiVoiceSettings = {
+export type SpaceXSIVoiceSettings = {
   expires_after?: { seconds: number };
   session?: {
-    voice?: typeof xaiVoices[number]; instructions?: string;
+    voice?: typeof spacexsiVoices[number]; instructions?: string;
     turn_detection?: { type: 'server_vad'; idle_timeout_ms?: number } | null;
     audio?: { input?: { format?: VoiceFormat }; output?: { format?: VoiceFormat } };
   };
@@ -54,15 +54,15 @@ export function normalizeGoogleVoice(value: unknown): GoogleVoiceSettings {
 
 function format(value: unknown): VoiceFormat | undefined {
   const f = obj(value);
-  if (f.type === 'audio/pcm') return { type: f.type, rate: choice(f.rate, xaiPcmRates) ?? 24000 };
+  if (f.type === 'audio/pcm') return { type: f.type, rate: choice(f.rate, spacexsiPcmRates) ?? 24000 };
   if (f.type === 'audio/pcma' || f.type === 'audio/pcmu') return { type: f.type };
 }
 
-export function normalizeXaiVoice(value: unknown): XaiVoiceSettings {
+export function normalizeSpaceXSIVoice(value: unknown): SpaceXSIVoiceSettings {
   const v = obj(value), s = obj(v.session), a = obj(s.audio), t = obj(s.turn_detection);
   const ttl = number(obj(v.expires_after).seconds, 1, 3600);
   return { expires_after: ttl ? { seconds: ttl } : undefined, session: {
-    voice: choice(s.voice, xaiVoices), instructions: typeof s.instructions === 'string' && s.instructions.trim() ? s.instructions.slice(0, 16000) : undefined,
+    voice: choice(s.voice, spacexsiVoices), instructions: typeof s.instructions === 'string' && s.instructions.trim() ? s.instructions.slice(0, 16000) : undefined,
     turn_detection: s.turn_detection === null ? null : t.type === 'server_vad' ? { type: 'server_vad',
       idle_timeout_ms: number(t.idle_timeout_ms, 1, 600000) } : undefined,
     audio: { input: { format: format(obj(a.input).format) }, output: { format: format(obj(a.output).format) } },
@@ -73,7 +73,7 @@ type FunctionTool = { type: string; name: string; description?: string; paramete
 export type SocketVoiceSetup = { provider: SocketVoiceProvider; tokenOptions: object; session: object; input: VoiceFormat;
   output: VoiceFormat; manual: boolean; history: readonly VoiceHistoryItem[]; initialHistory?: boolean; toolNames: ReadonlySet<string> };
 
-export function socketVoiceSetup(provider: SocketVoiceProvider, model: string, settings: { google?: GoogleVoiceSettings; xai?: XaiVoiceSettings } | undefined,
+export function socketVoiceSetup(provider: SocketVoiceProvider, model: string, settings: { google?: GoogleVoiceSettings; spacexsi?: SpaceXSIVoiceSettings } | undefined,
   history: readonly VoiceHistoryItem[], instructions: string | undefined, tools: readonly FunctionTool[], allowBuiltIns: boolean): SocketVoiceSetup {
   const common = { provider, history, toolNames: new Set(tools.map(tool => tool.name)) };
   if (provider === 'google') {
@@ -90,7 +90,7 @@ export function socketVoiceSetup(provider: SocketVoiceProvider, model: string, s
     return { ...common, tokenOptions: { ...config, bidiGenerateContentSetup: session }, session, input: pcm16, output: pcm24, initialHistory,
       manual: setup.realtimeInputConfig?.automaticActivityDetection?.disabled === true };
   }
-  const config = normalizeXaiVoice(settings?.xai), s = config.session;
+  const config = normalizeSpaceXSIVoice(settings?.spacexsi), s = config.session;
   const input = s?.audio?.input?.format ?? pcm24, output = s?.audio?.output?.format ?? pcm24;
   return { ...common, tokenOptions: { expires_after: config.expires_after }, input, output, manual: s?.turn_detection === null,
     session: { voice: s?.voice, instructions: [instructions, s?.instructions].filter(Boolean).join('\n\n') || undefined,

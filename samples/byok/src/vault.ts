@@ -1,4 +1,4 @@
-import { validProviderId, validProviderKey } from './providerKeys.ts';
+import { activeKeyProviderId, validProviderId, validProviderKey } from './providerKeys.ts';
 import type { ProviderKeys } from './providerKeys.ts';
 
 const encoder = new TextEncoder();
@@ -56,5 +56,6 @@ export async function unlockVault(raw: string, passphrase: string, scope: string
   for (const [id, key] of entries) {
     if (!validProviderId(id) || typeof key !== 'string' || !validProviderKey(key)) throw new Error('Invalid vault.');
   }
-  return { keys: Object.fromEntries<string>(entries), encrypt: encryptWith(cipher, scope) };
+  // Ignore retired entries without reassigning credentials or rewriting the vault on unlock.
+  return { keys: Object.fromEntries<string>(entries.filter(([id]) => activeKeyProviderId(id))), encrypt: encryptWith(cipher, scope) };
 }

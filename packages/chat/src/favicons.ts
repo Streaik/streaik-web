@@ -20,7 +20,5 @@ export function websiteFavicon(website: string | undefined) {
 }
 
 export function providerFavicon(provider: string) {
-  const id = provider.toLowerCase();
-  const homepage = providerHomepages.get(id) ?? (id === 'xai' ? providerHomepages.get('spacexai') : undefined);
-  return websiteFavicon(homepage);
+  return websiteFavicon(providerHomepages.get(provider.toLowerCase()));
 }

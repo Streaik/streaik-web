@@ -36,9 +36,10 @@ import type { ToolConfigurationRow } from './ToolConfigurationEditor';
 import { OpenAIRealtimeConfigForm } from './OpenAIRealtimeConfigForm';
 import type { LiveClientAgent } from './OpenAIRealtimeConfigForm';
 import type { VoiceProtocol } from '@streaik/gateway';
-import { GoogleRealtimeConfigForm, XaiRealtimeConfigForm } from './SocketRealtimeConfigForms';
+import { GoogleRealtimeConfigForm, SpaceXSIRealtimeConfigForm } from './SocketRealtimeConfigForms';
 import { normalizeRealtimeSettings } from './realtimeSettings';
 import type { RealtimeSettings } from './realtimeSettings';
+import { providerName } from './aiCatalog';
 import { matchesPlugin } from './agentPlugins';
 import type { HostedPluginPreview } from './chatHostedPlugins';
 import type { AgentPlugins } from './useAgentPlugins';
@@ -113,7 +114,7 @@ export function ChatSettingsDialog({ dialog, value, onChange, gateway, hostedSki
   const [shellSkillBusy, setShellSkillBusy] = useState(false);
   const providers = activeChatProviders(providerModels);
   if (voice) providers.delete('openai');
-  const voiceLabel = voice?.protocol === 'google' ? 'Google' : voice?.protocol === 'xai' ? 'xAI' : chatProviders.openai.label;
+  const voiceLabel = providerName(voice?.protocol === 'google' || voice?.protocol === 'spacexsi' ? voice.protocol : 'openai');
   const voiceSettings = voiceDraft ?? value.realtimeSettings ?? {};
   const hasModelContext = modelContext.servers.length > 0 || !!modelContext.route && modelContext.installed === true;
   const tabs: [ChatSettingsTab, string][] = [['general', t('General')]];
@@ -271,8 +272,8 @@ export function ChatSettingsDialog({ dialog, value, onChange, gateway, hostedSki
       {tab === 'realtime' && <fieldset className="chat-provider-fields" disabled={locked} aria-label={voiceLabel}>
         {voice.protocol === 'google' ? <GoogleRealtimeConfigForm value={voiceSettings.google ?? {}}
           onChange={google => setVoiceDraft({ ...voiceSettings, google })} />
-          : voice.protocol === 'xai' ? <XaiRealtimeConfigForm value={voiceSettings.xai ?? {}}
-            onChange={xai => setVoiceDraft({ ...voiceSettings, xai })} />
+          : voice.protocol === 'spacexsi' ? <SpaceXSIRealtimeConfigForm value={voiceSettings.spacexsi ?? {}}
+            onChange={spacexsi => setVoiceDraft({ ...voiceSettings, spacexsi })} />
             : <OpenAIRealtimeConfigForm value={voiceSettings} onChange={setVoiceDraft}
               models={voice.models} agents={voice.agents} protocol={voice.protocol} />}
       </fieldset>}

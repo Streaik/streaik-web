@@ -2,7 +2,7 @@ import type { VoiceFormat } from './socketVoiceSettings';
 
 export const voiceSampleRate = (format: VoiceFormat) => format.type === 'audio/pcm' ? format.rate : 8000;
 
-// xAI accepts G.711 A-law and μ-law at 8 kHz in addition to linear PCM16.
+// SpaceXSI accepts G.711 A-law and μ-law at 8 kHz in addition to linear PCM16.
 function g711Encode(sample: number, alaw: boolean) {
   if (alaw) {
     const magnitude = sample < 0 ? -sample - 1 : sample;

@@ -1,5 +1,5 @@
 {
-  "sourceManifestSha256": "5eb0cbf5ae75e31887b9fd97acaaeaa529c2c4ac346bd007ba616591de16450d",
+  "sourceManifestSha256": "80dbade90af33d92ea1da6c92fe44977a8473be7c6d68e2722ca035d6ce832a3",
   "providers": [
     {
       "id": "openai",
@@ -54,26 +54,6 @@
           "input": 2.5e-7,
           "output": 0.000002,
           "cacheRead": 2.5e-8
-        },
-        "openai/gpt-4.1": {
-          "input": 0.000003,
-          "output": 0.000012,
-          "cacheRead": 7.5e-7
-        },
-        "openai/gpt-4.1-mini": {
-          "input": 8e-7,
-          "output": 0.0000032,
-          "cacheRead": 2e-7
-        },
-        "openai/gpt-4.1-nano": {
-          "input": 2e-7,
-          "output": 8e-7,
-          "cacheRead": 5e-8
-        },
-        "openai/o4-mini": {
-          "input": 0.000004,
-          "output": 0.000016,
-          "cacheRead": 0.000001
         },
         "openai/gpt-5.2-chat-latest": {
           "input": 0.00000175,
@@ -185,6 +165,34 @@
           "output": 0.00001,
           "cacheRead": 1e-7,
           "cacheWrite": 0.0000025
+        },
+        "openai/gpt-6.2-sol": {
+          "input": 0.000002,
+          "output": 0.00001,
+          "cacheRead": 1e-7,
+          "cacheWrite": 0.0000025
+        },
+        "openai/gpt-6.2-astra-healthcare": {
+          "input": 0.000008,
+          "output": 0.00004,
+          "cacheRead": 4e-7,
+          "cacheWrite": 0.00001
+        },
+        "openai/gpt-6.2-sol-healthcare": {
+          "input": 0.000002,
+          "output": 0.00001,
+          "cacheRead": 1e-7,
+          "cacheWrite": 0.0000025
+        },
+        "openai/gpt-6-astra-healthcare": {
+          "input": 0.00001,
+          "output": 0.00005,
+          "cacheRead": 0.000001
+        },
+        "openai/gpt-6.1-sol-healthcare": {
+          "input": 0.000002,
+          "output": 0.00001,
+          "cacheRead": 1e-7
         }
       }
     },
@@ -363,7 +371,7 @@
     },
     {
       "id": "google",
-      "name": "Google Gemini",
+      "name": "Google",
       "description": "Gemini models and agents, multimodal generation, embeddings, and Gemini Live.",
       "category": "model_provider",
       "country": "US",
@@ -8075,7 +8083,8 @@
       },
       "apiBaseUrl": "https://api.mistral.ai",
       "chatEndpoints": [
-        "/v1/chat/completions"
+        "/v1/chat/completions",
+        "/v1/responses"
       ],
       "tokenPricing": {
         "mistral/mistral-large-2512": {
@@ -8204,6 +8213,20 @@
         "console": "https://console.gmicloud.ai",
         "pricing": "https://www.gmicloud.ai/en/pricing",
         "termsOfService": "https://www.gmicloud.ai/terms-and-conditions"
+      }
+    },
+    {
+      "id": "byteit",
+      "name": "ByteIT",
+      "description": "AI-powered document OCR, parsing, schema-based data extraction, classification and custom document processing.",
+      "category": "app_tools",
+      "country": "DE",
+      "regions": [
+        "Europe"
+      ],
+      "urls": {
+        "homepage": "https://byteit.ai",
+        "docs": "https://github.com/byteit-ai/byteit-sdk"
       }
     },
     {
@@ -8348,9 +8371,9 @@
       }
     },
     {
-      "id": "spacexai",
-      "name": "SpaceXAI",
-      "description": "SpaceXAI is an AI company with the mission of advancing scientific discovery and gaining a deeper understanding of our universe.",
+      "id": "spacexsi",
+      "name": "SpaceXSI",
+      "description": "SpaceXSI is an AI company with the mission of advancing scientific discovery and gaining a deeper understanding of our universe.",
       "category": "model_provider",
       "country": "US",
       "regions": [

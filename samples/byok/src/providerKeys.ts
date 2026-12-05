@@ -3,7 +3,7 @@ import type { CredentialRequest } from '@streaik/gateway';
 // Keep the existing direct-to-provider credential scope independent of the picker.
 export const directKeyProviderIds: readonly string[] = [
   'openai', 'anthropic', 'openrouter', 'deepseek', 'groq', 'together', 'cerebras',
-  'google', 'xai', 'assemblyai', 'gladia', 'deepgram',
+  'google', 'spacexsi', 'assemblyai', 'gladia', 'deepgram',
 ];
 export type ProviderKeys = Partial<Record<string, string>>;
 
@@ -11,12 +11,14 @@ export function validProviderId(id: string) {
   return id.length > 0 && !/[^a-z0-9_-]/.test(id) && id !== 'echo';
 }
 
+export function activeKeyProviderId(id: string) {
+  return validProviderId(id) && id !== 'xai' && id !== 'spacexai';
+}
+
 export function catalogKeyProviders(catalog: readonly { id: string; name: string }[]) {
   const providers = new Map<string, string>();
   for (const { id, name } of catalog) {
-    // The catalog renamed its entry; the gateway's model IDs and key header have not changed.
-    const routingId = id === 'spacexai' ? 'xai' : id;
-    if (validProviderId(routingId) && (id === 'spacexai' || !providers.has(routingId))) providers.set(routingId, name);
+    if (activeKeyProviderId(id) && !providers.has(id)) providers.set(id, name);
   }
   return providers;
 }
@@ -37,7 +39,7 @@ export function agentProviderHeaders(keys: ProviderKeys, modelIds: readonly stri
 function selectHeaders(keys: ProviderKeys, include: (id: string) => boolean) {
   const headers = new Headers();
   for (const [id, key] of Object.entries(keys)) {
-    if (key && validProviderId(id) && include(id)) headers.set(`X-${id}-Key`, key);
+    if (key && activeKeyProviderId(id) && include(id)) headers.set(`X-${id}-Key`, key);
   }
   return headers;
 }

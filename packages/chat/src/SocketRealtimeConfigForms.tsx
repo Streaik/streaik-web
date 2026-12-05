@@ -1,7 +1,7 @@
 import { Switch } from '@streaik/themes';
 import { useAppTranslation } from './i18n';
-import { defaultGoogleVoiceSetup, googleVoices, xaiPcmRates, xaiVoices } from './socketVoiceSettings';
-import type { GoogleVoiceSettings, VoiceFormat, XaiVoiceSettings } from './socketVoiceSettings';
+import { defaultGoogleVoiceSetup, googleVoices, spacexsiPcmRates, spacexsiVoices } from './socketVoiceSettings';
+import type { GoogleVoiceSettings, VoiceFormat, SpaceXSIVoiceSettings } from './socketVoiceSettings';
 
 function useFields() {
   const { t } = useAppTranslation();
@@ -60,7 +60,7 @@ export function GoogleRealtimeConfigForm({ value, onChange }: { value: GoogleVoi
   </div>;
 }
 
-export function XaiRealtimeConfigForm({ value, onChange }: { value: XaiVoiceSettings; onChange: (value: XaiVoiceSettings) => void }) {
+export function SpaceXSIRealtimeConfigForm({ value, onChange }: { value: SpaceXSIVoiceSettings; onChange: (value: SpaceXSIVoiceSettings) => void }) {
   const { t, select, number, toggle, text } = useFields();
   const session = value.session ?? {}, vad = session.turn_detection;
   const update = (patch: Partial<typeof session>) => onChange({ ...value, session: { ...session, ...patch } });
@@ -71,14 +71,14 @@ export function XaiRealtimeConfigForm({ value, onChange }: { value: XaiVoiceSett
     return <>
       {select(input ? 'Input format' : 'Output format', current?.type, ['audio/pcm', 'audio/pcma', 'audio/pcmu'] as const,
         type => setFormat(type === 'audio/pcm' ? { type, rate: 24000 } : type ? { type } : undefined))}
-      {current?.type === 'audio/pcm' && select(input ? 'Input sample rate' : 'Output sample rate', current.rate, xaiPcmRates,
+      {current?.type === 'audio/pcm' && select(input ? 'Input sample rate' : 'Output sample rate', current.rate, spacexsiPcmRates,
         rate => setFormat({ type: 'audio/pcm', rate: rate ?? 24000 }))}
     </>;
   };
   return <div className="chat-preference-cards">
     <section className="chat-tool-card" aria-label="Grok Voice">
       <h3>Grok Voice</h3>
-      {select('Voice', session.voice, xaiVoices, voice => update({ voice }))}
+      {select('Voice', session.voice, spacexsiVoices, voice => update({ voice }))}
       {text('Instructions', session.instructions, instructions => update({ instructions }), true)}
       {number('Token TTL seconds', value.expires_after?.seconds, seconds => onChange({ ...value, expires_after: seconds === undefined ? undefined : { seconds } }), 1, 3600)}
     </section>

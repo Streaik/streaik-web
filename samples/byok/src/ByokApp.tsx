@@ -9,7 +9,7 @@ import { byokMcpProvider, byokRegistryRemote } from '../../shared/mcpConfig';
 import { isMcpRuntime } from '@streaik/chat';
 import type { McpConfig } from '../../shared/mcpConfig';
 import { ProviderKeySettings } from './ProviderKeySettings';
-import { agentProviderHeaders, directKeyProviderIds, providerHeaders, validProviderId, validProviderKey } from './providerKeys.ts';
+import { activeKeyProviderId, agentProviderHeaders, directKeyProviderIds, providerHeaders, validProviderKey } from './providerKeys.ts';
 import type { ProviderKeys } from './providerKeys.ts';
 import { createVault, unlockVault } from './vault.ts';
 import { VaultUnlockDialog, vaultUnlockFailure } from './VaultUnlockDialog';
@@ -74,7 +74,7 @@ export function ByokApp({ appName, base, agentBase, mcpConfig, enableKeylessEcho
   }
 
   async function changeKey(id: string, value?: string) {
-    if (vault.state === 'locked' || !validProviderId(id)) return false;
+    if (vault.state === 'locked' || !activeKeyProviderId(id)) return false;
     if (value !== undefined && !validProviderKey(value)) {
       setNotice('Enter a nonempty provider key without spaces.');
       return false;

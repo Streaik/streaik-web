@@ -16,7 +16,7 @@ export function createSocketVoiceProtocol(setup: SocketVoiceSetup, events: Voice
   let batch: { messageId: string; calls: VoiceCall[]; outputs: Map<string, unknown> } | undefined;
   let active = false, stopping = false, prompted = false, hearing = false, bytesSent = 0;
   let responseId: string | undefined, interrupted = false;
-  let xaiCalls: unknown[] = [];
+  let spacexsiCalls: unknown[] = [];
   const seenCalls = new Set<string>();
   const userItems = new Map<string, ChatMessage>();
   const eventIds = new Set<string>();
@@ -38,7 +38,7 @@ export function createSocketVoiceProtocol(setup: SocketVoiceSetup, events: Voice
   function result(id: string, name: string, value: unknown) {
     return { id, name, response: value && typeof value === 'object' && !Array.isArray(value) ? value : { result: value ?? null } };
   }
-  function xaiOutput(id: string, value: unknown) {
+  function spacexsiOutput(id: string, value: unknown) {
     io.send({ type: 'conversation.item.create', item: { type: 'function_call_output', call_id: id, output: JSON.stringify(value ?? null) } });
   }
   function tools(items: unknown[]) {
@@ -55,7 +55,7 @@ export function createSocketVoiceProtocol(setup: SocketVoiceSetup, events: Voice
         calls.push({ id, name, input: args });
       } catch {
         const error = { error: 'Tool unavailable or arguments invalid.' };
-        if (google) rejected.push(result(id, name, error)); else xaiOutput(id, error);
+        if (google) rejected.push(result(id, name, error)); else spacexsiOutput(id, error);
       }
     }
     if (rejected.length) io.send({ toolResponse: { functionResponses: rejected } });
@@ -108,7 +108,7 @@ export function createSocketVoiceProtocol(setup: SocketVoiceSetup, events: Voice
     }
     if (event.goAway != null) events.closed();
   }
-  function xai(event: Wire) {
+  function spacexsi(event: Wire) {
     const type = event.type, id = text(event.event_id), itemId = text(event.item_id);
     if (id) {
       if (eventIds.has(id)) return;
@@ -120,7 +120,7 @@ export function createSocketVoiceProtocol(setup: SocketVoiceSetup, events: Voice
       const code = obj(event.error).code;
       if (code === 'input_audio_buffer_commit_empty') { prompted = false; return; }
       if (code === 'response_cancel_not_active' || code === 'conversation_already_has_active_response') return;
-      throw new Error('xAI rejected a voice session event. Check the selected model and settings.');
+      throw new Error('SpaceXSI rejected a voice session event. Check the selected model and settings.');
     } else if (type === 'input_audio_buffer.speech_started') {
       io.interrupt();
       interrupted = !!responseId;
@@ -137,7 +137,7 @@ export function createSocketVoiceProtocol(setup: SocketVoiceSetup, events: Voice
       responseId = text(obj(event.response).id);
       assistant = undefined;
       interrupted = false;
-      xaiCalls = [];
+      spacexsiCalls = [];
     } else if (type === 'response.output_audio.delta' || type === 'response.audio.delta') {
       const delta = text(event.delta);
       if (!stopping && !interrupted && delta) io.play(delta);
@@ -146,18 +146,18 @@ export function createSocketVoiceProtocol(setup: SocketVoiceSetup, events: Voice
       if (!interrupted && content) transcript(assistant ??= row('assistant'), content, delta);
     } else if (type === 'response.function_call_arguments.done' || type === 'response.output_item.done') {
       const call = type === 'response.output_item.done' ? obj(event.item) : { ...event, type: 'function_call' };
-      if (call.type === 'function_call' && xaiCalls.length < 150) xaiCalls.push(call);
+      if (call.type === 'function_call' && spacexsiCalls.length < 150) spacexsiCalls.push(call);
     } else if (type === 'response.done') {
       const response = obj(event.response);
       if (response.status === 'failed') throw new Error('The Grok Voice response failed.');
-      if (!interrupted && (response.status === 'completed' || response.status === undefined)) tools([...list(response.output), ...xaiCalls]);
-      assistant = undefined; responseId = undefined; xaiCalls = []; prompted = false;
+      if (!interrupted && (response.status === 'completed' || response.status === undefined)) tools([...list(response.output), ...spacexsiCalls]);
+      assistant = undefined; responseId = undefined; spacexsiCalls = []; prompted = false;
       if (stopping) events.closed();
     }
   }
   return {
     open() { io.send(google ? { setup: setup.session } : { type: 'session.update', session: setup.session }); },
-    receive(raw: unknown) { if (google) gemini(obj(raw)); else xai(obj(raw)); },
+    receive(raw: unknown) { if (google) gemini(obj(raw)); else spacexsi(obj(raw)); },
     audio(data: string, byteLength: number) {
       if (!active || stopping || batch || (setup.manual && prompted)) return;
       if (google) {
@@ -180,7 +180,7 @@ export function createSocketVoiceProtocol(setup: SocketVoiceSetup, events: Voice
       batch = undefined;
       if (google) io.send({ toolResponse: { functionResponses: calls.map(({ id, name }) => result(id, name, outputs.get(id))) } });
       else {
-        for (const { id } of calls) xaiOutput(id, outputs.get(id));
+        for (const { id } of calls) spacexsiOutput(id, outputs.get(id));
         if (!end) io.send({ type: 'response.create' });
       }
     },
