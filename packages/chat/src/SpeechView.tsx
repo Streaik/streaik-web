@@ -44,10 +44,10 @@ function SpeechClip({ item, onDelete, onPlay }: { item: SavedSpeech; onDelete: (
   </li>;
 }
 
-export default function SpeechView({ gateway, scope, library, routeOverride, toolbar, menuContainer, models, selected, onSelect, loading: loadingModels, router, status, dictation, launch, favorites }: {
+export default function SpeechView({ gateway, scope, library, routeOverride, toolbar, menuContainer, models, selected, onSelect, loading: loadingModels, router, status, hideStatus, dictation, launch, favorites }: {
   gateway: Gateway; scope?: string; library?: ContentStorage['speech']; routeOverride?: SpeechRoute; toolbar: HTMLDivElement | null;
   models: readonly CatalogModel[]; selected: CatalogModel[]; onSelect: (ids: string[]) => void;
-  menuContainer: HTMLDivElement | null; loading: boolean; router?: ModelRouter; status?: string; dictation: ComposerDictation; launch?: ModelLaunch;
+  menuContainer: HTMLDivElement | null; loading: boolean; router?: ModelRouter; status?: string; hideStatus?: boolean; dictation: ComposerDictation; launch?: ModelLaunch;
   favorites: ModelFavorites;
 }) {
   const { t } = useAppTranslation();
@@ -179,7 +179,7 @@ export default function SpeechView({ gateway, scope, library, routeOverride, too
       <h1 id={id}>{t('Speech')}</h1>
       <ChatComposer busy={!!phase} canSend={canSend} onStop={stop} dictation={dictation} menuContainer={menuContainer}
         speech={{ text: draft, onChange: setDraft, onSettings: () => setShowSettings(true), onSend: () => { void generate(); } }} />
-      {status && <p className="chat-attachment-notice" role="status">{status}</p>}
+      {!hideStatus && status && <p className="chat-attachment-notice" role="status">{status}</p>}
       {!status && modelNotice && <p className="chat-attachment-notice" role="status">{t(modelNotice)}</p>}
       {phase && <p className="chat-attachment-notice" role="status">{t(phase === 'choosing' ? 'Choosing a model…' : 'Generating speech…')}</p>}
       {error && <p className="chat-attachment-notice" role="alert">{t(error)}</p>}

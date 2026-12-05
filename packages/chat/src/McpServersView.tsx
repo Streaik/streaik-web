@@ -410,8 +410,8 @@ export function ModelContextDialog({ close, ...props }: ServerSectionsProps & { 
   return <McpDialog title={t('Model Context')} close={close} wide>{() => <McpServerTabs {...props} />}</McpDialog>;
 }
 
-export function McpServersView({ toolbar, openApiKeySettings, ...props }: ServerSectionsProps & {
-  toolbar: HTMLElement | null; openApiKeySettings?: () => void;
+export function McpServersView({ toolbar, hideAccessNotice, ...props }: ServerSectionsProps & {
+  toolbar: HTMLElement | null; hideAccessNotice?: boolean;
 }) {
   const { t } = useAppTranslation();
   const addLabel = t('Add by URL');
@@ -421,9 +421,8 @@ export function McpServersView({ toolbar, openApiKeySettings, ...props }: Server
     <header className="catalog-overview-header">
       <h1>{t('Model Context')}</h1><ProtocolLinks protocol="mcp" />
     </header>
-    {!props.store.available && <div className="mcp-actions mcp-access-notice">
-      <p role="status">{t(openApiKeySettings ? 'Unlock your API key vault to install or edit MCP servers.' : 'Sign in or unlock this profile to manage MCP servers.')}</p>
-      {openApiKeySettings && <Button type="button" aria-haspopup="dialog" onClick={openApiKeySettings}>{t('Open API key settings')}</Button>}
+    {!props.store.available && !hideAccessNotice && <div className="mcp-actions mcp-access-notice">
+      <p role="status">{t('Sign in or unlock this profile to manage MCP servers.')}</p>
     </div>}
     <McpServerTabs {...props} />
   </div>;

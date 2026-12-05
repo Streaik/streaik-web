@@ -165,7 +165,8 @@ type Connection = {
   /** BYOK provider IDs with configured keys. Otherwise use the authenticated gateway's model catalog. */
   skillUploadProviderIds?: string[];
   emptyMessage: string;
-  notReadyAction?: ReactNode;
+  /** Present while the BYOK vault is locked. */
+  vaultUnlock?: { busy: boolean; open: () => void };
   account?: ChatAccount;
   /** Optional identity shared with the model in the main chat's user context. */
   userIdentity?: RequestUserIdentity;
@@ -1646,6 +1647,9 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const mediaRouter = (view === 'images' || view === 'speech') && mediaModels ? modelDecisionRouter(agents, mediaModels.catalog, decisions.selected) : undefined;
   const mediaStatus = !hasGateway ? t('No gateway is configured.') : !connection.ready ? connection.emptyMessage
     : !mediaModels ? t('Loading models…') : mediaModels.error;
+  const vaultUnlock = connection.vaultUnlock;
+  const notReadyMessage = vaultUnlock ? undefined : connection.emptyMessage;
+  const hideMediaStatus = !!vaultUnlock && hasGateway;
   const speechModels = mediaModels?.catalog.filter(isSpeechCatalogModel) ?? [];
   const providerMenu = ((): ProviderMenuOptions | undefined => {
     if (!connection.ready) return;
@@ -2066,7 +2070,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   });
   const modelsLoading = connection.ready && !result;
   const showModelPickerSkeleton = !agentMode && !messages.length && modelsLoading;
-  const modelStatus = !connection.ready ? connection.emptyMessage : showModelPickerSkeleton ? null : resolvingLaunch ? t('Loading models…') : agentMode
+  const modelStatus = !connection.ready ? notReadyMessage : showModelPickerSkeleton ? null : resolvingLaunch ? t('Loading models…') : agentMode
     ? agentChat.checking ? t('Connecting to the agent backend…')
       : !agentRoute ? t('No chat route is available for agents.')
       : !agentChat.options.length ? t('Create an agent in Agents to start chatting.')
@@ -2088,6 +2092,9 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const toggleModelFavorite = (key: string) => onPreferences({ ...preferences, favoriteModelKeys: toggleFavorite(preferences.favoriteModelKeys, key) });
   const toggleAgentFavorite = (key: string) => onPreferences({ ...preferences, favoriteAgentKeys: toggleFavorite(preferences.favoriteAgentKeys, key) });
   const modelFavoriteControls = { keys: modelFavorites, onToggle: toggleModelFavorite, container: menuContainer };
+  const chatPicker = view === 'chat' && !locationIssue;
+  const showUnlock = !!vaultUnlock && (view === 'chat' || mediaView || view === 'models' || view === 'mcp');
+  const unlockLabel = t('Unlock vault');
   return <div ref={setMenuContainer} className="chat-shell" data-nav={nav ? 'expanded' : 'collapsed'} data-view={view}>
       <ChatNavigation appName={appName} expanded={nav} history={history} active={view === 'chat' && !locationIssue ? conversation.id : ''} busy={busy || toolBusy}
         searchHistory={searchHistory} account={connection.account} container={menuContainer} view={view} onView={onView}
@@ -2095,34 +2102,40 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
           pinnedViews: preferences.pinnedViews.includes(key) ? preferences.pinnedViews.filter(view => view !== key) : [...preferences.pinnedViews, key] })}
         toggle={toggleNav} onNew={onNew} onOpen={onSwitch}
         onPin={onPin} onDelete={onDelete} transfer={transfer} onSettings={onSettings} routes={routeMenu} providers={providerMenu} />
-      <header className="chat-toolbar" hidden={view !== 'chat' && view !== 'agents' && view !== 'skills' && view !== 'plugins' && view !== 'mcp' && view !== 'files' && !mediaView && !connection.signIn}>
-        {view === 'chat' && !locationIssue && <div className="chat-picker-bar">
-          {agentModeEnabled && <ChatModeButtons agentMode={agentMode} disabled={routesLocked} onChange={setAgentMode} />}
-          {agentMode ? <>
-            <AgentChatPicker options={agentChat.options} selected={agentChat.selection} multiple={agentChat.multiple} loading={agentChat.checking} favorites={agentFavorites}
-              disabled={routesLocked} onChange={keys => { setWinnerKey(undefined); agentChat.select(keys); }} />
-            <SelectionFavorites kind="agents" favorites={agentFavorites} onToggle={toggleAgentFavorite} container={menuContainer}
-              items={agentChat.selection.map(({ key, name }) => ({ key, name, detail: key }))} />
-          </> : showModelPickerSkeleton ? <>
-            <span className="chat-model-picker-skeleton" role="status" aria-label={t('Loading models...')} />
-            <ModelSelectionFavorites selected={selected} favorites={modelFavoriteControls} />
-          </> : <ModelPicker providerType="chat" models={pickerModels} selected={selected} multiple={!!router} clearable favorites={modelFavoriteControls}
-              loading={modelsLoading} disabled={routesLocked} onChange={ids => {
-                setVoiceNotice('');
-                const added = ids.find(id => !selected.some(model => model.id === id));
-                if (added && pickerModels.some(model => model.id === added && isVoiceCatalogModel(model))) setSelectedIds([added]);
-                else if (voiceProtocol && added) setSelectedIds([added]);
-                else setSelectedIds(ids);
-              }} />}
+      <header className="chat-toolbar" hidden={!showUnlock && view !== 'chat' && view !== 'agents' && view !== 'skills' && view !== 'plugins' && view !== 'mcp' && view !== 'files' && !mediaView && !connection.signIn}>
+        {(chatPicker || mediaView || showUnlock) && <div className="chat-toolbar-start">
+          {chatPicker && <div className="chat-picker-bar">
+            {agentModeEnabled && <ChatModeButtons agentMode={agentMode} disabled={routesLocked} onChange={setAgentMode} />}
+            {agentMode ? <>
+              <AgentChatPicker options={agentChat.options} selected={agentChat.selection} multiple={agentChat.multiple} loading={agentChat.checking} favorites={agentFavorites}
+                disabled={routesLocked} onChange={keys => { setWinnerKey(undefined); agentChat.select(keys); }} />
+              <SelectionFavorites kind="agents" favorites={agentFavorites} onToggle={toggleAgentFavorite} container={menuContainer}
+                items={agentChat.selection.map(({ key, name }) => ({ key, name, detail: key }))} />
+            </> : showModelPickerSkeleton ? <>
+              <span className="chat-model-picker-skeleton" role="status" aria-label={t('Loading models...')} />
+              <ModelSelectionFavorites selected={selected} favorites={modelFavoriteControls} />
+            </> : <ModelPicker providerType="chat" models={pickerModels} selected={selected} multiple={!!router} clearable favorites={modelFavoriteControls}
+                loading={modelsLoading} disabled={routesLocked} onChange={ids => {
+                  setVoiceNotice('');
+                  const added = ids.find(id => !selected.some(model => model.id === id));
+                  if (added && pickerModels.some(model => model.id === added && isVoiceCatalogModel(model))) setSelectedIds([added]);
+                  else if (voiceProtocol && added) setSelectedIds([added]);
+                  else setSelectedIds(ids);
+                }} />}
+          </div>}
+          {mediaView && <div className="chat-image-toolbar" ref={setMediaToolbar} />}
+          {showUnlock && <Button className="chat-toolbar-unlock" type="button" variant="subtle" aria-haspopup="dialog"
+            aria-label={unlockLabel} title={unlockLabel} disabled={vaultUnlock.busy} onClick={vaultUnlock.open}>
+            <ChatIcon name="key" />
+          </Button>}
         </div>}
-        {mediaView && <div className="chat-image-toolbar" ref={setMediaToolbar} />}
         {connection.signIn && <div className="chat-account">{connection.signIn}</div>}
         {(view === 'agents' || view === 'skills' || view === 'plugins' || view === 'mcp' || view === 'files') && <div ref={setCatalogToolbar} />}
       </header>
       {locationIssue && <main className="catalog-main"><div className="catalog-content">
         <p role="status">{t(locationIssue)}</p>
         {storageIssue && <p role="status">{t(storageIssue)}</p>}
-        {!connection.ready && <p>{connection.emptyMessage}</p>}
+        {!connection.ready && notReadyMessage && <p>{notReadyMessage}</p>}
       </div>
       </main>}
       <main className="chat-main" data-empty={!messages.length} hidden={view !== 'chat' || !!locationIssue}>
@@ -2136,7 +2149,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
            {storageIssue && !locationIssue && <div className="chat-notice" role="status">{t(storageIssue)}</div>}
            {launchNotice && <p className="chat-notice" role="status">{t(launchNotice)}</p>}
            {modelStatus && !locationIssue && <div className="chat-notice">
-            <span role="status">{modelStatus}</span>{!connection.ready && connection.notReadyAction}
+            <span role="status">{modelStatus}</span>
             {connection.ready && (agentMode ? !hostedRoute && runResult : result) &&
               <Button onClick={agentMode && fallbackSource ? fallbackModels.reload : reload}>{t('Refresh models')}</Button>}
           </div>}
@@ -2224,26 +2237,26 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
        <footer className="chat-disclaimer" hidden={view !== 'chat' || !!locationIssue}>{t('{{appName}} can make mistakes. Check important information.', { appName })}</footer>
       {view === 'images' ? <Suspense fallback={<main className="catalog-main"><p role="status">{t('Loading images…')}</p></main>}>
         <ImagesView gateway={gateway} scope={scope} library={contentStorage?.images} route={images.selected} toolbar={mediaToolbar} menuContainer={menuContainer} catalog={mediaModels?.catalog}
-          loading={hasGateway && connection.ready && !mediaModels} router={mediaRouter} status={mediaStatus} dictation={dictation} launch={launch}
+          loading={hasGateway && connection.ready && !mediaModels} router={mediaRouter} status={mediaStatus} hideStatus={hideMediaStatus} dictation={dictation} launch={launch}
           showVoiceModels={preferences.showVoiceModels} favorites={modelFavoriteControls} />
       </Suspense> : view === 'videos' ? <Suspense fallback={<main className="catalog-main"><p role="status">{t('Loading videos…')}</p></main>}>
         <VideosView gateway={gateway} scope={scope} library={videos} toolbar={mediaToolbar} menuContainer={menuContainer} catalog={mediaModels?.catalog}
-          loading={hasGateway && connection.ready && !mediaModels} ready={hasGateway && connection.ready} status={mediaStatus} dictation={dictation} launch={launch}
+          loading={hasGateway && connection.ready && !mediaModels} ready={hasGateway && connection.ready} status={mediaStatus} hideStatus={hideMediaStatus} dictation={dictation} launch={launch}
           showVoiceModels={preferences.showVoiceModels} favorites={modelFavoriteControls} />
       </Suspense> : view === 'speech' ? <Suspense fallback={<main className="catalog-main"><p role="status">{t('Loading speech…')}</p></main>}>
         <SpeechView key={scope} gateway={gateway} scope={scope} library={contentStorage?.speech} routeOverride={speech.selected} toolbar={mediaToolbar} menuContainer={menuContainer}
           models={speechPickerModels} selected={selectedSpeech} onSelect={setSpeechSelection} favorites={modelFavoriteControls}
-          loading={hasGateway && connection.ready && !mediaModels} router={mediaRouter} status={mediaStatus} dictation={dictation} launch={launch} />
+          loading={hasGateway && connection.ready && !mediaModels} router={mediaRouter} status={mediaStatus} hideStatus={hideMediaStatus} dictation={dictation} launch={launch} />
       </Suspense> : view === 'transcriptions' ? <Suspense fallback={<main className="catalog-main"><p role="status">{t('Loading transcriptions…')}</p></main>}>
         <TranscriptionsView gateway={gateway} scope={scope} library={contentStorage?.transcriptions} storageMode={storageMode} route={transcriptions.selected} toolbar={mediaToolbar} catalog={mediaModels?.catalog}
-          menuContainer={menuContainer} loading={hasGateway && connection.ready && !mediaModels} status={mediaStatus} splitting={preferences.transcriptionSplit} launch={launch}
+          menuContainer={menuContainer} loading={hasGateway && connection.ready && !mediaModels} status={mediaStatus} hideStatus={hideMediaStatus} splitting={preferences.transcriptionSplit} launch={launch}
           showVoiceModels={preferences.showVoiceModels} showProviderLogo={preferences.showProviderLogo} favorites={modelFavoriteControls} />
-      </Suspense> : view === 'files' ? <FilesView toolbar={catalogToolbar} historyIssue={storageIssue} /> : view !== 'chat' && <main className="catalog-main">
+       </Suspense> : view === 'files' ? <FilesView toolbar={catalogToolbar} historyIssue={storageIssue} /> : view !== 'chat' && <main className="catalog-main">
         {view === 'mcp' ? <McpServersView store={mcpServers} options={connection.mcp} locked={routesLocked} onEdit={setMcpEditor} toolbar={catalogToolbar}
-          openApiKeySettings={!connection.signIn && connection.apiKeySettings ? () => onSettings('api-keys') : undefined} />
+           hideAccessNotice={!!vaultUnlock} />
           : view === 'models' ? <ModelsView models={result?.error ? undefined : result?.catalog}
           favorites={modelFavorites} onToggleFavorite={toggleModelFavorite}
-          status={!connection.ready ? connection.emptyMessage : !result ? t('Loading models…') : result.error}
+           status={!connection.ready ? notReadyMessage : !result ? t('Loading models…') : result.error}
            supportsDirect={route.mode === 'direct' ? model => !!direct?.supports(model.provider, route.endpoint) : undefined}
            refresh={connection.ready && result ? reload : undefined} /> : view === 'agents'
           ? <AgentsView catalog={agentModels?.catalog ?? []} catalogStatus={agentModelStatus} mcpOptions={connection.mcp} {...{ mcpServers, localSkills, remoteSkills, gateway }}

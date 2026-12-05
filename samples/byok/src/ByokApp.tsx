@@ -1,7 +1,6 @@
 import { ChatApp, providerDirectory, useAppTranslation } from '@streaik/chat';
 import type { McpOptions } from '@streaik/chat';
 import { createAgentBackend, createDirectChat, createGateway, GatewayError } from '@streaik/gateway';
-import { Button } from '@streaik/themes';
 import { useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { appAgents } from '../../shared/appAgents';
@@ -145,8 +144,7 @@ export function ByokApp({ appName, base, agentBase, mcpConfig, enableKeylessEcho
     ready: !locked && (configured.length > 0 || (enableKeylessEcho && !!base)), modelRevision: revision, mcp, direct, mcpSession: !locked,
     agentBackend: locked ? undefined : agentBackend,
     emptyMessage: t(locked ? 'Vault locked.' : 'Add a provider key in Settings to start chatting.'),
-    notReadyAction: locked && <Button className="byok-unlock-action" type="button" variant="subtle" aria-haspopup="dialog"
-      disabled={busy} onClick={() => setShowUnlock(true)}>{t('Unlock vault')}</Button>,
+    vaultUnlock: locked ? { busy, open: () => setShowUnlock(true) } : undefined,
     account: { name: 'BYOK' },
     apiKeySettings: <ProviderKeySettings gatewayConfigured={!!base} configured={configured}
       vault={vault.state} busy={busy} notice={notice}

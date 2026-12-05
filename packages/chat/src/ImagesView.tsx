@@ -32,9 +32,9 @@ function imageWarningMessage(warning: unknown) {
   return typeof type === 'string' && typeof feature === 'string' ? `${type}: ${feature}. ${detail}`.trim() : detail;
 }
 
-export default function ImagesView({ gateway, scope, library, route, toolbar, menuContainer, catalog, loading: loadingModels, router, status, dictation, launch, showVoiceModels, favorites }: {
+export default function ImagesView({ gateway, scope, library, route, toolbar, menuContainer, catalog, loading: loadingModels, router, status, hideStatus, dictation, launch, showVoiceModels, favorites }: {
   gateway: Gateway; scope?: string; library?: ContentStorage['images']; route: GatewayImageEndpoint; toolbar: HTMLDivElement | null;
-  menuContainer: HTMLDivElement | null; catalog?: readonly CatalogModel[]; loading: boolean; router?: ModelRouter; status?: string; dictation: ComposerDictation; launch?: ModelLaunch;
+  menuContainer: HTMLDivElement | null; catalog?: readonly CatalogModel[]; loading: boolean; router?: ModelRouter; status?: string; hideStatus?: boolean; dictation: ComposerDictation; launch?: ModelLaunch;
   showVoiceModels: boolean; favorites: ModelFavorites;
 }) {
   const { t } = useAppTranslation();
@@ -153,7 +153,7 @@ export default function ImagesView({ gateway, scope, library, route, toolbar, me
       <h1 id={heading}>{t('Images')}</h1>
       <ChatComposer busy={busy} canSend={canSend} onStop={() => running.current?.abort()} dictation={dictation} menuContainer={menuContainer}
         image={{ draft, onChange: setDraft, onSettings: () => setShowSettings(true), onSend: () => { void generate(); } }} />
-      {status && <p className="chat-attachment-notice" role="status">{status}</p>}
+      {!hideStatus && status && <p className="chat-attachment-notice" role="status">{status}</p>}
       {!status && modelNotice && <p className="chat-attachment-notice" role="status">{t(modelNotice)}</p>}
       {!status && routeIssue && !busy && <p className="chat-attachment-notice" role="status">{t(routeIssue)}</p>}
       {phase && <span className="images-progress" role="status">{t(phase === 'choosing' ? 'Choosing a model…' : 'Generating images…')}</span>}

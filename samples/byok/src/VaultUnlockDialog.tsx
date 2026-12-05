@@ -42,9 +42,9 @@ export function VaultUnlockDialog({ busy, onUnlock, onDismiss }: {
 
   return <dialog ref={dialog} className="chat-settings byok-unlock-dialog" aria-labelledby={`${id}-title`} closedby="any"
     onCancel={() => attempt.current?.abort()} onClose={onDismiss}>
-    <header className="chat-settings-header"><h2 id={`${id}-title`}>{t('Unlock vault')}</h2></header>
+    <header className="chat-settings-header"><h2 id={`${id}-title`}>{t('Unlock')}</h2></header>
     <form className="byok-key-form" onSubmit={submit}>
-      <label htmlFor={`${id}-passphrase`}>{t('Vault passphrase')}</label>
+      <label htmlFor={`${id}-passphrase`}>{t('Password')}</label>
       <input ref={input} className="ui-input" id={`${id}-passphrase`} name="passphrase" type="password" autoComplete="current-password"
         required maxLength={256} readOnly={busy} aria-invalid={failed || undefined} aria-describedby={failed ? `${id}-error` : undefined} />
       {failed && <p className="chat-error" id={`${id}-error`} role="alert">{t(vaultUnlockFailure)}</p>}

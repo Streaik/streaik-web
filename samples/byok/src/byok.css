@@ -20,7 +20,6 @@
 .byok-actions { display: flex; flex-wrap: wrap; gap: .4rem; }
 .byok-settings .byok-notice:not(:empty) { color: var(--foreground); }
 .byok-settings .byok-notice:empty { height: 0; margin-top: -.8rem; }
-.chat-notice .byok-unlock-action { font-size: inherit; }
 .chat-settings.byok-unlock-dialog { box-sizing: border-box; width: min(23rem, calc(100% - 1.5rem)); }
 .byok-unlock-dialog h2 { font-size: 1.15rem; }
 .byok-unlock-dialog .byok-key-form { margin-block-start: .85rem; }

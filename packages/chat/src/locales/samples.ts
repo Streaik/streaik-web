@@ -36,6 +36,7 @@ export const sampleMessages = {
   'Enable encrypted storage': ['Versleutelde opslag inschakelen', 'Activar almacenamiento cifrado'],
   'Unlock vault': ['Kluis ontgrendelen', 'Desbloquear bóveda'],
   'Unlock': ['Ontgrendelen', 'Desbloquear'],
+  'Password': ['Wachtwoord', 'Contraseña'],
   'Cancel setup': ['Instellen annuleren', 'Cancelar configuración'],
   'Lock vault': ['Kluis vergrendelen', 'Bloquear bóveda'],
   'This permanently removes all keys saved in this vault.': ['Hiermee verwijder je alle sleutels in deze kluis definitief.', 'Esto elimina permanentemente todas las claves guardadas en esta bóveda.'],

@@ -105,9 +105,9 @@ function TranscriptCard({ item, showProviderLogo, menuContainer, remove, onError
   </article>;
 }
 
-export default function TranscriptionsView({ gateway, scope, library, storageMode, route, toolbar, menuContainer, catalog, loading, status, splitting, launch, showVoiceModels, showProviderLogo, favorites }: {
+export default function TranscriptionsView({ gateway, scope, library, storageMode, route, toolbar, menuContainer, catalog, loading, status, hideStatus, splitting, launch, showVoiceModels, showProviderLogo, favorites }: {
   gateway: Gateway; scope?: string; library?: ContentStorage['transcriptions']; storageMode: StorageMode; route: GatewayTranscriptionEndpoint; toolbar: HTMLDivElement | null;
-  menuContainer: HTMLDivElement | null; catalog?: readonly CatalogModel[]; loading: boolean; status?: string; splitting: TranscriptionSplitPreferences; launch?: ModelLaunch;
+  menuContainer: HTMLDivElement | null; catalog?: readonly CatalogModel[]; loading: boolean; status?: string; hideStatus?: boolean; splitting: TranscriptionSplitPreferences; launch?: ModelLaunch;
   showVoiceModels: boolean; showProviderLogo: boolean; favorites: ModelFavorites;
 }) {
   const { t } = useAppTranslation();
@@ -344,6 +344,7 @@ export default function TranscriptionsView({ gateway, scope, library, storageMod
     : phase === 'finishing' ? 'Finishing microphone transcription…' : phase === 'upload' ? 'Transcribing audio…'
     : phase === 'dictate-connecting' ? 'Connecting microphone…' : phase === 'dictating' ? 'Recording dictation…'
     : phase === 'dictate-finishing' ? 'Finishing dictation…' : '';
+  const notice = (!hideStatus && status) || (phaseLabel && t(phaseLabel));
   const dictateLabel = t(dictating ? 'Stop Dictate' : 'Dictate');
   const muteLabel = t(muted ? 'Unmute microphone' : 'Mute microphone');
   const liveLabel = t(live ? 'Stop Real-time' : 'Real-time');
@@ -407,7 +408,7 @@ export default function TranscriptionsView({ gateway, scope, library, storageMod
           </div>
         </div>
       </form>
-      {(status || phaseLabel) && <p className="chat-attachment-notice" role="status">{status || t(phaseLabel)}</p>}
+      {notice && <p className="chat-attachment-notice" role="status">{notice}</p>}
       {enabled && selectedModel && !busy && (!canCapture ? <p className="chat-attachment-notice">{t('Microphone access requires a secure browser context.')}</p> : <>
         {(!dictateModel || !canRecord) && <p className="chat-attachment-notice">{t(!dictateModel ? 'Dictate needs a file transcription model.' : 'Dictate recording is not supported in this browser.')}</p>}
       </>)}

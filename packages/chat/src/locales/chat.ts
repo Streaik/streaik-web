@@ -554,8 +554,6 @@ export const chatMessages = {
   'No': ['Nee', 'No'],
   'Installed': ['Geïnstalleerd', 'Instalados'],
   'Sign in or unlock this profile to manage MCP servers.': ['Meld je aan of ontgrendel dit profiel om MCP-servers te beheren.', 'Inicia sesión o desbloquea este perfil para gestionar los servidores MCP.'],
-  'Unlock your API key vault to install or edit MCP servers.': ['Ontgrendel je API-sleutelkluis om MCP-servers te installeren of te bewerken.', 'Desbloquea tu bóveda de claves API para instalar o editar servidores MCP.'],
-  'Open API key settings': ['API-sleutelinstellingen openen', 'Abrir ajustes de claves API'],
   'No MCP servers installed yet.': ['Er zijn nog geen MCP-servers geïnstalleerd.', 'Todavía no hay servidores MCP instalados.'],
   'Registry': ['Register', 'Registro'],
   'MCP registry': ['MCP-register', 'Registro de MCP'],
