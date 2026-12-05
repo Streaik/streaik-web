@@ -1001,16 +1001,16 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
             const parts = message.parts.flatMap((part): ChatMessage['parts'] => {
               if (part.type === 'text' || (message.role === 'user' && part.type === 'file')) return [part];
               if (!api && part.type === 'step-start') return [part];
-              if (!api && 'toolCallId' in part && isNativeMcpApproval(part)) return [part];
+              if (endpoint === '/v1/responses' && 'toolCallId' in part && isNativeMcpApproval(part)) return [part];
               if (hosted.selection.workflow || message.role !== 'assistant' || !('toolCallId' in part) || !toolComplete(part)) return [];
               if (!api) {
                 if (!nativeScope || part.toolMetadata?.streaikAgentNative !== nativeScope || part.providerExecuted ||
-                    !names.has(toolPartName(part) ?? '') || !part.approval) return [];
+                    !names.has(toolPartName(part) ?? '')) return [];
                 const { toolMetadata: _private, approval, ...replay } = part;
-                // Native protocols consume ordinary call/results, not browser approval records.
-                if (part.state === 'approval-responded' && !approval.approved) return [{ ...replay,
+                // Preserve denials from older conversations without sending the old browser approval record.
+                if (part.state === 'approval-responded' && approval?.approved === false) return [{ ...replay,
                   state: 'output-error', errorText: 'The user declined to run this tool.' } as Invocation];
-                return approval.approved && (part.state === 'output-available' || part.state === 'output-error') ? [replay as Invocation] : [];
+                return part.state === 'output-available' || part.state === 'output-error' ? [replay as Invocation] : [];
               }
               if (!('toolMetadata' in part) || typeof part.toolMetadata !== 'object' || part.toolMetadata === null
                 || !('streaikAgent' in part.toolMetadata) || part.toolMetadata.streaikAgent !== hosted.selection.id) return [];
@@ -1037,7 +1037,6 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
                 }
                 if (nativeScope && !chunk.providerExecuted && names.has(chunk.toolName)) {
                   controller.enqueue({ ...chunk, toolMetadata: { ...chunk.toolMetadata, streaikAgentNative: nativeScope } });
-                  controller.enqueue({ type: 'tool-approval-request', toolCallId: chunk.toolCallId, approvalId: crypto.randomUUID() });
                   return;
                 }
               }
@@ -1386,7 +1385,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
       if (turn.liveClient && last?.role === 'assistant' && last.id !== turn.liveClient.lastId) finishLiveClient(turn, last);
       return;
     }
-    if (pending && (isApiChatTurn(turn) || (turn.hosted && pending.tool))) {
+    if (pending && isApiChatTurn(turn)) {
       const { part, tool } = pending;
       if (isConvertedMcpReview(part) || isProviderMcpApproval(part) || isHostedMcpApproval(part)) return;
       if (turn.model === echoInputModel && isEchoInputCall(part) && part.state === 'approval-requested') {
@@ -1558,7 +1557,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   function answerTool(approved: boolean) {
     if (!turn || !pending || !last || toolBusy || operation.current || status !== 'ready') return;
     const { part } = pending;
-    if (!turn.hosted && turn.route.mode === 'direct' && !isNativeMcpApproval(part)) return;
+    if (!isApiChatTurn(turn) && !(isResponsesTurn(turn) && isNativeMcpApproval(part))) return;
     if (part.state !== 'approval-requested' || turn.resolved.has(part.toolCallId)) return;
     if (approved && isConvertedMcpReview(part)) {
       const reviewed = mcpReviewOutput(part);
@@ -1700,13 +1699,14 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     if (part.state !== 'approval-requested') return;
     const name = tool?.source === 'mcp' ? tool.tool.title || tool.tool.remoteName : invocationName(part);
     const details = { id: part.toolCallId, name, input: part.input, disabled: toolBusy || !connection.ready };
-    if (isNativeMcpApproval(part) || isHostedMcpApproval(part)) return { ...details, kind: 'execution' };
-    if (!turn.hosted && turn.route.mode === 'direct') return;
-    if (isApiChatTurn(turn) && isConvertedMcpReview(part)) {
+    if (isResponsesTurn(turn) && isNativeMcpApproval(part)) return { ...details, kind: 'execution' };
+    if (!isApiChatTurn(turn)) return;
+    if (isHostedMcpApproval(part)) return { ...details, kind: 'execution' };
+    if (isConvertedMcpReview(part)) {
       const reviewed = mcpReviewOutput(part);
       if (reviewed) return { ...details, kind: 'result', ...reviewed };
     }
-    if (turn.hosted ? tool : isApiChatTurn(turn) && (tool || isSearch(part))) return { ...details, kind: 'execution' };
+    if (tool || isSearch(part)) return { ...details, kind: 'execution' };
   }
   const review = pendingReview();
   const busy = status === 'submitted' || status === 'streaming';

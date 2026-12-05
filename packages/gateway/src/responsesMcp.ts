@@ -12,7 +12,8 @@ export function isResponsesMcpApproval(part: Invocation) {
     (part.type === 'dynamic-tool' ? part.toolName : part.type.slice(5)).startsWith('mcp.');
 }
 
-export function responsesMcpReplay(messages: ChatMessage[], url: string, model: string | undefined, gateway: boolean) {
+export function responsesMcpReplay(messages: ChatMessage[], url: string, model: string | undefined, route: 'gateway' | 'direct' | 'agent') {
+  const gateway = route === 'gateway';
   const records = new Map<string, { item: Record<string, unknown>; beforeUser: number }>();
   const decisions: Record<string, unknown>[] = [];
   const proofs: Record<string, string> = Object.create(null);
@@ -23,7 +24,7 @@ export function responsesMcpReplay(messages: ChatMessage[], url: string, model: 
     if (message.role === 'user') beforeUser++;
     if (message.role !== 'assistant') continue;
     const replay = model === undefined ? undefined : asRecord(message.metadata?.responsesMcp);
-    if (replay?.url === url && replay.model === model && Array.isArray(replay.completed)) {
+    if (route !== 'agent' && replay?.url === url && replay.model === model && Array.isArray(replay.completed)) {
       const receipts = asRecord(replay.receipts);
       for (const value of replay.completed) {
         const item = asRecord(value);
@@ -48,7 +49,9 @@ export function responsesMcpReplay(messages: ChatMessage[], url: string, model: 
       }
       sent.add(id);
       if (gateway) proofs[id] = entry!.proof as string;
-      decisions.push(item, { type: 'mcp_approval_response', approval_request_id: id, approve: approved });
+      // Agents track issued approvals server-side and accept only the decision, not the original request or call history.
+      if (route !== 'agent') decisions.push(item);
+      decisions.push({ type: 'mcp_approval_response', approval_request_id: id, approve: approved });
     }
   }
 

@@ -556,7 +556,6 @@ test('SelectAgent routing runs in the browser and sends only the hosted winner, 
 for (const endpoint of ['/api/chat', ...directToolRoutes] as const) test(`single-agent local tools round-trip on ${endpoint}`, async ({ page }) => {
   const toolName = 'local_chart_instructions';
   const toolCallId = 'call_agent_chart';
-  const decline = endpoint === '/v1/messages';
   let calls = 0;
   await page.route('**/test-agents/v1/models', route => route.fulfill({ json: { data: [] } }));
   await page.route('**/gateway/api/chat', route => route.fulfill(stream('Welcome')));
@@ -573,7 +572,7 @@ for (const endpoint of ['/api/chat', ...directToolRoutes] as const) test(`single
     if (continuation) {
       if (endpoint === '/api/chat') {
         const part = body.messages.at(-1).parts.find((part: { toolCallId?: string }) => part.toolCallId === toolCallId);
-        expect(part).toMatchObject({ state: 'output-available', approval: { approved: true, signature: 'fixture-signature' } });
+        expect(part).toMatchObject({ state: 'output-available', approval: { id: 'chart-approval', approved: true, signature: 'fixture-signature' } });
         expect(part.output.structuredContent).toBeDefined();
       } else {
         expect(JSON.stringify(body)).not.toContain('approval');
@@ -585,11 +584,13 @@ for (const endpoint of ['/api/chat', ...directToolRoutes] as const) test(`single
         expect(result).toMatchObject(endpoint === '/v1/responses' ? { call_id: toolCallId }
           : endpoint === '/v1/chat/completions' ? { tool_call_id: toolCallId } : { tool_use_id: toolCallId });
         expect(JSON.stringify(body)).toContain(toolName);
-        expect(JSON.stringify(result)).toContain(decline ? 'The user declined to run this tool.' : 'structuredContent');
+        expect(JSON.stringify(result)).toContain('structuredContent');
+        expect(JSON.stringify(body)).not.toContain('call_unregistered_tool');
       }
     }
     if (endpoint !== '/api/chat') return route.fulfill({ contentType: 'text/event-stream', body: nativeToolSse(endpoint, model,
-      continuation ? [] : [{ id: toolCallId, name: toolName, input: {} }], 'Hosted tool round complete.') });
+      continuation ? [] : [{ id: toolCallId, name: toolName, input: {} }, { id: 'call_unregistered_tool', name: 'unregistered_tool', input: {} }],
+      'Hosted tool round complete.') });
     if (continuation) return route.fulfill(stream('Hosted tool round complete.'));
     const chunks = [{ type: 'start' }, { type: 'start-step' },
       { type: 'tool-input-available', toolCallId, toolName, input: {}, dynamic: true },
@@ -610,10 +611,13 @@ for (const endpoint of ['/api/chat', ...directToolRoutes] as const) test(`single
   await settings.getByRole('button', { name: 'Close', exact: true }).click();
   await send(page, 'Use the chart tool.');
   const review = page.getByRole('dialog', { name: 'Approve tool execution' });
-  await expect(review).toBeVisible();
-  expect(calls).toBe(1);
-  await review.getByRole('button', { name: decline ? 'Decline' : 'Approve and run', exact: true }).click();
+  if (endpoint === '/api/chat') {
+    await expect(review).toBeVisible();
+    expect(calls).toBe(1);
+    await review.getByRole('button', { name: 'Approve and run', exact: true }).click();
+  }
   await expect(page.getByText('Hosted tool round complete.', { exact: true })).toBeVisible();
+  await expect(review).toHaveCount(0);
   expect(calls).toBe(2);
 
   if (endpoint === '/v1/responses') {
@@ -629,6 +633,75 @@ for (const endpoint of ['/api/chat', ...directToolRoutes] as const) test(`single
     await send(page, 'Follow up on a different route.');
     await expect(page.getByText('Switched route.', { exact: true })).toBeVisible();
   }
+});
+
+test('Agents API Chat does not run a local tool without a backend approval', async ({ page }) => {
+  let calls = 0;
+  await page.route('**/test-agents/v1/models', route => route.fulfill({ json: { data: [] } }));
+  await page.route('**/gateway/api/chat', route => route.fulfill(stream('Welcome')));
+  await page.route('**/test-agents/api/chat', route => {
+    expect(++calls).toBe(1);
+    expect(route.request().postDataJSON().tools).toContainEqual(expect.objectContaining({ name: 'local_chart_instructions' }));
+    const chunks = [{ type: 'start' }, { type: 'start-step' },
+      { type: 'tool-input-available', toolCallId: 'call_missing_approval', toolName: 'local_chart_instructions', input: {}, dynamic: true },
+      { type: 'finish-step' }, { type: 'finish', finishReason: 'tool-calls' }];
+    return route.fulfill({ ...stream(''), body: chunks.map(chunk => `data: ${JSON.stringify(chunk)}\n\n`).join('') + 'data: [DONE]\n\n' });
+  });
+  await start(page);
+  await pickChatAgent(page);
+  await routeGroup(page, 'Agents');
+  await page.getByRole('menuitemradio', { name: '/api/chat', exact: true }).click();
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+  await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
+  await settings.getByRole('tab', { name: 'Tools', exact: true }).click();
+  await settings.getByRole('switch', { name: 'Charts', exact: true }).check();
+  await settings.getByRole('button', { name: 'Close', exact: true }).click();
+  await send(page, 'Use the chart tool.');
+  await expect(page.getByText('The gateway did not return an approval for this client tool.', { exact: true })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Approve tool execution' })).toHaveCount(0);
+  expect(calls).toBe(1);
+});
+
+for (const approve of [true, false]) test(`Agents Responses submits the backend MCP decision once (approve: ${approve})`, async ({ page }) => {
+  const endpoint = '/v1/responses';
+  const item = { type: 'mcp_approval_request', id: 'mcpr_agent_inventory', name: 'lookup', server_label: 'inventory', arguments: '{"sku":"A1"}' };
+  const decision = { type: 'mcp_approval_response', approval_request_id: item.id, approve };
+  let calls = 0;
+  await page.route('**/test-agents/v1/models', route => route.fulfill({ json: { data: [] } }));
+  await page.route('**/gateway/api/chat', route => route.fulfill(stream('Welcome')));
+  await page.route(`**/test-agents${endpoint}`, route => {
+    const body = route.request().postDataJSON();
+    expect(body.agent.name).toBe('ChatAgent');
+    expect(body.streaik_mcp_approvals).toBeUndefined();
+    const mcpItems = body.input.filter((entry: { type?: string }) => entry.type?.startsWith('mcp_'));
+    if (++calls === 1) {
+      expect(mcpItems).toEqual([]);
+      const response = { id: 'resp_agent_approval', created_at: 1, model, status: 'completed', output: [item],
+        usage: { input_tokens: 5, output_tokens: 0, total_tokens: 5 } };
+      // Agents emits the finished approval item without an output-item-added event.
+      const frames = [{ type: 'response.created', response: { ...response, status: 'in_progress', output: [] } },
+        { type: 'response.output_item.done', output_index: 0, item }, { type: 'response.completed', response }];
+      return route.fulfill({ contentType: 'text/event-stream', body: frames.map(frame => `data: ${JSON.stringify(frame)}\n\n`).join('') + 'data: [DONE]\n\n' });
+    }
+    expect(mcpItems).toEqual(calls === 2 ? [decision] : []);
+    return route.fulfill({ contentType: 'text/event-stream', body: nativeToolSse(endpoint, model, [],
+      calls === 2 ? 'MCP decision received.' : 'MCP follow-up.') });
+  });
+  await start(page);
+  await pickChatAgent(page);
+  await routeGroup(page, 'Agents');
+  await page.getByRole('menuitemradio', { name: endpoint, exact: true }).click();
+  await send(page, 'Look up A1.');
+  const review = page.getByRole('dialog', { name: 'Approve tool execution' });
+  await expect(review.getByRole('tabpanel', { name: 'Input' })).toContainText('A1');
+  await expect(review).toHaveCount(1);
+  expect(calls).toBe(1);
+  await review.getByRole('button', { name: approve ? 'Approve and run' : 'Decline', exact: true }).click();
+  await expect(page.getByText('MCP decision received.', { exact: true })).toBeVisible();
+  await expect(review).toHaveCount(0);
+  await send(page, 'Follow up on the lookup.');
+  await expect(page.getByText('MCP follow-up.', { exact: true })).toBeVisible();
+  expect(calls).toBe(3);
 });
 
 test('hosted workflows are opt-in; explicit Decisions skips browser routing', async ({ page }) => {

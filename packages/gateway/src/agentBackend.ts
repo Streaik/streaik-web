@@ -129,6 +129,7 @@ export function createAgentBackend(base: URL, credentials: AgentBackendCredentia
       });
 
       const transport = nativeChatTransport(endpoint, () => ({ url, model: selection.id, fetch: send, gatewayErrors: true,
+        agentResponses: endpoint === '/v1/responses' && !selection.workflow,
         requestBody(value) {
           if (typeof value !== 'string') throw new GatewayError('Unexpected agent request.');
           const { model: _model, ...body } = JSON.parse(value);

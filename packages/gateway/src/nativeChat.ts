@@ -109,6 +109,7 @@ type NativeTarget = {
   model: string;
   gateway?: boolean;
   gatewayErrors?: boolean;
+  agentResponses?: boolean;
   direct?: DirectMetricsOptions;
   requestBody?: (body: RequestInit['body']) => RequestInit['body'];
   fetch: typeof fetch;
@@ -175,12 +176,14 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
       const managed = managedProvider ? nativeManagedAgentRelay(managedProvider) : undefined;
       const sessionReference = managed && managedSessionReference(messages, model);
       const cleanHistory = withoutCopilotActivities(scopeManagedHistory(messages, model, false));
-      const rawMcp = endpoint === '/v1/responses' && !target.requestBody && !managed;
+      const mcpRoute = endpoint === '/v1/responses' && !managed
+        ? target.agentResponses ? 'agent' : target.requestBody ? undefined : target.gateway ? 'gateway' : 'direct'
+        : undefined;
       // A selector is not a known inference model, even if it is also a candidate.
       const historyModel = selection ? undefined : model;
-      const mcpReplay = rawMcp ? responsesMcpReplay(cleanHistory, target.url, historyModel, !!target.gateway) : undefined;
+      const mcpReplay = mcpRoute ? responsesMcpReplay(cleanHistory, target.url, historyModel, mcpRoute) : undefined;
       const previous = selection ? undefined : messages.at(-1);
-      const mcpOutput = rawMcp ? responsesMcpOutput(target.url, model, previous?.role === 'assistant' ? previous : undefined) : undefined;
+      const mcpOutput = mcpRoute ? responsesMcpOutput(target.url, model, previous?.role === 'assistant' ? previous : undefined) : undefined;
       const mcp = target.gateway ? hosted : [];
       const plugins = target.gateway && Array.isArray(hostedPlugins) ? hostedPlugins as HostedPlugin[] : [];
       const hostedActivity = target.gateway && !managed && endpoint === '/v1/responses' && (mcp.length || skills.length || plugins.length)
