@@ -42,7 +42,7 @@ async function addKey(page: Page) {
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
   await settings.getByRole('tab', { name: 'API keys' }).click();
   await settings.getByRole('button', { name: 'Add API key' }).click();
-  await selectKeyProvider(settings, 'Google Gemini');
+  await selectKeyProvider(settings, 'Google');
   await settings.getByLabel('API key', { exact: true }).fill('fixture-video-key');
   await settings.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(settings.getByRole('status')).toHaveText('Provider key saved.');

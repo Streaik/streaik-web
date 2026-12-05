@@ -64,7 +64,7 @@ const examples = {
     { id: 'openai/text-embedding-3-small' },
     { id: 'openrouter/openai/gpt-4.1', type: 'language' },
     { id: 'google/gemini-2.5-flash', type: 'language' },
-    { id: 'xai/grok-4', type: 'language' },
+    { id: 'spacexsi/grok-4', type: 'language' },
     { id: 'assemblyai/universal-streaming-english', type: 'transcription' },
     { id: 'imagerouter/model', type: 'language' },
     null,
@@ -73,7 +73,7 @@ const examples = {
 
 test('only model families usable with the current API Chat route appear', () => {
   assert.deepEqual(readChatModels(examples).map(({ id }) => id),
-    ['anthropic/claude-sonnet-4-6', 'google/gemini-2.5-flash', model, 'openrouter/openai/gpt-4.1', 'xai/grok-4']);
+    ['anthropic/claude-sonnet-4-6', 'google/gemini-2.5-flash', model, 'openrouter/openai/gpt-4.1', 'spacexsi/grok-4']);
   assert.throws(() => readChatModels({ data: {} }), /invalid model list/);
 });
 

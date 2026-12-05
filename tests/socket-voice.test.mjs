@@ -8,20 +8,21 @@ import { decodeVoiceAudio, encodeVoiceAudio } from '../packages/chat/src/socketV
 import { voiceHistory } from '../packages/chat/src/voiceConversation.ts';
 
 const google = 'google/gemini-2.5-flash-native-audio-preview';
-const xai = 'xai/grok-voice-latest';
+const spacexsi = 'spacexsi/grok-voice-latest';
 const googleSocket = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContentConstrained';
-const xaiSocket = 'wss://api.x.ai/v1/realtime?model=grok-voice-latest';
+const spacexsiSocket = 'wss://api.x.ai/v1/realtime?model=grok-voice-latest';
 const wire = value => JSON.parse(JSON.stringify(value));
 const collect = [{ type: 'function', name: 'lookup', parameters: { type: 'object', properties: { query: { type: 'string' } } } }];
 
 test('voice gating requires a supported provider model, audio type and realtime capability', () => {
-  for (const [id, protocol] of [[google, 'google'], ['google/gemini-3.1-flash-live-preview', 'google'], [xai, 'xai'], ['openai/gpt-live-1', 'live']]) {
+  for (const [id, protocol] of [[google, 'google'], ['google/gemini-3.1-flash-live-preview', 'google'], [spacexsi, 'spacexsi'], ['openai/gpt-live-1', 'live']]) {
     assert.equal(voiceProtocolForModel(id), protocol);
     assert.ok(isVoiceCatalogModel({ id, type: 'audio', tags: ['realtime'] }));
     assert.ok(!isVoiceCatalogModel({ id, type: 'transcription', tags: ['realtime'] }));
     assert.ok(!isVoiceCatalogModel({ id, type: 'audio', tags: [] }));
   }
-  for (const id of ['google/gemini-3.5-transcribe-live', 'google/gemini-flash-liveblog', 'xai/grok-4', 'cartesia/agents/agent-id']) {
+  for (const id of ['google/gemini-3.5-transcribe-live', 'google/gemini-flash-liveblog', 'spacexsi/grok-4',
+    'xai/grok-voice-latest', 'spacexai/grok-voice-latest', 'cartesia/agents/agent-id']) {
     assert.equal(voiceProtocolForModel(id), undefined);
     assert.ok(!isVoiceCatalogModel({ id, type: 'audio', tags: ['realtime'] }));
   }
@@ -34,13 +35,13 @@ test('browser lease requests contain only the selected provider’s native token
     return {};
   }, async (url, init) => {
     sent.push([url, JSON.parse(init.body), init.cache]);
-    return Response.json(url.includes('/google/') ? { url: googleSocket, token: 'auth_tokens/google-fixture' } : { url: xaiSocket, token: 'xai-fixture' });
+    return Response.json(url.includes('/google/') ? { url: googleSocket, token: 'auth_tokens/google-fixture' } : { url: spacexsiSocket, token: 'spacexsi-fixture' });
   });
   const signal = new AbortController().signal;
   const settings = normalizeRealtimeSettings({ google: { uses: 1, bidiGenerateContentSetup: { inputAudioTranscription: {}, tools: [{ googleSearch: {} }] } },
-    xai: { expires_after: { seconds: 90 }, session: { voice: 'sal', turn_detection: null } }, realtime: { voice: 'alloy' } });
+    spacexsi: { expires_after: { seconds: 90 }, session: { voice: 'sal', turn_detection: null } }, realtime: { voice: 'alloy' } });
   const g = socketVoiceSetup('google', google, settings, [], 'Context', collect, true);
-  const x = socketVoiceSetup('xai', xai, settings, [], 'Context', collect, true);
+  const x = socketVoiceSetup('spacexsi', spacexsi, settings, [], 'Context', collect, true);
   assert.deepEqual(wire(g.tokenOptions).bidiGenerateContentSetup, wire(g.session));
   assert.equal(wire(g.session).outputAudioTranscription, undefined);
   assert.deepEqual(wire(g.session).tools, [{ googleSearch: {} }, { functionDeclarations: [{ name: 'lookup', parametersJsonSchema: collect[0].parameters }] }]);
@@ -49,17 +50,17 @@ test('browser lease requests contain only the selected provider’s native token
   assert.deepEqual(x.session.audio.input.transcription, { model: 'grok-transcribe' });
   const googleResult = await client.realtimeVoiceCredential(google, g.tokenOptions, signal);
   assert.equal(new URL(googleResult.url).searchParams.get('access_token'), 'auth_tokens/google-fixture');
-  assert.deepEqual(await client.realtimeVoiceCredential(xai, x.tokenOptions, signal), { url: xaiSocket, protocols: ['xai-client-secret.xai-fixture'] });
+  assert.deepEqual(await client.realtimeVoiceCredential(spacexsi, x.tokenOptions, signal), { url: spacexsiSocket, protocols: ['xai-client-secret.spacexsi-fixture'] });
   assert.deepEqual(sent, [{ kind: 'realtime', provider: 'google' },
     [`https://gateway.example/api-root/api/realtime/token/${google}`, { sessionConfig: { providerOptions: { google: wire(g.tokenOptions) } } }, 'no-store'],
-    { kind: 'realtime', provider: 'xai' },
-    [`https://gateway.example/api-root/api/realtime/token/${xai}`, { sessionConfig: { providerOptions: { xai: { expires_after: { seconds: 90 } } } } }, 'no-store']]);
+    { kind: 'realtime', provider: 'spacexsi' },
+    [`https://gateway.example/api-root/api/realtime/token/${spacexsi}`, { sessionConfig: { providerOptions: { spacexsi: { expires_after: { seconds: 90 } } } } }, 'no-store']]);
 });
 
 test('voice leases reject cross-provider destinations, raw keys, and expired credentials', async () => {
-  for (const [model, payload] of [[google, { url: xaiSocket, token: 'auth_tokens/fixture' }],
+  for (const [model, payload] of [[google, { url: spacexsiSocket, token: 'auth_tokens/fixture' }],
     [google, { url: googleSocket, token: 'AIza-fixture' }], [google, { url: `${googleSocket}?extra=1`, token: 'auth_tokens/fixture' }],
-    [xai, { url: xaiSocket, token: 'fixture', expiresAt: 1 }], [xai, { url: xaiSocket.replace('api.x.ai', 'api.x.ai.example'), token: 'fixture' }]]) {
+    [spacexsi, { url: spacexsiSocket, token: 'fixture', expiresAt: 1 }], [spacexsi, { url: spacexsiSocket.replace('api.x.ai', 'api.x.ai.example'), token: 'fixture' }]]) {
     const client = createGateway(new URL('https://gateway.example/'), async () => ({}), async () => Response.json(payload));
     await assert.rejects(client.realtimeVoiceCredential(model, {}, new AbortController().signal), /invalid or expired voice credential/);
   }
@@ -67,7 +68,7 @@ test('voice leases reject cross-provider destinations, raw keys, and expired cre
 
 function fixture(provider, options, history = []) {
   const sent = [], messages = new Map(), batches = [], cancelled = [], playback = [];
-  const protocol = createSocketVoiceProtocol(socketVoiceSetup(provider, provider === 'google' ? google : xai, options, history, undefined, collect, false), {
+  const protocol = createSocketVoiceProtocol(socketVoiceSetup(provider, provider === 'google' ? google : spacexsi, options, history, undefined, collect, false), {
     publish: message => messages.set(message.id, message), tools: (message, calls) => batches.push({ message, calls }),
     cancelTools: id => cancelled.push(id), failure: assert.fail, closed: () => {}, delegate: assert.fail,
   }, { send: event => sent.push(wire(event)), interrupt: () => playback.push('clear'), play: (data, mime) => playback.push([data, mime]), ready: () => {} });
@@ -120,8 +121,8 @@ test('Gemini 3.1 imports initial history without requesting a reply to that hist
     { role: 'model', parts: [{ text: 'Earlier reply' }] }] } });
 });
 
-test('Grok Voice imports universal history, plays audio, and returns tools in xAI events', () => {
-  const { protocol, sent, messages, batches, playback } = fixture('xai', { xai: { session: { turn_detection: null } } },
+test('Grok Voice imports universal history, plays audio, and returns tools in SpaceXSI events', () => {
+  const { protocol, sent, messages, batches, playback } = fixture('spacexsi', { spacexsi: { session: { turn_detection: null } } },
     [{ role: 'user', text: 'Portable question' }, { role: 'assistant', text: 'Portable answer' }]);
   protocol.open();
   protocol.receive({ type: 'session.updated' });
@@ -146,7 +147,7 @@ test('Grok Voice imports universal history, plays audio, and returns tools in xA
   assert.deepEqual(voiceHistory([...messages.values()]), [{ role: 'user', text: 'My question' }, { role: 'assistant', text: 'Finding' }]);
 });
 
-test('xAI codec settings are reflected in actual PCM and G.711 wire bytes', () => {
+test('SpaceXSI codec settings are reflected in actual PCM and G.711 wire bytes', () => {
   const pcm = new ArrayBuffer(6), view = new DataView(pcm);
   view.setInt16(2, 10000, true); view.setInt16(4, -10000, true);
   for (const [type, bytes, zero] of [['audio/pcm', 6, 0], ['audio/pcma', 3, 0xd5], ['audio/pcmu', 3, 0xff]]) {

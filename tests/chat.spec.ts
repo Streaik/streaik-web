@@ -412,7 +412,7 @@ const launchCatalog = { data: [...launchModels, { id: defaultLaunchChat, type: '
 const modelLink = (path: string, id: string, q?: string) => `${path}?${new URLSearchParams({ model: id, ...(q && { q }) })}`;
 async function connectLaunchFixture(page: Page, google = false) {
   await showSettings(page);
-  if (google) await addKey(page, 'Google Gemini', 'test-google-key');
+  if (google) await addKey(page, 'Google', 'test-google-key');
   else await addKey(page);
   await closeSettings(page);
 }
@@ -905,11 +905,11 @@ test('OpenAI voice uses the existing model picker, composer slot, and conversati
 
 test('Gemini Live and Grok Voice switch in the same composer and save portable turns', async ({ page }) => {
   const google = 'google/gemini-2.5-flash-native-audio-preview';
-  const xai = 'xai/grok-voice-latest';
-  const xaiFavicon = /^https:\/\/t0\.gstatic\.com\/faviconV2\?.*&url=https%3A%2F%2Fx\.ai%2F&size=128$/;
+  const spacexsi = 'spacexsi/grok-voice-latest';
+  const spacexsiFavicon = /^https:\/\/t0\.gstatic\.com\/faviconV2\?.*&url=https%3A%2F%2Fx\.ai%2F&size=128$/;
   const googleUrl = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContentConstrained';
-  const xaiUrl = 'wss://api.x.ai/v1/realtime?model=grok-voice-latest';
-  const received = { googleAudio: false, xaiAudio: false, geminiHistoryInGrok: false };
+  const spacexsiUrl = 'wss://api.x.ai/v1/realtime?model=grok-voice-latest';
+  const received = { googleAudio: false, spacexsiAudio: false, geminiHistoryInGrok: false };
   await page.addInitScript(() => {
     Object.defineProperty(navigator.mediaDevices, 'getUserMedia', { value: async () => {
       const context = new AudioContext();
@@ -925,7 +925,7 @@ test('Gemini Live and Grok Voice switch in the same composer and save portable t
     } });
   });
   await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [{ id: model },
-    { id: google, type: 'audio', tags: ['realtime'] }, { id: xai, type: 'audio', tags: ['realtime'] },
+    { id: google, type: 'audio', tags: ['realtime'] }, { id: spacexsi, type: 'audio', tags: ['realtime'] },
     { id: 'google/gemini-3.5-transcribe-live', type: 'transcription', tags: ['realtime'] },
   ] } }));
   await page.route(`**/gateway/api/realtime/token/${google}`, route => {
@@ -938,11 +938,11 @@ test('Gemini Live and Grok Voice switch in the same composer and save portable t
     } } });
     return route.fulfill({ json: { url: googleUrl, token: 'auth_tokens/temporary' } });
   });
-  await page.route(`**/gateway/api/realtime/token/${xai}`, route => {
-    expect(route.request().headers()['x-xai-key']).toBe('test-xai-key');
+  await page.route(`**/gateway/api/realtime/token/${spacexsi}`, route => {
+    expect(route.request().headers()['x-spacexsi-key']).toBe('test-spacexsi-key');
     expect(route.request().headers()['x-google-key']).toBeUndefined();
-    expect(route.request().postDataJSON()).toEqual({ sessionConfig: { providerOptions: { xai: { expires_after: { seconds: 60 } } } } });
-    return route.fulfill({ json: { url: xaiUrl, token: 'temporary-xai' } });
+    expect(route.request().postDataJSON()).toEqual({ sessionConfig: { providerOptions: { spacexsi: { expires_after: { seconds: 60 } } } } });
+    return route.fulfill({ json: { url: spacexsiUrl, token: 'temporary-spacexsi' } });
   });
   await page.route('**/gateway/api/chat', route => {
     const body = JSON.stringify(route.request().postDataJSON());
@@ -974,8 +974,8 @@ test('Gemini Live and Grok Voice switch in the same composer and save portable t
       }
       if (message.type === 'conversation.item.create' && message.item.role === 'assistant' && message.item.content[0]?.type === 'output_text' && message.item.content[0]?.text === 'Gemini answer')
         received.geminiHistoryInGrok = true;
-      if (message.type === 'input_audio_buffer.append' && !received.xaiAudio) {
-        received.xaiAudio = typeof message.audio === 'string' && message.audio.length > 0;
+      if (message.type === 'input_audio_buffer.append' && !received.spacexsiAudio) {
+        received.spacexsiAudio = typeof message.audio === 'string' && message.audio.length > 0;
         send({ type: 'input_audio_buffer.committed', item_id: 'grok-input' });
         send({ type: 'conversation.item.input_audio_transcription.completed', item_id: 'grok-input', transcript: 'Grok question' });
         send({ type: 'response.created', response: { id: 'grok-output' } });
@@ -988,8 +988,8 @@ test('Gemini Live and Grok Voice switch in the same composer and save portable t
   await page.goto('/');
   await showSettings(page);
   await addKey(page);
-  await addKey(page, 'Google Gemini', 'test-google-key');
-  await addKey(page, 'SpaceXAI', 'test-xai-key');
+  await addKey(page, 'Google', 'test-google-key');
+  await addKey(page, 'SpaceXSI', 'test-spacexsi-key');
   await closeSettings(page);
   await modelPicker(page).click();
   await expect(page.getByRole('option', { name: 'gemini-3.5-transcribe-live', exact: true })).toHaveCount(0);
@@ -999,7 +999,7 @@ test('Gemini Live and Grok Voice switch in the same composer and save portable t
   const start = page.getByRole('button', { name: 'Start voice session', exact: true });
   const stop = page.getByRole('button', { name: 'Stop voice session', exact: true });
   await settings();
-  await expect(dialog.getByRole('tab', { name: 'xAI', exact: true })).toHaveCount(0);
+  await expect(dialog.getByRole('tab', { name: 'SpaceXSI', exact: true })).toHaveCount(0);
   await dialog.getByRole('tab', { name: 'Google', exact: true }).click();
   await dialog.getByRole('combobox', { name: 'Voice', exact: true }).selectOption('Puck');
   await dialog.getByRole('button', { name: 'Save', exact: true }).click();
@@ -1011,30 +1011,30 @@ test('Gemini Live and Grok Voice switch in the same composer and save portable t
   await chooseModel(page, 'grok-voice-latest');
   await settings();
   await expect(dialog.getByRole('tab', { name: 'Google', exact: true })).toHaveCount(0);
-  await dialog.getByRole('tab', { name: 'xAI', exact: true }).click();
+  await dialog.getByRole('tab', { name: 'SpaceXSI', exact: true }).click();
   await dialog.getByRole('combobox', { name: 'Voice', exact: true }).selectOption('rex');
   await dialog.getByRole('spinbutton', { name: 'Token TTL seconds', exact: true }).fill('60');
   await dialog.getByRole('button', { name: 'Save', exact: true }).click();
   await start.click(); await expect(stop).toBeVisible();
   const grokReply = page.locator('.chat-message[data-role="assistant"]').filter({ has: page.getByText('Grok answer', { exact: true }) });
   await expect(grokReply.locator('.chat-speaker')).toHaveText('grok-voice-latest');
-  await expect(grokReply.locator('.chat-provider-logo')).toHaveAttribute('src', xaiFavicon);
+  await expect(grokReply.locator('.chat-provider-logo')).toHaveAttribute('src', spacexsiFavicon);
   await stop.click(); await expect(start).toBeVisible();
-  expect(received).toEqual({ googleAudio: true, xaiAudio: true, geminiHistoryInGrok: true });
+  expect(received).toEqual({ googleAudio: true, spacexsiAudio: true, geminiHistoryInGrok: true });
   await chooseChatModel(page);
   await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeVisible();
   await settings();
   await expect(dialog.getByRole('tab', { name: 'Google', exact: true })).toHaveCount(0);
-  await expect(dialog.getByRole('tab', { name: 'xAI', exact: true })).toHaveCount(0);
+  await expect(dialog.getByRole('tab', { name: 'SpaceXSI', exact: true })).toHaveCount(0);
   await dialog.getByRole('button', { name: 'Close chat settings', exact: true }).click();
   const message = page.getByRole('textbox', { name: 'Message', exact: true });
   await message.fill('Continue in text'); await message.press('Enter');
   await expect(page.getByText('Text continuation', { exact: true }).first()).toBeVisible();
-  await page.route(xaiFavicon, route => route.abort());
+  await page.route(spacexsiFavicon, route => route.abort());
   await page.reload();
   await expect(page.getByText('Gemini question', { exact: true })).toBeVisible();
   await expect(geminiReply.locator('.chat-speaker')).toHaveText('gemini-2.5-flash-native-audio-preview');
-  await expect(grokReply.locator('.chat-speaker')).toHaveText(xai);
+  await expect(grokReply.locator('.chat-speaker')).toHaveText(spacexsi);
   await expect(grokReply.locator('.chat-provider-logo')).toHaveCount(0);
 });
 
@@ -1258,7 +1258,7 @@ test('Gemini API Chat round-trips browser history tool results and native replay
     return route.fulfill({ headers, body: sse(requests.length === 2 ? 'Browser history received.' : 'Follow-up complete.', requests.length, gemini) });
   });
   await page.goto('/');
-  await showSettings(page); await addKey(page, 'Google Gemini', 'google-fixture-key'); await closeSettings(page);
+  await showSettings(page); await addKey(page, 'Google', 'google-fixture-key'); await closeSettings(page);
   await chooseModel(page, 'gemini-3.8-flash');
   await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
@@ -1307,7 +1307,7 @@ test('Google Client tool search approves retrieval and then the discovered brows
     return route.fulfill({ headers, body: frames.map(frame => `data: ${JSON.stringify(frame)}\n\n`).join('') + 'data: [DONE]\n\n' });
   });
   await page.goto('/');
-  await showSettings(page); await addKey(page, 'Google Gemini', 'google-fixture-key'); await closeSettings(page);
+  await showSettings(page); await addKey(page, 'Google', 'google-fixture-key'); await closeSettings(page);
   await chooseModel(page, 'gemini-3.8-flash');
   await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
@@ -4899,6 +4899,22 @@ async function openProviderOptions(page: Page, group?: 'Language' | 'Realtime' |
 
 const providerCheckbox = (page: Page, name: string) => page.getByRole('menuitemcheckbox', { name, exact: true });
 
+test('Realtime provider menu shows Google, OpenAI, and SpaceXSI by their catalog names', async ({ page }) => {
+  await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [
+    { id: model, type: 'language' },
+    ...['google/gemini-2.5-flash-native-audio-preview', 'openai/gpt-realtime-mini', 'spacexsi/grok-voice-latest']
+      .map(id => ({ id, type: 'audio', tags: ['realtime'] })),
+  ] } }));
+  await page.goto('/');
+  await showSettings(page); await addKey(page); await closeSettings(page);
+  await openProviderOptions(page, 'Realtime');
+  const realtime = page.getByRole('menu', { name: 'Realtime (3/3)', exact: true });
+  await expect(realtime.getByRole('menuitemcheckbox')).toHaveCount(3);
+  for (const name of ['Google', 'OpenAI', 'SpaceXSI']) {
+    await expect(realtime.getByRole('menuitemcheckbox', { name, exact: true })).toBeVisible();
+  }
+});
+
 test('active providers filter new chat models by type and default to enabled for a newly added BYOK provider', async ({ page }) => {
   await page.route('**/gateway/v1/models', async route => route.fulfill({ json: { data: [
     { id: model, type: 'language', name: 'Current Input Model' },
@@ -5308,7 +5324,7 @@ test('Images gives a Google model OpenAI General settings on v1, without restori
       : { data: [{ b64_json: imagePng }] } });
   });
   await page.goto('/');
-  await showSettings(page); await addKey(page, 'Google Gemini', 'test-google-key'); await closeSettings(page);
+  await showSettings(page); await addKey(page, 'Google', 'test-google-key'); await closeSettings(page);
   await page.getByRole('button', { name: 'Images', exact: true }).click();
   await chooseModel(page, 'Gemini Image');
   const composer = page.getByRole('form', { name: 'Image composer' });
@@ -5317,7 +5333,7 @@ test('Images gives a Google model OpenAI General settings on v1, without restori
     await page.getByRole('menuitemradio', { name: endpoint, exact: true }).click();
     await composer.getByRole('button', { name: 'Image settings' }).click();
     const settings = page.getByRole('dialog', { name: 'Image settings' });
-    await expect(settings.getByRole('tab', { name: 'Google Gemini', exact: true })).toHaveCount(0);
+    await expect(settings.getByRole('tab', { name: 'Google', exact: true })).toHaveCount(0);
     if (index === 0) {
       await expect(settings.getByLabel('Aspect ratio')).toHaveValue('16:9');
       await expect(settings.getByLabel('Output format')).toHaveCount(0);
@@ -5518,7 +5534,7 @@ test('Images routes checked models through the shared agent and generates with t
   await imageSettings.getByLabel('Number of images').fill('5');
   await imageSettings.getByLabel('Aspect ratio').fill('16:9');
   await expect(imageSettings.getByRole('combobox', { name: 'Image model', exact: true })).toHaveCount(0);
-  await expect(imageSettings.getByRole('tab', { name: 'Google Gemini', exact: true })).toHaveCount(0);
+  await expect(imageSettings.getByRole('tab', { name: 'Google', exact: true })).toHaveCount(0);
   await imageSettings.getByRole('tab', { name: 'ImageRouter', exact: true }).click();
   await imageSettings.getByRole('tabpanel', { name: 'ImageRouter', exact: true }).getByLabel('Quality').selectOption('low');
   await imageSettings.getByRole('tab', { name: 'OpenRouter', exact: true }).click();
@@ -5535,7 +5551,7 @@ test('Images routes checked models through the shared agent and generates with t
   await general.getByLabel('Number of images').fill('5');
   await expect(imageSettings.getByRole('tab', { name: 'OpenAI', exact: true })).toHaveCount(0);
   await expect(imageSettings.getByLabel('Edit mask')).toHaveCount(0);
-  await expect(imageSettings.getByRole('tab', { name: 'Google Gemini', exact: true })).toHaveCount(0);
+  await expect(imageSettings.getByRole('tab', { name: 'Google', exact: true })).toHaveCount(0);
   await imageSettings.getByRole('tab', { name: 'ImageRouter', exact: true }).click();
   await expect(imageSettings.getByRole('tabpanel', { name: 'ImageRouter', exact: true }).getByLabel('Quality')).toHaveValue('low');
   await imageSettings.getByRole('tab', { name: 'OpenRouter', exact: true }).click();
@@ -5585,7 +5601,7 @@ async function prepareSpeech(page: Page, extraModels: { id: string; type: string
   await page.goto('/');
   await showSettings(page);
   await addKey(page);
-  await addKey(page, 'Google Gemini', 'test-google-key');
+  await addKey(page, 'Google', 'test-google-key');
   await closeSettings(page);
   await page.getByRole('button', { name: 'Speech', exact: true }).click();
   await expect(page).toHaveURL(/\/speech$/);
@@ -6032,7 +6048,7 @@ test('Speech imports local text, routes via Decisions, and saves playable histor
   const settings = page.getByRole('dialog', { name: 'Speech settings' });
   await composer.getByRole('button', { name: 'Speech settings' }).click();
   await expect(settings.getByRole('tab', { name: 'General' })).toHaveAttribute('aria-selected', 'true');
-  await settings.getByRole('tab', { name: 'Google Gemini' }).click();
+  await settings.getByRole('tab', { name: 'Google' }).click();
   await settings.getByLabel('Temperature').fill('0.5');
   await settings.getByRole('tab', { name: 'OpenAI', exact: true }).click();
   const provider = settings.getByRole('tabpanel', { name: 'OpenAI', exact: true });
@@ -6718,7 +6734,7 @@ test('Google settings are opt-in, persist native values, and clear independently
       body: sse(`Gemini reply ${requests.length}`, requests.length, gemini) });
   });
   const addGoogleKey = async () => {
-    await showSettings(page); await addKey(page, 'Google Gemini', 'google-fixture-key'); await closeSettings(page);
+    await showSettings(page); await addKey(page, 'Google', 'google-fixture-key'); await closeSettings(page);
   };
   await page.goto('/');
   await addGoogleKey();
@@ -8192,7 +8208,7 @@ test('BYOK searches the alphabetized bundled catalog without a gateway request',
   const labels = await options.allTextContents();
   expect(labels.length).toBeGreaterThan(12);
   expect(labels).toEqual([...labels].sort(new Intl.Collator('en-US', { sensitivity: 'base' }).compare));
-  expect(labels.filter(label => label === 'SpaceXAI')).toHaveLength(1);
+  expect(labels.filter(label => label === 'SpaceXSI')).toHaveLength(1);
   expect(labels).not.toContain('Echo');
   await search.fill('not-a-provider');
   await expect(panel.getByText('No matching providers.')).toBeVisible();
@@ -8210,11 +8226,12 @@ test('BYOK searches the alphabetized bundled catalog without a gateway request',
   await panel.getByRole('button', { name: 'Add API key', exact: true }).click();
   await panel.getByRole('button', { name: 'Provider', exact: true }).click();
   await expect(options.filter({ hasText: /^Mistral$/ })).toHaveCount(0);
-  await search.fill('xai');
-  await options.filter({ hasText: /^SpaceXAI$/ }).click();
-  await key.fill('fixture-xai-key');
+  await search.fill('spacexsi');
+  await options.filter({ hasText: /^SpaceXSI$/ }).click();
+  await key.fill('fixture-spacexsi-key');
   await save.click();
-  await expect.poll(() => modelKeys.at(-1)?.['x-xai-key']).toBe('fixture-xai-key');
+  await expect.poll(() => modelKeys.at(-1)?.['x-spacexsi-key']).toBe('fixture-spacexsi-key');
+  expect(modelKeys.at(-1)?.['x-xai-key']).toBeUndefined();
   expect(modelKeys.at(-1)?.['x-spacexai-key']).toBeUndefined();
 });
 

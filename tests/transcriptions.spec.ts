@@ -117,7 +117,7 @@ test('only the native OpenAI route uses General; Vercel routes keep provider set
 test('transcription settings are disabled without a form for the selected model and route', async ({ page }) => {
   const googleBatchModel = 'google/gemini-2.5-flash';
   const modelWithoutForm = 'openrouter/transcription-model';
-  await openTranscriptions(page, 'Google Gemini', [
+  await openTranscriptions(page, 'Google', [
     { id: googleBatchModel, type: 'transcription' },
     { id: googleModel, type: 'transcription', tags: ['realtime'] },
     { id: modelWithoutForm, type: 'transcription' },
@@ -1210,7 +1210,7 @@ test('Google Live Transcribe waits for setup, streams PCM, and saves only finali
       } else throw new Error('Unexpected message in transcription-only session.');
     });
   });
-  await openTranscriptions(page, 'Google Gemini', [
+  await openTranscriptions(page, 'Google', [
     { id: 'google/gemini-2.5-flash-native-audio-preview', type: 'audio', tags: ['realtime'] },
     { id: googleModel, type: 'transcription', tags: ['realtime'] },
   ]);
@@ -1258,7 +1258,7 @@ test('Google Live Transcribe rejects untrusted socket targets, cleans up on canc
       socket.close({ code: 1011 });
     });
   });
-  await openTranscriptions(page, 'Google Gemini', [{ id: googleModel, type: 'transcription', tags: ['realtime'] }]);
+  await openTranscriptions(page, 'Google', [{ id: googleModel, type: 'transcription', tags: ['realtime'] }]);
   await chooseModel(page, googleModel);
   await start(page).click();
   await expect(page.getByRole('alert')).toContainText('did not return a valid microphone session credential');

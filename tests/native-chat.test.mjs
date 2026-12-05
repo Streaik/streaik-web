@@ -761,7 +761,7 @@ for (const direct of [false, true]) {
 
 for (const endpoint of nativeChatEndpoints) {
   const provider = endpoint === messagesApi ? 'anthropic' : 'openai';
-  const native = provider === 'anthropic' ? 'claude-sonnet-4-6' : 'gpt-4.1-mini';
+  const native = provider === 'anthropic' ? 'claude-sonnet-4-6' : 'gpt-5.4-mini';
   const qualified = `${provider}/${native}`;
   for (const direct of [false, true]) {
     test(`${direct ? 'Direct' : 'Gateway'} ${endpoint} sends native wire format and yields canonical UI chunks`, async () => {
@@ -804,7 +804,7 @@ for (const endpoint of nativeChatEndpoints) {
         assert.equal(saved.source, 'direct');
         assert.ok(!('currency' in saved) && !('estimated' in saved));
         assert.ok(saved.ttft >= 0);
-        assert.ok(Math.abs(saved.cost - (provider === 'anthropic' ? 0.000045 : 0.0000104)) < 1e-14);
+        assert.ok(Math.abs(saved.cost - (provider === 'anthropic' ? 0.000045 : 0.00001275)) < 1e-14);
         if (endpoint !== messagesApi) assert.equal(saved.tps, undefined, 'a single output chunk has no throughput interval');
       } else assert.deepEqual(saved, metrics.gateway);
     });

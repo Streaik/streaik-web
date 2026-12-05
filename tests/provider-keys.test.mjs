@@ -4,29 +4,33 @@ import directory from '../packages/chat/src/provider-directory.json' with { type
 import { agentProviderHeaders, catalogKeyProviders, providerHeaders } from '../samples/byok/src/providerKeys.ts';
 import { createVault, unlockVault } from '../samples/byok/src/vault.ts';
 
-test('BYOK sources key providers from the bundled catalog, using xai as the SpaceXAI routing ID', () => {
+test('BYOK uses the canonical provider IDs and names from the bundled catalog', () => {
   const providers = catalogKeyProviders(directory.providers);
   assert.equal(providers.size, directory.providers.length - 1); // Echo is keyless.
   assert.equal(providers.get('mistral'), 'Mistral');
-  assert.equal(providers.get('xai'), 'SpaceXAI');
+  assert.equal(providers.get('spacexsi'), 'SpaceXSI');
+  assert.equal(providers.get('google'), 'Google');
+  assert.equal(providers.has('xai'), false);
   assert.equal(providers.has('spacexai'), false);
   assert.equal(providers.has('echo'), false);
 });
 
-test('new BYOK providers send only the requested provider key except on discovery of models', () => {
-  const keys = { mistral: 'fixture-mistral', xai: 'fixture-xai' };
+test('BYOK sends the canonical credentials and never sends retired keys', () => {
+  const keys = { mistral: 'fixture-mistral', spacexsi: 'fixture-spacexsi', xai: 'old-key', spacexai: 'other-old-key' };
   assert.deepEqual(Object.fromEntries(providerHeaders(keys, { kind: 'models' })), {
-    'x-mistral-key': 'fixture-mistral', 'x-xai-key': 'fixture-xai',
+    'x-mistral-key': 'fixture-mistral', 'x-spacexsi-key': 'fixture-spacexsi',
   });
   for (const kind of ['chat', 'decision', 'image', 'video', 'transcription', 'speech', 'realtime', 'skill']) {
     assert.deepEqual([...providerHeaders(keys, { kind, provider: 'mistral' })], [['x-mistral-key', 'fixture-mistral']]);
+    assert.deepEqual([...providerHeaders(keys, { kind, provider: 'spacexsi' })], [['x-spacexsi-key', 'fixture-spacexsi']]);
+    assert.deepEqual([...providerHeaders(keys, { kind, provider: 'xai' })], []);
     assert.deepEqual([...providerHeaders(keys, { kind, provider: 'spacexai' })], []);
   }
-  assert.deepEqual([...agentProviderHeaders(keys, ['mistral/model', 'mistral/other'])], [['x-mistral-key', 'fixture-mistral']]);
+  assert.deepEqual([...agentProviderHeaders(keys, ['spacexsi/grok-4.7', 'xai/grok-4', 'spacexai/grok-4'])], [['x-spacexsi-key', 'fixture-spacexsi']]);
 });
 
-test('the encrypted vault keeps legacy and additional catalog IDs, even beyond the old 14 KB limit', async () => {
-  const keys = { xai: 'fixture-xai', mistral: 'fixture-mistral', openai: 'fixture-openai',
+test('the encrypted vault keeps active and additional provider IDs, even beyond the old 14 KB limit', async () => {
+  const keys = { spacexsi: 'fixture-spacexsi', mistral: 'fixture-mistral', openai: 'fixture-openai',
     ...Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`fixture-${i}`, 'a'.repeat(4096)])),
   };
   const passphrase = 'test-only-passphrase';
@@ -36,4 +40,12 @@ test('the encrypted vault keeps legacy and additional catalog IDs, even beyond t
   assert.ok(raw.length > 14_000);
   assert.ok(!raw.includes('fixture-mistral'));
   assert.deepEqual((await unlockVault(raw, passphrase, scope)).keys, keys);
+});
+
+test('unlocking an old vault keeps unrelated keys without migrating a retired key', async () => {
+  const passphrase = 'test-only-passphrase';
+  const scope = 'https://gateway.example.test/';
+  const encrypt = await createVault(passphrase, scope);
+  const raw = await encrypt({ xai: 'old-key', spacexai: 'other-old-key', google: 'fixture-google' });
+  assert.deepEqual((await unlockVault(raw, passphrase, scope)).keys, { google: 'fixture-google' });
 });
