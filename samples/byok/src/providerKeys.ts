@@ -35,8 +35,12 @@ export function providerHeaders(keys: ProviderKeys, request: CredentialRequest, 
 }
 
 export function agentProviderHeaders(keys: ProviderKeys, modelIds: readonly string[]) {
-  const requested = new Set(modelIds.flatMap(id => id.includes('/') ? [id.slice(0, id.indexOf('/'))] : []));
+  const requested = new Set(modelIds.flatMap(id => id.includes('/') ? [id.slice(0, id.indexOf('/')).toLowerCase()] : []));
   return selectHeaders(keys, id => requested.has(id));
+}
+
+export function agentKeyProviderIds(keys: ProviderKeys) {
+  return Object.keys(keys).filter(id => activeKeyProviderId(id) && !!keys[id]).sort();
 }
 
 function selectHeaders(keys: ProviderKeys, include: (id: string) => boolean) {

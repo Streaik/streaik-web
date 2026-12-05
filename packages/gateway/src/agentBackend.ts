@@ -4,7 +4,7 @@ import { expectEventStream, GatewayChatTransport, GatewayError, gatewayChatEndpo
 import type { ChatMessage, GatewayChatEndpoint } from './index.ts';
 import { nativeChatTransport } from './nativeChat.ts';
 
-export type HostedAgent = { id: string; name: string; description?: string; owned_by?: string; tags?: readonly string[] };
+export type HostedAgent = { id: string; name: string; description?: string; owned_by?: string; tags?: readonly string[]; providers?: readonly string[] };
 export type AgentWorkflowType = 'sequential' | 'concurrent' | 'handoff' | 'groupchat' | 'magentic' | 'decisions';
 export type HostedAgentWorkflow = {
   participants: readonly { id: string; definition?: object }[];
@@ -46,9 +46,10 @@ export function createAgentBackend(base: URL, credentials: AgentBackendCredentia
   const managementUrl = new URL('api/agents', root).href;
   const namesUrl = `${managementUrl}?namesOnly=true`;
 
-  async function agentRequest(url: string, signal?: AbortSignal, init: RequestInit = {}) {
+  async function agentRequest(url: string, signal?: AbortSignal, init: RequestInit = {}, providerIds?: readonly string[]) {
     signal?.throwIfAborted();
-    const headers = await credentials({ kind: 'catalog' });
+    const headers = new Headers(await credentials({ kind: 'catalog' }));
+    if (providerIds !== undefined) headers.set('X-Provider-Filter', providerIds.join(','));
     // Token acquisition is not part of the backend request deadline. A cold blob catalog can take time.
     const timeout = AbortSignal.timeout(init.method ? 60000 : 30000);
     const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
@@ -68,8 +69,9 @@ export function createAgentBackend(base: URL, credentials: AgentBackendCredentia
   }
 
   return {
-    async listAgents(signal?: AbortSignal): Promise<HostedAgent[]> {
-      const data = asRecord(await (await agentRequest(modelsUrl, signal)).json())?.data;
+    /** Omit providerIds for the full directory; an empty allowlist matches no agents. */
+    async listAgents(signal?: AbortSignal, providerIds?: readonly string[]): Promise<HostedAgent[]> {
+      const data = asRecord(await (await agentRequest(modelsUrl, signal, undefined, providerIds)).json())?.data;
       if (!Array.isArray(data)) throw new GatewayError('The agent backend returned an invalid agent list.');
       const seen = new Set<string>();
       return data.flatMap((value): HostedAgent[] => {
@@ -77,9 +79,12 @@ export function createAgentBackend(base: URL, credentials: AgentBackendCredentia
         const id = entry?.id;
         if (!entry || !validAgentName(id) || seen.has(id)) return [];
         seen.add(id);
+        const providers = Array.isArray(entry.providers) ? [...new Set(entry.providers.flatMap((value: unknown) =>
+          typeof value === 'string' && /^[a-z0-9_.-]+$/i.test(value) ? [value.toLowerCase()] : []))] : undefined;
         return [{ id, name: typeof entry.name === 'string' && entry.name.trim() ? entry.name : id,
           description: typeof entry.description === 'string' ? entry.description : undefined,
           ...(typeof entry.owned_by === 'string' && { owned_by: entry.owned_by }),
+          ...(providers !== undefined && { providers }),
           ...(Array.isArray(entry.tags) && { tags: entry.tags.filter((tag): tag is string => typeof tag === 'string') }) }];
       });
     },

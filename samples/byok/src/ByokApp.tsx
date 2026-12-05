@@ -8,7 +8,7 @@ import { byokMcpProvider, byokRegistryRemote } from '../../shared/mcpConfig';
 import { isMcpRuntime } from '@streaik/chat';
 import type { McpConfig } from '../../shared/mcpConfig';
 import { ProviderKeySettings } from './ProviderKeySettings';
-import { activeKeyProviderId, agentProviderHeaders, directKeyProviderIds, providerHeaders, validProviderKey } from './providerKeys.ts';
+import { activeKeyProviderId, agentKeyProviderIds, agentProviderHeaders, directKeyProviderIds, providerHeaders, validProviderKey } from './providerKeys.ts';
 import type { ProviderKeys } from './providerKeys.ts';
 import { createVault, unlockVault } from './vault.ts';
 import { VaultUnlockDialog, vaultUnlockFailure } from './VaultUnlockDialog';
@@ -143,6 +143,7 @@ export function ByokApp({ appName, base, agentBase, mcpConfig, enableKeylessEcho
     skillUploadProviderIds: locked ? [] : [...configured].sort(),
     ready, modelRevision: revision, mcp, direct, mcpSession: !locked,
     agentBackend: locked ? undefined : agentBackend,
+    agentProviderIds: locked ? [] : agentKeyProviderIds(keys.current),
     providerKeyRequired: !locked && !ready,
     vaultUnlock: locked ? { busy, open: () => setShowUnlock(true) } : undefined,
     account: { name: 'BYOK' },

@@ -10,7 +10,7 @@ import type { MediaProviderType, ProviderType } from './providerSelection';
 import type { RemoteSkills } from './useRemoteSkills';
 
 type ModelProviders = { ids: readonly string[]; loading: boolean };
-export type ProviderMenuOptions = { language: ModelProviders; realtime: ModelProviders; skills: RemoteSkills }
+export type ProviderMenuOptions = { language: ModelProviders; realtime: ModelProviders; agents?: ModelProviders; skills: RemoteSkills }
   | { type: MediaProviderType; models: ModelProviders };
 
 const menuClass = 'chat-menu chat-provider-menu';
@@ -76,6 +76,9 @@ export function ProviderMenu({ options, container }: { options: ProviderMenuOpti
           <ProviderGroup type="realtime" label={t('Realtime')} ids={options.realtime.ids} container={container}>
             <ProviderChecklist type="realtime" {...options.realtime} />
           </ProviderGroup>
+          {options.agents && <ProviderGroup type="agent" label={t('Agents')} ids={options.agents.ids} container={container}>
+            <ProviderChecklist type="agent" {...options.agents} />
+          </ProviderGroup>}
           <ProviderGroup type="skills" label={t('Skills')} ids={skillIds} container={container}>
             <SkillProviderChecklist skills={options.skills} ids={skillIds} />
           </ProviderGroup>

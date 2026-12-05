@@ -1,6 +1,6 @@
-export const providerTypes = ['language', 'realtime', 'image', 'video', 'speech', 'transcription', 'skills'] as const;
+export const providerTypes = ['language', 'realtime', 'image', 'video', 'speech', 'transcription', 'agent', 'skills'] as const;
 export type ProviderType = typeof providerTypes[number];
-export type MediaProviderType = Exclude<ProviderType, 'language' | 'realtime' | 'skills'>;
+export type MediaProviderType = Exclude<ProviderType, 'language' | 'realtime' | 'agent' | 'skills'>;
 export type ProviderDefaults = Partial<Record<ProviderType, readonly string[]>>;
 export type ProviderOverrides = Partial<Record<ProviderType, Readonly<Record<string, boolean>>>>;
 export type IsProviderEnabled = (type: ProviderType, id: string) => boolean;

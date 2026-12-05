@@ -45,6 +45,14 @@ export function agentModels(agent?: AgentDefinition): readonly AgentModel[] {
   return agent?.models?.length ? agent.models : agent?.model ? [agent.model] : [];
 }
 
+export function agentModelProviders(agent: AgentDefinition) {
+  const models = [...(agent.models ?? []), ...(agent.model ? [agent.model] : [])];
+  return [...new Set(models.flatMap(({ id }) => {
+    const provider = /^([A-Za-z0-9_.-]+)\/[^/\s\p{Cc}][^\s\p{Cc}]*$/u.exec(id)?.[1];
+    return provider ? [provider.toLowerCase()] : [];
+  }))];
+}
+
 export function agentCatalogModel(model: AgentModel, catalog: readonly CatalogModel[]) {
   const { id, type } = model;
   // Old definitions do not always record a type. Prefer the answer variant

@@ -180,6 +180,8 @@ type Connection = {
   mcpSession?: boolean;
   direct?: DirectChat;
   agentBackend?: AgentBackend;
+  /** Hosted agent discovery allowlist. BYOK supplies configured key provider IDs, never key values. */
+  agentProviderIds?: readonly string[];
   cloudContent?: CloudContentConfig;
 };
 
@@ -826,7 +828,8 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const selectorAgent = assignedAgent(agents, selectAgentRoleId);
   const agentSelectionModel = selectAgentDecisionModel(selectorAgent, (route.mode === 'direct' ? gatewayModels.result : models.result)?.catalog ?? []);
   const canDecideAgent = !!agentSelectionModel && decisions.selected !== 'off' && hasGateway;
-  const agentChat = useAgentChat({ active: agentMode && view === 'chat', browse: view === 'agents', backend: connection.agentBackend, ready: connection.ready,
+  const agentChat = useAgentChat({ active: agentMode && view === 'chat', discover: view === 'chat' || view === 'agents', browse: view === 'agents',
+    backend: connection.agentBackend, providerIds: connection.agentProviderIds, ready: connection.ready,
     scope, revision, entries: agents?.entries ?? [], gateway: hasGateway, direct: directEndpoints ?? [], linkedAgentKey,
     deciding: canDecideAgent, workflow: workflow !== 'none', winner: winnerKey });
   const agentRoute = agentMode ? agentChat.route : undefined;
@@ -1660,6 +1663,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     if (view === 'chat') return {
       language: { ids: compatible.filter(model => !isVoiceCatalogModel(model)).map(model => model.provider), loading: !result },
       realtime: { ids: compatible.filter(isVoiceCatalogModel).map(model => model.provider), loading: !result },
+      agents: connection.agentBackend || agentChat.providers.length ? { ids: agentChat.providers, loading: agentChat.directoryStatus === 'loading' } : undefined,
       skills: remoteSkills,
     };
     if (!mediaView) return;
@@ -2113,7 +2117,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
           {chatPicker && <div className="chat-picker-bar">
             {agentModeEnabled && <ChatModeButtons agentMode={agentMode} disabled={routesLocked} onChange={setAgentMode} />}
             {agentMode ? <>
-              <AgentChatPicker options={agentChat.options} selected={agentChat.selection} multiple={agentChat.multiple} loading={agentChat.checking} favorites={agentFavorites}
+              <AgentChatPicker options={agentChat.pickerOptions} selected={agentChat.selection} multiple={agentChat.multiple} loading={agentChat.checking} favorites={agentFavorites}
                 disabled={routesLocked} onChange={keys => { setWinnerKey(undefined); agentChat.select(keys); }} />
               <SelectionFavorites kind="agents" favorites={agentFavorites} onToggle={toggleAgentFavorite} container={menuContainer}
                 items={agentChat.selection.map(({ key, name }) => ({ key, name, detail: key }))} />
