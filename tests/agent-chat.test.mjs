@@ -3,7 +3,7 @@ import test from 'node:test';
 import { createAgentBackend, gatewayChatEndpoints, pickChatCatalogModels, readModelCatalog } from '../packages/gateway/src/index.ts';
 import { browserAgentModel, browserGatewayAgentModels, resolveAgentChatRoute } from '../packages/chat/src/agentChat.ts';
 import { hostedWorkflowSelection, selectAgentDecisionModel } from '../packages/chat/src/agentWorkflows.ts';
-import { agentProviderHeaders } from '../samples/byok/src/providerKeys.ts';
+import { agentKeyProviderIds, agentProviderHeaders } from '../samples/byok/src/providerKeys.ts';
 
 const base = new URL('https://agent.example.invalid/tenant/');
 const modelId = 'openai/gpt-6-luna';
@@ -14,6 +14,27 @@ const sse = (...events) => new Response(events.map(event => `data: ${JSON.string
 });
 const read = async stream => sseText(await Array.fromAsync(stream));
 const sseText = chunks => chunks.filter(chunk => chunk.type === 'text-delta').map(chunk => chunk.delta).join('');
+
+test('hosted agent list sends an optional provider-ID filter without sending BYOK keys', async () => {
+  const byok = { openai: 'private-openai-value', anthropic: 'private-anthropic-value', google: '', echo: 'not-a-provider-key' };
+  const requests = [];
+  const fetcher = async (url, init) => {
+    requests.push([new URL(url).pathname, Object.fromEntries(init.headers)]);
+    return Response.json({ data: [{ id: 'mixed', providers: ['OpenAI', 'anthropic', 'openai', null, 'invalid token'] }], agent: definition });
+  };
+  const backend = createAgentBackend(base, () => ({}), fetcher);
+  assert.deepEqual((await backend.listAgents(undefined, agentKeyProviderIds(byok)))[0].providers, ['openai', 'anthropic']);
+  await backend.listAgents(undefined, []);
+  await backend.getAgent('mixed');
+  const entra = createAgentBackend(base, () => ({ Authorization: 'Bearer agent-scope-token' }), fetcher);
+  await entra.listAgents();
+  assert.deepEqual(requests, [
+    ['/tenant/v1/models', { 'x-provider-filter': 'anthropic,openai' }],
+    ['/tenant/v1/models', { 'x-provider-filter': '' }],
+    ['/tenant/v1/models/mixed', {}],
+    ['/tenant/v1/models', { authorization: 'Bearer agent-scope-token' }],
+  ]);
+});
 
 test('shared agent management starts the deadline after delegated authentication and does not publish local auth', async t => {
   const name = 'Shared/Review%20agent';

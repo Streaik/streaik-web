@@ -28,13 +28,17 @@ async function pickAgents(page: Page, ...names: string[]) {
   if (await picker.getAttribute('aria-expanded') === 'true') await page.keyboard.press('Escape');
 }
 
-async function connectAgentFixture(page: Page) {
+async function openKeySettings(page: Page) {
   await page.getByRole('button', { name: 'Account menu' }).click();
   await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
   await page.getByRole('tab', { name: 'API keys', exact: true }).click();
-  const panel = page.getByRole('tabpanel', { name: 'API keys', exact: true });
+  return page.getByRole('tabpanel', { name: 'API keys', exact: true });
+}
+
+async function connectAgentFixture(page: Page, provider = 'OpenAI') {
+  const panel = await openKeySettings(page);
   await panel.getByRole('button', { name: 'Add API key' }).click();
-  await selectKeyProvider(panel, 'OpenAI');
+  await selectKeyProvider(panel, provider);
   await panel.getByLabel('API key', { exact: true }).fill(key);
   await panel.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(panel.getByRole('status')).toHaveText('Provider key saved.');
@@ -68,6 +72,12 @@ async function expectConversationalRoutes(page: Page) {
   for (const name of endpoints) await expect(page.getByRole('menuitemradio', { name, exact: true })).toBeVisible();
 }
 
+async function openAgentProviders(page: Page) {
+  await page.getByRole('button', { name: 'Account menu' }).click();
+  await page.getByRole('menuitem', { name: 'Providers', exact: true }).press('ArrowRight');
+  await page.getByRole('menuitem', { name: /^Agents \(\d+\/\d+\)$/ }).press('ArrowRight');
+}
+
 async function send(page: Page, text: string) {
   await page.getByRole('textbox', { name: 'Message', exact: true }).fill(text);
   await page.getByRole('button', { name: 'Send', exact: true }).click();
@@ -77,7 +87,7 @@ test('Agent tabs separate hosted and local agents, and chat shares their favorit
   const hosted = 'Hosted Favorite';
   await page.route('**/test-agents/api/agents?namesOnly=true', route => route.fulfill({ status: 404 }));
   await page.route('**/test-agents/v1/models', route => route.fulfill({ json: { data: [
-    { id: 'hosted-favorite', name: hosted, description: 'Helps with tasks in the central catalog.', tags: ['Catalog tag'] },
+    { id: 'hosted-favorite', name: hosted, description: 'Helps with tasks in the central catalog.', tags: ['Catalog tag'], providers: ['openai'] },
   ] } }));
   await page.route('**/test-agents/v1/models/hosted-favorite', route => route.fulfill({ json: { agent: {
     name: hosted, description: 'Hosted definition.', instructions: 'Help with tasks.', model: { id: model },
@@ -143,10 +153,113 @@ test('Agent tabs separate hosted and local agents, and chat shares their favorit
   await expect(card(hosted)).toHaveCount(0);
 });
 
+test('BYOK agent discovery uses key provider IDs and Agents toggles affect picker choices only', async ({ page }) => {
+  const directory = [
+    { id: 'mixed', name: 'Mixed Reviewer', providers: ['openai', 'anthropic'] },
+    { id: 'anthropic', name: 'Anthropic Reviewer', providers: ['anthropic'] },
+    { id: 'openai', name: 'OpenAI Reviewer', providers: ['openai'] },
+  ];
+  const filters: (string | null)[] = [];
+  await page.route('**/test-agents/v1/models', async route => {
+    const headers = await route.request().allHeaders();
+    const filter = headers['x-provider-filter'] ?? null;
+    filters.push(filter);
+    expect(headers['x-openai-key']).toBeUndefined();
+    expect(headers['x-anthropic-key']).toBeUndefined();
+    expect(headers.authorization).toBeUndefined();
+    expect(JSON.stringify(headers)).not.toContain(key);
+    return route.fulfill({ json: { data: directory.filter(agent => agent.providers.some(id => filter?.split(',').includes(id))) } });
+  });
+  await page.route('**/test-agents/v1/models/mixed', route => route.fulfill({ json: { agent: {
+    name: directory[0].name, description: 'Reviews documents.', instructions: 'Review the input.', model: { id: model },
+  } } }));
+  await page.route('**/test-agents/api/agents?namesOnly=true', route => route.fulfill({ status: 404 }));
+  await page.route('**/gateway/api/chat', route => route.fulfill(stream('Welcome')));
+  await start(page);
+  await agentPicker(page).click();
+  const choice = (name: string) => page.getByRole('option', { name, exact: true });
+  await expect(choice('Mixed Reviewer')).toBeVisible();
+  await expect(choice('Anthropic Reviewer')).toHaveCount(0);
+  await choice('Mixed Reviewer').click();
+  expect(filters).toEqual(['openai']);
+
+  await openAgentProviders(page);
+  const openai = page.getByRole('menuitemcheckbox', { name: 'OpenAI', exact: true });
+  await expect(openai).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByRole('menuitemcheckbox', { name: 'Anthropic', exact: true })).toHaveCount(0);
+  await openai.press('Enter');
+  await expect(openai).toHaveAttribute('aria-checked', 'false');
+  await page.keyboard.press('Escape');
+  await expect(agentPicker(page)).toHaveText('Mixed Reviewer');
+  expect(filters).toEqual(['openai']);
+  const nav = page.getByRole('navigation', { name: 'Chat navigation' });
+  await nav.getByRole('button', { name: 'Agents', exact: true }).click();
+  await expect(page.getByRole('article', { name: 'OpenAI Reviewer', exact: true })).toBeVisible();
+  await nav.getByRole('button', { name: 'New chat', exact: true }).click();
+  if (await chatMode(page, 'Agent').getAttribute('aria-pressed') !== 'true') await chatMode(page, 'Agent').click();
+
+  await connectAgentFixture(page, 'Anthropic');
+  await expect.poll(() => filters.at(-1)).toBe('anthropic,openai');
+  await agentPicker(page).click();
+  await expect(choice('Mixed Reviewer')).toBeVisible();
+  await expect(choice('Anthropic Reviewer')).toBeVisible();
+  await expect(choice('OpenAI Reviewer')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+
+  const panel = await openKeySettings(page);
+  await panel.getByRole('button', { name: 'Remove OpenAI key', exact: true }).click();
+  await expect(panel.getByRole('status')).toHaveText('Provider key removed.');
+  await expect.poll(() => filters.at(-1)).toBe('anthropic');
+});
+
+test('Entra agent discovery is unfiltered and Agents provider preferences persist', async ({ page }) => {
+  const site = 'http://localhost:15174';
+  await page.route(`${site}/src/auth.ts`, route => route.fulfill({ contentType: 'application/javascript', body: `
+    export const readMcpScopes = () => undefined;
+    export async function createEntraAuth() {
+      return {
+        getAccount: () => ({ homeAccountId: 'agent-account', environment: 'test', tenantId: 'test', name: 'Test User' }),
+        headers: async () => ({ Authorization: 'Bearer gateway-fixture' }),
+        hasAgentScope: true, agentHeaders: async () => ({ Authorization: 'Bearer agent-fixture' }), sessionVersion: () => 1,
+      };
+    }`,
+  }));
+  await page.route(faviconEndpoint, route => route.fulfill(iconResponse));
+  await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [{ id: model }] } }));
+  await page.route('**/gateway/api/chat', route => route.fulfill(stream('Welcome')));
+  let lists = 0;
+  await page.route(`${site}/entra-agents-fixture/v1/models`, async route => {
+    lists++;
+    expect(await route.request().headerValue('authorization')).toBe('Bearer agent-fixture');
+    expect(await route.request().headerValue('x-provider-filter')).toBeNull();
+    return route.fulfill({ json: { data: [
+      { id: 'google', name: 'Google Reviewer', providers: ['google'] },
+      { id: 'anthropic', name: 'Anthropic Reviewer', providers: ['anthropic'] },
+    ] } });
+  });
+
+  await page.goto(site);
+  await expect.poll(() => lists).toBe(1);
+  await openAgentProviders(page);
+  const anthropic = page.getByRole('menuitemcheckbox', { name: 'Anthropic', exact: true });
+  await expect(anthropic).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByRole('menuitemcheckbox', { name: 'Google', exact: true })).toHaveAttribute('aria-checked', 'true');
+  await anthropic.press('Enter');
+  await expect(anthropic).toHaveAttribute('aria-checked', 'false');
+  expect(lists).toBe(1);
+
+  await page.reload();
+  await expect.poll(() => lists).toBe(2);
+  await chatMode(page, 'Agent').click();
+  await agentPicker(page).click();
+  await expect(page.getByRole('option', { name: 'Google Reviewer', exact: true })).toBeVisible();
+  await expect(page.getByRole('option', { name: 'Anthropic Reviewer', exact: true })).toHaveCount(0);
+});
+
 test('agent card chat links clamp descriptions and launch a fresh chat with the selected agent', async ({ page }) => {
   const central = { id: 'notes+review', name: 'Central Reviewer', description: 'Reviews notes and suggests concrete improvements. '.repeat(12).trim() };
   await page.route('**/test-agents/api/agents?namesOnly=true', route => route.fulfill({ status: 404 }));
-  await page.route('**/test-agents/v1/models', route => route.fulfill({ json: { data: [central] } }));
+  await page.route('**/test-agents/v1/models', route => route.fulfill({ json: { data: [{ ...central, providers: ['openai'] }] } }));
   await page.route(`**/test-agents/v1/models/${encodeURIComponent(central.id)}`, route => route.fulfill({ json: { agent: {
     ...central, instructions: 'Review the notes.', model: { id: model },
   } } }));
@@ -200,7 +313,7 @@ test('agent cards upload, replace from Local or JSON, and delete only shared age
     [name, { name, description: 'Original description.' }],
   ]);
   await page.route('**/test-agents/v1/models', route => route.fulfill({ json: { data: [
-    { id: bundled, name: bundled }, ...Array.from(stored.values(), agent => ({ ...agent, id: agent.name })),
+    { id: bundled, name: bundled, providers: ['openai'] }, ...Array.from(stored.values(), agent => ({ ...agent, id: agent.name, providers: ['openai'] })),
   ] } }));
   await page.route(`${collection}?namesOnly=true`, async route => {
     if (++lists === 1) {
@@ -303,7 +416,7 @@ test('agent cards upload, replace from Local or JSON, and delete only shared age
 test('SelectAgent routing runs in the browser and sends only the hosted winner, including tool continuations', async ({ page }) => {
   const sequence: string[] = [];
   const remote = { name: 'Hosted Specialist', description: 'Specializes in the request.', instructions: 'Answer as the specialist.', model: { id: model } };
-  await page.route('**/test-agents/v1/models', route => route.fulfill({ json: { data: [{ id: 'specialist', name: remote.name }] } }));
+  await page.route('**/test-agents/v1/models', route => route.fulfill({ json: { data: [{ id: 'specialist', name: remote.name, providers: ['openai'] }] } }));
   await page.route('**/test-agents/v1/models/specialist', route => route.fulfill({ json: { agent: remote } }));
   await page.route('**/gateway/api/chat', route => route.fulfill(stream('Welcome')));
   await page.route('**/gateway/v1/decisions', route => {
@@ -470,10 +583,10 @@ test('agent picker groups by owner, then each tag, then Central or Local', async
     localStorage.setItem(key, JSON.stringify({ version: 1, assignments: {}, overrides: [], local }));
   });
   await page.route('**/test-agents/v1/models', route => route.fulfill({ json: { data: [
-    { id: 'zulu-desk', name: 'Zulu Desk', owned_by: 'Workspace', tags: ['Ignored'] },
-    { id: 'beta-ops', name: 'beta Ops', owned_by: ' ', tags: ['Ops', 42] },
-    { id: 'zulu-central', name: 'Zulu Central' },
-    { id: 'alpha-central', name: 'alpha Central', tags: [' '] },
+    { id: 'zulu-desk', name: 'Zulu Desk', owned_by: 'Workspace', tags: ['Ignored'], providers: ['openai'] },
+    { id: 'beta-ops', name: 'beta Ops', owned_by: ' ', tags: ['Ops', 42], providers: ['openai'] },
+    { id: 'zulu-central', name: 'Zulu Central', providers: ['openai'] },
+    { id: 'alpha-central', name: 'alpha Central', tags: [' '], providers: ['openai'] },
   ] } }));
   await page.route('**/gateway/api/chat', route => route.fulfill(stream('Welcome')));
   await start(page);
@@ -510,6 +623,7 @@ test('agent picker groups by owner, then each tag, then Central or Local', async
 
 test('agent mode defaults to Gateway API Chat and still offers four hosted routes', async ({ page }) => {
   await page.route('**/test-agents/v1/models', async route => {
+    expect(await route.request().headerValue('x-provider-filter')).toBe('openai');
     expect(await route.request().headerValue('x-openai-key')).toBeNull();
     await route.fulfill({ json: { data: [] } });
   });
@@ -552,7 +666,7 @@ test('the default OpenAIAgent discovers Luna Decisions on Gateway API Chat', asy
     name, description: 'Has access to all OpenAI capabilities.', instructions: 'You are OpenAIAgent.',
     models: configured.map(id => ({ id })),
   };
-  await page.route('**/test-agents/v1/models', route => route.fulfill({ json: { data: [{ id: name, name }] } }));
+  await page.route('**/test-agents/v1/models', route => route.fulfill({ json: { data: [{ id: name, name, providers: ['openai'] }] } }));
   await page.route(`**/test-agents/v1/models/${name}`, route => route.fulfill({ json: { id: name, agent } }));
   await page.route('**/test-agents/api/chat', route => route.abort());
   const sequence: string[] = [];
