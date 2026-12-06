@@ -14,7 +14,7 @@ export function resolveAgentChatRoute(requested: AgentChatRoute | undefined, hos
 
 export function browserAgentModel(agent: AgentDefinition | undefined, compatible: readonly CatalogModel[], preferred?: CatalogModel) {
   if (!agent) return;
-  const models = agentModels(agent).filter(({ type }) => type !== 'decision');
+  const models = agentModels(agent).filter(({ type }) => type == null || type === 'language');
   return models.length ? models.map(model => compatible.find(({ id }) => id === model.id)).find(Boolean)
     : agentModels(agent).length ? undefined : compatible.find(({ id }) => id === preferred?.id) ?? compatible[0];
 }

@@ -49,6 +49,7 @@ import type { VoiceCallbacks, VoiceSession } from './voiceConversation';
 import { startSocketVoiceConversation } from './socketVoiceConversation';
 import { socketVoiceSetup } from './socketVoiceSettings';
 import { pageRouteMenu } from './routeMenu';
+import { directAgentRoutes, directModelRoutes } from './directRoutes';
 import { AgentsProvider, useAgents } from './AgentsProvider';
 import { AgentsView } from './AgentsView';
 import { SettingsDialog } from './SettingsDialog';
@@ -850,7 +851,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const canDecideAgent = !!agentSelectionModel && decisions.selected !== 'off' && hasGateway;
   const agentChat = useAgentChat({ active: agentMode && view === 'chat', discover: view === 'chat' || view === 'agents', browse: view === 'agents',
     backend: connection.agentBackend, providerIds: connection.agentProviderIds, ready: connection.ready,
-    scope, revision, entries: agents?.entries ?? [], gateway: hasGateway, direct: directEndpoints ?? [], linkedAgentKey,
+    scope, revision, entries: agents?.entries ?? [], gateway: hasGateway, direct: directEndpoints ?? [], supportsDirect: direct?.supports, linkedAgentKey,
     deciding: canDecideAgent, workflow: workflow !== 'none', winner: winnerKey });
   const agentRoute = agentMode ? agentChat.route : undefined;
   const hostedRoute = agentRoute?.mode === 'agents' ? agentRoute : undefined;
@@ -1822,7 +1823,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   }, [messages, status, conversation, pendingModel, modelId, onPersist]);
   const agentRouter = gatewayAgent && gatewayAgent.answers.length > 1 ? gatewayAgent.router : undefined;
   const hasDecisions = view === 'chat' && agentMode ? !!agentSelectionModel || !!agentRouter : agents?.config.roles?.some(({ id }) => id === selectModelRoleId);
-  const agentSelectionDecision = agentMode && !activeWorkflow && canDecideAgent && selectorAgent && agentSelectionModel && decisions.selected !== 'off' && agentChat.selection.length > 1
+  const agentSelectionDecision = agentMode && agentRoute?.mode !== 'direct' && !activeWorkflow && canDecideAgent && selectorAgent && agentSelectionModel && decisions.selected !== 'off' && agentChat.selection.length > 1
     ? { choice: { endpoint: decisions.selected, model: agentSelectionModel, instructions: selectorAgent.instructions,
       choices: agentChat.selection.map(({ key: value, name, definition, description }) => ({ value,
         description: JSON.stringify({ name, description: definition?.description ?? description, tags: definition?.tags,
@@ -2188,8 +2189,10 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     setTurn(undefined);
   }, [status, turn]);
   const routeMenu = pageRouteMenu(view, {
-    chat: connection.account ? { selected: route, direct: directEndpoints, disabled: routesLocked, onSelect: onRoute } : undefined,
-    agents: agentMode ? { selected: agentRoute, hosted: agentChat.hosted, gateway: hasGateway, direct: directEndpoints,
+    chat: connection.account ? { selected: route, direct: direct && directEndpoints &&
+      (selected.some(isVoiceCatalogModel) ? [] : directModelRoutes(directEndpoints, selected, direct.supports)), disabled: routesLocked, onSelect: onRoute } : undefined,
+    agents: agentMode ? { selected: agentRoute, hosted: agentChat.hosted, gateway: hasGateway, direct: direct && directEndpoints &&
+      directAgentRoutes(directEndpoints, chatAgent, direct.supports, preferred),
       disabled: routesLocked, onSelect: next => { setWinnerKey(undefined); agentChat.setRoute(next); } } : undefined,
     decisions: connection.account && hasDecisions ? decisions : undefined,
     images: hasGateway ? images : undefined,

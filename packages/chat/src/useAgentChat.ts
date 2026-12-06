@@ -1,8 +1,9 @@
 import { GatewayError } from '@streaik/gateway';
-import type { AgentBackend, HostedAgent, NativeChatEndpoint } from '@streaik/gateway';
+import type { AgentBackend, DirectChat, HostedAgent, NativeChatEndpoint } from '@streaik/gateway';
 import { useEffect, useState } from 'react';
 import { resolveAgentChatRoute } from './agentChat';
 import type { AgentChatRoute } from './agentChat';
+import { directAgentRoutes } from './directRoutes';
 import { remoteAgentKey } from './agentCatalog';
 import type { AgentEntry } from './agentCatalog';
 import { agentModelProviders, isAgentDefinition } from './agentDefinition';
@@ -13,10 +14,11 @@ export type AgentDirectoryStatus = 'offline' | 'loading' | 'ready' | 'error';
 export type AgentManagement = { backend: AgentBackend; names: ReadonlySet<string>; refresh: () => void };
 const noManagedNames: ReadonlySet<string> = new Set<string>();
 
-export function useAgentChat({ active, discover, browse, backend, ready, scope, revision, providerIds, entries, gateway, direct, linkedAgentKey, deciding, workflow, winner }: {
+export function useAgentChat({ active, discover, browse, backend, ready, scope, revision, providerIds, entries, gateway, direct, supportsDirect, linkedAgentKey, deciding, workflow, winner }: {
   active: boolean; discover: boolean; browse: boolean; backend?: AgentBackend; ready: boolean; scope?: string; revision: number;
   providerIds?: readonly string[];
   entries: readonly AgentEntry[]; gateway: boolean; direct: readonly NativeChatEndpoint[];
+  supportsDirect?: DirectChat['supports'];
   deciding: boolean; workflow: boolean; winner?: string; linkedAgentKey?: string;
 }) {
   const stamp = JSON.stringify([scope, revision]);
@@ -75,7 +77,7 @@ export function useAgentChat({ active, discover, browse, backend, ready, scope, 
   const options = [...localOptions, ...remoteOptions];
   const providers = options.flatMap(option => option.providers ?? []);
   const hostedWorkflow = workflow && resolveAgentChatRoute(requested, hosted, gateway, direct)?.mode === 'agents';
-  const multiple = deciding || hostedWorkflow;
+  const multiple = deciding && requested?.mode !== 'direct' || hostedWorkflow;
   const byKey = new Map<string, (typeof options)[number]>(options.map(option => [option.key, option]));
   const available = keys.flatMap(key => byKey.get(key) ?? []);
   const selection = multiple ? available : available.slice(0, 1);
@@ -102,7 +104,9 @@ export function useAgentChat({ active, discover, browse, backend, ready, scope, 
     return () => controller.abort();
   }, [active, backend, ready, missing, detailStamp]);
   const definition = option?.definition;
-  const route = resolveAgentChatRoute(requested, hosted, gateway, direct, definition?.transport);
+  const compatibleDirect = ready && supportsDirect && requested?.mode !== 'direct'
+    ? directAgentRoutes(direct, definition, supportsDirect) : direct;
+  const route = resolveAgentChatRoute(requested, hosted, gateway, compatibleDirect, definition?.transport);
   const directoryStatus: AgentDirectoryStatus = !backend || !ready ? 'offline' : !current ? 'loading' : remote ? 'ready' : 'error';
   return { route, setRoute, options, pickerOptions, providers, option, selection, select, multiple, definition, remoteId, hosted, directory: remote, directoryStatus, management,
     checking: !!backend && ready && !current && (requested ? requested.mode === 'agents' : !gateway),
