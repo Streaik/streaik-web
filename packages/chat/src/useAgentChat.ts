@@ -14,8 +14,8 @@ export type AgentDirectoryStatus = 'offline' | 'loading' | 'ready' | 'error';
 export type AgentManagement = { backend: AgentBackend; names: ReadonlySet<string>; refresh: () => void };
 const noManagedNames: ReadonlySet<string> = new Set<string>();
 
-export function useAgentChat({ active, discover, browse, backend, ready, scope, revision, providerIds, entries, gateway, direct, supportsDirect, linkedAgentKey, deciding, workflow, winner }: {
-  active: boolean; discover: boolean; browse: boolean; backend?: AgentBackend; ready: boolean; scope?: string; revision: number;
+export function useAgentChat({ active, discover, browse, backend, executionEnabled, ready, scope, revision, providerIds, entries, gateway, direct, supportsDirect, linkedAgentKey, deciding, workflow, winner }: {
+  active: boolean; discover: boolean; browse: boolean; backend?: AgentBackend; executionEnabled: boolean; ready: boolean; scope?: string; revision: number;
   providerIds?: readonly string[];
   entries: readonly AgentEntry[]; gateway: boolean; direct: readonly NativeChatEndpoint[];
   supportsDirect?: DirectChat['supports'];
@@ -63,7 +63,7 @@ export function useAgentChat({ active, discover, browse, backend, ready, scope, 
     const providers = agent.providers?.filter(id => keyProviders.has(id));
     return providers?.length ? [{ ...agent, providers }] : [];
   }) : current?.agents;
-  const hosted = !!remote;
+  const hosted = executionEnabled && !!remote;
   const shared = managed?.backend === backend && managed?.stamp === stamp ? managed : undefined;
   // Upload creates an agent and doesn't need the list. Update/Delete still require a confirmed shared name.
   const management: AgentManagement | undefined = ready && backend && !shared?.unsupported
@@ -109,6 +109,7 @@ export function useAgentChat({ active, discover, browse, backend, ready, scope, 
   const route = resolveAgentChatRoute(requested, hosted, gateway, compatibleDirect, definition?.transport);
   const directoryStatus: AgentDirectoryStatus = !backend || !ready ? 'offline' : !current ? 'loading' : remote ? 'ready' : 'error';
   return { route, setRoute, options, pickerOptions, providers, option, selection, select, multiple, definition, remoteId, hosted, directory: remote, directoryStatus, management,
-    checking: !!backend && ready && !current && (requested ? requested.mode === 'agents' : !gateway),
-    loadingDefinition: missing !== '[]', hostedUnavailable: !!current && !hosted };
+    checking: !!backend && ready && !current && (executionEnabled && (requested ? requested.mode === 'agents' : !gateway)
+      || !!keys[0]?.startsWith('remote:')),
+    loadingDefinition: missing !== '[]', hostedUnavailable: executionEnabled && !!current && !remote };
 }

@@ -395,6 +395,7 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
 
   return {
     historyScope: chatUrl ?? 'direct',
+    baseUrl: root,
     hasEndpoint: !!root,
     listModelCatalog,
     async listSkills(options?: SkillPageOptions, signal?: AbortSignal): Promise<SkillPage<RemoteSkill>> {

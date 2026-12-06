@@ -69,6 +69,7 @@ export function createAgentBackend(base: URL, credentials: AgentBackendCredentia
   }
 
   return {
+    baseUrl: root.href,
     /** Omit providerIds for the full directory; an empty allowlist matches no agents. */
     async listAgents(signal?: AbortSignal, providerIds?: readonly string[]): Promise<HostedAgent[]> {
       const data = asRecord(await (await agentRequest(modelsUrl, signal, undefined, providerIds)).json())?.data;

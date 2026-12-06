@@ -39,7 +39,7 @@ export function ByokApp({ appName, base, agentBase, mcpConfig, enableKeylessEcho
     historyProfile: 'byok',
     skillUploadProviderIds: locked ? [] : [...configured].sort(),
     ready, modelRevision: vault.providerRevision, mcp, direct, mcpSession: true,
-    agentBackend: locked ? undefined : agentBackend,
+    agentBackend: locked ? undefined : agentBackend, agentBackendUrl: agentBackend?.baseUrl,
     agentProviderIds: locked ? [] : agentKeyProviderIds(vault.providerKeys()),
     providerKeyRequired: !locked && !ready,
     credentialVault: vault, promptVaultOnLoad: true,

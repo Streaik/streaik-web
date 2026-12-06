@@ -85,6 +85,56 @@ async function send(page: Page, text: string) {
   await page.getByRole('button', { name: 'Send', exact: true }).click();
 }
 
+test('disabling Agents execution keeps central agents browsable and runnable through Gateway', async ({ page }) => {
+  const name = 'Central Reviewer';
+  const instructions = 'Review the notes from the client.';
+  let details = 0;
+  const hostedPosts: string[] = [];
+  await page.route('**/test-agents/**', route => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (request.method() === 'POST') hostedPosts.push(path);
+    if (path.endsWith('/v1/models')) return route.fulfill({ json: { data: [{ id: 'reviewer', name, providers: ['openai'] }] } });
+    if (path.endsWith('/v1/models/reviewer')) {
+      details++;
+      return route.fulfill({ json: { agent: { name, description: 'Review notes.', instructions, model: { id: model } } } });
+    }
+    return route.fulfill({ status: 404 });
+  });
+  await page.route('**/gateway/api/chat', route => {
+    const body = route.request().postData() ?? '';
+    if (!body.includes('Check these notes')) return route.fulfill(stream('Welcome'));
+    expect(body).toContain(instructions);
+    return route.fulfill(stream('Reviewed through Gateway'));
+  });
+  await start(page);
+  await page.getByRole('button', { name: 'Account menu' }).click();
+  await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
+  await page.getByRole('tab', { name: 'Routes', exact: true }).click();
+  await page.getByRole('switch', { name: 'Agents', exact: true }).uncheck();
+  await page.getByRole('button', { name: 'Close', exact: true }).click();
+
+  const nav = page.getByRole('navigation', { name: 'Chat navigation' });
+  await nav.getByRole('button', { name: 'Agents', exact: true }).click();
+  await expect(page.getByRole('article', { name, exact: true })).toBeVisible();
+  expect(details).toBe(0);
+  await nav.getByRole('button', { name: 'New chat', exact: true }).click();
+  if (await chatMode(page, 'Agent').getAttribute('aria-pressed') !== 'true') await chatMode(page, 'Agent').click();
+  await pickAgents(page, name);
+  await page.getByRole('button', { name: 'Account menu' }).click();
+  await page.getByRole('menuitem', { name: 'Route', exact: true }).press('ArrowRight');
+  await expect(page.getByRole('menuitem', { name: 'Agents', exact: true })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
+  await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Check these notes');
+  await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeEnabled();
+  await send(page, 'Check these notes');
+  await expect(page.getByText('Reviewed through Gateway', { exact: true })).toBeVisible();
+  expect(details).toBe(1);
+  expect(hostedPosts).toEqual([]);
+});
+
 test('Agent tabs separate hosted and local agents, and chat shares their favorites', async ({ page }) => {
   const hosted = 'Hosted Favorite';
   await page.route('**/test-agents/api/agents?namesOnly=true', route => route.fulfill({ status: 404 }));

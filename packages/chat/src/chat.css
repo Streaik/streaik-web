@@ -324,6 +324,8 @@ body { margin: 0; }
 .chat-tool-footer { display: flex; justify-content: flex-end; gap: .45rem; padding-top: .65rem; border-top: 1px solid var(--border); }
 .chat-settings-section { display: grid; gap: .55rem; border-top: 1px solid var(--border); padding-top: .85rem; margin-top: .85rem; }
 .chat-settings-section p { margin: 0; color: var(--muted); }
+.chat-route-setting { min-width: 0; display: grid; gap: .4rem; padding-block: .35rem; }
+.chat-route-setting input { min-width: 0; color: inherit; background: transparent; border: 1px solid var(--border); border-radius: .35rem; padding: .4rem .55rem; font: inherit; }
 .transcription-split-slider { display: grid; gap: .35rem; }
 .transcription-split-slider > div { display: flex; justify-content: space-between; gap: .75rem; }
 .transcription-split-slider > div > span { white-space: nowrap; font-variant-numeric: tabular-nums; }

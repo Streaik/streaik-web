@@ -59,6 +59,7 @@ export function EntraApp({ appName, base, agentBase, contentBase, auth, mcpConfi
 
   return <ChatApp key={account?.homeAccountId ?? 'signed-out'} appName={appName} gateway={gateway} agents={account ? appAgents : undefined} providerDefaults={providerDefaults} connection={{
     ready: !!account, modelRevision: revision, mcp, mcpSession: !!account, agentBackend: account ? agentBackend : undefined, cloudContent,
+    agentBackendUrl: agentBackend?.baseUrl, gatewayRequired: true,
     historyProfile: profile,
     credentialVault: account ? vault : undefined,
     userIdentity,

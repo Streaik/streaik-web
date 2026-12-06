@@ -643,6 +643,8 @@ export const chatMessages = {
   'Assistant is responding...': ['Assistent antwoordt...', 'El asistente está respondiendo...'],
   '{{appName}} can make mistakes. Check important information.': ['{{appName}} kan fouten maken. Controleer belangrijke informatie.', '{{appName}} puede cometer errores. Verifica la información importante.'],
   'Route': ['Route', 'Ruta'],
+  'Routes': ['Routes', 'Rutas'],
+  '{{route}} URL': ['URL voor {{route}}', 'URL de {{route}}'],
   'Gateway': ['Gateway', 'Puerta de enlace'],
   'Direct': ['Direct', 'Directa'],
   'Decisions': ['Beslissingen', 'Decisiones'],

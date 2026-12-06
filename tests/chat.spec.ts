@@ -8961,6 +8961,67 @@ test('the BYOK vault protects keys but leaves saved content visible when locked'
   await expect(savedReply).toBeVisible();
 });
 
+test('Routes preferences require Direct or Gateway even with Agents on, and send through Direct', async ({ page }) => {
+  const gatewayRequests: string[] = [];
+  let directoryRequests = 0;
+  await page.route(url => url.pathname.startsWith('/gateway/') || url.pathname.startsWith('/test-agents/'), route => {
+    if (route.request().method() === 'GET' && new URL(route.request().url()).pathname === '/test-agents/v1/models') {
+      directoryRequests++;
+      return route.fulfill({ json: { data: [] } });
+    }
+    gatewayRequests.push(route.request().url());
+    return route.abort();
+  });
+  let directRequests = 0;
+  await page.route('https://api.openai.com/v1/**', async route => {
+    const request = route.request();
+    const headers = { 'access-control-allow-origin': 'http://localhost:15175', 'access-control-allow-methods': 'GET, POST, OPTIONS',
+      'access-control-allow-headers': 'authorization, content-type' };
+    if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
+    if (request.method() === 'GET') return route.fulfill({ headers, json: { data: [{ id: 'gpt-4.1-mini' }] } });
+    expect(await request.headerValue('authorization')).toBe(`Bearer ${fakeKey}`);
+    expect(request.url()).toBe('https://api.openai.com/v1/chat/completions');
+    directRequests++;
+    return route.fulfill({ headers: { ...headers, 'content-type': 'text/event-stream' }, body: nativeChatSse('Direct route remained enabled') });
+  });
+  await page.goto('http://localhost:15175');
+  const settings = await showSettings(page, 'Routes');
+  const direct = settings.getByRole('switch', { name: 'Direct', exact: true });
+  const gateway = settings.getByRole('switch', { name: 'Gateway', exact: true });
+  const agents = settings.getByRole('switch', { name: 'Agents', exact: true });
+  await expect(direct).toBeChecked();
+  await expect(gateway).toBeChecked();
+  await expect(agents).toBeChecked();
+  await expect(settings.getByRole('textbox', { name: 'Gateway URL' })).toHaveValue('http://localhost:15175/gateway/');
+  await expect(settings.getByRole('textbox', { name: 'Agents URL' })).toHaveAttribute('readonly', '');
+  await gateway.uncheck();
+  await expect(direct).toBeDisabled();
+  await expect(agents).toBeChecked();
+  await expect(agents).toBeEnabled();
+  await agents.uncheck();
+  await closeSettings(page);
+  await page.reload();
+  await showSettings(page, 'Routes');
+  await expect(gateway).not.toBeChecked();
+  await expect(agents).not.toBeChecked();
+  await expect(direct).toBeDisabled();
+  await closeSettings(page);
+  await openRoute(page);
+  await expect(page.getByRole('menuitem', { name: 'Gateway', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('menuitemradio', { name: '/api/chat', exact: true })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await openRoute(page, 'Direct');
+  await page.getByRole('menuitemradio', { name: '/v1/chat/completions', exact: true }).click();
+  await showSettings(page); await addKey(page); await closeSettings(page);
+  await chooseChatModel(page);
+  const composer = page.getByRole('textbox', { name: 'Message', exact: true });
+  await composer.fill('Check the enabled destination'); await composer.press('Enter');
+  await expect(page.getByText('Direct route remained enabled', { exact: true })).toBeVisible();
+  expect(directRequests).toBe(1);
+  await expect.poll(() => directoryRequests).toBeGreaterThan(0);
+  expect(gatewayRequests).toEqual([]);
+});
+
 test('Entra sample starts signed out, without a provider-key surface or model requests', async ({ page }) => {
   const requests: string[] = [];
   page.on('request', (request) => {
@@ -8976,6 +9037,11 @@ test('Entra sample starts signed out, without a provider-key surface or model re
   await expect(dialog.getByRole('tab', { name: 'API keys', exact: true })).toHaveCount(0);
   await expect(dialog.getByRole('tab', { name: 'Agents', exact: true })).toHaveCount(0);
   await expect(dialog.getByLabel('Storage', { exact: true })).toHaveCount(0);
+  await dialog.getByRole('tab', { name: 'Routes', exact: true }).click();
+  await expect(dialog.getByRole('switch', { name: 'Direct', exact: true })).toHaveCount(0);
+  const gateway = dialog.getByRole('switch', { name: 'Gateway', exact: true });
+  await expect(gateway).toBeChecked();
+  await expect(gateway).toBeDisabled();
   await dialog.getByRole('tab', { name: 'Account', exact: true }).click();
   await expect(page.getByText('Provider credentials are managed by the gateway.')).toBeVisible();
   await expect(page.getByLabel(/API key$/)).toHaveCount(0);

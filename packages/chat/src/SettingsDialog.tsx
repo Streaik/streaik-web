@@ -12,6 +12,7 @@ import type { StorageMode } from './contentStorage';
 import { mcpTimeoutRange } from './mcpPreferences';
 import type { McpPreferences } from './mcpPreferences';
 import type { ChatPreferences, ToolOutputPreferences } from './chatPreferences';
+import type { ResolvedRouteOption, RouteKind } from './routePreferences';
 import { languages, useAppTranslation } from './i18n';
 import { transcriptionSplitLimits } from './transcriptionSplitPreferences';
 import type { TranscriptionSplitPreferences } from './transcriptionSplitPreferences';
@@ -86,7 +87,10 @@ function TranscriptionSplitSettings({ value, onChange }: { value: TranscriptionS
   </section>;
 }
 
-export function SettingsDialog({ dialog, selected, onSelect, apiKeySettings, accountSettings, preferences, onPreferences, geolocationIssue, storage }: {
+const routeLabels = { direct: 'Direct', gateway: 'Gateway', agents: 'Agents' } as const;
+
+export function SettingsDialog({ dialog, selected, onSelect, apiKeySettings, accountSettings, preferences, onPreferences, geolocationIssue, storage,
+  routes, onToggleRoute, routeEditsLocked }: {
   dialog: RefObject<HTMLDialogElement | null>;
   selected: string;
   onSelect: (tab: string) => void;
@@ -96,6 +100,9 @@ export function SettingsDialog({ dialog, selected, onSelect, apiKeySettings, acc
   onPreferences: (value: ChatPreferences) => void;
   geolocationIssue?: GeolocationIssue;
   storage?: { mode: StorageMode; onChange: (mode: StorageMode) => void };
+  routes: readonly ResolvedRouteOption[];
+  onToggleRoute: (id: RouteKind, value: boolean) => void;
+  routeEditsLocked: boolean;
 }) {
   const { t, i18n } = useAppTranslation();
   const id = useId();
@@ -126,6 +133,13 @@ export function SettingsDialog({ dialog, selected, onSelect, apiKeySettings, acc
   }];
   if (apiKeySettings) tabs.push({ id: 'api-keys', label: t('API keys'), icon: 'key', content: apiKeySettings });
   if (accountSettings) tabs.push({ id: 'account', label: t('Account'), icon: 'user', content: accountSettings });
+  if (routes.length) tabs.push({ id: 'routes', label: t('Routes'), icon: 'route', content:
+    <div className="chat-settings-section">{routes.map(({ id, url, enabled, locked }) => <div className="chat-route-setting" key={id}>
+      <Switch label={t(routeLabels[id])} checked={enabled} disabled={locked || routeEditsLocked}
+        onCheckedChange={value => onToggleRoute(id, value)} />
+      {url && <input aria-label={t('{{route}} URL', { route: t(routeLabels[id]) })} type="text" value={url} readOnly />}
+    </div>)}</div>,
+  });
   tabs.push({ id: 'model-context', label: t('Model Context'), icon: 'tool', content:
     <ModelContextSettings value={preferences.mcp} onChange={mcp => onPreferences({ ...preferences, mcp })} /> });
   function preference(key: 'dictate' | 'showContextSize' | 'showMessageTokens' | 'showProviderLogo' | 'showMetrics' | 'showDecisions' | 'convertAttachmentsToText' | 'showVoiceModels', label: string) {
