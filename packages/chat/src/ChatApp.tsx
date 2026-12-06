@@ -1079,6 +1079,8 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
             const stream = await connection.agentExecution.chatTransport(hosted.endpoint, hosted.selection)
               .sendMessages({ ...request, body: { tools }, messages: api ? messages : filterToolOutputContent(messages, preferences.toolOutput) });
             const reply = withReplyMetadata(stream.pipeThrough(new TransformStream({ transform(chunk, controller) {
+              // Agent endpoints send public diagnostics in the same error part as the gateway.
+              if (chunk.type === 'error') throw new GatewayError(chunk.errorText);
               if (chunk.type === 'tool-input-available') {
                 if (api) {
                   controller.enqueue({ ...chunk, toolMetadata: { ...chunk.toolMetadata, streaikAgent: hosted.selection.id } });
