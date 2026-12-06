@@ -34,7 +34,7 @@ The chat client supports:
 - **Usage analytics** with token consumption and cost tracking
 - **Performance metrics** with TTFT and TPS
 - **Authentication** with BYOK and Microsoft Entra
-- **Multi-theme UI** with shadcn, Fluent, HTML, and Bootstrap, each with light, dark, and system color modes
+- **Multi-theme UI** with shadcn, Fluent, HTML and Bootstrap, each with light, dark, and system color modes
 - **Localization** with multilingual support
 - **Model capabilities** across language, audio, images, video, embeddings and reranking
 
