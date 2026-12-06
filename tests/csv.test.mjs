@@ -40,7 +40,7 @@ test('CSV opts in to one instructions tool without history and the example parse
   const [tool] = tools;
   assert.equal(tool.source, 'local');
   assert.equal(tool.definition.name, 'local_csv_instructions');
-  assert.deepEqual(tool.definition.inputSchema, { type: 'object', properties: {}, required: [] });
+  assert.deepEqual(tool.definition.inputSchema, { type: 'object', properties: {}, additionalProperties: false, required: [] });
   const result = await runLocalTool(tool, {}, { catalog: [], history: [] });
   assert.deepEqual(Object.keys(result.structuredContent), ['instructions', 'example']);
   const { example } = result.structuredContent;

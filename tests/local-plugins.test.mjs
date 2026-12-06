@@ -133,7 +133,7 @@ const skillPlugins = ['skill-search', 'local-skill-editor'];
 const skillToolList = activeChatTools(gateway, skillPlugins, false, []);
 const skillContract = Object.fromEntries(skillToolList.map(({ definition: { name, inputSchema: { properties, required } } }) =>
   [name, [Object.fromEntries(Object.entries(properties).map(([key, value]) => [key, value.type])), required ?? null]]));
-const manifest = { description: 'string', instructions: 'string', license: 'string', compatibility: 'string', allowedTools: 'string', metadata: 'object' };
+const manifest = { description: 'string', instructions: 'string', license: 'string', compatibility: 'string', allowedTools: 'string' };
 const reply = (name, input, context) => runLocalTool(skillToolList.find(tool => tool.definition.name === name), input, { catalog: [], history: [], ...context });
 
 test('skill plugins preserve AIHappey contracts and are opt-in and collision-free', () => {
@@ -145,6 +145,8 @@ test('skill plugins preserve AIHappey contracts and are opt-in and collision-fre
     local_skill_editor_inspect: [{ skillId: 'string', version: 'string' }, ['skillId']],
     local_skill_editor_create: [{ name: 'string', ...manifest }, ['name', 'description']],
     local_skill_editor_update_manifest: [{ skillId: 'string', ...manifest }, ['skillId']],
+    local_skill_editor_set_metadata: [{ skillId: 'string', key: 'string', value: 'string' }, ['skillId', 'key', 'value']],
+    local_skill_editor_remove_metadata: [{ skillId: 'string', key: 'string' }, ['skillId', 'key']],
     local_skill_editor_upsert_file: [{ skillId: 'string', relativePath: 'string', content: 'string', mimeType: 'string' }, ['skillId', 'relativePath', 'content']],
     local_skill_editor_import_local_file: [{ skillId: 'string', localFileName: 'string', relativePath: 'string' }, ['skillId', 'localFileName', 'relativePath']],
     local_skill_editor_delete_file: [{ skillId: 'string', relativePath: 'string' }, ['skillId', 'relativePath']],
@@ -179,7 +181,8 @@ test('Skill editor works only on local packages and preserves manifest versions 
   await invalid('create', { name: 'Escaping/Folder', description: 'Example' });
   await invalid('create', { name: 'checklist', description: 'Example', metadata: { author: 42 } });
   const { skillId } = await ok('create', { name: 'checklist', description: 'Inventory checklist', instructions: 'Original instructions.',
-    metadata: { author: 'Warehouse' }, allowedTools: 'read_resource' });
+    allowedTools: 'read_resource' });
+  await ok('set_metadata', { skillId, key: 'author', value: 'Warehouse' });
   assert.deepEqual((await ok('list', {})).skills.map(({ skillId, enabled }) => [skillId, enabled]), [[skillId, false]]);
   await invalid('create', { name: 'checklist', description: 'Duplicate' });
   await invalid('update_manifest', { skillId: 'openai/skill_1', description: 'Remote edit' });
@@ -188,20 +191,22 @@ test('Skill editor works only on local packages and preserves manifest versions 
   await ok('upsert_file', { skillId, relativePath: 'references/empty.txt', content: '' });
   await ok('import_local_file', { skillId, localFileName: 'handbook.pdf', relativePath: 'assets/handbook.pdf' });
   assert.equal(defaultSkillVersion(library[0]).files[1].data, pdf);
-  assert.equal((await ok('update_manifest', { skillId: 'checklist', instructions: '', description: 'Revised inventory checklist' })).version, '2');
+  assert.equal((await ok('update_manifest', { skillId: 'checklist', instructions: '', description: 'Revised inventory checklist' })).version, '3');
   await ok('delete_file', { skillId, relativePath: 'references/empty.txt' });
   await invalid('delete_file', { skillId, relativePath: 'SKILL.md' });
   await invalid('delete_file', { skillId, relativePath: 'missing.txt' });
   assert.equal((await ok('inspect', { skillId })).body, '');
-  const before = await ok('inspect', { skillId, version: '1' });
+  const before = await ok('inspect', { skillId, version: '2' });
   assert.equal(before.body, 'Original instructions.');
   assert.deepEqual(before.frontmatter.metadata, { author: 'Warehouse' });
   assert.equal(before.frontmatter['allowed-tools'], 'read_resource');
   assert.deepEqual(before.files.map(({ relativePath }) => relativePath), ['SKILL.md', 'references/empty.txt', 'assets/handbook.pdf']);
-  assert.equal((await ok('restore_version', { skillId, version: '1' })).version, '3');
+  await ok('remove_metadata', { skillId, key: 'author' });
+  assert.equal((await ok('inspect', { skillId })).frontmatter.metadata?.author, undefined);
+  assert.equal((await ok('restore_version', { skillId, version: '2' })).version, '5');
   const restored = await ok('inspect', { skillId });
   assert.equal(restored.body, before.body);
-  assert.deepEqual(restored.versions, ['1', '2', '3']);
+  assert.deepEqual(restored.versions, ['1', '2', '3', '4', '5']);
   assert.deepEqual(restored.files, before.files);
   assert.equal((await ok('delete_skill', { skillId })).deletedSkillId, skillId);
   assert.deepEqual((await ok('list', {})).skills, []);

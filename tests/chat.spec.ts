@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import type { TokenRates } from '@streaik/gateway';
 import { readFileSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { BlobWriter, TextReader, ZipWriter } from '@zip.js/zip.js';
 import { faviconEndpoint, iconResponse, openAiFavicon } from './icon-fixtures';
 import { selectKeyProvider } from './provider-key-picker';
@@ -238,6 +239,64 @@ test('local plugin parity: Skill editor persists a local skill and search activa
   await send('Continue in a separate turn.');
   await expect(page.getByText('Next turn complete.', { exact: true })).toBeVisible();
   expect(downloads).toBe(1);
+});
+
+test('Google Multi Speaker edits one downloadable Gemini input file in the browser library', async ({ page }) => {
+  await mockModels(page);
+  const prefix = 'local_google_multi_speaker_';
+  let round = 0, fileId: string;
+  const name = 'Studio dialogue.json';
+  await page.route('**/gateway/api/chat', route => {
+    const body = route.request().postDataJSON();
+    expect(body.tools.map((tool: { name: string }) => tool.name)).toContain(prefix + 'create');
+    expect(body.tools.every((tool: { name: string }) => !tool.name.startsWith('local_agent_'))).toBe(true);
+    round++;
+    if (round === 1) return route.fulfill(pluginResponse(round, { name: prefix + 'create', input: { fileName: name } }));
+    const result = (toolName: string) => body.messages.flatMap((message: { parts: unknown[] }) => message.parts)
+      .findLast((part: { toolName?: string; output?: unknown }) => part.toolName === prefix + toolName && part.output)?.output;
+    if (round === 2) {
+      fileId = result('create').structuredContent.fileId;
+      expect(fileId).toBeTruthy();
+      return route.fulfill(pluginResponse(round, { name: prefix + 'append_turn', input: { fileId, speaker: 'Joe', text: 'Hello Jane!', style: 'cheerful' } }));
+    }
+    if (round === 3) {
+      expect(result('append_turn').structuredContent).toMatchObject({ fileId, turnCount: 1 });
+      return route.fulfill(pluginResponse(round, { name: prefix + 'insert_turn', input: { fileId, position: 1, speaker: 'Jane', text: 'Hello Joe!' } }));
+    }
+    expect(round).toBe(4);
+    expect(result('insert_turn').structuredContent).toMatchObject({ fileId, turnCount: 2 });
+    return route.fulfill(pluginResponse(round, undefined, 'Transcript saved.'));
+  });
+
+  await page.goto('/');
+  await connectLaunchFixture(page);
+  await chooseChatModel(page);
+  await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+  await settings.getByRole('tab', { name: 'Tools', exact: true }).click();
+  await expect(settings.getByRole('switch', { name: 'Agent Editor', exact: true })).not.toBeChecked();
+  await settings.getByRole('switch', { name: 'Google Multi Speaker', exact: true }).check();
+  await settings.getByRole('button', { name: 'Close', exact: true }).click();
+  const composer = page.getByRole('textbox', { name: 'Message', exact: true });
+  await composer.fill('Make a short dialogue transcript.');
+  await composer.press('Enter');
+  for (const request of [1, 2, 3]) {
+    await expect.poll(() => round).toBe(request);
+    await page.getByRole('button', { name: 'Approve and run' }).click();
+  }
+  await expect(page.getByText('Transcript saved.', { exact: true })).toBeVisible();
+
+  await page.goto('/files');
+  await expect(page.getByRole('article')).toHaveCount(1);
+  const transcript = page.getByRole('article', { name, exact: true });
+  const downloading = page.waitForEvent('download');
+  await transcript.getByRole('button', { name: `Download ${name}` }).click();
+  const download = await downloading;
+  expect(download.suggestedFilename()).toBe(name);
+  expect(JSON.parse(await readFile((await download.path())!, 'utf8'))).toEqual([{ type: 'user_input', content: [
+    { type: 'text', text: 'Hello Joe!', annotations: [{ type: 'speech_metadata', speaker: 'Jane' }] },
+    { type: 'text', text: 'Hello Jane!', annotations: [{ type: 'speech_metadata', speaker: 'Joe', style: 'cheerful' }] },
+  ] }]);
 });
 
 const modelPicker = (page: Page) => page.getByRole('button', { name: 'Model', exact: true });

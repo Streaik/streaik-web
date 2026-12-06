@@ -108,11 +108,25 @@ test('disabling Agents execution keeps central agents browsable and runnable thr
     return route.fulfill(stream('Reviewed through Gateway'));
   });
   await start(page);
+  const chatSettings = page.getByRole('dialog', { name: 'Settings', exact: true });
+  const openChatTools = async () => {
+    await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
+    await chatSettings.getByRole('tab', { name: 'Tools', exact: true }).click();
+  };
+  const runtime = chatSettings.getByRole('switch', { name: 'Agent Runtime', exact: true });
+  await openChatTools();
+  await expect(runtime).toBeEnabled();
+  await runtime.check();
+  await chatSettings.getByRole('button', { name: 'Close', exact: true }).click();
   await page.getByRole('button', { name: 'Account menu' }).click();
   await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
   await page.getByRole('tab', { name: 'Routes', exact: true }).click();
   await page.getByRole('switch', { name: 'Agents', exact: true }).uncheck();
   await page.getByRole('button', { name: 'Close', exact: true }).click();
+  await openChatTools();
+  await expect(runtime).toBeDisabled();
+  await expect(chatSettings.getByRole('switch', { name: 'Agent Editor', exact: true })).toBeEnabled();
+  await chatSettings.getByRole('button', { name: 'Close', exact: true }).click();
 
   const nav = page.getByRole('navigation', { name: 'Chat navigation' });
   await nav.getByRole('button', { name: 'Agents', exact: true }).click();
