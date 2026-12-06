@@ -2400,3 +2400,5 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
       </main>}
   </div>;
 }
+
+export { relayMcpOAuthCallback } from './mcpOAuth.ts';
