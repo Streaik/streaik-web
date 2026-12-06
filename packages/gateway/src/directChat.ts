@@ -2,16 +2,19 @@ import { expectEventStream, GatewayError, isTextModel, nativeChatEndpoints, read
 import type { NativeChatEndpoint } from './index.ts';
 import { anthropicChatProtocolHeaders } from './nativeToolOptions.ts';
 import { nativeChatTransport } from './nativeChat.ts';
+import { providerLanguageEndpoints } from './providerEndpoints.ts';
+import type { ProviderEndpointMetadata } from './providerEndpoints.ts';
 import type { TokenRates } from './tokenPricing.ts';
 
-type CatalogProvider = { id: string; apiBaseUrl?: string; chatEndpoints?: readonly string[]; tokenPricing?: Readonly<Partial<Record<string, TokenRates>>> };
+type CatalogProvider = ProviderEndpointMetadata & { id: string; tokenPricing?: Readonly<Partial<Record<string, TokenRates>>> };
 
 export function createDirectChat(catalog: readonly CatalogProvider[], getKey: (provider: string) => string | undefined,
   fetcher: typeof fetch = globalThis.fetch) {
   // Only catalog records with explicitly supported browser-chat endpoints can
   // receive keys. URLs are resolved here, never from messages or API responses.
-  const profiles = catalog.flatMap(({ id, apiBaseUrl, chatEndpoints, tokenPricing }) => {
-    const endpoints = (chatEndpoints ?? []).filter((route): route is NativeChatEndpoint =>
+  const profiles = catalog.flatMap(provider => {
+    const { id, apiBaseUrl, tokenPricing } = provider;
+    const endpoints = providerLanguageEndpoints(provider).filter((route): route is NativeChatEndpoint =>
       nativeChatEndpoints.some(endpoint => endpoint === route));
     if (!apiBaseUrl || !endpoints.length || !URL.canParse(apiBaseUrl)) return [];
     const api = new URL(apiBaseUrl);

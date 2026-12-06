@@ -1,5 +1,5 @@
-import { gatewayChatEndpoints, managedAgentProvider } from '@streaik/gateway';
-import type { ChatMessage, DecisionChoiceResult, Gateway, GatewayChatEndpoint, HostedMcpTool } from '@streaik/gateway';
+import { gatewayChatEndpoints, managedAgentProvider, providerLanguageEndpoints } from '@streaik/gateway';
+import type { ChatMessage, DecisionChoiceResult, Gateway, GatewayChatEndpoint, HostedMcpTool, ProviderEndpointMetadata } from '@streaik/gateway';
 import { supportsProviderMcp } from './chatModelContext';
 import { chatToolCapabilities } from './chatToolRequest';
 import type { ChatRequestTool } from './chatToolRequest';
@@ -18,7 +18,7 @@ const routeDescriptions = {
   '/v1/chat/completions': 'V1 Chat Completions: native Chat Completions protocol for agentic runs.',
 } satisfies Record<GatewayChatEndpoint, string>;
 
-const providers: readonly { id: string; chatEndpoints?: readonly string[] }[] = directory.providers;
+const providers: readonly (ProviderEndpointMetadata & { id: string })[] = directory.providers;
 
 type RouteRequirements = { tools?: readonly ChatRequestTool[]; hostedMcp?: readonly HostedMcpTool[];
   providerSettings?: ProviderChatSettings; clientToolSearch?: boolean };
@@ -46,8 +46,9 @@ export async function decideGatewayChatRoute(gateway: Gateway, { endpoint, ...ro
   });
   if (choices.length < 2) return { selectedRoute: currentRoute };
 
-  const hints = providers.find(provider => provider.id === model.split('/')[0])?.chatEndpoints;
-  const nativeEndpointHints = gatewayChatEndpoints.filter(value => value !== '/api/chat' && hints?.includes(value));
+  const profile = providers.find(provider => provider.id === model.split('/')[0]);
+  const hints = profile?.apiBaseUrl ? providerLanguageEndpoints(profile) : [];
+  const nativeEndpointHints = gatewayChatEndpoints.filter(value => value !== '/api/chat' && hints.includes(value));
   const input = JSON.stringify({ model, currentRoute, nativeEndpointHints, browserTools: tools.length > 0,
     conversation: chatDecisionConversation(messages) });
   const decision = { endpoint, ...router, choices, currentRoute };

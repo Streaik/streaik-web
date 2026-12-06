@@ -36,16 +36,19 @@ const providers = verified('providers/index.json').map(({ id, file }) => {
     throw new Error(`Invalid catalog entry: ${id}`);
   }
   ids.add(id);
-  const { name, description, category, providerCountry, inferenceRegions, urls, apiBaseUrl, chatEndpoints } = verified(`providers/${file}`);
-  const endpoints = [...new Set((chatEndpoints ?? []).filter(endpoint => browserChatEndpoints.has(endpoint)))];
-  let direct;
-  // A display record can list supported protocols without a direct API URL.
-  if (endpoints.length && apiBaseUrl) {
+  const { name, description, category, providerCountry, inferenceRegions, urls, apiBaseUrl, chatEndpoints, endpoints } = verified(`providers/${file}`);
+  const language = endpoints?.language ?? chatEndpoints;
+  const grouped = endpoints?.language === undefined && chatEndpoints !== undefined ? { ...endpoints, language } : endpoints;
+  let base;
+  // Retain the metadata even when no browser transport can use it.
+  if (grouped && apiBaseUrl) {
     const api = new URL(apiBaseUrl);
     if (api.protocol !== 'https:' || api.username || api.password || api.search || api.hash) throw new Error(`Invalid direct API for ${id}.`);
-    direct = { apiBaseUrl: api.href.replace(/\/+$/, ''), chatEndpoints: endpoints, tokenPricing: tokenPricing(id) };
+    base = api.href.replace(/\/+$/, '');
   }
-  return { id, name, description, category, country: providerCountry, regions: inferenceRegions, urls, ...direct };
+  const pricing = base && language?.some(endpoint => browserChatEndpoints.has(endpoint)) ? tokenPricing(id) : undefined;
+  return { id, name, description, category, country: providerCountry, regions: inferenceRegions, urls,
+    apiBaseUrl: base, endpoints: grouped, tokenPricing: pricing };
 });
 const snapshot = JSON.stringify({ sourceManifestSha256: sha256(manifest), providers }, null, 2) + '\n';
 if (process.argv.includes('--check')) {

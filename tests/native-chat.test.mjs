@@ -914,6 +914,30 @@ test('Direct discovers models only from keyed catalog providers, with native pag
   assert.equal(seen.length, 4);
 });
 
+test('Grouped endpoints keep legacy Direct chat compatible without enabling custom or non-language routes', async () => {
+  const apiBaseUrl = 'https://fixture.example.test/prefix';
+  const grouped = createDirectChat([
+    { id: 'legacy', apiBaseUrl, chatEndpoints: [chat] },
+    { id: 'typed', apiBaseUrl, endpoints: { language: [responses], decision: ['/v1/decisions'] } },
+    { id: 'custom', apiBaseUrl, endpoints: { language: ['/v1beta/interactions'], image: [chat] } },
+    { id: 'empty', apiBaseUrl, chatEndpoints: [chat], endpoints: { language: [] } },
+    { id: 'no-base', endpoints: { language: [chat] } },
+    { id: 'no-key', apiBaseUrl, endpoints: { language: [messagesApi] } },
+  ], id => id === 'no-key' ? undefined : `${id}-key`, async () => assert.fail('An unsupported route reached the network'));
+  assert.deepEqual(grouped.endpoints(), [responses, chat]);
+  assert.deepEqual(grouped.endpoints(true), [...nativeChatEndpoints]);
+  assert.equal(grouped.supports('legacy', chat), true);
+  assert.equal(grouped.supports('typed', responses), true);
+  for (const id of ['custom', 'empty', 'no-base']) {
+    assert.equal(grouped.supports(id, chat), false);
+    await assert.rejects(send(grouped.chatTransport(chat), `${id}/model`), /does not support/);
+  }
+  assert.equal(grouped.supports('no-key', messagesApi), false);
+  await assert.rejects(send(grouped.chatTransport(messagesApi), 'no-key/model'), /Set or unlock/);
+  assert.deepEqual(providers.find(provider => provider.id === 'openai')?.endpoints?.image,
+    ['/v1/images/generations', '/v1/images/edits']);
+});
+
 test('Gateway Messages consumes bridged streams that report input usage only at the end', async () => {
   const model = 'groq/vendor/model';
   const gateway = createGateway(root, () => ({}), async () => response(messagesApi, model, true));

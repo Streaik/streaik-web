@@ -36,6 +36,8 @@ import { readTokenPricing } from './tokenPricing.ts';
 import type { TokenRates } from './tokenPricing.ts';
 export { createDirectChat } from './directChat.ts';
 export type { DirectChat } from './directChat.ts';
+export { providerLanguageEndpoints } from './providerEndpoints.ts';
+export type { ProviderEndpointMetadata } from './providerEndpoints.ts';
 export { createAgentBackend } from './agentBackend.ts';
 export type { AgentBackend, AgentBackendCredentials, AgentWorkflowType, HostedAgent, HostedAgentSelection, HostedAgentWorkflow } from './agentBackend.ts';
 export { gatewayDecisionEndpoints } from './decisionChoice.ts';
