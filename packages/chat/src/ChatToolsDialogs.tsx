@@ -19,8 +19,8 @@ import type { ChatPreferences, ChatSearchSettings } from './chatPreferences';
 import { normalizeToolPolicy, toolPolicyForTurn } from './chatToolPolicy';
 import type { ChatToolPolicy } from './chatToolPolicy';
 import type { RequestContext } from './chatContext';
-import { localPlugins, skillSearchPluginId } from './localPlugins';
-import type { ChatTool } from './localPlugins';
+import { localPluginAvailability, localPlugins, skillSearchPluginId } from './localPlugins';
+import type { ChatTool, LocalPluginCapabilities } from './localPlugins';
 import { useAppTranslation, useSelectSearch } from './i18n';
 import { defaultSkillVersion } from './skillBundles';
 import type { LocalSkill } from './skillBundles';
@@ -115,9 +115,10 @@ function ChatSearchCard({ title, value = defaultChatSearch, models, onChange, lo
   </section>;
 }
 
-export function ChatSettingsDialog({ dialog, value, onChange, gateway, hostedSkillsSupported, hostedPluginsSupported, browserToolsSupported, localToolsSupported, skillSearchSupported, hasHistory, locked, localSkills, remoteSkills, agentPlugins, pluginMcp, pluginSettingsRequest, providerModels, decisionModels, toolRows, namespaceSupported, toolOptionsSupported, toolUsageSupported, voice, modelContext, workflow }: {
+export function ChatSettingsDialog({ dialog, value, onChange, gateway, hostedSkillsSupported, hostedPluginsSupported, browserToolsSupported, localToolsSupported, localPluginCapabilities, skillSearchSupported, hasHistory, locked, localSkills, remoteSkills, agentPlugins, pluginMcp, pluginSettingsRequest, providerModels, decisionModels, toolRows, namespaceSupported, toolOptionsSupported, toolUsageSupported, voice, modelContext, workflow }: {
   dialog: DialogRef; value: ChatPreferences; onChange: (preferences: ChatPreferences) => void;
   hostedSkillsSupported: boolean; hostedPluginsSupported: boolean; skillSearchSupported: boolean;
+  localPluginCapabilities: LocalPluginCapabilities;
   gateway: boolean; browserToolsSupported: boolean; localToolsSupported: boolean; hasHistory: boolean; locked: boolean; localSkills: LocalSkills; remoteSkills: RemoteSkills;
   agentPlugins: AgentPlugins; pluginMcp: ReturnType<typeof usePluginMcp>; pluginSettingsRequest: number;
   providerModels: readonly ChatModel[];
@@ -210,8 +211,9 @@ export function ChatSettingsDialog({ dialog, value, onChange, gateway, hostedSki
         <section className="chat-tool-card">
           <h3>{t('Local')}</h3>
           <div className="chat-tool-switches">
-            {localPlugins.filter(plugin => !isChatSearchPlugin(plugin.id)).map(plugin => <Switch key={plugin.id} label={t(plugin.label)} checked={value.plugins.includes(plugin.id)}
-              disabled={locked || !localToolsSupported || (plugin.requiresHistory && !hasHistory) ||
+            {localPlugins.filter(plugin => !isChatSearchPlugin(plugin.id) && localPluginAvailability(plugin.id, localPluginCapabilities) !== 'hidden')
+              .map(plugin => <Switch key={plugin.id} label={t(plugin.label)} checked={value.plugins.includes(plugin.id)}
+              disabled={locked || !localToolsSupported || localPluginAvailability(plugin.id, localPluginCapabilities) !== 'enabled' || (plugin.requiresHistory && !hasHistory) ||
                 (!skillSearchSupported && plugin.id === skillSearchPluginId)}
               onCheckedChange={checked => onChange({ ...value, plugins: checked ? [...value.plugins, plugin.id]
                 : value.plugins.filter(id => id !== plugin.id) })} />)}

@@ -12,6 +12,8 @@ import type { LocalToolSpec, PluginContext, Property, ToolDefinition } from './l
 import { skillEditorTools } from './skillEditorTools.ts';
 import { activateSkill, readSkillResource, skillTools } from './skillTools.ts';
 import { clientReadResourceName, readResourceTool } from './mcpChatContext.ts';
+import { agentEditorTools, agentRuntimeTools } from './localAgentTools.ts';
+import { googleMultiSpeakerTools } from './googleMultiSpeakerTools.ts';
 
 export type { ToolDefinition } from './localToolSpec.ts';
 type LocalResult = { content: { type: 'text'; text: string }[]; structuredContent?: Record<string, unknown>; isError?: boolean };
@@ -131,6 +133,9 @@ export const localResourceSearchPluginId = 'local-resource-search';
 export const clientResourceSearchName = 'client_resource_search';
 export const skillSearchPluginId = 'skill-search';
 export const skillEditorPluginId = 'local-skill-editor';
+export const agentRuntimePluginId = 'local-agent-runtime';
+export const agentEditorPluginId = 'local-agent-editor';
+export const googleMultiSpeakerPluginId = 'local-google-multi-speaker';
 export const searchSkillsName = 'search_skills';
 
 export const localPlugins = [
@@ -169,8 +174,20 @@ export const localPlugins = [
     }),
   ] },
   { id: skillEditorPluginId, label: 'Skill editor', requiresHistory: false, tools: skillEditorTools },
+  { id: agentRuntimePluginId, label: 'Agent Runtime', requiresHistory: false, tools: agentRuntimeTools },
+  { id: agentEditorPluginId, label: 'Agent Editor', requiresHistory: false, tools: agentEditorTools },
+  { id: googleMultiSpeakerPluginId, label: 'Google Multi Speaker', requiresHistory: false, tools: googleMultiSpeakerTools },
 ] as const;
 export type LocalPluginId = (typeof localPlugins)[number]['id'];
+export type LocalPluginCapabilities = { runtimeConfigured: boolean; runtimeEnabled: boolean; agentEditor: boolean; transcriptFiles: boolean };
+
+export function localPluginAvailability(id: LocalPluginId, capabilities?: LocalPluginCapabilities): 'enabled' | 'disabled' | 'hidden' {
+  if (id === agentRuntimePluginId) return !capabilities?.runtimeConfigured ? 'hidden' : capabilities.runtimeEnabled ? 'enabled' : 'disabled';
+  if (id === agentEditorPluginId && !capabilities?.agentEditor) return 'disabled';
+  if (id === googleMultiSpeakerPluginId && !capabilities?.transcriptFiles) return 'disabled';
+  return 'enabled';
+}
+
 export type ChatTool = { source: 'local'; plugin: (typeof localPlugins)[number]; spec: LocalToolSpec; definition: ToolDefinition }
   | { source: 'skill'; definition: ToolDefinition }
   | { source: 'mcp-resource'; definition: ToolDefinition }
@@ -185,14 +202,14 @@ registeredNames.add(readResourceTool.name);
 registeredNames.add(clientReadResourceName);
 
 export function activeChatTools(route: ChatRoute, enabled: readonly LocalPluginId[], historyAvailable: boolean, mcpTools: readonly McpTool[], hasSkills = false,
-  resourceTool?: ToolDefinition, skillSearchSupported = true): ChatTool[] {
+  resourceTool?: ToolDefinition, skillSearchSupported = true, capabilities?: LocalPluginCapabilities): ChatTool[] {
   const tools: ChatTool[] = [];
   const hasSkillSearch = skillSearchSupported && enabled.includes(skillSearchPluginId);
   if ((hasSkills || hasSkillSearch) && (route.mode === 'gateway' || route.mode === 'direct')) {
     for (const definition of skillTools) tools.push({ source: 'skill', definition });
   }
   for (const plugin of localPlugins) {
-    if (enabled.includes(plugin.id) && (!plugin.requiresHistory || historyAvailable) &&
+    if (enabled.includes(plugin.id) && localPluginAvailability(plugin.id, capabilities) === 'enabled' && (!plugin.requiresHistory || historyAvailable) &&
         (plugin.id !== localResourceSearchPluginId || resourceTool) && (plugin.id !== skillSearchPluginId || hasSkillSearch)) {
       for (const spec of plugin.tools) tools.push({ source: 'local', plugin, spec, definition: spec.definition });
     }
@@ -206,20 +223,21 @@ export function activeChatTools(route: ChatRoute, enabled: readonly LocalPluginI
 
 export async function runLocalTool(tool: Extract<ChatTool, { source: 'local' }>, input: unknown, context: PluginContext): Promise<LocalResult> {
   try {
+    context.signal?.throwIfAborted();
     if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Expected tool arguments as a JSON object.');
     const schema = tool.definition.inputSchema;
-    const values = Object.fromEntries(Object.entries(input).filter(([key]) => Object.hasOwn(schema.properties ?? {}, key)));
+    const values = Object.fromEntries(Object.entries(input));
     for (const key of schema.required ?? []) {
       if (!Object.hasOwn(values, key)) throw new Error(`Missing argument: ${key}.`);
     }
     for (const [key, value] of Object.entries(values)) {
+      if (!Object.hasOwn(schema.properties ?? {}, key)) throw new Error(`Unknown argument: ${key}.`);
       const property = schema.properties?.[key] as Property;
       if (property.type === 'string' ? typeof value !== 'string' || value.length > (property.maxLength ?? 4096) ||
           (!value.trim() && property.minLength !== 0) ||
           (property.enum && !property.enum.some(item => keyword(item) === keyword(value)))
-        : property.type === 'object' ? !value || typeof value !== 'object' || Array.isArray(value) ||
-          Object.values(value).some(item => typeof item !== 'string')
-        : typeof value !== 'number' || !Number.isFinite(value) || value <= 0 ||
+        : property.type === 'boolean' ? typeof value !== 'boolean'
+        : typeof value !== 'number' || !Number.isFinite(value) || (property.minimum === undefined ? value <= 0 : value < property.minimum) ||
           (property.type === 'integer' && !Number.isSafeInteger(value))) throw new Error(`Invalid argument: ${key}.`);
     }
     const structuredContent = await tool.spec.run(values, context);

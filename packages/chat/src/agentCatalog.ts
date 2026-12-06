@@ -17,6 +17,19 @@ export type AgentEntry =
   | (AgentRecord & { key: `sample:${string}`; source: 'sample'; overridden: boolean })
   | (AgentRecord & { key: `local:${string}`; source: 'local' });
 
+export type LocalAgentStore = {
+  read: () => readonly AgentEntry[];
+  create: (definition: AgentDefinition) => string;
+  update: (agentId: string, change: (definition: AgentDefinition) => AgentDefinition) => void;
+  remove: (agentId: string) => void;
+};
+
+export function requireLocalAgent(entries: readonly AgentEntry[], agentId: string) {
+  const entry = entries.find(item => item.source === 'local' && item.key === agentId);
+  if (!entry || entry.source !== 'local') throw new Error('Local agent not found. Use an ID from the local agent list.');
+  return entry;
+}
+
 export type AgentData = {
   version: 1;
   local: AgentRecord[];

@@ -1,0 +1,147 @@
+import type { EditableFileLibrary, UploadedFile } from './fileLibrary.ts';
+import { define, string } from './localToolSpec.ts';
+import type { LocalToolSpec, Property } from './localToolSpec.ts';
+import { filename, record } from './toolResources.ts';
+
+type SpeechMetadata = { type: 'speech_metadata'; speaker: string; style?: string };
+type Turn = { type: 'text'; text: string; annotations: [SpeechMetadata] };
+type TranscriptInput = [{ type: 'user_input'; content: Turn[] }];
+const maxBytes = 112 * 1024; // The full input must fit in a browser tool result.
+const isText = (value: unknown): value is string => typeof value === 'string' && !!value.trim();
+
+function isTranscriptInput(value: unknown): value is TranscriptInput {
+  if (!Array.isArray(value) || value.length !== 1) return false;
+  const item = record(value[0]);
+  if (item?.type !== 'user_input' || !Array.isArray(item.content) || Object.keys(item).length !== 2) return false;
+  const speakers = new Set<string>();
+  return item.content.every(value => {
+    const turn = record(value);
+    if (turn?.type !== 'text' || !isText(turn.text) || Object.keys(turn).length !== 3 ||
+        !Array.isArray(turn.annotations) || turn.annotations.length !== 1) return false;
+    const annotation = record(turn.annotations[0]);
+    if (annotation?.type !== 'speech_metadata' || !isText(annotation.speaker) ||
+        !Object.keys(annotation).every(key => key === 'type' || key === 'speaker' || key === 'style') ||
+        ('style' in annotation && typeof annotation.style !== 'string')) return false;
+    speakers.add(annotation.speaker);
+    return speakers.size <= 2;
+  });
+}
+
+async function readInput(file: UploadedFile): Promise<TranscriptInput | undefined> {
+  if (!/\.json$/i.test(file.name) || file.blob.size > maxBytes) return;
+  const text = await file.blob.text();
+  try {
+    const input: unknown = JSON.parse(text);
+    return isTranscriptInput(input) ? input : undefined;
+  } catch { return; }
+}
+
+async function requireInput(file: UploadedFile) {
+  const input = await readInput(file);
+  if (!input) throw new Error('This file is not an editable Gemini multi-speaker input or is too large.');
+  return input;
+}
+
+function encode(content: Turn[]) {
+  if (new Set(content.map(turn => turn.annotations[0].speaker)).size > 2) throw new Error('A transcript can use at most two speaker names.');
+  const input: TranscriptInput = [{ type: 'user_input', content }];
+  const blob = new Blob([JSON.stringify(input, null, 2), '\n'], { type: 'application/json' });
+  if (blob.size > maxBytes) throw new Error('This transcript is too large. Split it into multiple files.');
+  return blob;
+}
+
+const fileInfo = ({ id, name }: UploadedFile, content: readonly Turn[]) => ({ fileId: id, fileName: name,
+  turnCount: content.length, speakers: [...new Set(content.map(turn => turn.annotations[0].speaker))] });
+
+function transcriptTool(name: string, description: string, properties: Record<string, Property>, required: string[],
+  run: (input: Record<string, unknown>, files: EditableFileLibrary, signal?: AbortSignal) => ReturnType<LocalToolSpec['run']>) {
+  return define(`local_google_multi_speaker_${name}`, description, properties, required, (input, { transcriptFiles, signal }) => {
+    if (!transcriptFiles) throw new Error('The browser file library is unavailable.');
+    signal?.throwIfAborted();
+    return run(input, transcriptFiles, signal);
+  });
+}
+
+const fileId = string('Exact transcript file ID returned by list or create.');
+const speaker = string('Speaker name to use in the speech annotation.', { maxLength: 128 });
+const style = string('Optional delivery style, e.g. calm or cheerful. Empty text removes it.', { minLength: 0 });
+const text = string('Verbatim text of this turn, optionally including inline vocal tags.', { maxLength: 16 * 1024 });
+const position: Property = { type: 'integer', minimum: 1, description: 'One-based turn position in the read result.' };
+
+function newTurn({ speaker, text, style }: Record<string, unknown>): Turn {
+  return { type: 'text', text: text as string, annotations: [{ type: 'speech_metadata', speaker: (speaker as string).trim(),
+    ...(typeof style === 'string' && style.trim() && { style: style.trim() }) }] };
+}
+
+function editTool(name: string, description: string, properties: Record<string, Property>, required: string[],
+  change: (content: Turn[], args: Record<string, unknown>) => void) {
+  return transcriptTool(name, description, { fileId, ...properties }, ['fileId', ...required], async (input, files, signal) => {
+    let content!: Turn[];
+    const row = await files.edit(input.fileId as string, async file => {
+      const [value] = await requireInput(file);
+      content = value.content;
+      change(content, input);
+      return encode(content);
+    }, signal);
+    return fileInfo(row, content);
+  });
+}
+
+function indexAt(content: Turn[], position: unknown, insert = false) {
+  const index = (position as number) - 1;
+  if (index >= content.length + Number(insert)) throw new Error('Turn position is out of range.');
+  return index;
+}
+
+export const googleMultiSpeakerTools = [
+  transcriptTool('create', 'Create an empty Gemini Interactions multi-speaker input JSON file in the browser Files library. Use append_turn to add dialogue.',
+    { fileName: string('Name of the new transcript file; .json is added if omitted.', { maxLength: 160 }) }, ['fileName'], async ({ fileName }, files) => {
+      const name = filename(fileName);
+      if (!name || name === '.' || name === '..') throw new Error('Choose a valid file name.');
+      const blob = encode([]);
+      const file = await files.create(new File([blob], /\.json$/i.test(name) ? name : `${name}.json`, { type: blob.type }));
+      return fileInfo(file, []);
+    }),
+  transcriptTool('list', 'List editable Gemini multi-speaker input files in the current browser profile.', {}, [], async (_input, files, signal) => {
+    const transcripts = [];
+    for (const file of await files.list()) {
+      signal?.throwIfAborted();
+      const input = await readInput(file);
+      if (input) transcripts.push(fileInfo(file, input[0].content));
+    }
+    return { transcripts };
+  }),
+  transcriptTool('read', 'Read the exact Gemini Interactions input and speaker names in a local transcript. Turn positions start at 1.', { fileId }, ['fileId'],
+    async ({ fileId }, files) => {
+      const row = await files.read(fileId as string);
+      if (!row) throw new Error('Local library file not found.');
+      const input = await requireInput(row);
+      return { ...fileInfo(row, input[0].content), input };
+    }),
+  editTool('append_turn', 'Append one speaker turn to the end of a transcript.', { speaker, text, style }, ['speaker', 'text'],
+    (content, args) => { content.push(newTurn(args)); }),
+  editTool('insert_turn', 'Insert a turn before the given position (use 1 to insert at the beginning).', { position, speaker, text, style }, ['position', 'speaker', 'text'],
+    (content, args) => { content.splice(indexAt(content, args.position, true), 0, newTurn(args)); }),
+  editTool('update_turn', 'Edit the text, speaker, or optional delivery style of one turn, leaving omitted fields unchanged.', { position, speaker, text, style }, ['position'],
+    (content, args) => {
+      const index = indexAt(content, args.position);
+      const old = content[index];
+      const annotation = { ...old.annotations[0] };
+      if (typeof args.speaker === 'string') annotation.speaker = args.speaker.trim();
+      if (typeof args.style === 'string') {
+        const style = args.style.trim();
+        if (style) annotation.style = style;
+        else delete annotation.style;
+      }
+      content[index] = { ...old, text: typeof args.text === 'string' ? args.text : old.text, annotations: [annotation] };
+    }),
+  editTool('delete_turn', 'Delete one turn from the transcript.', { position }, ['position'],
+    (content, args) => { content.splice(indexAt(content, args.position), 1); }),
+  editTool('rename_speaker', 'Change a speaker name in all turns by that speaker, without changing their text or style.', {
+    speaker, newSpeaker: string('New speaker name.', { maxLength: 128 }),
+  }, ['speaker', 'newSpeaker'], (content, args) => {
+    const matches = content.filter(turn => turn.annotations[0].speaker === args.speaker);
+    if (!matches.length) throw new Error('Speaker not found in this transcript.');
+    for (const turn of matches) turn.annotations[0].speaker = (args.newSpeaker as string).trim();
+  }),
+];

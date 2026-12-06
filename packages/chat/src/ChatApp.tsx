@@ -71,8 +71,8 @@ import { buildRequestContext, requestContextText, snapshotRequestContext, withRe
 import type { RequestContext, RequestUserIdentity } from './chatContext';
 import { readChatGeolocation } from './chatGeolocation';
 import type { ChatCoordinates, GeolocationIssue } from './chatGeolocation';
-import { activeChatTools, clientResourceSearchName, filterLocalToolReplay, localPlugins, localResourceSearchPluginId, localToolSearchPluginId, runLocalTool, searchSkillsName, skillEditorPluginId, toolPartName } from './localPlugins';
-import type { ChatTool } from './localPlugins';
+import { activeChatTools, agentEditorPluginId, agentRuntimePluginId, clientResourceSearchName, filterLocalToolReplay, googleMultiSpeakerPluginId, localPluginAvailability, localPlugins, localResourceSearchPluginId, localToolSearchPluginId, runLocalTool, searchSkillsName, skillEditorPluginId, toolPartName } from './localPlugins';
+import type { ChatTool, LocalPluginCapabilities } from './localPlugins';
 import { agentMcpAllowsDiscoveredTool, agentMcpServers, agentSkillsTool } from './agentTools';
 import { apiChatTools, chatRequestTools, chatToolCapabilities, configureChatTools, toolConfigurationKey } from './chatToolRequest';
 import type { ChatRequestTool } from './chatToolRequest';
@@ -1386,14 +1386,20 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   }).filter((tool, index, all) => all.findIndex(other => other.name === tool.name) === index);
   const skillSearchSupported = !hostedRoute && !useHostedSkills;
   const localToolsSupported = !hostedRoute || !activeWorkflow;
+  const localPluginCapabilities: LocalPluginCapabilities = {
+    runtimeConfigured: !!connection.agentBackend,
+    runtimeEnabled: !!(agents && connection.agentExecution && connection.ready),
+    agentEditor: !!agents,
+    transcriptFiles: !!fileLibrary?.editable,
+  };
   const enabledPlugins = [...preferences.plugins];
   if (localToolSearch) enabledPlugins.push(localToolSearchPluginId);
   if (deferredResources) enabledPlugins.push(localResourceSearchPluginId);
   const resourceRead = deferredResources ? deferredReadResourceTool : mcpCatalog ? readResourceTool : undefined;
   const enabledTools = hostedRoute ? localToolsSupported
-    ? activeChatTools({ mode: 'gateway', endpoint: hostedRoute.endpoint }, enabledPlugins, hasHistory, [], false, undefined, false) : []
+    ? activeChatTools({ mode: 'gateway', endpoint: hostedRoute.endpoint }, enabledPlugins, hasHistory, [], false, undefined, false, localPluginCapabilities) : []
     : activeChatTools(runRoute, enabledPlugins, hasHistory, mcpTools, hasSkills,
-      resourceRead && { ...resourceRead, name: resourceReadName }, skillSearchSupported);
+      resourceRead && { ...resourceRead, name: resourceReadName }, skillSearchSupported, localPluginCapabilities);
   const configuredTools = configureChatTools(enabledTools, preferences.toolRequestConfig, preferences.useToolNamespaces, chatAgent);
   const baseContext = useMemo(() => gatewayRoute || hasSkills
     ? buildRequestContext(appName, language, darkMode, chatSkills.local, chatSkills.archives, connection.userIdentity) : undefined,
@@ -1548,7 +1554,22 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
       if (tool.source === 'local') {
         const discovery = turn.skillDiscovery;
         if (discovery && tool.definition.name === searchSkillsName) discovery.calls.add(part.toolCallId);
-        output = await runLocalTool(tool, part.input, { catalog: turn.catalog, history: tool.plugin.requiresHistory ? readHistory?.() ?? [] : [],
+        const pluginId = tool.plugin.id;
+        const pluginReady = localToolsSupported && preferences.plugins.includes(pluginId) &&
+          localPluginAvailability(pluginId, localPluginCapabilities) === 'enabled';
+        const runtime = connection.agentExecution;
+        output = await runLocalTool(tool, part.input, { catalog: turn.catalog, signal: controller.signal,
+            history: tool.plugin.requiresHistory ? readHistory?.() ?? [] : [],
+            agentEditor: pluginReady && pluginId === agentEditorPluginId ? agents?.local : undefined,
+            agentRuntime: pluginReady && pluginId === agentRuntimePluginId && runtime && agents ? {
+              read: agents.local.read,
+              run(definition, input) {
+                const modelIds = configuredAgentModels(definition).map(({ id }) => id);
+                if (!modelIds.length) throw new Error('Configure a model before running this local agent.');
+                return runtime.runAgent({ definition, modelIds }, input, controller.signal);
+              },
+            } : undefined,
+            transcriptFiles: pluginReady && pluginId === googleMultiSpeakerPluginId ? fileLibrary?.editable : undefined,
             searchConversationText: tool.plugin.requiresHistory ? searchConversationText : undefined,
             deleteConversation: tool.plugin.requiresHistory ? deleteLocalConversation : undefined,
             searchSkills: discovery && ((query, limit) => discovery.search(query, limit, controller.signal)),
@@ -2403,6 +2424,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
             ? [[endpoint, server.server_description]] : [])) }}
         voice={voiceProtocol ? { protocol: voiceProtocol, models: textCatalog, agents: voiceAgents.map(({ key, definition }) => ({ id: key, name: definition.name })) } : undefined}
         browserToolsSupported={!hostedRoute} localToolsSupported={localToolsSupported} skillSearchSupported={skillSearchSupported}
+        localPluginCapabilities={localPluginCapabilities}
         hasHistory={hasHistory} locked={routesLocked} localSkills={localSkills} remoteSkills={remoteSkills}
         providerModels={providerModels} namespaceSupported={toolCapabilities.namespaces} toolOptionsSupported={toolCapabilities.options}
         toolUsageSupported={!modelId?.startsWith('google/')}

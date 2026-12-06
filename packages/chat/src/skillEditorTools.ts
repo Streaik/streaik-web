@@ -32,7 +32,6 @@ function manifest(input: Record<string, unknown>, previous?: SkillBundle): Skill
     if (Object.hasOwn(input, key)) metadata[key] = input[key] as string;
   }
   if (Object.hasOwn(input, 'allowedTools')) metadata['allowed-tools'] = input.allowedTools as string;
-  if (Object.hasOwn(input, 'metadata')) metadata.metadata = input.metadata as Record<string, string>;
   return validateSkillBundle({ metadata, instructions: input.instructions as string | undefined ?? previous?.instructions ?? '', files: previous?.files ?? [] });
 }
 
@@ -61,6 +60,20 @@ function editFile(store: SkillEditorStore, id: string, relativePath: unknown, da
   });
 }
 
+function editMetadata(store: SkillEditorStore, id: string, key: string, value?: string) {
+  return edit(store, skills => {
+    const current = findSkill(skills, id);
+    const previous = defaultSkillVersion(current);
+    const metadata = { ...previous.metadata.metadata, ...(value !== undefined && { [key]: value }) };
+    if (value === undefined) {
+      if (!Object.hasOwn(metadata, key)) throw new Error('Skill metadata key not found.');
+      delete metadata[key];
+    }
+    const next = saveSkillVersion(skills, { ...previous, metadata: { ...previous.metadata, metadata } }, current.id);
+    return { next, result: changed(findSkill(next, current.id), ['SKILL.md']) };
+  });
+}
+
 function editor(name: string, description: string, properties: Record<string, Property>, required: string[] | undefined,
   run: (input: Record<string, unknown>, store: SkillEditorStore, id: string) => ReturnType<LocalToolSpec['run']>) {
   return define(`local_skill_editor_${name}`, description, properties, required, (input, { skillEditor }) => {
@@ -72,13 +85,13 @@ function editor(name: string, description: string, properties: Record<string, Pr
 const skillId = string('Local skill ID or skill name.');
 const version = string('Exact local skill version.');
 const relativePath = string('Path inside the skill, for example references/REFERENCE.md.');
+const metadataKey = string('One manifest metadata key.');
 const manifestFields = {
   description: string('What the skill does and when to use it.'),
   instructions: string('Markdown body instructions for SKILL.md.', { minLength: 0, maxLength: 256 * 1024 }),
   license: string('Optional license.', { minLength: 0 }),
   compatibility: string('Optional compatibility requirements.'),
   allowedTools: string('Optional allowed-tools field.', { minLength: 0 }),
-  metadata: { type: 'object', additionalProperties: { type: 'string' } },
 } satisfies Record<string, Property>;
 
 export const skillEditorTools = [
@@ -109,6 +122,11 @@ export const skillEditorTools = [
       const next = saveSkillVersion(skills, manifest(input, defaultSkillVersion(skill)), skill.id);
       return { next, result: changed(findSkill(next, skill.id), ['SKILL.md']) };
     })),
+  editor('set_metadata', 'Set one key in the local skill manifest metadata, creating a new version.', {
+    skillId, key: metadataKey, value: string('Text value of the metadata entry.', { minLength: 0 }),
+  }, ['skillId', 'key', 'value'], (input, store, id) => editMetadata(store, id, (input.key as string).trim(), input.value as string)),
+  editor('remove_metadata', 'Remove one key from the local skill manifest metadata, creating a new version.', { skillId, key: metadataKey },
+    ['skillId', 'key'], (input, store, id) => editMetadata(store, id, (input.key as string).trim())),
   editor('upsert_file', 'Create or update a UTF-8 text file in the current local skill version. Use update_manifest for SKILL.md.', {
     skillId, relativePath, content: string('UTF-8 text content to write.', { minLength: 0, maxLength: 16 * 1024 * 1024 }),
     mimeType: string('Optional MIME type; defaults to text/plain.'),

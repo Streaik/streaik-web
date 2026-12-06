@@ -7,6 +7,12 @@ import { filename } from './toolResources.ts';
 
 type FileDetails = { id: string; name: string; mediaType: string };
 export type UploadedFile = FileDetails & { source: 'upload'; blob: Blob; addedAt: number };
+export type EditableFileLibrary = {
+  list: () => Promise<readonly UploadedFile[]>;
+  read: (id: string) => Promise<UploadedFile | undefined>;
+  create: (file: File) => Promise<UploadedFile>;
+  edit: (id: string, change: (file: UploadedFile) => Promise<Blob>, signal?: AbortSignal) => Promise<UploadedFile>;
+};
 type ChatFile = FileDetails & { source: 'input' | 'output' } & (
   { url: string; origin?: string; reference?: boolean } | { blob: Blob }
 );
@@ -85,6 +91,31 @@ export function listUploadedFiles(scope: string) {
     const request = store.getAll(IDBKeyRange.bound([scope], [scope, []], false, true));
     return () => (request.result as UploadedFile[]).sort((a, b) => b.addedAt - a.addedAt);
   });
+}
+
+export function readUploadedFile(scope: string, id: string) {
+  return filesTransaction('readonly', store => {
+    const request = store.get([scope, id]);
+    return () => request.result as UploadedFile | undefined;
+  });
+}
+
+export function editUploadedFile(scope: string, id: string, change: (file: UploadedFile) => Promise<Blob>, signal?: AbortSignal) {
+  const update = async () => {
+    signal?.throwIfAborted();
+    const original = await readUploadedFile(scope, id);
+    if (!original) throw new Error('Local library file not found.');
+    const blob = await change(original);
+    signal?.throwIfAborted();
+    const updated = { ...original, blob, mediaType: blob.type || original.mediaType };
+    return filesTransaction('readwrite', store => {
+      store.put(updated, [scope, id]);
+      return () => updated;
+    });
+  };
+  // Blob decoding is asynchronous. Hold a lock across read, edit and write when supported, including across tabs.
+  const locks = globalThis.navigator?.locks;
+  return locks ? locks.request(`streaik-files:${JSON.stringify([scope, id])}`, { signal }, update) : update();
 }
 
 export function saveUploadedFiles(scope: string, files: readonly File[]) {

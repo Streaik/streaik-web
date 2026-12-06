@@ -107,6 +107,26 @@ export function createAgentBackend(base: URL, credentials: AgentBackendCredentia
     async deleteAgent(name: string, signal?: AbortSignal) {
       await write(managedItem(name), 'DELETE', undefined, signal);
     },
+    async runAgent(selection: { definition: object; modelIds: readonly string[] }, input: string, signal?: AbortSignal) {
+      const url = new URL('v1/responses', root).href;
+      signal?.throwIfAborted();
+      const headers = await credentials({ kind: 'chat', modelIds: selection.modelIds });
+      signal?.throwIfAborted();
+      const timeout = AbortSignal.timeout(120_000);
+      const response = await requestHttp(url, headers, { method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ agent: selection.definition, input, stream: false }),
+        signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
+      }, fetcher, 'agent backend');
+      const result = asRecord(await response.json().catch(error => {
+        signal?.throwIfAborted();
+        timeout.throwIfAborted();
+        if (!(error instanceof SyntaxError)) throw error;
+        throw new GatewayError('The agent backend did not return a JSON response.');
+      }));
+      if (!result) throw new GatewayError('The agent backend did not return a JSON object.');
+      return result;
+    },
     chatTransport(endpoint: GatewayChatEndpoint, selection: HostedAgentSelection): ChatTransport<ChatMessage> {
       if (!gatewayChatEndpoints.includes(endpoint)) throw new GatewayError('The selected agent route is unavailable.');
       const url = new URL(endpoint.slice(1), root).href;
