@@ -2451,7 +2451,8 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
           ? <SkillsView store={localSkills} gateway={gateway} remote={remoteSkills} uploadTargets={skillUploadTargets} toolbar={catalogToolbar} menuContainer={menuContainer} />
           : view === 'plugins' ? <PluginsView store={agentPlugins} skills={localSkills.skills} installedMcp={mcpServers.records}
             toolbar={catalogToolbar} menuContainer={menuContainer} onChanged={disableAgentPlugin} />
-          : <ProvidersView />}
+          : <ProvidersView models={catalog} status={connection.ready && (route.mode === 'direct' ? !!direct : hasGateway)
+            ? result ? result.error : t('Loading models…') : undefined} />}
       </main>}
   </div>;
 }

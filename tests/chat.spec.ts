@@ -8157,8 +8157,11 @@ for (const [host, url] of [['BYOK', '/'], ['Entra', 'http://localhost:15174']] a
     await expect(page.getByRole('heading', { name: 'Providers', exact: true })).toBeVisible();
     await expect(page.getByRole('complementary', { name: 'Chat history' })).toBeHidden();
     const cards = page.getByRole('main').getByRole('article');
-    const countLabel = (count: number) => `${count.toLocaleString('en')} providers`;
-    await expect(page.getByText(countLabel(directory.providers.length), { exact: true })).toBeVisible();
+    const tabs = page.getByRole('tablist', { name: 'Provider availability' });
+    const all = tabs.getByRole('tab', { name: 'All', exact: true });
+    const available = tabs.getByRole('tab', { name: 'Available', exact: true });
+    await expect(all).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByText(/^\d[\d,.]* providers?$/)).toHaveCount(0);
     await expect(cards).toHaveCount(48);
     await page.getByRole('button', { name: 'Show more', exact: true }).click();
     await expect(cards).toHaveCount(96);
@@ -8169,7 +8172,6 @@ for (const [host, url] of [['BYOK', '/'], ['Entra', 'http://localhost:15174']] a
     await country.selectOption('US');
     await region.selectOption('World');
     const matching = directory.providers.filter(p => p.country === 'US' && p.regions?.includes('World')).length;
-    await expect(page.getByText(countLabel(matching), { exact: true })).toBeVisible();
     await expect(cards).toHaveCount(Math.min(48, matching));
     const search = page.getByRole('searchbox', { name: 'Search providers' });
     await search.fill('valuab artific');
@@ -8188,9 +8190,69 @@ for (const [host, url] of [['BYOK', '/'], ['Entra', 'http://localhost:15174']] a
     await region.selectOption('');
     await search.fill('Pyrois');
     await expect(cards.getByRole('heading', { name: 'Pyrois', exact: true })).toBeVisible();
+    await search.fill('');
+    await available.click();
+    await expect(page.getByRole('tabpanel', { name: 'Available' })).toContainText('No providers have available models.');
+    await expect(cards).toHaveCount(0);
+    await all.click();
+    await expect(cards).toHaveCount(48);
     expect(discovery).toBe(0);
   });
 }
+
+test('BYOK Available providers follow the model catalog, not just saved keys', async ({ page }) => {
+  await page.route('**/gateway/v1/models', async route => {
+    const openAI = await route.request().headerValue('x-openai-key');
+    const anthropic = await route.request().headerValue('x-anthropic-key');
+    expect(anthropic).toBe('anthropic-fixture-key');
+    await route.fulfill({ json: { data: openAI === fakeKey ? [
+      { id: model, type: 'language' }, { id: 'openai/test-embedding', type: 'embedding' },
+    ] : [] } });
+  });
+  await page.goto('/providers');
+  const tabs = page.getByRole('tablist', { name: 'Provider availability' });
+  const available = tabs.getByRole('tab', { name: 'Available', exact: true });
+  const panel = page.getByRole('tabpanel', { name: 'Available' });
+  await available.click();
+  await showSettings(page); await addKey(page, 'Anthropic', 'anthropic-fixture-key'); await closeSettings(page);
+  await expect(panel.getByRole('status')).toHaveText('No providers have available models.');
+
+  await showSettings(page); await addKey(page); await closeSettings(page);
+  await expect(available).toHaveAttribute('aria-selected', 'true');
+  await expect(panel.getByRole('article')).toHaveCount(1);
+  await expect(panel.getByRole('heading', { name: 'OpenAI', exact: true })).toBeVisible();
+  const country = page.getByLabel('Country of origin');
+  await country.selectOption('FR');
+  await expect(panel.getByRole('status')).toHaveText('No providers match these filters.');
+  await country.selectOption('');
+  const search = page.getByRole('searchbox', { name: 'Search providers' });
+  await search.fill('Anthropic');
+  await expect(panel.getByRole('status')).toHaveText('No providers match these filters.');
+  await tabs.getByRole('tab', { name: 'All', exact: true }).click();
+  await expect(search).toHaveValue('Anthropic');
+  await expect(page.getByRole('tabpanel', { name: 'All' }).getByRole('heading', { name: 'Anthropic', exact: true })).toBeVisible();
+});
+
+test('Entra Available providers use models returned by the signed-in gateway', async ({ page }) => {
+  const site = 'http://localhost:15174';
+  await page.route(`${site}/src/auth.ts`, route => route.fulfill({ contentType: 'application/javascript', body: `
+    export const readMcpScopes = () => undefined;
+    export async function createEntraAuth() {
+      const account = { homeAccountId: 'provider-fixture', environment: 'test', tenantId: 'test', username: 'test@example.test' };
+      return { getAccount: () => account, headers: () => ({ Authorization: 'Bearer fixture-entra' }),
+        signIn: async () => account, signOut: async () => {} };
+    }` }));
+  await page.route('**/gateway/v1/models', async route => {
+    expect(await route.request().headerValue('authorization')).toBe('Bearer fixture-entra');
+    expect(await route.request().headerValue('x-mistral-key')).toBeNull();
+    await route.fulfill({ json: { data: [{ id: 'mistral/test-embedding', type: 'embedding' }] } });
+  });
+  await page.goto(`${site}/providers`);
+  await page.getByRole('tablist', { name: 'Provider availability' }).getByRole('tab', { name: 'Available', exact: true }).click();
+  const panel = page.getByRole('tabpanel', { name: 'Available' });
+  await expect(panel.getByRole('heading', { name: 'Mistral', exact: true })).toBeVisible();
+  await expect(panel.getByRole('article')).toHaveCount(1);
+});
 
 test('the desktop rail stays in place and its avatar opens Settings from the keyboard', async ({ page }) => {
   await page.goto('/');
