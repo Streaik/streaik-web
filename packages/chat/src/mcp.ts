@@ -1,4 +1,5 @@
 import type { Client, Tool } from '@modelcontextprotocol/client';
+import type { McpOAuthOptions } from './mcpOAuth';
 import { defaultMcpPreferences } from './mcpPreferences.ts';
 import type { McpPreferences } from './mcpPreferences.ts';
 import type { RequestElicitation } from './elicitation.ts';
@@ -33,6 +34,7 @@ export type McpOptions = {
   headersForRemote?: (headers: readonly McpRemoteHeader[], endpoint: string) => McpAppAuth | undefined;
   /** Allow app authentication for specific manually added endpoints on the configured runtime. */
   managedManualEndpoint?: (endpoint: string) => boolean;
+  oauth?: McpOAuthOptions;
   /** Adapter for explicitly configured endpoints outside the standalone runtime base. Must match full URLs. */
   headersForExactEndpoint?: (headers: readonly McpRemoteHeader[], endpoint: string) => McpAppAuth | undefined;
   /** Opt in to wire-only credentials for an uninstalled endpoint on the trusted runtime. */
@@ -41,7 +43,8 @@ export type McpOptions = {
 export type McpServer = Pick<McpServerRecord, 'id' | 'title' | 'endpoint'> & {
   requestHeaders: RequestHeaders;
   challengeOnly?: boolean;
-  portable?: { headers?: Record<string, string>; signal?: AbortSignal; managedAuth?: RequestHeaders; manualAuth?: boolean };
+  portable?: { headers?: Record<string, string>; signal?: AbortSignal; managedAuth?: RequestHeaders; manualAuth?: boolean;
+    oauthProbe?: (response: Response) => void; oauthRejected?: () => void };
 };
 export type McpTool = Pick<Tool, 'name' | 'title' | 'description' | 'inputSchema' | 'outputSchema' | 'annotations'> & { server: McpServer; remoteName: string };
 export type McpOutput = { text: string; images: string[] };
@@ -99,8 +102,15 @@ type AuthRecord = Pick<McpServerRecord, 'source' | 'endpoint' | 'declarations' |
 
 export function mcpRecordAuth(options: McpOptions | undefined, record: AuthRecord) {
   if (record.requiresEntra || (record.auth === 'app' && mcpAppAuth(options, record)?.managedEntra)) return 'app';
+  if (record.auth === 'oauth') return 'oauth';
   if (record.extraNames.length || mcpHasSecretHeaders(record.declarations)) return 'vault';
   return record.auth === 'app' ? 'app' : 'manual';
+}
+
+export function mcpOAuthEligible(options: McpOptions | undefined,
+  server: Pick<McpServerRecord, 'endpoint' | 'source' | 'declarations' | 'requiresEntra'>) {
+  return !!options?.oauth && !server.requiresEntra && !isMcpRuntime(server.endpoint, options.base) && !mcpAppAuth(options, server) &&
+    server.declarations.every(header => !header.manualOnly && header.name.toLowerCase() === 'authorization');
 }
 
 export function mcpRegistryAuth(options: McpOptions | undefined, remote: McpCatalogServer['remotes'][number]) {
@@ -272,6 +282,10 @@ async function withClient<T>(server: McpServer, signal: AbortSignal, action: (cl
           response = await send(request);
         }
         if (request.method === 'POST') rejectedAuth = response.status === 401 || response.status === 403 && /\bBearer\b/i.test(response.headers.get('WWW-Authenticate') ?? '');
+        if (response.status === 401) {
+          portable.oauthProbe?.(response);
+          portable.oauthRejected?.();
+        }
         return response;
       }
       const headers = new Headers(request.headers);
@@ -322,6 +336,20 @@ async function withClient<T>(server: McpServer, signal: AbortSignal, action: (cl
     if (portable && transport.sessionId && !signal.aborted) await transport.terminateSession().catch(() => {});
     await client.close();
   }
+}
+
+/** Run only the MCP handshake. No tool or credential request is sent. */
+export async function probeMcpOAuth(endpoint: string, signal: AbortSignal): Promise<Response> {
+  let challenge: Response | undefined;
+  try {
+    await withClient({ id: '', title: '', endpoint, requestHeaders: () => ({}),
+      portable: { oauthProbe: response => { challenge ??= response; } } }, signal, () => Promise.resolve());
+  } catch (error) {
+    signal.throwIfAborted();
+    if (challenge) return challenge;
+    throw error;
+  }
+  throw new Error('The server did not request MCP OAuth credentials.');
 }
 
 /** Prove anonymous discovery without loading catalogs, invoking tools, sending credentials or following redirects. */

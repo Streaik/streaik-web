@@ -21,6 +21,6 @@ export default defineConfig({
     },
     // The optional services fixture deliberately runs a second Vite process for the same BYOK project.
     { command: 'npm run dev -w @streaik/sample-byok -- --port 15175 --bypass-lock', url: 'http://localhost:15175',
-      env: { VITE_MCP_REGISTRY_URL: '/test-mcp-registry', VITE_MCP_BASE: '/byok-mcp-fixture/', VITE_AGENT_BASE: '/test-agents' } },
+      env: { VITE_MCP_REGISTRY_URL: '/test-mcp-registry', VITE_MCP_BASE: '/byok-mcp-fixture/', VITE_AGENT_BASE: '/test-agents', VITE_MCP_BROWSER_OAUTH: 'true' } },
   ],
 });

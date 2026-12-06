@@ -7,7 +7,7 @@ import { ChatIcon } from './ChatIcon';
 import { DialogTabs } from './DialogTabs';
 import { websiteFavicon } from './favicons';
 import { useAppTranslation } from './i18n';
-import { mcpAppAuth, mcpRegistryAuth, preferredMcpRemote } from './mcp';
+import { mcpAppAuth, mcpOAuthEligible, mcpRegistryAuth, preferredMcpRemote } from './mcp';
 import type { McpCatalogServer, McpOptions } from './mcp';
 import { mcpEndpoint, mcpHasSecretHeaders, mcpHeaderFields, resolveMcpHeaders } from './mcpConfiguration';
 import type { McpHeaderRow, McpServerRecord } from './mcpConfiguration';
@@ -74,7 +74,8 @@ export function McpServerEditor({ target, options, store, close }: { target: Mcp
   const { record, installing } = target;
   const existing = record && store.credentials(record);
   const declarations = record?.declarations ?? [];
-  const [selectedAuth, setAuth] = useState<McpServerRecord['auth'] | undefined>(record && (store.auth(record) === 'app' ? 'app' : 'manual'));
+  const [selectedAuth, setAuth] = useState<McpServerRecord['auth'] | undefined>(record &&
+    (record.auth === 'oauth' ? 'oauth' : store.auth(record) === 'app' ? 'app' : 'manual'));
   const [title, setTitle] = useState(record?.title ?? '');
   const [url, setUrl] = useState(record?.endpoint ?? '');
   const [fields, setFields] = useState(existing?.fields ?? new Map<string, string>());
@@ -83,6 +84,7 @@ export function McpServerEditor({ target, options, store, close }: { target: Mcp
   const [saving, setSaving] = useState(false);
   const endpoint = mcpEndpoint(url);
   const appAuth = endpoint ? mcpAppAuth(options, { source: record?.source ?? 'manual', endpoint, declarations }) : undefined;
+  const oauth = endpoint && mcpOAuthEligible(options, { source: record?.source ?? 'manual', endpoint, declarations, requiresEntra: record?.requiresEntra });
   const auth = record?.requiresEntra ? 'app' : selectedAuth ?? (appAuth?.ready ? 'app' : 'manual');
   const vaultRequired = auth === 'manual' && (mcpHasSecretHeaders(declarations) || rows.length > 0);
   const canEditSecret = store.vault?.state === 'unlocked';
@@ -98,7 +100,7 @@ export function McpServerEditor({ target, options, store, close }: { target: Mcp
       const defaults = new Map(mcpHeaderFields(declarations, new Map()).map(field => [field.id, field.value]));
       const savedFields = new Map([...fields].filter(([key, value]) => defaults.has(key) && value !== defaults.get(key)));
       if (auth === 'manual') resolveMcpHeaders(declarations, savedFields, extra);
-      else if (!appAuth?.ready) throw new Error('App credentials are unavailable. Choose manual headers or update your app credentials.');
+      else if (auth === 'app' && !appAuth?.ready) throw new Error('App credentials are unavailable. Choose manual headers or update your app credentials.');
       const needsSession = auth === 'manual' && (savedFields.size > 0 || extra.length > 0);
       await store.save({ id: record?.id ?? crypto.randomUUID().slice(0, 12), title: title.trim() || new URL(endpoint).host,
         endpoint, source: record?.source ?? 'manual', registryName: record?.registryName, auth, declarations,
@@ -116,8 +118,11 @@ export function McpServerEditor({ target, options, store, close }: { target: Mcp
   return <McpDialog title={t(installing ? 'Install MCP server' : record ? 'Model Context Server' : 'Add MCP server')} close={close}>{closeDialog =>
     <form className="chat-settings-section mcp-form" onSubmit={event => { void submit(event, closeDialog); }} autoComplete="off">
       <McpEndpointFields name={title} url={url} onName={setTitle} onUrl={record ? undefined : setUrl} />
-      {!record?.requiresEntra && (appAuth || auth === 'app') && <label>{t('Authentication')}<select value={auth} onChange={event => setAuth(event.target.value === 'app' ? 'app' : 'manual')}>
-        <option value="app">{t('Use app credentials')}</option><option value="manual">{t('Enter headers manually')}</option>
+      {!record?.requiresEntra && (appAuth || oauth || auth !== 'manual') && <label>{t('Authentication')}<select value={auth} onChange={event =>
+        setAuth(event.target.value === 'oauth' ? 'oauth' : event.target.value === 'app' ? 'app' : 'manual')}>
+        {(appAuth || auth === 'app') && <option value="app">{t('Use app credentials')}</option>}
+        <option value="manual">{t('Enter headers manually')}</option>
+        {(oauth || auth === 'oauth') && <option value="oauth" disabled={!oauth}>{t('OAuth sign-in')}</option>}
       </select></label>}
       {auth === 'app' && !appAuth?.ready && <p role="status">{t('App credentials are unavailable for this server.')}</p>}
       {vaultRequired && !canEditSecret && <p role="status">{t('Enable or unlock the vault in API keys to configure this MCP server.')}</p>}
@@ -146,7 +151,8 @@ export function McpServerEditor({ target, options, store, close }: { target: Mcp
       </fieldset>}
       {error && <p role="alert" className="chat-error">{t(error)}</p>}
       <div className="mcp-actions"><Button type="button" onClick={closeDialog}>{t('Cancel')}</Button>
-        <Button type="submit" variant="primary" disabled={saving || store.vault?.busy || (vaultRequired && !canEditSecret) || (auth === 'app' && !appAuth?.ready)}>{t(installing ? 'Install server' : 'Save')}</Button>
+        <Button type="submit" variant="primary" disabled={saving || store.vault?.busy || (vaultRequired && !canEditSecret) || (auth === 'app' && !appAuth?.ready) ||
+          (auth === 'oauth' && !oauth)}>{t(installing ? 'Install server' : 'Save')}</Button>
       </div>
     </form>}
   </McpDialog>;
@@ -157,6 +163,24 @@ function Configure({ record, disabled, onConfigure }: { record: McpServerRecord;
   const label = t('Configure {{name}}', { name: record.title });
   return <Tooltip content={label}><Button type="button" variant="subtle" className="chat-composer-icon" aria-label={label}
     aria-haspopup="dialog" disabled={disabled} onClick={onConfigure}><ChatIcon name="edit" /></Button></Tooltip>;
+}
+
+function OAuthConnection({ record, store, disabled }: { record: McpServerRecord; store: McpServers; disabled: boolean }) {
+  const { t } = useAppTranslation();
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState('');
+  const connected = store.oauthConnected(record);
+  return <>
+    {error && <small role="alert" className="chat-error">{t(error)}</small>}
+    <Button type="button" variant="subtle" disabled={pending || disabled} onClick={async () => {
+      setError('');
+      if (connected) { store.disconnectOAuth(record); return; }
+      setPending(true);
+      try { await store.connectOAuth(record); }
+      catch (error) { setError(error instanceof Error ? error.message : 'MCP sign-in failed.'); }
+      finally { setPending(false); }
+    }}>{t(pending ? 'Signing in…' : connected ? 'Disconnect OAuth' : 'Sign in with OAuth')}</Button>
+  </>;
 }
 
 type ServerSectionsProps = { store: McpServers; options?: McpOptions; locked: boolean; onEdit: (target: McpEditorTarget) => void; onVaultSettings?: () => void };
@@ -213,7 +237,7 @@ export function McpServerCard({ title, version, registryEntry, description = reg
   </article>;
 }
 
-function InstalledServers({ store, selection, locked, onEdit, active, byEndpoint, query }: ServerSectionsProps & {
+function InstalledServers({ store, options, selection, locked, onEdit, active, byEndpoint, query }: ServerSectionsProps & {
   selection?: McpSelection; active: boolean; byEndpoint: ReadonlyMap<string, McpCatalogServer>; query: string;
 }) {
   const { t } = useAppTranslation();
@@ -229,11 +253,12 @@ function InstalledServers({ store, selection, locked, onEdit, active, byEndpoint
   const disabled = locked || !store.available;
   const servers = results.map(record => {
     const entry = selection?.entries.find(entry => entry.record === record);
-    const ready = !!store.connection(record);
+    const browserOnly = record.auth === 'oauth' && selection?.provider;
+    const ready = !browserOnly && !!store.connection(record);
     const connecting = ready && !selection?.provider && entry?.state === 'loading';
     const hostname = new URL(record.endpoint).hostname.replace(/\.$/, '');
     const loopback = hostname === 'localhost' || hostname.endsWith('.localhost') || hostname === '[::1]' || /^127(?:\.\d{1,3}){3}$/.test(hostname);
-    const status = !ready ? t('Credentials needed') : entry && selection?.provider ? loopback
+    const status = browserOnly ? t('OAuth connections use Client mode.') : !ready ? t('Credentials needed') : entry && selection?.provider ? loopback
       ? t('Selected for Provider. A remote provider cannot reach localhost; use Client or a local Gateway with Hosted.')
       : t('Selected for Provider. The provider connects when you send a message.')
       : connecting ? t('Connecting…')
@@ -244,6 +269,7 @@ function InstalledServers({ store, selection, locked, onEdit, active, byEndpoint
     const copyUrl = <CopyServerUrl key={record.endpoint} endpoint={record.endpoint} />;
     const vaultLocked = store.auth(record) === 'vault' && store.vault?.state === 'locked';
     const actions = <>
+      {record.auth === 'oauth' && mcpOAuthEligible(options, record) && <OAuthConnection record={record} store={store} disabled={disabled} />}
       <Configure record={record} disabled={disabled || vaultLocked} onConfigure={() => onEdit({ record })} />
       <Tooltip content={removeLabel}><Button className="chat-composer-icon" variant="subtle" type="button" disabled={disabled || vaultLocked}
         aria-label={removeLabel} onClick={() => {
@@ -296,7 +322,7 @@ function CatalogCard({ item, installed, disabled, options, install, remove, pick
   const installedId = remote && installed.get(remote.endpoint);
   const added = remote && picker?.endpoints.has(remote.endpoint);
   const manualSecret = remote && mcpRegistryAuth(options, remote) === 'vault';
-  const blocked = manualSecret && vaultState !== 'unlocked';
+  const blocked = manualSecret && vaultState !== 'unlocked' && !(!installedId && remote && mcpOAuthEligible(options, { ...remote, source: 'registry' }));
   const badgeLabel = t('Requires MCP credentials');
   const vaultLabel = t('Enable vault');
   const badge = manualSecret && (vaultState === 'session' && onVaultSettings && !picker
@@ -344,6 +370,7 @@ function McpRegistry({ management, picker, options, inDialog, active, registry, 
     const id = slug && !store.records.some(record => record.id === slug) ? slug : crypto.randomUUID().slice(0, 12);
     const record: McpServerRecord = { ...remote, id, title: item.title, registryName: item.name, source: 'registry', auth: 'manual', extraNames: [] };
     const mode = mcpRegistryAuth(options, remote);
+    if (mode === 'vault' && mcpOAuthEligible(options, record)) { onEdit({ record, installing: true }); return; }
     if (mode === 'vault' && store.vault?.state !== 'unlocked') return;
     if (mode === 'app') record.auth = 'app';
     else if (mcpHeaderFields(record.declarations, new Map()).some(field => !field.fixed)) { onEdit({ record, installing: true }); return; }

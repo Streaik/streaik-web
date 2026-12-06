@@ -30,7 +30,7 @@ async function start() {
     try { contentBase = normalizeGatewayBase(contentValue, site.href); } catch { /* Optional content service; use existing browser storage. */ }
   }
   const mcpScope = import.meta.env.VITE_ENTRA_MCP_SCOPE?.trim();
-  const mcpConfig = readMcpConfig(site, import.meta.env.VITE_MCP_BASE, import.meta.env.VITE_MCP_REGISTRY_URL);
+  const mcpConfig = readMcpConfig(site, import.meta.env.VITE_MCP_BASE, import.meta.env.VITE_MCP_REGISTRY_URL, import.meta.env.VITE_MCP_BROWSER_OAUTH === 'true');
   const providerDefaults = parseProviderDefaults(import.meta.env.VITE_DEFAULT_ENABLED_PROVIDERS);
   const { createEntraAuth, readMcpScopes } = await import('./auth');
   const auth = await createEntraAuth({

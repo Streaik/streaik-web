@@ -1,6 +1,7 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { discoverMcpServer, isMcpRuntime, mcpAppAuth, mcpAppDescriptorHeaders, McpAuthenticationRequired, mcpRecordAuth } from './mcp';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { discoverMcpServer, isMcpRuntime, mcpAppAuth, mcpAppDescriptorHeaders, McpAuthenticationRequired, mcpOAuthEligible, mcpRecordAuth, probeMcpOAuth } from './mcp';
 import type { McpDiscovery, McpOptions, McpServer } from './mcp';
+import { createMcpOAuthConnections } from './mcpOAuth';
 import { maxMcpServers, mcpHeaderFields, parseMcpCredentials, parseMcpServer, resolveMcpHeaders } from './mcpConfiguration';
 import type { McpHeaderRow, McpServerRecord } from './mcpConfiguration';
 import type { CredentialVault } from './useCredentialVault';
@@ -34,6 +35,14 @@ export function useMcpServers(scope: string | undefined, options: McpOptions | u
   if (current !== library) setLibrary(current);
   const latest = useRef<Library | undefined>(current);
   useLayoutEffect(() => { latest.current = current; return () => { latest.current = undefined; }; }, [current]);
+  const oauthOptions = options?.oauth;
+  const oauth = useMemo(() => key && available && oauthOptions ? createMcpOAuthConnections(oauthOptions) : undefined, [key, available, oauthOptions]);
+  useLayoutEffect(() => () => oauth?.clear(), [oauth]);
+  const [, setOAuthRevision] = useState(0);
+  function disconnectOAuth(record: McpServerRecord) {
+    oauth?.disconnect(record.endpoint);
+    setOAuthRevision(value => value + 1);
+  }
   const auth = (record: McpServerRecord) => mcpRecordAuth(options, record);
   const binding = ({ id, endpoint }: McpServerRecord) => JSON.stringify([key, id, endpoint]);
 
@@ -65,7 +74,8 @@ export function useMcpServers(scope: string | undefined, options: McpOptions | u
     const mode = auth(record);
     if (mode === 'vault' && vault?.state !== 'unlocked') throw new Error(vaultRequired);
     if (mode === 'app' && !mcpAppAuth(options, record)?.ready) throw new Error('App credentials are unavailable for this server.');
-    if (mode !== 'app') {
+    if (mode === 'oauth' && (!oauth || !mcpOAuthEligible(options, record))) throw new Error('OAuth is unavailable for this MCP server.');
+    if (mode === 'manual' || mode === 'vault') {
       const { fields, rows } = input ?? emptyCredentials;
       const allowed = new Set(mcpHeaderFields(record.declarations, emptyCredentials.fields).map(field => field.id));
       if ([...fields.keys()].some(id => !allowed.has(id)) || record.extraNames.length !== rows.length ||
@@ -84,6 +94,7 @@ export function useMcpServers(scope: string | undefined, options: McpOptions | u
     } else if (existing && vault?.getMcp(binding(existing))) {
       if (!await vault.changeMcp(binding(existing), undefined, saveRecord)) throw new Error('Could not save MCP credentials.');
     } else saveRecord();
+    if (mode !== 'oauth' && existing?.auth === 'oauth') oauth?.disconnect(record.endpoint);
   }
 
   async function remove(id: string) {
@@ -96,6 +107,7 @@ export function useMcpServers(scope: string | undefined, options: McpOptions | u
     if (vault?.getMcp(binding(record))) {
       if (!await vault.changeMcp(binding(record), undefined, removeRecord)) throw new Error('Could not remove this MCP server.');
     } else removeRecord();
+    if (record.auth === 'oauth') oauth?.disconnect(record.endpoint);
   }
 
   async function clearCredentials(record: McpServerRecord) {
@@ -112,6 +124,15 @@ export function useMcpServers(scope: string | undefined, options: McpOptions | u
     if (!available) return;
     const server = { id: record.id, title: record.title, endpoint: record.endpoint };
     const mode = auth(record);
+    if (mode === 'oauth') {
+      if (!oauth?.connected(record.endpoint) || !current.records.includes(record) || !mcpOAuthEligible(options, record)) return;
+      return { ...server, portable: { manualAuth: true, oauthRejected: () => disconnectOAuth(record) }, requestHeaders: async signal => {
+        if (!latest.current?.available || !latest.current.records.includes(record) || !signal) throw new McpAuthenticationRequired();
+        const authorization = await oauth.authorization(record.endpoint, signal);
+        if (!authorization || !latest.current?.records.includes(record)) throw new McpAuthenticationRequired();
+        return { Authorization: authorization };
+      } };
+    }
     if (mode === 'app') {
       const managed = mcpAppAuth(options, record);
       if (managed?.ready) return { ...server, requestHeaders: managed.headers, challengeOnly: managed.challengeOnly };
@@ -131,11 +152,13 @@ export function useMcpServers(scope: string | undefined, options: McpOptions | u
   function descriptorHeaders(record: McpServerRecord, signal?: AbortSignal, anonymousDiscovery?: boolean, probeAnonymous?: boolean) {
     const active = latest.current;
     if (!active?.available || active.key !== key || !active.records.includes(record)) return;
+    if (record.auth === 'oauth') return;
     return auth(record) === 'app' ? mcpAppDescriptorHeaders(options, { ...record, auth: 'app' }, signal, anonymousDiscovery, probeAnonymous) : manualHeaders(record, active);
   }
 
   async function agentDescriptorHeaders(endpoint: string, requiresCredentials: boolean, signal?: AbortSignal, anonymousDiscovery?: boolean, probeAnonymous?: boolean) {
     const record = current.records.find(item => item.endpoint === endpoint);
+    if (record?.auth === 'oauth') return;
     let resolved: HeadersInit | undefined;
     if (record && (record.auth === 'app' || record.declarations.length || record.extraNames.length || record.needsSession)) {
       resolved = await descriptorHeaders(record, signal, !requiresCredentials && anonymousDiscovery, !requiresCredentials && probeAnonymous);
@@ -159,8 +182,19 @@ export function useMcpServers(scope: string | undefined, options: McpOptions | u
     } catch { return; }
   }
 
+  async function connectOAuth(record: McpServerRecord) {
+    if (!oauth || record.auth !== 'oauth' || !mcpOAuthEligible(options, record) || !latest.current?.records.includes(record))
+      throw new Error('OAuth is unavailable for this MCP server.');
+    try { await oauth.connect(record.endpoint, signal => probeMcpOAuth(record.endpoint, signal)); }
+    catch {
+      throw new Error('Could not sign in to this MCP server. Check the URL, popup settings, and support for browser OAuth.');
+    } finally { setOAuthRevision(value => value + 1); }
+  }
+
   return { available, records: current.records, credentials: (record: McpServerRecord) => credentials(record, current), save, remove, connection,
-    descriptorHeaders, agentDescriptorHeaders, auth, clearCredentials, vault };
+    descriptorHeaders, agentDescriptorHeaders, auth, clearCredentials, vault, connectOAuth,
+    oauthConnected: (record: McpServerRecord) => oauth?.connected(record.endpoint) === true,
+    disconnectOAuth };
 }
 
 export type McpServers = ReturnType<typeof useMcpServers>;
@@ -175,7 +209,8 @@ export function useMcpSelection(store: McpServers, automatic?: readonly McpServe
     return () => { active.forEach(controller => controller.abort()); active.clear(); };
   }, []);
 
-  const readyRecords = (automatic ?? store.records).filter(record => !!store.connection(record));
+  const readyRecords = (automatic ?? store.records).filter(record =>
+    (record.auth !== 'oauth' || (!provider && !hosted?.has(record.endpoint))) && !!store.connection(record));
   const current = readyRecords.flatMap(record => {
     const entry = selected.get(record.id);
     return entry?.record === record ? [entry] : [];
@@ -216,6 +251,7 @@ export function useMcpSelection(store: McpServers, automatic?: readonly McpServe
 
   function set(record: McpServerRecord, enabled: boolean) {
     if (!enabled) { clear(record.id); return; }
+    if (record.auth === 'oauth' && (provider || hosted?.has(record.endpoint))) return;
     const server = store.connection(record);
     if (!server || requests.current.has(record.id)) return;
     function update(entry: Selection) { setSelected(previous => new Map(previous).set(record.id, entry)); }

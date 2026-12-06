@@ -28,7 +28,7 @@ export function sampleConfig(port: number, defaultTarget: string, defaultAppName
           },
         },
       },
-      build: redirectBridge ? { rolldownOptions: { input: ['index.html', 'auth-redirect.html'] } } : {},
+      build: { rolldownOptions: { input: ['index.html', 'mcp-oauth-callback.html', ...(redirectBridge ? ['auth-redirect.html'] : [])] } },
     };
   });
 }
