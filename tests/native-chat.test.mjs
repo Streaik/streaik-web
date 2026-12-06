@@ -914,6 +914,25 @@ test('Direct discovers models only from keyed catalog providers, with native pag
   assert.equal(seen.length, 4);
 });
 
+test('Cerebras Direct discovers generic model records but excludes explicit non-language models', async () => {
+  const direct = createDirectChat(providers, id => id === 'cerebras' ? 'cerebras-key' : undefined, async (url, init) => {
+    assert.equal(url, 'https://api.cerebras.ai/v1/models');
+    assert.equal(init.headers.get('authorization'), 'Bearer cerebras-key');
+    return Response.json({ object: 'list', data: [
+      { id: 'gpt-oss-120b', object: 'model', created: 0, owned_by: 'Cerebras' },
+      { id: 'qwen-3.8-27b', object: 'model', created: 0, owned_by: 'Cerebras' },
+      { id: 'test-chat', type: 'model', created: 0 },
+      { id: 'test-embedding', object: 'model', type: 'embedding' },
+    ] });
+  });
+  const catalog = await direct.listModelCatalog();
+  assert.deepEqual(catalog.map(({ id, provider, name, type, created }) => [id, provider, name, type, created]), [
+    ['cerebras/gpt-oss-120b', 'cerebras', 'gpt-oss-120b', 'language', 0],
+    ['cerebras/qwen-3.8-27b', 'cerebras', 'qwen-3.8-27b', 'language', 0],
+    ['cerebras/test-chat', 'cerebras', 'test-chat', 'language', 0],
+  ]);
+});
+
 test('Grouped endpoints keep legacy Direct chat compatible without enabling custom or non-language routes', async () => {
   const apiBaseUrl = 'https://fixture.example.test/prefix';
   const grouped = createDirectChat([

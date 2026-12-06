@@ -7697,6 +7697,42 @@ test('BYOK can chat and persist Direct performance and cost with every gateway r
   expect(gatewayCalls).toBe(0);
 });
 
+test('Cerebras models stay selectable when switching from Gateway to Direct chat completions', async ({ page }) => {
+  const oss = 'gpt-oss-120b', qwen = 'qwen-3.8-27b';
+  const key = 'test-cerebras-key';
+  await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [
+    { id: `cerebras/${oss}`, name: 'Gateway GPT OSS', type: 'language' },
+    { id: `cerebras/${qwen}`, name: 'Gateway Qwen', type: 'language' },
+  ] } }));
+  await page.route('https://api.cerebras.ai/v1/models', async route => {
+    const headers = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET, OPTIONS',
+      'access-control-allow-headers': 'authorization' };
+    const request = route.request();
+    if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
+    expect(await request.headerValue('authorization')).toBe(`Bearer ${key}`);
+    await route.fulfill({ headers, json: { object: 'list', data: [oss, qwen].map(id =>
+      ({ id, object: 'model', created: 0, owned_by: 'Cerebras' })) } });
+  });
+
+  await page.goto('/');
+  await showSettings(page); await addKey(page, 'Cerebras', key); await closeSettings(page);
+  await chooseModel(page, 'Gateway GPT OSS');
+  await openRoute(page, 'Direct');
+  await page.getByRole('menuitemradio', { name: '/v1/chat/completions', exact: true }).click();
+
+  const picker = modelPicker(page);
+  await expect(picker).toHaveText(oss);
+  await picker.click();
+  const list = page.getByRole('listbox', { name: 'Model', exact: true });
+  await expect(list.getByRole('option', { name: oss, exact: true })).toBeVisible();
+  await list.getByRole('option', { name: qwen, exact: true }).click();
+  await expect(picker).toHaveText(qwen);
+
+  await openRoute(page, 'Gateway');
+  await page.getByRole('menuitemradio', { name: '/api/chat', exact: true }).click();
+  await expect(picker).toHaveText('Gateway Qwen');
+});
+
 test('composer reasoning selection survives switching Gateway and Direct routes', async ({ page }) => {
   await mockModels(page);
   await page.route('https://api.openai.com/v1/models', route => route.fulfill({ json: { data: [{ id: 'gpt-4.1-mini' }] } }));

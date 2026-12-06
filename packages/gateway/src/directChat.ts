@@ -50,8 +50,11 @@ export function createDirectChat(catalog: readonly CatalogProvider[], getKey: (p
           if (!Array.isArray(payload?.data)) throw new GatewayError('The provider returned an invalid model list.');
           for (const model of payload.data) {
             if (typeof model?.id !== 'string' || !model.id.trim() || model.id !== model.id.trim()) continue;
+            let type = model.type;
+            // Cerebras lists chat models as generic model records without a language type.
+            if (id === 'cerebras' && (type == null || type === 'model')) type = 'language';
             // OpenRouter exposes modality instead of a Streaik model type.
-            const type = id === 'openrouter' && model.architecture?.output_modalities?.includes?.('text') ? 'language' : model.type;
+            if (id === 'openrouter' && model.architecture?.output_modalities?.includes?.('text')) type = 'language';
             if (!isTextModel(id, model.id, type)) continue;
             entries.push({ ...model, id: `${id}/${model.id}`, name: model.display_name ?? model.name, type: 'language' });
           }
