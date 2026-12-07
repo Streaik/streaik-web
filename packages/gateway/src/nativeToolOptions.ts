@@ -84,7 +84,7 @@ export function extendNativeTools(body: BodyInit | null | undefined, definitions
   const optionsByName = new Map<string, Record<string, unknown>>();
   for (const definition of definitions) {
     const entry = asRecord(definition);
-    if (typeof entry?.name === 'string' && (entry.allowed_callers || entry.defer_loading || (responses && entry.namespace))) {
+    if (typeof entry?.name === 'string' && (entry.allowed_callers || typeof entry.defer_loading === 'boolean' || (responses && entry.namespace))) {
       optionsByName.set(entry.name, entry);
     }
   }
@@ -99,7 +99,8 @@ export function extendNativeTools(body: BodyInit | null | undefined, definitions
     const options = optionsByName.get(tool.name);
     if (!options) return [raw];
     const callers = Array.isArray(options.allowed_callers) ? options.allowed_callers.filter(caller => caller === 'direct' || caller === 'programmatic') : [];
-    const configured = { ...tool, ...(callers.length && { allowed_callers: callers }), ...(options.defer_loading === true && { defer_loading: true }) };
+    const configured = { ...tool, ...(callers.length && { allowed_callers: callers }),
+      ...(typeof options.defer_loading === 'boolean' && { defer_loading: options.defer_loading }) };
     const name = responses && asRecord(options.namespace)?.name;
     if (typeof name !== 'string' || !/^[a-z0-9_-]{1,64}$/.test(name)) return [configured];
     let namespace = namespaces.get(name);

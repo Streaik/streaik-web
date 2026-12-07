@@ -31,7 +31,7 @@ export function configureChatTools(tools: readonly ChatTool[], config: ToolConfi
   });
 }
 
-export function chatRequestTools(rows: readonly ConfiguredChatTool[], hostedToolSearch = false): ChatRequestTool[] {
+export function chatRequestTools(rows: readonly ConfiguredChatTool[]): ChatRequestTool[] {
   const namespaces = new Map<string, Namespace>();
   const used = new Set<string>();
   return rows.map(({ tool: { definition: { name, description, inputSchema } }, options, namespace }) => {
@@ -46,7 +46,7 @@ export function chatRequestTools(rows: readonly ConfiguredChatTool[], hostedTool
       group = { id: namespace.id, name: candidate };
       namespaces.set(namespace.id, group);
     }
-    return { name, description, inputSchema, ...wireToolOptions(hostedToolSearch ? { ...options, defer_loading: undefined } : options),
+    return { name, description, inputSchema, ...wireToolOptions(options),
       ...(group && { namespace: group }) };
   });
 }
@@ -66,7 +66,7 @@ export function apiChatTools(definitions: readonly ChatRequestTool[], route: Cha
   const capabilities = chatToolCapabilities(route, model);
   const namespaces = new Map<string, { type: 'namespace'; name: string; description: string; tools: object[] }>();
   const tools = definitions.flatMap(({ namespace, allowed_callers, defer_loading, ...tool }) => {
-    const options = capabilities.options ? wireToolOptions({ allowed_callers: model?.startsWith('google/') ? undefined : allowed_callers, defer_loading }) : {};
+    const options = wireToolOptions({ allowed_callers: capabilities.options && !model?.startsWith('google/') ? allowed_callers : undefined, defer_loading });
     if (!namespace || !capabilities.namespaces) return [{ ...tool, ...options }];
     const name = namespace.name;
     let group = namespaces.get(name);

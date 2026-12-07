@@ -24,7 +24,7 @@ export function normalizeToolConfiguration(value: unknown): ToolConfiguration {
 export function wireToolOptions(options: ToolOptions): ToolOptions {
   return {
     ...(options.allowed_callers?.length && { allowed_callers: options.allowed_callers }),
-    ...(options.defer_loading === true && { defer_loading: true }),
+    ...(options.defer_loading !== undefined && { defer_loading: options.defer_loading }),
   };
 }
 

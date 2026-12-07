@@ -18,9 +18,8 @@ export type ChatModelContextServers = {
   installed?: boolean;
 };
 
-export function ChatModelContextFields({ servers, registry, descriptions, route, value, onChange, locked, hostedToolSearch }: ChatModelContextServers & {
+export function ChatModelContextFields({ servers, registry, descriptions, route, value, onChange, locked }: ChatModelContextServers & {
   value?: ChatModelContext; onChange: (value: ChatModelContext | undefined) => void; locked: boolean;
-  hostedToolSearch: boolean;
 }) {
   const { t } = useAppTranslation();
   const callerOptions = useToolMethodOptions();
@@ -44,14 +43,14 @@ export function ChatModelContextFields({ servers, registry, descriptions, route,
       const { id, endpoint, title } = record;
       const options = value?.servers?.[endpoint];
       return <McpServerCard key={id} title={title} registryEntry={byEndpoint.get(endpoint)} description={descriptions.get(endpoint)} inDialog>
-        {hosted && <div className="agent-mcp-usage">
-          <AgentSelectField multiple label={t('Method')} value={options?.allowedCallers ?? toolCallers} disabled={locked}
+        {(hosted || provider) && <div className="agent-mcp-usage">
+          {hosted && <AgentSelectField multiple label={t('Method')} value={options?.allowedCallers ?? toolCallers} disabled={locked}
             options={callerOptions} search={false}
             onValueChange={next => {
               const callers = toolCallers.filter(caller => next.includes(caller));
               if (callers.length) changeServer(endpoint, { allowedCallers: callers.length === toolCallers.length ? undefined : callers });
-            }} />
-          <AgentSwitch label={t('Search')} checked={options?.deferLoading ?? hostedToolSearch}
+            }} />}
+          <AgentSwitch label={t('Search')} checked={options?.deferLoading === true}
             onChange={locked ? undefined : deferLoading => changeServer(endpoint, { deferLoading })} />
         </div>}
         <McpToolAccessFields allowedTools={{ available: discovery?.tools.map(tool => tool.remoteName) ?? options?.allowedTools ?? [],

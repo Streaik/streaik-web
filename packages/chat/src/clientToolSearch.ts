@@ -50,7 +50,6 @@ export async function searchGoogleClientTools(request: SearchAgent | undefined, 
 export async function searchLocalToolCatalog(request: SearchAgent | undefined, goal: unknown,
   definitions: readonly ChatRequestTool[], anthropic: boolean, signal: AbortSignal) {
   const catalog = definitions.filter(tool => tool.name !== clientToolSearchName);
-  const deferred = anthropic ? catalog.filter(tool => tool.defer_loading === true) : [];
-  const selected = await selectTools(request, goal, deferred.length ? deferred : catalog, signal);
+  const selected = await selectTools(request, goal, anthropic ? catalog.filter(tool => tool.defer_loading === true) : catalog, signal);
   return selected.map(({ name, description, inputSchema }) => ({ name, description, inputSchema }));
 }

@@ -93,8 +93,7 @@ function providerMcpLabel(name: string) {
 }
 
 export function chatHostedMcp(settings: ChatModelContext | undefined,
-  servers: readonly { record: Pick<McpServerRecord, 'id' | 'title' | 'endpoint' | 'registryName'> }[],
-  { hostedToolSearch = false, clientToolSearch = false } = {}): HostedServer[] {
+  servers: readonly { record: Pick<McpServerRecord, 'id' | 'title' | 'endpoint' | 'registryName'> }[]): HostedServer[] {
   if ((settings?.execution !== 'hosted' && settings?.execution !== 'provider') || !servers.length) return [];
   const hosted = settings.execution === 'hosted';
   const labels = new Set<string>();
@@ -108,7 +107,7 @@ export function chatHostedMcp(settings: ChatModelContext | undefined,
     const allowed = options?.readOnly === true ? { read_only: true, ...(names !== undefined && { tool_names: names }) } : names;
     return { type: 'mcp', server_label: label, server_url: endpoint,
       ...(!hosted && { execution: 'server' }),
-      ...(hosted && !clientToolSearch && (options?.deferLoading ?? hostedToolSearch) && { defer_loading: true }),
+      ...(options?.deferLoading !== undefined && { defer_loading: options.deferLoading }),
       ...(hosted && options?.allowedCallers?.length && { allowed_callers: options.allowedCallers }),
       ...(allowed !== undefined && { allowed_tools: allowed }),
       ...(options?.requireApproval && { require_approval: options.requireApproval }) };
@@ -116,9 +115,9 @@ export function chatHostedMcp(settings: ChatModelContext | undefined,
 }
 
 export function chatHostedSearch(search: ChatSearchPreferences, hasHostedServers: boolean): HostedMcpTool[] {
-  if (!hasHostedServers) return [];
   return ([['tool_search', search.toolSearch], ['resource_search', search.resourceSearch]] as const).flatMap(([type, settings]) =>
-    settings?.enabled && settings.execution === 'hosted' ? [{ type, ...(settings.model && { model: settings.model }) }] : []);
+    settings?.enabled && settings.execution === 'hosted' && (type === 'tool_search' || hasHostedServers)
+      ? [{ type, ...(settings.model && { model: settings.model }) }] : []);
 }
 
 /** Make a wire-only copy so credentials do not enter turn state or review metadata. */

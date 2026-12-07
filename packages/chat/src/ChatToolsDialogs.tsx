@@ -91,9 +91,9 @@ function ToolPolicyFields({ value, onChange, rows, disabled }: {
   </section>;
 }
 
-function ChatToolExecutionCard({ title, value = defaultChatSearch, models, onChange, locked }: {
+function ChatToolExecutionCard({ title, value = defaultChatSearch, models, onChange, locked, available = true }: {
   title: string; value?: ChatSearchSettings; models?: readonly CatalogModel[];
-  onChange: (settings: ChatSearchSettings) => void; locked: boolean;
+  onChange: (settings: ChatSearchSettings) => void; locked: boolean; available?: boolean;
 }) {
   const { t } = useAppTranslation();
   const selectSearch = useSelectSearch();
@@ -102,9 +102,10 @@ function ChatToolExecutionCard({ title, value = defaultChatSearch, models, onCha
   if (value.model && !modelOptions.has(value.model)) modelOptions.set(value.model, value.model);
   return <section className="chat-tool-card" aria-labelledby={id}>
     <header className="agent-mcp-heading"><h3 id={id}>{title}</h3>
-      <AgentSwitch label={title} hideLabel checked={value.enabled} onChange={locked ? undefined : enabled => onChange({ ...value, enabled })} />
+      <AgentSwitch label={title} hideLabel checked={available && value.enabled}
+        onChange={locked || !available ? undefined : enabled => onChange({ ...value, enabled })} />
     </header>
-    {value.enabled && <div className="chat-search-fields">
+    {available && value.enabled && <div className="chat-search-fields">
       <AgentSelectField label={t('Execution')} value={value.execution} disabled={locked} options={[
         { value: 'client', label: t('Client') }, { value: 'hosted', label: t('Hosted') },
       ]} onValueChange={execution => onChange({ ...value, execution: execution === 'hosted' ? 'hosted' : 'client' })} />
@@ -115,7 +116,7 @@ function ChatToolExecutionCard({ title, value = defaultChatSearch, models, onCha
   </section>;
 }
 
-export function ChatSettingsDialog({ dialog, value, onChange, gateway, hostedSkillsSupported, hostedPluginsSupported, browserToolsSupported, localToolsSupported, localPluginCapabilities, skillSearchSupported, hasHistory, locked, localSkills, remoteSkills, agentPlugins, pluginMcp, pluginSettingsRequest, providerModels, decisionModels, toolRows, namespaceSupported, toolOptionsSupported, toolUsageSupported, voice, modelContext, workflow }: {
+export function ChatSettingsDialog({ dialog, value, onChange, gateway, hostedSkillsSupported, hostedPluginsSupported, browserToolsSupported, localToolsSupported, localPluginCapabilities, skillSearchSupported, hasHistory, locked, localSkills, remoteSkills, agentPlugins, pluginMcp, pluginSettingsRequest, providerModels, decisionModels, searchAvailable, toolRows, namespaceSupported, toolOptionsSupported, toolUsageSupported, voice, modelContext, workflow }: {
   dialog: DialogRef; value: ChatPreferences; onChange: (preferences: ChatPreferences) => void;
   hostedSkillsSupported: boolean; hostedPluginsSupported: boolean; skillSearchSupported: boolean;
   localPluginCapabilities: LocalPluginCapabilities;
@@ -123,6 +124,7 @@ export function ChatSettingsDialog({ dialog, value, onChange, gateway, hostedSki
   agentPlugins: AgentPlugins; pluginMcp: ReturnType<typeof usePluginMcp>; pluginSettingsRequest: number;
   providerModels: readonly ChatModel[];
   decisionModels: readonly CatalogModel[];
+  searchAvailable: Readonly<Record<(typeof chatSearchKinds)[number], boolean>>;
   voice?: { protocol: VoiceProtocol; models: readonly ChatModel[]; agents: readonly LiveClientAgent[] };
   toolRows: readonly ToolConfigurationRow[]; namespaceSupported: boolean; toolOptionsSupported: boolean; toolUsageSupported?: boolean;
   modelContext: ChatModelContextServers;
@@ -200,7 +202,6 @@ export function ChatSettingsDialog({ dialog, value, onChange, gateway, hostedSki
     </div>
     {hasModelContext && <div id={`${id}-model-context-panel`} role="tabpanel" aria-labelledby={`${id}-model-context-tab`} hidden={tab !== 'model-context'}>
       {tab === 'model-context' && <ChatModelContextFields {...modelContext} locked={locked} value={value.modelContext}
-        hostedToolSearch={value.search.toolSearch?.enabled === true && value.search.toolSearch.execution === 'hosted'}
         onChange={modelContext => onChange({ ...value, modelContext })} />}
     </div>}
     <div id={`${id}-tools-panel`} role="tabpanel" aria-labelledby={`${id}-tools-tab`} hidden={tab !== 'tools'}>
@@ -208,7 +209,7 @@ export function ChatSettingsDialog({ dialog, value, onChange, gateway, hostedSki
         <ChatToolExecutionCard title={t('Date time')} value={value.dateTime} locked={locked}
           onChange={({ enabled, execution }) => onChange({ ...value, dateTime: { enabled, execution } })} />
         {chatSearchKinds.map(kind => <ChatToolExecutionCard key={kind} title={t(agentSearchTools[kind === 'toolSearch' ? 'tool_search' : 'resource_search'])}
-          value={value.search[kind]} models={decisionModels} locked={locked}
+          value={value.search[kind]} models={decisionModels} locked={locked} available={searchAvailable[kind]}
           onChange={settings => onChange({ ...value, search: { ...value.search, [kind]: settings } })} />)}
         <section className="chat-tool-card">
           <h3>{t('Local')}</h3>
