@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { fileMediaType } from '../packages/chat/src/chatAttachments.ts';
 import { conversationFiles } from '../packages/chat/src/fileLibrary.ts';
 import { canExtractFileText, extractFileText } from '../packages/chat/src/fileText.ts';
 import { activeChatTools, filesPluginId, localPlugins, runLocalTool } from '../packages/chat/src/localPlugins.ts';
+import { msgFixture, zipFixture } from './office-text-fixtures.ts';
 
 const route = { mode: 'gateway', endpoint: '/api/chat' };
 const active = (enabled, history = true, files = true) => activeChatTools(route, enabled, history, [], false, undefined, true, { files });
@@ -17,6 +19,60 @@ test('file conversion keeps text support and only enables image OCR on request',
   assert.deepEqual(await extractFileText(blob, blob.type, { maxChars: 3 }), { text: 'Rés', truncated: true });
   assert.equal(await extractFileText(blob, 'image/png'), undefined);
   await assert.rejects(extractFileText(blob, blob.type, { signal: AbortSignal.abort() }), { name: 'AbortError' });
+});
+
+test('document detection uses filename fallback without overriding explicitly converted text', async () => {
+  for (const [name, type] of [
+    ['plan.DOCX', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'],
+    ['budget.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'],
+    ['slides.PPTX', 'application/vnd.openxmlformats-officedocument.presentationml.presentation'],
+    ['mail.msg', 'application/vnd.ms-outlook'],
+    ['archive.zip', 'application/zip'],
+  ]) {
+    assert.equal(fileMediaType(new File([], name, { type: 'application/octet-stream' })), type);
+    assert.equal(canExtractFileText(type), true);
+  }
+  assert.equal(fileMediaType(new File([], 'budget.xlsx', { type: 'application/x-zip-compressed' })),
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  assert.equal(canExtractFileText('application/msword'), false);
+  const converted = new File(['Converted text'], 'plan.docx', { type: 'text/plain' });
+  assert.deepEqual(await extractFileText(converted, converted.type), { text: 'Converted text', truncated: false });
+});
+
+test('Outlook extraction accepts generic MIME and rejects invalid MSG data', async () => {
+  const type = 'application/octet-stream';
+  const file = new File([msgFixture()], 'note.MSG', { type });
+  const result = await extractFileText(file, type);
+  assert.match(result.text, /Subject: Planning Outlook\n\nPlease read this message\./);
+  assert.equal(result.truncated, false);
+  await assert.rejects(extractFileText(new File(['not an MSG'], 'broken.msg'), ''), /not an Outlook MSG/);
+});
+
+test('ZIP conversion checks expansion and text limits and never unpacks nested archives', async () => {
+  const zip = await zipFixture({
+    'too-big.txt': 'x'.repeat(8 * 1024 * 1024 + 1),
+    'nested.zip': await zipFixture({ 'child.txt': 'Do not recurse' }),
+    'unsafe.png': 'not an image',
+    'notes/a.txt': 'Alpha bravo',
+  });
+  const blob = new Blob([zip], { type: 'application/x-zip-compressed' });
+  const label = 'File: "notes/a.txt"\n';
+  assert.deepEqual(await extractFileText(blob, blob.type, { ocr: true }), { text: `${label}Alpha bravo`, truncated: true });
+  assert.deepEqual(await extractFileText(blob, blob.type, { maxChars: label.length + 5 }), { text: `${label}Alpha`, truncated: true });
+  await assert.rejects(extractFileText(blob, blob.type, { signal: AbortSignal.abort() }), { name: 'AbortError' });
+});
+
+test('local ZIPs are found by filename but only extracted on read', async () => {
+  const name = 'archive.zip';
+  const upload = { id: 'zip', name, source: 'upload', mediaType: 'application/octet-stream', addedAt: 1,
+    blob: new Blob([await zipFixture({ 'inside.txt': 'needle' })]) };
+  const fileLibrary = { async list() { return [upload]; }, async read() { return upload; } };
+  const tools = active([filesPluginId]);
+  const run = (name, input) => runLocalTool(tools.find(tool => tool.definition.name === `local_files_${name}`),
+    input, { catalog: [], history: [], fileLibrary });
+  assert.equal((await run('search', { query: 'archive' })).structuredContent.total, 1);
+  assert.equal((await run('search', { query: 'needle' })).structuredContent.total, 0);
+  assert.equal((await run('read', { id: 'zip' })).structuredContent.text, 'File: "inside.txt"\nneedle');
 });
 
 test('Files is one optional plugin, with no active tools without local history and storage', () => {

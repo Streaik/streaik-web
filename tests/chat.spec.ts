@@ -11,6 +11,7 @@ import { directToolRoutes, nativeChatSse, nativeToolSse } from './native-tool-fi
 import type { FixtureToolCall } from './native-tool-fixtures';
 import { recordVideoFixture } from './video-fixtures';
 import { textPdf } from './file-text-fixtures';
+import { documentFixtures } from './office-text-fixtures';
 
 const directory = JSON.parse(readFileSync(new URL('../packages/chat/src/provider-directory.json', import.meta.url), 'utf8')) as {
   providers: { id: string; country?: string; regions?: string[]; tokenPricing?: Partial<Record<string, TokenRates>> }[];
@@ -214,6 +215,46 @@ test('Files uses standard tool approval and only mutates the current profile’s
   await approve.click();
   await expect(page.getByText('Notes removed.', { exact: true })).toBeVisible();
   expect(await uploadKeys()).toEqual(['foreign']);
+});
+
+test('Files tools search Office and Outlook text, leave ZIP contents unindexed, and paginate an Office read', async ({ page }) => {
+  await mockModels(page);
+  let round = 0, id = '';
+  await page.route('**/gateway/api/chat', async route => {
+    const body = route.request().postDataJSON();
+    round++;
+    if (round === 1) return route.fulfill(pluginResponse(round, { name: 'local_files_search', input: { query: 'planning' } }));
+    if (round === 3) return route.fulfill(pluginResponse(round, { name: 'local_files_read', input: { id, limit: 9 } }));
+    const result = body.messages.flatMap((message: { parts: object[] }) => message.parts)
+      .find((part: { toolCallId?: string }) => part.toolCallId === `plugin-call-${round - 1}`)?.output?.structuredContent;
+    if (round === 2) {
+      expect(result).toMatchObject({ total: 4, contentSearchLimited: false });
+      expect(result.items.map((item: { name: string }) => item.name).sort()).toEqual(['agenda.DOCX', 'budget.xlsx', 'deck.pptx', 'mail.msg']);
+      id = result.items.find((item: { name: string }) => item.name === 'agenda.DOCX').id;
+      return route.fulfill(pluginResponse(round, undefined, 'Documents found.'));
+    }
+    expect(result).toMatchObject({ file: { name: 'agenda.DOCX' }, text: 'Quarterly', nextOffset: 9, extractionTruncated: false });
+    return route.fulfill(pluginResponse(round, undefined, 'Document read.'));
+  });
+  await page.goto('/files');
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: 'Add files', exact: true }).click();
+  await (await chooser).setFiles(await documentFixtures());
+  await expect(page.getByRole('article', { name: 'mail.msg', exact: true })).toBeVisible();
+  await page.goto('/');
+  await connectLaunchFixture(page);
+  await chooseChatModel(page);
+  await enableLocalPlugins(page, 'Files');
+  const composer = page.getByRole('textbox', { name: 'Message', exact: true });
+  const send = async (text: string) => {
+    await composer.fill(text);
+    await composer.press('Enter');
+    await page.getByRole('button', { name: 'Approve and run', exact: true }).click();
+  };
+  await send('Find planning files.');
+  await expect(page.getByText('Documents found.', { exact: true })).toBeVisible();
+  await send('Read the agenda.');
+  await expect(page.getByText('Document read.', { exact: true })).toBeVisible();
 });
 
 test('local plugin parity: Skill editor persists a local skill and search activates local and Gateway skills for one turn', async ({ page }) => {
@@ -2818,6 +2859,51 @@ test('PDF text and image OCR are browser-only and opt-in for chat attachments', 
   expect(engineUrls.some(url => url.pathname.includes('/ocr/core/'))).toBeTruthy();
   expect(engineUrls.some(url => url.pathname.endsWith('/eng.traineddata.gz'))).toBeTruthy();
   expect(engineUrls.every(url => url.origin === new URL(page.url()).origin)).toBeTruthy();
+});
+
+test('Office, Outlook and ZIP attachments convert only when requested and fall back on corrupt files', async ({ page }) => {
+  const requests: { messages: { role: string; parts: Record<string, unknown>[] }[] }[] = [];
+  await mockModels(page);
+  await page.route('**/gateway/api/chat', route => {
+    requests.push(route.request().postDataJSON());
+    return route.fulfill(pluginResponse(requests.length, undefined, `Document reply ${requests.length}`));
+  });
+  const files = [...await documentFixtures(), { name: 'broken.docx', mimeType: 'application/octet-stream', buffer: Buffer.from('not a ZIP') }];
+  await page.goto('/');
+  await connectLaunchFixture(page);
+  await chooseChatModel(page);
+  const composer = page.getByRole('form', { name: 'Message composer' });
+  const attachAndSend = async () => {
+    const transfer = await page.evaluateHandle(inputs => {
+      const transfer = new DataTransfer();
+      for (const { name, mimeType, data } of inputs) {
+        transfer.items.add(new File([Uint8Array.from(atob(data), char => char.charCodeAt(0))], name, { type: mimeType }));
+      }
+      return transfer;
+    }, files.map(({ name, mimeType, buffer }) => ({ name, mimeType, data: buffer.toString('base64') })));
+    await composer.dispatchEvent('drop', { dataTransfer: transfer });
+    await expect(composer.getByRole('button', { name: 'Remove broken.docx' })).toBeVisible();
+    await composer.getByRole('button', { name: 'Send' }).click();
+    await transfer.dispose();
+  };
+  const parts = () => requests.at(-1)?.messages.findLast(message => message.role === 'user')?.parts;
+  await attachAndSend();
+  await expect(page.getByText('Document reply 1', { exact: true })).toBeVisible();
+  expect(parts()).toEqual(files.map(({ name }) => expect.objectContaining({ type: 'file', filename: name })));
+
+  const settings = await showSettings(page, 'Attachments');
+  await settings.getByRole('switch', { name: 'Convert files to text' }).check();
+  await closeSettings(page);
+  await attachAndSend();
+  await expect(page.getByText('Document reply 2', { exact: true })).toBeVisible();
+  expect(parts()).toEqual([
+    expect.objectContaining({ type: 'text', text: '\n\nFile: "agenda.DOCX"\nQuarterly & planning\n\nAnother paragraph' }),
+    expect.objectContaining({ type: 'text', text: '\n\nFile: "budget.xlsx"\n--- Sheet: Summary ---\n"Planning, workbook",,"Quoted ""cell"""\n\n--- Sheet: Details ---\n,TRUE,5' }),
+    expect.objectContaining({ type: 'text', text: '\n\nFile: "deck.pptx"\n--- Slide 1 ---\nPlanning & slides\n\n--- Slide 2 ---\nSecond slide' }),
+    expect.objectContaining({ type: 'text', text: expect.stringContaining('Subject: Planning Outlook\n\nPlease read this message.') }),
+    expect.objectContaining({ type: 'text', text: '\n\nFile: "archive.zip"\nFile: "notes/seed.txt"\nPlanning archive content' }),
+    expect.objectContaining({ type: 'file', filename: 'broken.docx', url: expect.stringMatching(/^data:/) }),
+  ]);
 });
 
 test('model picker can select the OpenAI chat-latest alias', async ({ page }) => {
