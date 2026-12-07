@@ -15,7 +15,7 @@
     "dev:entra": "npm run dev -w @streaik/sample-entra",
     "build": "npm run typecheck && npm run build --workspaces --if-present",
     "typecheck": "tsc --noEmit",
-    "test": "node --test tests/*.test.mjs",
+    "test": "tsx --test tests/*.test.mjs",
     "test:browser": "playwright test",
     "test:mcp": "playwright test --config playwright.mcp.config.ts"
   },
@@ -25,11 +25,13 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "@vitejs/plugin-react": "^6.3.0",
+    "tsx": "^4.23.15",
     "typescript": "6.0.3",
     "vite": "^8.3.8"
   },
   "allowScripts": {
     "@parcel/watcher@2.6.0": true,
-    "tesseract.js@7.0.0": true
+    "tesseract.js@7.0.0": true,
+    "esbuild@0.28.2": true
   }
 }
