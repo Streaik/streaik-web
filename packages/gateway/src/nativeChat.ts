@@ -18,6 +18,7 @@ import type { HostedModelSelection } from './hostedModelSelection.ts';
 import { responsesMcpOutput, responsesMcpReplay } from './responsesMcp.ts';
 import { hostedActivityHeader, hostedActivityRelay, withoutHostedActivity } from './hostedActivity.ts';
 import { isOpenAIMultiAgent, openAIResponsesCapture, prepareOpenAIResponsesHistory } from './openAIResponsesHistory.ts';
+import { anthropicToolSearchCapture, prepareAnthropicToolSearchHistory } from './anthropicToolSearchHistory.ts';
 import { managedAgentProvider, managedSessionReference, nativeManagedAgentRelay, scopeManagedHistory } from './managedAgentHistory.ts';
 import { copilotContinuation, copilotCreationTool, copilotModel, readCopilotCreation, withoutCopilotActivities } from './copilotHistory.ts';
 
@@ -186,7 +187,7 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
       const mcpOutput = mcpRoute ? responsesMcpOutput(target.url, model, previous?.role === 'assistant' ? previous : undefined) : undefined;
       const mcp = target.gateway ? hosted : [];
       const plugins = target.gateway && Array.isArray(hostedPlugins) ? hostedPlugins as HostedPlugin[] : [];
-      const hostedActivity = target.gateway && !managed && endpoint === '/v1/responses' && (mcp.length || skills.length || plugins.length)
+      const hostedActivity = target.gateway && !managed && (endpoint === '/v1/responses' || endpoint === '/v1/messages') && (mcp.length || skills.length || plugins.length)
         ? hostedActivityRelay() : undefined;
       const openAIResponses = !target.requestBody && endpoint === '/v1/responses' && model.startsWith('openai/');
       const anthropic = !target.requestBody && model.startsWith('anthropic/');
@@ -200,8 +201,13 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
         typeof part.callProviderMetadata?.openai?.itemId === 'string')));
       const beta = openAIResponses ? new Headers(headers).get('openai-beta') : null;
       const multiAgent = openAIResponses && !managed && isOpenAIMultiAgent(providerMetadata);
-      const agentOutput = multiAgent ? openAIResponsesCapture(model) : undefined;
-      const nativeHistory = prepareOpenAIResponsesHistory(reasoningHistory(mcpReplay?.messages ?? cleanHistory, endpoint, historyModel), model, multiAgent && !selection);
+      const replayOpenAI = openAIResponses && !managed && !selection && !copilot;
+      const agentOutput = replayOpenAI && (multiAgent || search || nativeTools.some(tool => asRecord(tool)?.type === 'mcp') || mcp.length)
+        ? openAIResponsesCapture(model, multiAgent) : undefined;
+      const nativeHistory = prepareOpenAIResponsesHistory(reasoningHistory(mcpReplay?.messages ?? cleanHistory, endpoint, historyModel), model, replayOpenAI, multiAgent);
+      const anthropicMessages = anthropic && endpoint === '/v1/messages' && !managed;
+      const anthropicHistory = prepareAnthropicToolSearchHistory(nativeHistory.messages, anthropicMessages ? model : undefined);
+      const anthropicOutput = anthropicMessages ? anthropicToolSearchCapture(model) : undefined;
       const definitionsList = Array.isArray(definitions) ? definitions : [];
       const anthropicSearch = anthropic && endpoint === '/v1/messages' &&
         definitionsList.some(definition => asRecord(definition)?.name === clientToolSearchName);
@@ -229,6 +235,7 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
         body = withNativeHostedPlugins(body, endpoint, plugins, toolChoice);
         body = withNativeHostedMcp(body, endpoint, mcp, toolChoice);
         body = nativeHistory.body(body);
+        body = anthropicHistory.body(body);
         if (mcpReplay) body = mcpReplay.body(body);
         if (selection) body = withResponsesModelSelection(body, selection);
         if (copilotRequest && typeof body === 'string') body = JSON.stringify({ ...JSON.parse(body), copilot: copilotRequest });
@@ -252,7 +259,7 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
         const response = target.fetch(input, { ...init, body, headers: outgoing });
         return response.then(value => {
           const observed = hostedActivity ? hostedActivity.tap(value) : value;
-          return managed ? managed.tap(observed) : agentOutput ? agentOutput.tap(observed) : observed;
+          return managed ? managed.tap(observed) : agentOutput ? agentOutput.tap(observed) : anthropicOutput ? anthropicOutput.tap(observed) : observed;
         });
       };
       const sdk = { baseURL, apiKey: 'supplied-by-scoped-fetch', fetch: fetcher };
@@ -283,7 +290,7 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
       // completed in an internal round and would otherwise reject a valid final text reply.
       const requiredByGateway = toolChoice === 'required' && target.gateway && (skills.length > 0 || mcp.length > 0);
       const result = streamText({
-        model: adapter, messages: await convertToModelMessages(nativeAttachmentMessages(withoutHostedActivity(nativeHistory.messages), endpoint), { tools, ignoreIncompleteToolCalls: true }),
+        model: adapter, messages: await convertToModelMessages(nativeAttachmentMessages(withoutHostedActivity(anthropicHistory.messages), endpoint), { tools, ignoreIncompleteToolCalls: true }),
         instructions, tools, toolChoice: !requiredByGateway && (Object.keys(tools).length || nativeTools.length || target.gateway && skills.length || mcp.length)
           ? chatToolChoice(toolChoice) : undefined,
         ...(typeof anthropicLimit === 'number' && { maxOutputTokens: anthropicLimit }),
@@ -354,6 +361,10 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
         } }));
       }
       const merged = managed ? managed.merge(stream, messages) : hostedActivity ? hostedActivity.merge(stream, messages) : stream;
+      if (anthropicOutput) {
+        const withSearch = anthropicOutput.merge(merged);
+        return target.gateway ? messagesArtifacts(withSearch) : withSearch;
+      }
       if (target.gateway && anthropic && endpoint === '/v1/messages') return messagesArtifacts(merged);
       return agentOutput ? agentOutput.merge(merged) : merged;
     },

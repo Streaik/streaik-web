@@ -5,6 +5,7 @@ import { isContainerDownload } from './hostedActivity.ts';
 import { GatewayError } from './index.ts';
 import type { ChatMessage } from './index.ts';
 import { copilotModel, isCopilotCreationPart } from './copilotHistory.ts';
+import { isAnthropicHostedSearch } from './anthropicToolSearchHistory.ts';
 
 type Part = ChatMessage['parts'][number];
 type Chunk = InferUIMessageChunk<ChatMessage>;
@@ -13,6 +14,14 @@ const records = (values: unknown[]): Item[] => values.map(asRecord).filter((item
 const replayKey = 'responsesReplay';
 const hostedKey = 'responsesHosted';
 type Replay = { model: string; items: Item[] };
+const nativeHosted = (item: Item) =>
+  ((item.type === 'tool_search_call' || item.type === 'tool_search_output') && item.execution === 'server') ||
+  (typeof item.server_label === 'string' && item.server_label !== 'streaik' &&
+    (item.type === 'mcp_list_tools' || item.type === 'mcp_call' && item.approval_request_id == null &&
+      !(typeof item.id === 'string' && item.id.startsWith('mcp_streaik_'))));
+const collaboration = new Set(['multi_agent_call', 'multi_agent_call_output', 'agent_message']);
+const needsMultiAgent = (item: Item) => collaboration.has(String(item.type)) || openAIResponseAgent(item) !== '/root';
+const scopedItem = (part: Part) => 'toolCallId' in part ? asRecord(part.callProviderMetadata?.openai?.nativeItem) : undefined;
 
 export function isOpenAIHostedTool(part: Part) {
   return 'toolCallId' in part && part.providerExecuted === true && !part.approval && part.callProviderMetadata?.openai?.[hostedKey] === true;
@@ -29,13 +38,21 @@ function readReplay(part: Part) {
 
 /** These UI projections and opaque metadata are for native OpenAI Responses only. */
 export function apiChatResponsesHistory(messages: ChatMessage[], model: unknown, metadata: unknown) {
-  const compatible = typeof model === 'string' && model.startsWith('openai/') && isOpenAIMultiAgent(metadata);
+  const compatible = typeof model === 'string' && model.startsWith('openai/');
+  const multiAgent = isOpenAIMultiAgent(metadata);
   return messages.flatMap(message => {
     const parts = message.parts.flatMap((part): Part[] => {
       if (part.type.startsWith('data-') || message.role === 'assistant' && isContainerDownload(part)) return [];
       if (isCopilotCreationPart(part) && (model !== copilotModel || message.role !== 'assistant' || message.metadata?.model !== copilotModel)) return [];
+      if ('toolCallId' in part && isAnthropicHostedSearch(part) &&
+        (typeof model !== 'string' || !model.startsWith('anthropic/') || (part.callProviderMetadata?.anthropic?.model ?? message.metadata?.model) !== model)) return [];
       const replay = readReplay(part);
-      if (isOpenAIHostedTool(part)) return compatible && (!replay || replay.model === model) ? [part] : [];
+      if (isOpenAIHostedTool(part) && 'toolCallId' in part) {
+        const scope = part.callProviderMetadata?.openai?.model ?? replay?.model ?? message.metadata?.model;
+        const native = scopedItem(part);
+        return compatible && (scope === model || scope == null && multiAgent) &&
+          (multiAgent || !!native && nativeHosted(native) && !needsMultiAgent(native)) ? [part] : [];
+      }
       if (replay && (!compatible || replay.model !== model) && (part.type === 'text' || part.type === 'reasoning')) {
         return [{ ...part, providerMetadata: withoutReplay(part.providerMetadata) }];
       }
@@ -61,7 +78,6 @@ export function openAIResponseAgent(item?: Item) {
   return typeof name === 'string' && name.length ? name : '/root';
 }
 
-const collaboration = new Set(['multi_agent_call', 'multi_agent_call_output', 'agent_message']);
 const activity = (item: Item) => collaboration.has(String(item.type)) || item.type === 'web_search_call';
 const internalMessage = (item: Item) => (item.type === 'message' || item.type === 'reasoning') && openAIResponseAgent(item) !== '/root';
 
@@ -79,7 +95,7 @@ type ActivityResult = Extract<Chunk, { type: 'tool-output-available' }>;
 const replayMetadata = (replay: Replay) => ({ [replayKey]: replay }) as unknown as NonNullable<ActivityResult['providerMetadata']>['openai'];
 
 /** Only the native Responses transport needs the raw SSE tap. Other routes keep their original codecs. */
-export function openAIResponsesCapture(model: string) {
+export function openAIResponsesCapture(model: string, multiAgent: boolean) {
   const indexed = new Map<number, Item>();
   const ids = new Map<string, Item>();
   const textSeen = new Set<string>();
@@ -88,7 +104,50 @@ export function openAIResponsesCapture(model: string) {
   const pending: Chunk[] = [];
   let write = (chunk: Chunk) => { pending.push(chunk); };
   const tools = new Map<string, { available: boolean; input?: string; output?: ActivityResult }>();
+  const started = new Set<string>();
+  const hostedCalls = new Set<string>();
+  const searchOutputs = new Set<string>();
+  const pendingSearches: { id: string; callId: unknown }[] = [];
   let fallback: Replay | undefined;
+
+  function observeNative(item: Item, finished: boolean, fallbackId?: string) {
+    if (!nativeHosted(item)) return;
+    const id = typeof item.id === 'string' ? item.id : fallbackId;
+    if (!id) return;
+    const metadata = { openai: { [hostedKey]: true, model, itemId: id, nativeItem: item } } as unknown as ActivityResult['providerMetadata'];
+    const flags = { dynamic: true, providerExecuted: true } as const;
+    if (item.type === 'tool_search_output') {
+      if (!finished || searchOutputs.has(id) || item.status !== 'completed') return;
+      const index = pendingSearches.findIndex(call => (call.callId ?? null) === (item.call_id ?? null));
+      if (index < 0) return;
+      const [{ id: toolCallId }] = pendingSearches.splice(index, 1);
+      searchOutputs.add(id);
+      const output = { type: 'tool-output-available', ...flags, toolCallId, output: { tools: item.tools }, providerMetadata: metadata } as const;
+      tools.get(toolCallId)!.output = output;
+      write(output);
+      return;
+    }
+    const toolCallId = item.type === 'tool_search_call' && typeof item.call_id === 'string' ? item.call_id : id;
+    const toolName = item.type === 'tool_search_call' ? 'tool_search' : item.type === 'mcp_list_tools' ? 'mcp_list_tools' : item.name;
+    if (typeof toolName !== 'string' || !toolName) return;
+    if (!finished) {
+      if (!started.has(id) && !hostedCalls.has(id)) {
+        started.add(id);
+        write({ type: 'tool-input-start', ...flags, toolCallId, toolName });
+      }
+      return;
+    }
+    if (item.type === 'tool_search_call' && item.status !== 'completed' || hostedCalls.has(id)) return;
+    hostedCalls.add(id);
+    tools.set(toolCallId, { available: true });
+    const input = item.type === 'tool_search_call' ? { arguments: item.arguments, call_id: item.call_id ?? null }
+      : item.type === 'mcp_list_tools' ? { server_label: item.server_label } : jsonObject(item.arguments) ?? {};
+    write({ type: 'tool-input-available', ...flags, toolCallId, toolName, input, providerMetadata: metadata });
+    if (item.type === 'tool_search_call') { pendingSearches.push({ id: toolCallId, callId: item.call_id }); return; }
+    const output = { type: 'tool-output-available', ...flags, toolCallId, output: item, providerMetadata: metadata } as const;
+    tools.get(toolCallId)!.output = output;
+    write(output);
+  }
 
   function observeTool(item: Item, finished: boolean, terminal = false) {
     const search = item.type === 'web_search_call';
@@ -181,7 +240,8 @@ export function openAIResponsesCapture(model: string) {
                 }
               }
               // The output item only contains a result on done; give the actual action the visible slot.
-              if (item.type !== 'multi_agent_call_output' || type === 'response.output_item.done')
+              observeNative(item, type === 'response.output_item.done');
+              if (multiAgent && (item.type !== 'multi_agent_call_output' || type === 'response.output_item.done'))
                 observeTool(item, type === 'response.output_item.done');
             }
             const agent = frame.agent == null ? openAIResponseAgent(item) : openAIResponseAgent(frame);
@@ -193,7 +253,10 @@ export function openAIResponsesCapture(model: string) {
                 return entry.agent == null && agent != null ? { ...entry, agent } : entry;
               });
               const results = new Set(items.filter(entry => entry.type === 'multi_agent_call_output').map(entry => entry.call_id));
-              for (const item of items) observeTool(item, true, !results.has(item.call_id));
+              for (const [index, item] of items.entries()) {
+                observeNative(item, true, `openai-hosted:${String(response.id ?? model)}:${index}`);
+                if (multiAgent) observeTool(item, true, !results.has(item.call_id));
+              }
               for (const [output_index, entry] of items.entries()) {
                 if (typeof entry.id !== 'string' || done.has(entry.id) || internalMessage(entry)
                   || !(entry.type === 'message' && entry.role === 'assistant' || entry.type === 'function_call')) continue;
@@ -202,18 +265,19 @@ export function openAIResponsesCapture(model: string) {
                 missingText(entry, output_index);
                 emit({ type: 'response.output_item.done', output_index, item: entry });
               }
-              if (type === 'response.completed' && items.length) {
-                const replay = { model, items: items.filter(item => item.type !== 'mcp_call' || item.server_label !== 'streaik' || item.name !== 'download_file') };
+              if (type === 'response.completed' && (multiAgent && items.length || items.some(nativeHosted))) {
+                const replay = { model, items: items.filter(item => item.type === 'function_call' || replayTypes.has(String(item.type)) || nativeHosted(item)) };
                 const anchor = [...tools.values()].findLast(tool => tool.output)?.output;
-                if (anchor) write({ ...anchor, providerMetadata: { openai: replayMetadata(replay) } });
+                if (anchor) write({ ...anchor, providerMetadata: { openai: { ...anchor.providerMetadata?.openai, ...replayMetadata(replay) } } });
                 else fallback = replay;
               }
               // The SDK operates on the visible root transcript. Hosted actions use standard UI tool chunks.
-              send(JSON.stringify({ ...frame, response: { ...response, output: items.filter(entry => !activity(entry) && !internalMessage(entry)) } }), event.event);
+              send(JSON.stringify({ ...frame, response: { ...response,
+                output: items.filter(entry => !nativeHosted(entry) && (!multiAgent || !activity(entry) && !internalMessage(entry))) } }), event.event);
               return;
             }
-            if (item && (internalMessage(item) || collaboration.has(String(item.type)) || item.type === 'web_search_call')) return;
-            if (agent !== '/root' && /^(response\.(output_text|refusal|reasoning|content_part))/.test(type)) return;
+            if (item && (nativeHosted(item) || multiAgent && (internalMessage(item) || activity(item)))) return;
+            if (multiAgent && agent !== '/root' && /^(response\.(output_text|refusal|reasoning|content_part))/.test(type)) return;
             forward();
           } });
           reader = bytes => parser.feed(decoder.decode(bytes, { stream: true }));
@@ -252,6 +316,25 @@ export function openAIResponsesCapture(model: string) {
 
 const replayTypes = new Set(['message', 'reasoning', 'web_search_call', 'file_search_call', 'multi_agent_call', 'multi_agent_call_output', 'agent_message', 'compaction']);
 
+function pairedSearchItems(items: Item[], emitted: Set<string>) {
+  const pairs = new Set<Item>();
+  const pending = new Map<string | null, Item[]>();
+  const ids = new Set(emitted);
+  for (const item of items) {
+    if ((item.type !== 'tool_search_call' && item.type !== 'tool_search_output') || !nativeHosted(item) || item.status !== 'completed' ||
+      typeof item.id === 'string' && ids.has(item.id) || item.call_id != null && typeof item.call_id !== 'string') continue;
+    if (typeof item.id === 'string') ids.add(item.id);
+    const id = typeof item.call_id === 'string' ? item.call_id : null;
+    const queue = pending.get(id) ?? [];
+    if (item.type === 'tool_search_call') { queue.push(item); pending.set(id, queue); }
+    else {
+      const call = queue.shift();
+      if (call) { pairs.add(call); pairs.add(item); }
+    }
+  }
+  return pairs;
+}
+
 function equalJson(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   if (Array.isArray(a)) return Array.isArray(b) && a.length === b.length && a.every((value, index) => equalJson(value, b[index]));
@@ -266,21 +349,28 @@ function matchingArguments(a: unknown, b: unknown) {
   try { return equalJson(JSON.parse(a), JSON.parse(b)); } catch { return false; }
 }
 
+function replayableMessage(item: Item) {
+  const allowed = item.role === 'assistant' ? ['output_text', 'refusal']
+    : item.role === 'user' && internalMessage(item) ? ['input_text'] : [];
+  return allowed.length > 0 && Array.isArray(item.content) && item.content.every(part => allowed.includes(String(asRecord(part)?.type)));
+}
+
 /** Keep SDK conversion for ordinary turns, attachments and client tool outputs. A marker replaces only a captured step. */
-export function prepareOpenAIResponsesHistory(messages: ChatMessage[], model: string, enabled: boolean) {
+export function prepareOpenAIResponsesHistory(messages: ChatMessage[], model: string, enabled: boolean, multiAgent: boolean) {
   const snapshots = new Map<string, Item[]>();
   const prepared = messages.map(message => {
     let step: Part[] = [];
     const parts: Part[] = [];
     const flush = () => {
-      const snapshot = enabled && message.role === 'assistant' ? step.map(readReplay).find(data => data?.model === model) : undefined;
+      const snapshot = enabled && message.role === 'assistant' ? step.map(readReplay).find(data => data?.model === model &&
+        (multiAgent || !data.items.some(needsMultiAgent))) : undefined;
       const ordinary = step.filter(part => !isOpenAIHostedTool(part) && !part.type.startsWith('data-')).map(part =>
         part.type === 'text' || part.type === 'reasoning' ? { ...part, providerMetadata: withoutReplay(part.providerMetadata) } : part);
       if (snapshot?.items.length) {
         const marker = `streaik-native-history:${crypto.randomUUID()}`;
         snapshots.set(marker, snapshot.items);
         parts.push({ type: 'text', text: marker });
-        const coversText = snapshot.items.some(item => item.type === 'message' && item.role === 'assistant' && !internalMessage(item));
+        const coversText = snapshot.items.some(item => item.type === 'message' && item.role === 'assistant' && !internalMessage(item) && replayableMessage(item));
         parts.push(...ordinary.filter(part => (!coversText || part.type !== 'text') && part.type !== 'reasoning'));
       } else parts.push(...ordinary);
       step = [];
@@ -307,17 +397,24 @@ export function prepareOpenAIResponsesHistory(messages: ChatMessage[], model: st
       const replacedCalls = new Set<Item>();
       const replacedMarkers = new Set<string>();
       const input: unknown[] = [];
+      const configured = Array.isArray(body.tools) ? records(body.tools) : [];
+      const hostedSearch = configured.some(tool => tool.type === 'tool_search' && tool.execution !== 'client');
+      const serverLabels = new Set(configured.filter(tool => tool.type === 'mcp').map(tool => tool.server_label));
       const append = (items: Item[]) => {
+        const search = hostedSearch ? pairedSearchItems(items, emitted) : new Set<Item>();
         for (const native of items) {
-          if (typeof native.id !== 'string' || emitted.has(native.id)) continue;
+          const id = typeof native.id === 'string' ? native.id : undefined;
+          if (id ? emitted.has(id) : !search.has(native)) continue;
           if (native.type === 'function_call') {
             const call = typeof native.call_id === 'string' ? calls.get(native.call_id) : undefined;
             if (!call || replacedCalls.has(call) || native.name !== call.name || (native.namespace ?? null) !== (call.namespace ?? null)
               || !matchingArguments(native.arguments, call.arguments)) continue;
             replacedCalls.add(call);
-          } else if (!replayTypes.has(String(native.type))) continue;
-          if (native.type === 'message' && native.role !== 'assistant' && !(native.role === 'user' && internalMessage(native))) continue;
-          emitted.add(native.id);
+          } else if (!replayTypes.has(String(native.type)) && !search.has(native) &&
+            !((native.type === 'mcp_call' || native.type === 'mcp_list_tools') && nativeHosted(native) && serverLabels.has(native.server_label))) continue;
+          if (native.type === 'reasoning' && typeof native.encrypted_content !== 'string') continue;
+          if (native.type === 'message' && !replayableMessage(native)) continue;
+          if (id) emitted.add(id);
           input.push(native);
         }
       };

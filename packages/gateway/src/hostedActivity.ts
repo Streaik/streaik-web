@@ -5,7 +5,7 @@ import type { ChatMessage } from './index.ts';
 import { asRecord } from './directMetrics.ts';
 
 export const hostedActivityHeader = 'X-Streaik-Hosted-Tool-Activity';
-const event = 'streaik.hosted_tool_activity';
+export const hostedActivityEvent = 'streaik.hosted_tool_activity';
 const key = 'streaikHosted';
 type Chunk = InferUIMessageChunk<ChatMessage>;
 
@@ -30,7 +30,7 @@ export function hostedActivityRelay() {
 
   function observe(value: unknown) {
     const frame = asRecord(value);
-    const activity = frame?.type === event && asRecord(frame.activity);
+    const activity = frame?.type === hostedActivityEvent && asRecord(frame.activity);
     if (!activity) return;
     const { name, callId, input, output, error } = activity;
     if (typeof name !== 'string' || !name || typeof callId !== 'string' || !callId) return;
@@ -56,7 +56,7 @@ export function hostedActivityRelay() {
       let prefix = true;
       const decoder = new TextDecoder();
       const parser = createParser({ onEvent(frame) {
-        if (frame.event !== event) prefix = false;
+        if (frame.event !== hostedActivityEvent) prefix = false;
         if (!prefix) return;
         let value: unknown;
         try { value = JSON.parse(frame.data); } catch { return; }

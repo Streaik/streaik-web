@@ -659,7 +659,7 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
           const beta = endpoint === '/v1/responses' && provider === 'openai' && headers.get('openai-beta');
           const protocol = provider === 'anthropic' ? anthropicChatProtocolHeaders(headers) : new Headers();
           if (beta) protocol.set('OpenAI-Beta', beta);
-          if (endpoint === '/v1/responses' && headers.get(hostedActivityHeader) === '1') protocol.set(hostedActivityHeader, '1');
+          if ((endpoint === '/v1/responses' || endpoint === '/v1/messages') && headers.get(hostedActivityHeader) === '1') protocol.set(hostedActivityHeader, '1');
           const auth: CredentialRequest = selection ? { kind: 'decision', provider: qualifiedModelProvider(selection.model)! } : { kind: 'chat', provider };
           return expectEventStream(await request(url, auth, init, protocol, hostedSkillProviders(skills), hostedSearchProviders(hostedMcp),
             selection && modelSelectionProviders(selection)));
