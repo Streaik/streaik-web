@@ -203,8 +203,9 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
       const multiAgent = openAIResponses && !managed && isOpenAIMultiAgent(providerMetadata);
       const replayOpenAI = openAIResponses && !managed && !selection && !copilot;
       const agentOutput = replayOpenAI && (multiAgent || search || nativeTools.some(tool => asRecord(tool)?.type === 'mcp') || mcp.length)
-        ? openAIResponsesCapture(model, multiAgent) : undefined;
-      const nativeHistory = prepareOpenAIResponsesHistory(reasoningHistory(mcpReplay?.messages ?? cleanHistory, endpoint, historyModel), model, replayOpenAI, multiAgent);
+        ? openAIResponsesCapture(model, multiAgent, mcpRoute === 'gateway' ? mcpOutput?.observe : undefined) : undefined;
+      const nativeHistory = prepareOpenAIResponsesHistory(reasoningHistory(mcpReplay?.messages ?? cleanHistory, endpoint, historyModel),
+        model, replayOpenAI, multiAgent, mcpReplay?.hostedHistory);
       const anthropicMessages = anthropic && endpoint === '/v1/messages' && !managed;
       const anthropicHistory = prepareAnthropicToolSearchHistory(nativeHistory.messages, anthropicMessages ? model : undefined);
       const anthropicOutput = anthropicMessages ? anthropicToolSearchCapture(model) : undefined;

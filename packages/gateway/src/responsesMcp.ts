@@ -1,7 +1,7 @@
 import type { ChatMessage } from './index.ts';
 import { GatewayError } from './index.ts';
 import { asRecord } from './directMetrics.ts';
-import { openAIResponseAgent } from './openAIResponsesHistory.ts';
+import { isHostedMcpExecution, openAIResponseAgent } from './openAIResponsesHistory.ts';
 
 const approvalKey = 'streaik_mcp_approvals';
 const historyKey = 'streaik_mcp_history';
@@ -18,6 +18,7 @@ export function responsesMcpReplay(messages: ChatMessage[], url: string, model: 
   const decisions: Record<string, unknown>[] = [];
   const proofs: Record<string, string> = Object.create(null);
   const historyProofs: Record<string, string> = Object.create(null);
+  const hostedHistory = new Map<string, Record<string, unknown>>();
   const sent = new Set<string>();
   let beforeUser = 0;
   for (const message of messages) {
@@ -30,9 +31,10 @@ export function responsesMcpReplay(messages: ChatMessage[], url: string, model: 
         const item = asRecord(value);
         if (item?.type !== 'mcp_call' || typeof item.id !== 'string') continue;
         const receipt = receipts?.[item.id];
-        if (gateway && item.id.startsWith('mcp_streaik_')) {
-          if (typeof receipt !== 'string') continue;
+        if (item.id.startsWith('mcp_streaik_')) {
+          if (!gateway || typeof receipt !== 'string') continue;
           historyProofs[item.id] = receipt;
+          if (isHostedMcpExecution(item)) hostedHistory.set(item.id, item);
         }
         records.set(item.id, { item, beforeUser });
       }
@@ -56,6 +58,7 @@ export function responsesMcpReplay(messages: ChatMessage[], url: string, model: 
   }
 
   return {
+    hostedHistory,
     messages: messages.map(message => ({ ...message, parts: message.parts.filter(part => !('toolCallId' in part && isResponsesMcpApproval(part))) })),
     body(value: RequestInit['body']) {
       if (!records.size && !decisions.length || typeof value !== 'string') return value;
@@ -98,6 +101,8 @@ export function responsesMcpOutput(url: string, model: string, previous?: ChatMe
     if (item.type === 'mcp_approval_request' && typeof item.name === 'string' && typeof item.server_label === 'string') {
       const { id, type, name, server_label, arguments: args } = item;
       pending.set(id, { type, id, name, server_label, ...(typeof args === 'string' && { arguments: args }) });
+    } else if (isHostedMcpExecution(item)) {
+      completed.set(item.id, item);
     } else if (item.type === 'mcp_call' && typeof item.approval_request_id === 'string') {
       const { id, type, name, server_label, arguments: args, output, error, status } = item;
       // The approval decision is single-use. Later turns replay only the completed result.

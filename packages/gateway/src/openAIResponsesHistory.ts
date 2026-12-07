@@ -13,6 +13,8 @@ type Item = Record<string, unknown>;
 const records = (values: unknown[]): Item[] => values.map(asRecord).filter((item): item is Item => item !== undefined);
 const replayKey = 'responsesReplay';
 const hostedKey = 'responsesHosted';
+export const isHostedMcpExecution = (item: Item) => item.type === 'mcp_call' && item.approval_request_id == null
+  && typeof item.id === 'string' && item.id.startsWith('mcp_streaik_');
 type Replay = { model: string; items: Item[] };
 const nativeHosted = (item: Item) =>
   ((item.type === 'tool_search_call' || item.type === 'tool_search_output') && item.execution === 'server') ||
@@ -95,7 +97,7 @@ type ActivityResult = Extract<Chunk, { type: 'tool-output-available' }>;
 const replayMetadata = (replay: Replay) => ({ [replayKey]: replay }) as unknown as NonNullable<ActivityResult['providerMetadata']>['openai'];
 
 /** Only the native Responses transport needs the raw SSE tap. Other routes keep their original codecs. */
-export function openAIResponsesCapture(model: string, multiAgent: boolean) {
+export function openAIResponsesCapture(model: string, multiAgent: boolean, observeMcp?: (frame: unknown) => void) {
   const indexed = new Map<number, Item>();
   const ids = new Map<string, Item>();
   const textSeen = new Set<string>();
@@ -219,6 +221,7 @@ export function openAIResponsesCapture(model: string, multiAgent: boolean) {
             if (!frame || typeof frame.type !== 'string') { forward(); return; }
             const type = frame.type;
             const response = asRecord(frame.response);
+            if (observeMcp && (type === 'response.completed' || type === 'response.incomplete')) observeMcp(frame);
             const index = typeof frame.output_index === 'number' ? frame.output_index : undefined;
             const streamed = asRecord(frame.item);
             let item = typeof frame.item_id === 'string' ? ids.get(frame.item_id) : undefined;
@@ -265,18 +268,19 @@ export function openAIResponsesCapture(model: string, multiAgent: boolean) {
                 missingText(entry, output_index);
                 emit({ type: 'response.output_item.done', output_index, item: entry });
               }
-              if (type === 'response.completed' && (multiAgent && items.length || items.some(nativeHosted))) {
-                const replay = { model, items: items.filter(item => item.type === 'function_call' || replayTypes.has(String(item.type)) || nativeHosted(item)) };
+              const hidden = (item: Item) => !!observeMcp && isHostedMcpExecution(item);
+              if (type === 'response.completed' && (multiAgent && items.length || items.some(item => nativeHosted(item) || hidden(item)))) {
+                const replay = { model, items: items.filter(item => item.type === 'function_call' || replayTypes.has(String(item.type)) || nativeHosted(item) || hidden(item)) };
                 const anchor = [...tools.values()].findLast(tool => tool.output)?.output;
                 if (anchor) write({ ...anchor, providerMetadata: { openai: { ...anchor.providerMetadata?.openai, ...replayMetadata(replay) } } });
                 else fallback = replay;
               }
               // The SDK operates on the visible root transcript. Hosted actions use standard UI tool chunks.
               send(JSON.stringify({ ...frame, response: { ...response,
-                output: items.filter(entry => !nativeHosted(entry) && (!multiAgent || !activity(entry) && !internalMessage(entry))) } }), event.event);
+                output: items.filter(entry => !hidden(entry) && !nativeHosted(entry) && (!multiAgent || !activity(entry) && !internalMessage(entry))) } }), event.event);
               return;
             }
-            if (item && (nativeHosted(item) || multiAgent && (internalMessage(item) || activity(item)))) return;
+            if (item && (observeMcp && isHostedMcpExecution(item) || nativeHosted(item) || multiAgent && (internalMessage(item) || activity(item)))) return;
             if (multiAgent && agent !== '/root' && /^(response\.(output_text|refusal|reasoning|content_part))/.test(type)) return;
             forward();
           } });
@@ -356,7 +360,8 @@ function replayableMessage(item: Item) {
 }
 
 /** Keep SDK conversion for ordinary turns, attachments and client tool outputs. A marker replaces only a captured step. */
-export function prepareOpenAIResponsesHistory(messages: ChatMessage[], model: string, enabled: boolean, multiAgent: boolean) {
+export function prepareOpenAIResponsesHistory(messages: ChatMessage[], model: string, enabled: boolean, multiAgent: boolean,
+  hostedMcp?: ReadonlyMap<string, Item>) {
   const snapshots = new Map<string, Item[]>();
   const prepared = messages.map(message => {
     let step: Part[] = [];
@@ -405,6 +410,12 @@ export function prepareOpenAIResponsesHistory(messages: ChatMessage[], model: st
         for (const native of items) {
           const id = typeof native.id === 'string' ? native.id : undefined;
           if (id ? emitted.has(id) : !search.has(native)) continue;
+          if (id && isHostedMcpExecution(native)) {
+            // The snapshot provides position, not a trusted result. Use the item paired with a receipt.
+            const item = hostedMcp?.get(id);
+            if (item) { emitted.add(id); input.push(item); }
+            continue;
+          }
           if (native.type === 'function_call') {
             const call = typeof native.call_id === 'string' ? calls.get(native.call_id) : undefined;
             if (!call || replacedCalls.has(call) || native.name !== call.name || (native.namespace ?? null) !== (call.namespace ?? null)

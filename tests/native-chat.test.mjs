@@ -620,6 +620,46 @@ test('Gateway Responses streams hosted call cards and excludes them from the nex
   }
 });
 
+test('Gateway Responses replays a signed hosted MCP result in order without creating a second tool card', async () => {
+  const model = 'openai/gpt-6.1-terra';
+  const hostedMcp = [{ type: 'mcp', server_label: 'countries', server_url: 'https://countries.example.test/mcp',
+    defer_loading: true, require_approval: 'never' }];
+  const body = { model, hostedMcp, providerMetadata: { openai: { tools: [{ type: 'tool_search' }] } } };
+  const output = { content: [{ type: 'text', text: 'Warsaw' }] };
+  const marker = { type: 'mcp_call', id: 'mcp_streaik_poland', server_label: 'countries', name: 'lookup',
+    status: 'completed', arguments: '{"cca":"PL"}', output: JSON.stringify(output) };
+  const answer = { type: 'message', id: 'msg_warsaw', role: 'assistant', status: 'completed',
+    content: [{ type: 'output_text', text: 'Warsaw is the capital.', annotations: [] }] };
+  const receipts = { [marker.id]: 'signed-fixture' };
+  const requests = [];
+  const gateway = createGateway(root, () => ({ 'X-OpenAI-Key': 'fixture' }), async (_url, init) => {
+    requests.push(JSON.parse(init.body));
+    if (requests.length > 1) return response(responses, model);
+    const activity = { callId: 'call_poland', name: 'mcp_lookup', input: { cca: 'PL' } };
+    const envelope = { id: 'resp_warsaw', model, created_at: 1, usage: { input_tokens: 3, output_tokens: 2, total_tokens: 5 } };
+    return sse([
+      { type: 'streaik.hosted_tool_activity', activity }, { type: 'streaik.hosted_tool_activity', activity: { ...activity, output } },
+      { type: 'response.created', response: envelope },
+      { type: 'response.output_item.done', output_index: 0, item: marker },
+      { type: 'response.completed', response: { ...envelope, status: 'completed', output: [marker, answer],
+        metadata: { streaik_mcp_history: receipts } } },
+    ]);
+  });
+  const transport = gateway.chatTransport(responses);
+  const stream = await transport.sendMessages({ chatId: 'poland', messages: [messages[0]], body, trigger: 'submit-message' });
+  const saved = JSON.parse(JSON.stringify((await Array.fromAsync(readUIMessageStream({ stream, terminateOnError: true }))).at(-1)));
+  const [card, ...duplicates] = saved.parts.filter(part => part.type === 'dynamic-tool');
+  assert.deepEqual(duplicates, []);
+  assert.deepEqual(card.output, output);
+  assert.equal(card.providerExecuted, true);
+  assert.equal(card.approval, undefined);
+  assert.deepEqual(saved.metadata.responsesMcp.receipts, receipts);
+  await send(transport, model, { messages: [messages[0], saved, messages[2]], body });
+  assert.deepEqual(requests[1].input.slice(1, 3), [marker, answer]);
+  assert.deepEqual(requests[1].streaik_mcp_history, receipts);
+  assert.equal(requests[1].store, false);
+});
+
 for (const endpoint of gatewayChatEndpoints) test(`Gateway sends named hosted skills on ${endpoint} and scopes the skill key`, async () => {
   const api = endpoint === '/api/chat';
   const model = endpoint === messagesApi ? 'anthropic/claude-sonnet-4-6' : 'openai/gpt-4.1-mini';
