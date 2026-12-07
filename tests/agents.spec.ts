@@ -305,6 +305,14 @@ test('agent tool configuration preserves portable fields and auto-attaches only 
   await editor.getByRole('tab', { name: 'Tools', exact: true }).click();
   const tools = editor.getByRole('tabpanel', { name: 'Tools', exact: true });
   await expect(tools.getByRole('button', { name: 'Add by URL' })).toHaveCount(0);
+  await expect(tools.getByRole('heading', { level: 3 }).first()).toHaveText('Date time');
+  const clock = tools.getByRole('region', { name: 'Date time', exact: true });
+  const clockToggle = clock.getByRole('switch');
+  await expect(clockToggle).not.toBeChecked();
+  await clockToggle.check();
+  await expect(clock.getByRole('combobox', { name: 'Execution', exact: true })).toHaveText('Client');
+  await expect(clock.getByRole('combobox', { name: 'Model', exact: true })).toHaveCount(0);
+  await clockToggle.uncheck();
   const toolSearch = tools.getByRole('switch', { name: 'Tool search', exact: true });
   const resourceSearch = tools.getByRole('switch', { name: 'Resource search', exact: true });
   await expect(toolSearch).toBeEnabled();

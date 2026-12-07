@@ -1800,15 +1800,17 @@ test('conversation URLs survive reload, switch through browser history, and stay
 test.describe('System context timestamps', () => {
   test.use({ timezoneId: 'Europe/Amsterdam' });
 
-  test('the idle Context preview refreshes on open and each turn captures one timestamp', async ({ page }) => {
-    const first = { utcNow: '2026-12-01T18:31:17.829Z', localNow: '01/12/2026, 19:31:17' };
-    const second = { utcNow: '2026-12-01T23:04:05.006Z', localNow: '02/12/2026, 00:04:05' };
+  test('the Context preview and chat requests omit live timestamps across turns', async ({ page }) => {
+    const first = '2026-12-01T18:31:17.829Z';
+    const second = '2026-12-01T23:04:05.006Z';
     const requests: unknown[] = [];
+    const toolNames: string[][] = [];
     const firstResponse = Promise.withResolvers<void>();
     await mockModels(page);
     await page.route('**/gateway/api/chat', async route => {
-      const { messages } = route.request().postDataJSON();
+      const { messages, tools } = route.request().postDataJSON();
       requests.push(JSON.parse(messages[0].parts[0].text).systemInformation);
+      toolNames.push((tools ?? []).map(({ name }: { name: string }) => name));
       const number = requests.length;
       if (number === 1) await firstResponse.promise;
       await route.fulfill({ contentType: 'text/event-stream', body: sse(`Timestamp reply ${number}`, number) });
@@ -1821,29 +1823,58 @@ test.describe('System context timestamps', () => {
 
     const dialog = page.getByRole('dialog', { name: 'Context', exact: true });
     const system = dialog.getByRole('tabpanel', { name: 'System', exact: true });
-    async function expectContext({ utcNow, localNow }: typeof first) {
+    async function expectContext() {
       await page.getByRole('button', { name: 'View context', exact: true }).click();
-      await system.getByRole('button', { name: 'Expand all' }).click();
       const tree = system.getByRole('tree', { name: 'JSON' });
-      for (const text of ['utcNow', utcNow, 'localNow', localNow, 'Europe/Amsterdam']) await expect(tree).toContainText(text);
+      const fallback = system.getByRole('group', { name: 'JSON' });
+      await expect(tree.or(fallback)).toBeVisible();
+      if (await fallback.isVisible()) await fallback.getByText('...', { exact: true }).click();
+      else await system.getByRole('button', { name: 'Expand all' }).click();
+      await expect(tree.or(fallback)).toContainText('Europe/Amsterdam');
+      for (const key of ['utcNow', 'localNow']) await expect(tree.or(fallback)).not.toContainText(key);
       await dialog.getByRole('button', { name: 'Close', exact: true }).click();
     }
     const composer = page.getByRole('textbox', { name: 'Message', exact: true });
     async function send(text: string) { await composer.fill(text); await composer.press('Enter'); }
-    await page.clock.setFixedTime(new Date(first.utcNow));
-    await expectContext(first);
+    await page.clock.setFixedTime(new Date(first));
+    await expectContext();
     try {
       await send('First timestamp');
       await expect.poll(() => requests.length).toBe(1);
-      await page.clock.setFixedTime(new Date(second.utcNow));
-      await expectContext(first);
+      await page.clock.setFixedTime(new Date(second));
+      await expectContext();
     } finally { firstResponse.resolve(); }
     await expect(page.getByText('Timestamp reply 1', { exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Stop', exact: true })).toBeHidden();
-    await expectContext(second);
+    await expectContext();
+    const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+    async function openTools() {
+      await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
+      await settings.getByRole('tab', { name: 'Tools', exact: true }).click();
+    }
+    await openTools();
+    const panel = settings.getByRole('tabpanel', { name: 'Tools', exact: true });
+    await expect(panel.getByRole('heading', { level: 3 }).first()).toHaveText('Date time');
+    const clock = panel.getByRole('region', { name: 'Date time', exact: true });
+    const toggle = clock.getByRole('switch');
+    await expect(toggle).not.toBeChecked();
+    await toggle.check();
+    const execution = clock.getByRole('combobox', { name: 'Execution', exact: true });
+    await expect(execution).toHaveText('Client');
+    await expect(clock.getByRole('combobox', { name: 'Model', exact: true })).toHaveCount(0);
+    await settings.getByRole('button', { name: 'Close', exact: true }).click();
     await send('Second timestamp');
     await expect(page.getByText('Timestamp reply 2', { exact: true })).toBeVisible();
-    expect(requests).toEqual([first, second].map(times => ({ appName: expect.any(String), timezone: 'Europe/Amsterdam', ...times })));
+    await expect(page.getByRole('button', { name: 'Stop', exact: true })).toBeHidden();
+    await openTools();
+    await selectOptionByName(page, execution, 'Hosted');
+    await settings.getByRole('button', { name: 'Close', exact: true }).click();
+    await send('Hosted timestamp');
+    await expect(page.getByText('Timestamp reply 3', { exact: true })).toBeVisible();
+    expect(toolNames.map(names => names.filter(name => name === 'date_time' || name === 'get_current_date_time')))
+      .toEqual([[], ['get_current_date_time'], ['date_time']]);
+    expect(requests).toEqual([requests[0], requests[0], requests[0]]);
+    expect(requests[0]).toEqual({ appName: expect.any(String), timezone: 'Europe/Amsterdam' });
   });
 });
 
@@ -1865,7 +1896,7 @@ test('local Skills tabs persist versions and chat progressively discloses approv
     const skillId = skills.skills[0].skill_id;
     expect(skillId).toMatch(/^local:/);
     expect(skills).toEqual({ skills: [{ name: 'weekly-digest', skill_id: skillId, description }] });
-    expect(system).toEqual({ systemInformation: { appName: expect.any(String), timezone: expect.any(String), utcNow, localNow: expect.any(String) } });
+    expect(system).toEqual({ systemInformation: { appName: expect.any(String), timezone: expect.any(String) } });
     expect(user).toEqual({ preferredLanguage: 'en', darkMode: expect.any(Boolean) });
     expect(body.tools.map((tool: { name: string }) => tool.name)).toEqual(['activate_skill', 'read_skill_resource']);
     expect(body).not.toHaveProperty('clientToolResultApproval');
@@ -8132,7 +8163,7 @@ test('switching from API Chat to a native gateway route keeps inline history and
     const context = systemText.slice(0, -1).map((text: string) => JSON.parse(text));
     expect(context).toEqual([
       { skills: [{ name: skill.name, skill_id: skill.id, description: skill.description }] },
-      { systemInformation: { appName: expect.any(String), timezone: expect.any(String), utcNow: times[calls], localNow: expect.any(String) } },
+      { systemInformation: { appName: expect.any(String), timezone: expect.any(String) } },
       { preferredLanguage: 'en', darkMode: expect.any(Boolean) },
     ]);
     expect(JSON.stringify(body.messages)).toContain('API Chat reply');
