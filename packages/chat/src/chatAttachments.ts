@@ -1,4 +1,7 @@
 import type { ChatMessage } from '@streaik/gateway';
+import { createFileTextConverter } from './fileText.ts';
+
+export { isTextAttachment } from './fileText.ts';
 
 export type AttachmentPart = Extract<ChatMessage['parts'][number], { type: 'file' | 'text' }>;
 export type DraftAttachment = { id: number; name: string } & (
@@ -15,7 +18,7 @@ const mediaTypes: Readonly<Record<string, string>> = {
   html: 'text/html', htm: 'text/html', css: 'text/css', js: 'text/javascript', ts: 'text/plain',
   yml: 'application/yaml', yaml: 'application/yaml', pdf: 'application/pdf',
   doc: 'application/msword', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-  png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp',
+  png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp',
   mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', mpeg: 'video/mpeg',
   mp3: 'audio/mpeg', m4a: 'audio/mp4', wav: 'audio/wav', aac: 'audio/aac', flac: 'audio/flac', ogg: 'audio/ogg',
 };
@@ -43,10 +46,6 @@ export function linkMediaType(url: URL) {
   return inferMediaType(url.pathname) ?? 'text/html';
 }
 
-export function isTextAttachment(mediaType: string) {
-  return mediaType.startsWith('text/') || /^application\/(?:jsonl?|x-ndjson|xml|y(?:a)?ml|[\w.-]+\+(?:json|xml))$/.test(mediaType);
-}
-
 export function asDataUrl(file: Blob, mediaType: string) {
   return new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
@@ -63,19 +62,28 @@ export function convertedAttachmentName(part: ChatMessage['parts'][number]) {
   if (typeof name === 'string') return name;
 }
 
-export async function composeAttachmentParts(text: string, attachments: readonly DraftAttachment[], convert: boolean) {
+export async function composeAttachmentParts(text: string, attachments: readonly DraftAttachment[], convert: boolean, signal?: AbortSignal) {
   const parts: AttachmentPart[] = [];
   if (text.trim()) parts.push({ type: 'text', text: text.trim() });
-  for (const attachment of attachments) {
-    const { name, mediaType } = attachment;
-    if ('file' in attachment && convert && isTextAttachment(mediaType)) {
-      const content = await attachment.file.text();
-      parts.push({ type: 'text', text: `\n\nFile: ${JSON.stringify(name)}\n${content}`,
-        providerMetadata: { streaik: { attachmentName: name } } });
-    } else {
+  const converter = convert ? createFileTextConverter({ ocr: true, signal, maxChars: attachmentByteLimit }) : undefined;
+  try {
+    for (const attachment of attachments) {
+      signal?.throwIfAborted();
+      const { name, mediaType } = attachment;
+      if ('file' in attachment && converter) {
+        const result = await converter.read(attachment.file, mediaType).catch(() => undefined);
+        signal?.throwIfAborted();
+        if (result?.text.trim()) {
+          const content = result.truncated ? `${result.text}\n\n[Text extraction limit reached.]` : result.text;
+          parts.push({ type: 'text', text: `\n\nFile: ${JSON.stringify(name)}\n${content}`,
+            providerMetadata: { streaik: { attachmentName: name } } });
+          continue;
+        }
+      }
       const url = 'file' in attachment ? await asDataUrl(attachment.file, mediaType) : attachment.url;
+      signal?.throwIfAborted();
       parts.push({ type: 'file', mediaType, url, filename: name });
     }
-  }
-  return parts;
+    return parts;
+  } finally { await converter?.close(); }
 }

@@ -207,6 +207,7 @@ export const chatMessages = {
   'Enter an HTTP or HTTPS URL without credentials.': ['Voer een HTTP- of HTTPS-URL in zonder inloggegevens.', 'Introduce una URL HTTP o HTTPS sin credenciales.'],
   'Convert files to text': ['Bestanden omzetten naar tekst', 'Convertir archivos a texto'],
   'As text': ['Als tekst', 'Como texto'],
+  'Try as text': ['Proberen als tekst', 'Intentar como texto'],
   'Original file': ['Origineel bestand', 'Archivo original'],
   'Remove {{name}}': ['{{name}} verwijderen', 'Quitar {{name}}'],
   'Drop files to attach': ['Sleep bestanden hierheen om ze toe te voegen', 'Suelta los archivos para adjuntarlos'],

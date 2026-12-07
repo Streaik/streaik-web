@@ -18,6 +18,11 @@ type ChatFile = FileDetails & { source: 'input' | 'output' } & (
 );
 export type LibraryFile = UploadedFile | (ChatFile & { conversation: Conversation });
 export type PickedFile = File | { name: string; mediaType: string; url: string };
+export type FileToolLibrary = Pick<EditableFileLibrary, 'create'> & {
+  list: () => Promise<readonly LibraryFile[]>;
+  read: (id: string) => Promise<LibraryFile | undefined>;
+  removeUpload: (id: string, signal?: AbortSignal) => Promise<boolean>;
+};
 
 const byMessages = new WeakMap<Conversation['messages'], ChatFile[]>();
 
@@ -61,10 +66,16 @@ export function isRemoteFile(file: LibraryFile) {
   return 'origin' in file && !!file.origin;
 }
 
+// A remote entry in the Files tab is a link, not permission to retrieve it.
+export async function localLibraryBlob(file: LibraryFile, signal?: AbortSignal) {
+  signal?.throwIfAborted();
+  if ('blob' in file) return file.blob;
+  if (/^data:/i.test(file.url)) return (await fetch(file.url, { signal })).blob();
+}
+
 export async function pickLibraryFile(file: LibraryFile, signal: AbortSignal): Promise<PickedFile> {
   if ('url' in file && file.origin && !file.reference) return { name: file.name, mediaType: file.mediaType, url: file.url };
-  // Never fetch a remote URL from the picker, even if it was supplied by an MCP result.
-  const blob = 'blob' in file ? file.blob : /^data:/i.test(file.url) ? await (await fetch(file.url, { signal })).blob() : undefined;
+  const blob = await localLibraryBlob(file, signal);
   if (!blob) throw new Error('No local file content');
   return new File([blob], file.name, { type: file.mediaType });
 }
@@ -109,13 +120,31 @@ export function editUploadedFile(scope: string, id: string, change: (file: Uploa
     signal?.throwIfAborted();
     const updated = { ...original, blob, mediaType: blob.type || original.mediaType };
     return filesTransaction('readwrite', store => {
-      store.put(updated, [scope, id]);
-      return () => updated;
+      const key = [scope, id];
+      const existing = store.getKey(key);
+      existing.onsuccess = () => { if (existing.result !== undefined) store.put(updated, key); };
+      return () => existing.result === undefined ? undefined : updated;
     });
   };
   // Blob decoding is asynchronous. Hold a lock across read, edit and write when supported, including across tabs.
   const locks = globalThis.navigator?.locks;
-  return locks ? locks.request(`streaik-files:${JSON.stringify([scope, id])}`, { signal }, update) : update();
+  return (locks ? locks.request(`streaik-files:${JSON.stringify([scope, id])}`, { signal }, update) : update()).then(updated => {
+    if (!updated) throw new Error('Local library file not found.');
+    return updated;
+  });
+}
+
+export async function deleteUploadedFile(scope: string, id: string, signal?: AbortSignal) {
+  signal?.throwIfAborted();
+  const deleted = await filesTransaction('readwrite', store => {
+    if (signal?.aborted) return () => false;
+    const key = [scope, id];
+    const existing = store.getKey(key);
+    store.delete(key);
+    return () => existing.result !== undefined;
+  });
+  if (!deleted) signal?.throwIfAborted();
+  return deleted;
 }
 
 export function saveUploadedFiles(scope: string, files: readonly File[]) {

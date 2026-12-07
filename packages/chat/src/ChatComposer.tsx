@@ -5,6 +5,7 @@ import type { FormEvent, ReactNode } from 'react';
 import { ChatIcon } from './ChatIcon';
 import { attachmentByteLimit, attachmentCountLimit, composeAttachmentParts, fileMediaType, httpLink, isTextAttachment, linkMediaType } from './chatAttachments';
 import type { AttachmentPart, DraftAttachment } from './chatAttachments';
+import { canExtractFileText } from './fileText';
 import { reasoningLevels } from './chatPreferences';
 import type { ReasoningLevel } from './chatPreferences';
 import { appendDictation } from './composerDictation';
@@ -177,7 +178,7 @@ export function ChatComposer(props: ComposerProps) {
     setPreparing(true);
     setNotice('');
     try {
-      const parts = await composeAttachmentParts(text, attachments, convert);
+      const parts = await composeAttachmentParts(text, attachments, convert, signal);
       signal?.throwIfAborted();
       const current = latest.current;
       if (!mounted.current || current.image || current.video || current.speech || (!current.canSend && (!current.canSendWhileBusy || signal))
@@ -240,7 +241,8 @@ export function ChatComposer(props: ComposerProps) {
       {fileCount > 0 && <ul className="chat-attachments" aria-label={t('Attachments')}>
         {attachments.map(item => <li key={item.id}>
           <AttachmentChip name={item.name} url={'url' in item ? httpLink(item.url) : undefined}
-            note={'file' in item && convert ? t(isTextAttachment(item.mediaType) ? 'As text' : 'Original file') : undefined}>
+            note={'file' in item && convert ? t(isTextAttachment(item.mediaType) ? 'As text'
+              : canExtractFileText(item.mediaType, true) ? 'Try as text' : 'Original file') : undefined}>
             <Button type="button" variant="subtle" aria-label={t('Remove {{name}}', { name: item.name })} disabled={preparing || !!visual && busy}
               onClick={() => { setAttachments(attachments.filter(other => other.id !== item.id)); setNotice(''); }}><ChatIcon name="close" /></Button>
           </AttachmentChip>

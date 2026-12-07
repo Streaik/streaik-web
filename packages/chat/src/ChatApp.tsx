@@ -71,7 +71,7 @@ import { buildRequestContext, requestContextText, snapshotRequestContext, withRe
 import type { RequestContext, RequestUserIdentity } from './chatContext';
 import { readChatGeolocation } from './chatGeolocation';
 import type { ChatCoordinates, GeolocationIssue } from './chatGeolocation';
-import { activeChatTools, agentEditorPluginId, agentRuntimePluginId, clientResourceSearchName, filterLocalToolReplay, googleMultiSpeakerPluginId, localPluginAvailability, localPlugins, localResourceSearchPluginId, localToolSearchPluginId, runLocalTool, searchSkillsName, skillEditorPluginId, toolPartName } from './localPlugins';
+import { activeChatTools, agentEditorPluginId, agentRuntimePluginId, clientResourceSearchName, filesPluginId, filterLocalToolReplay, googleMultiSpeakerPluginId, localPluginAvailability, localPlugins, localResourceSearchPluginId, localToolSearchPluginId, runLocalTool, searchSkillsName, skillEditorPluginId, toolPartName } from './localPlugins';
 import type { ChatTool, LocalPluginCapabilities } from './localPlugins';
 import { agentMcpAllowsDiscoveredTool, agentMcpServers, agentSkillsTool } from './agentTools';
 import { apiChatTools, chatRequestTools, chatToolCapabilities, configureChatTools, toolConfigurationKey } from './chatToolRequest';
@@ -1393,6 +1393,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     runtimeEnabled: !!(agents && connection.agentExecution && connection.ready),
     agentEditor: !!agents,
     transcriptFiles: !!fileLibrary?.editable,
+    files: !!fileLibrary?.tools,
   };
   const enabledPlugins = [...preferences.plugins];
   if (localToolSearch) enabledPlugins.push(localToolSearchPluginId);
@@ -1572,6 +1573,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
               },
             } : undefined,
             transcriptFiles: pluginReady && pluginId === googleMultiSpeakerPluginId ? fileLibrary?.editable : undefined,
+            fileLibrary: pluginReady && pluginId === filesPluginId ? fileLibrary?.tools : undefined,
             searchConversationText: tool.plugin.requiresHistory ? searchConversationText : undefined,
             deleteConversation: tool.plugin.requiresHistory ? deleteLocalConversation : undefined,
             searchSkills: discovery && ((query, limit) => discovery.search(query, limit, controller.signal)),

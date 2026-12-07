@@ -14,6 +14,7 @@ import { activateSkill, readSkillResource, skillTools } from './skillTools.ts';
 import { clientReadResourceName, readResourceTool } from './mcpChatContext.ts';
 import { agentEditorTools, agentRuntimeTools } from './localAgentTools.ts';
 import { googleMultiSpeakerTools } from './googleMultiSpeakerTools.ts';
+import { fileTools } from './fileTools.ts';
 
 export type { ToolDefinition } from './localToolSpec.ts';
 type LocalResult = { content: { type: 'text'; text: string }[]; structuredContent?: Record<string, unknown>; isError?: boolean };
@@ -136,11 +137,13 @@ export const skillEditorPluginId = 'local-skill-editor';
 export const agentRuntimePluginId = 'local-agent-runtime';
 export const agentEditorPluginId = 'local-agent-editor';
 export const googleMultiSpeakerPluginId = 'local-google-multi-speaker';
+export const filesPluginId = 'local-files';
 export const searchSkillsName = 'search_skills';
 
 export const localPlugins = [
   { id: 'local-artificial-intelligence', label: 'Artificial Intelligence', requiresHistory: false, tools: aiTools },
   { id: 'local-conversations', label: 'Chat History', requiresHistory: true, tools: historyTools },
+  { id: filesPluginId, label: 'Files', requiresHistory: true, tools: fileTools },
   { id: 'local-charts', label: 'Charts', requiresHistory: false, tools: [
     define('local_chart_instructions', 'Get the format and an example for displaying a bar, line, or doughnut chart in your reply. Call when a chart would help.',
       {}, [], () => chartInstructions),
@@ -179,12 +182,13 @@ export const localPlugins = [
   { id: googleMultiSpeakerPluginId, label: 'Google Multi Speaker', requiresHistory: false, tools: googleMultiSpeakerTools },
 ] as const;
 export type LocalPluginId = (typeof localPlugins)[number]['id'];
-export type LocalPluginCapabilities = { runtimeConfigured: boolean; runtimeEnabled: boolean; agentEditor: boolean; transcriptFiles: boolean };
+export type LocalPluginCapabilities = { runtimeConfigured: boolean; runtimeEnabled: boolean; agentEditor: boolean; transcriptFiles: boolean; files: boolean };
 
 export function localPluginAvailability(id: LocalPluginId, capabilities?: LocalPluginCapabilities): 'enabled' | 'disabled' | 'hidden' {
   if (id === agentRuntimePluginId) return !capabilities?.runtimeConfigured ? 'hidden' : capabilities.runtimeEnabled ? 'enabled' : 'disabled';
   if (id === agentEditorPluginId && !capabilities?.agentEditor) return 'disabled';
   if (id === googleMultiSpeakerPluginId && !capabilities?.transcriptFiles) return 'disabled';
+  if (id === filesPluginId && !capabilities?.files) return 'disabled';
   return 'enabled';
 }
 

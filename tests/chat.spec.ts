@@ -10,6 +10,7 @@ import { selectDropdown as selectOptionByName, selectTheme } from './settings-dr
 import { directToolRoutes, nativeChatSse, nativeToolSse } from './native-tool-fixtures';
 import type { FixtureToolCall } from './native-tool-fixtures';
 import { recordVideoFixture } from './video-fixtures';
+import { textPdf } from './file-text-fixtures';
 
 const directory = JSON.parse(readFileSync(new URL('../packages/chat/src/provider-directory.json', import.meta.url), 'utf8')) as {
   providers: { id: string; country?: string; regions?: string[]; tokenPricing?: Partial<Record<string, TokenRates>> }[];
@@ -152,6 +153,67 @@ test('local plugin parity: approved Chat History deletion survives reload and ca
   await expect(page.getByRole('heading', { name: 'Welcome', exact: true })).toBeVisible();
   expect(await storedIds()).toEqual([]);
   expect(round).toBe(4);
+});
+
+test('Files uses standard tool approval and only mutates the current profile’s uploads', async ({ page }) => {
+  await mockModels(page);
+  let round = 0;
+  let createdId!: string;
+  await page.route('**/gateway/api/chat', async route => {
+    const body = route.request().postDataJSON();
+    round++;
+    const definitions = body.tools.map((tool: { name: string }) => tool.name);
+    expect(definitions.filter((name: string) => name.startsWith('local_files_'))).toEqual([
+      'local_files_list', 'local_files_search', 'local_files_read', 'local_files_create', 'local_files_delete',
+    ]);
+    if (round === 1) return route.fulfill(pluginResponse(round, { name: 'local_files_create', input: { name: 'tool-notes.txt', text: 'Tool-created notes' } }));
+    if (round === 2) {
+      const part = body.messages.flatMap((message: { parts: object[] }) => message.parts)
+        .find((part: { toolCallId?: string }) => part.toolCallId === 'plugin-call-1');
+      expect(part.output).toMatchObject({ content: [], structuredContent: { file: { name: 'tool-notes.txt', source: 'upload' } } });
+      createdId = part.output.structuredContent.file.id;
+      return route.fulfill(pluginResponse(round, undefined, 'Notes saved.'));
+    }
+    if (round === 3 || round === 5) return route.fulfill(pluginResponse(round, { name: 'local_files_delete', input: { id: round === 3 ? 'foreign' : createdId } }));
+    const serialized = JSON.stringify(body.messages);
+    expect(serialized).toContain(round === 4 ? 'Uploaded file not found.' : JSON.stringify({ deletedId: createdId, status: 'deleted' }));
+    return route.fulfill(pluginResponse(round, undefined, round === 4 ? 'Foreign notes unchanged.' : 'Notes removed.'));
+  });
+  await page.goto('/');
+  await connectLaunchFixture(page);
+  await chooseChatModel(page);
+  await enableLocalPlugins(page, 'Files');
+
+  const uploadKeys = (seed = false) => page.evaluate(seed => new Promise<string[]>((resolve, reject) => {
+    const open = indexedDB.open('streaik-files', 1);
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const db = open.result;
+      const tx = db.transaction('uploads', seed ? 'readwrite' : 'readonly');
+      const store = tx.objectStore('uploads');
+      if (seed) store.add({ id: 'foreign', source: 'upload', name: 'private.txt', blob: new Blob(['Other profile']),
+        mediaType: 'text/plain', addedAt: 1 }, ['unrelated-profile', 'foreign']);
+      const keys = store.getAllKeys();
+      tx.oncomplete = () => { db.close(); resolve(keys.result.map(key => (key as string[])[1])); };
+      tx.onabort = () => { db.close(); reject(tx.error); };
+    };
+  }), seed);
+  expect(await uploadKeys(true)).toEqual(['foreign']);
+  const composer = page.getByRole('textbox', { name: 'Message', exact: true });
+  const approve = page.getByRole('button', { name: 'Approve and run' });
+  const send = async (text: string) => { await composer.fill(text); await composer.press('Enter'); await expect(approve).toBeVisible(); };
+  await send('Create notes.');
+  expect(await uploadKeys()).toEqual(['foreign']);
+  await approve.click();
+  await expect(page.getByText('Notes saved.', { exact: true })).toBeVisible();
+  expect(await uploadKeys()).toEqual(expect.arrayContaining([createdId, 'foreign']));
+  await send('Delete the other profile’s notes.');
+  await approve.click();
+  await expect(page.getByText('Foreign notes unchanged.', { exact: true })).toBeVisible();
+  await send('Delete my notes.');
+  await approve.click();
+  await expect(page.getByText('Notes removed.', { exact: true })).toBeVisible();
+  expect(await uploadKeys()).toEqual(['foreign']);
 });
 
 test('local plugin parity: Skill editor persists a local skill and search activates local and Gateway skills for one turn', async ({ page }) => {
@@ -2679,7 +2741,7 @@ test('composer attaches picked files, dropped files and links, with opt-in local
   await expect(composer).not.toHaveAttribute('data-file-drag');
   await composer.getByRole('button', { name: 'Remove discard.txt' }).click();
   await expect(composer.getByText('As text')).toBeVisible();
-  await expect(composer.getByText('Original file')).toBeVisible();
+  await expect(composer.getByText('Try as text', { exact: true })).toBeVisible();
   await composer.getByRole('textbox', { name: 'Message', exact: true }).fill('Summarize these documents.');
   await composer.getByRole('button', { name: 'Send' }).click();
   await expect(page.getByText('Attachment reply 2')).toBeVisible();
@@ -2696,6 +2758,66 @@ test('composer attaches picked files, dropped files and links, with opt-in local
   await expect(copy.locator('svg')).toBeVisible();
   await copy.click();
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('Summarize these documents.');
+});
+
+test('PDF text and image OCR are browser-only and opt-in for chat attachments', async ({ page }) => {
+  test.setTimeout(100_000);
+  const engineUrls: URL[] = [];
+  page.on('request', request => {
+    const url = new URL(request.url());
+    if (/file-engines|traineddata|tesseract-core|pdf\.worker/i.test(url.href)) engineUrls.push(url);
+  });
+  const requests: { messages: { role: string; parts: Record<string, unknown>[] }[] }[] = [];
+  await mockModels(page);
+  await page.route('**/gateway/api/chat', route => {
+    requests.push(route.request().postDataJSON());
+    return route.fulfill(pluginResponse(requests.length, undefined, `Read reply ${requests.length}`));
+  });
+  await page.goto('/');
+  await connectLaunchFixture(page);
+  await chooseChatModel(page);
+  const composer = page.getByRole('form', { name: 'Message composer' });
+  const addInputs = async () => {
+    const transfer = await page.evaluateHandle(({ pdf }) => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 900;
+      canvas.height = 160;
+      const context = canvas.getContext('2d')!;
+      context.fillStyle = '#fff';
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      context.fillStyle = '#000';
+      context.font = 'bold 64px Arial';
+      context.fillText('HELLO WORLD', 50, 105);
+      return new Promise<DataTransfer>(resolve => canvas.toBlob(png => {
+        const files = new DataTransfer();
+        files.items.add(new File([Uint8Array.from(atob(pdf), char => char.charCodeAt(0))], 'report.pdf', { type: 'application/pdf' }));
+        files.items.add(new File([png!], 'note.png', { type: 'image/png' }));
+        resolve(files);
+      }));
+    }, { pdf: textPdf('Browser PDF sample').toString('base64') });
+    await composer.dispatchEvent('drop', { dataTransfer: transfer });
+    await expect(composer.getByRole('button', { name: 'Remove note.png' })).toBeVisible();
+    await composer.getByRole('button', { name: 'Send' }).click();
+  };
+
+  await addInputs();
+  await expect(page.getByText('Read reply 1', { exact: true })).toBeVisible();
+  const latestParts = () => requests.at(-1)?.messages.findLast(message => message.role === 'user')?.parts;
+  expect(latestParts()).toEqual([expect.objectContaining({ type: 'file', filename: 'report.pdf' }), expect.objectContaining({ type: 'file', filename: 'note.png' })]);
+  expect(engineUrls).toHaveLength(0);
+  const settings = await showSettings(page, 'Attachments');
+  await settings.getByRole('switch', { name: 'Convert files to text' }).check();
+  await closeSettings(page);
+  await addInputs();
+  await expect(page.getByText('Read reply 2', { exact: true })).toBeVisible({ timeout: 65_000 });
+  expect(latestParts()).toEqual([
+    expect.objectContaining({ type: 'text', text: '\n\nFile: "report.pdf"\nBrowser PDF sample' }),
+    expect.objectContaining({ type: 'text', text: expect.stringMatching(/HELLO WORLD/i) }),
+  ]);
+  expect(engineUrls.some(url => url.pathname.endsWith('pdf.worker.min.mjs'))).toBeTruthy();
+  expect(engineUrls.some(url => url.pathname.includes('/ocr/core/'))).toBeTruthy();
+  expect(engineUrls.some(url => url.pathname.endsWith('/eng.traineddata.gz'))).toBeTruthy();
+  expect(engineUrls.every(url => url.origin === new URL(page.url()).origin)).toBeTruthy();
 });
 
 test('model picker can select the OpenAI chat-latest alias', async ({ page }) => {

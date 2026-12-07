@@ -5,7 +5,7 @@ import type { SearchConversationText } from './conversationSearch.ts';
 import type { LocalSkill } from './skillBundles.ts';
 import type { AgentEntry, LocalAgentStore } from './agentCatalog.ts';
 import type { AgentDefinition } from './agentDefinition.ts';
-import type { EditableFileLibrary } from './fileLibrary.ts';
+import type { EditableFileLibrary, FileToolLibrary } from './fileLibrary.ts';
 
 export type ToolDefinition = Pick<McpTool, 'name' | 'description' | 'inputSchema'>;
 export type SkillEditorStore = {
@@ -26,6 +26,7 @@ export type PluginContext = {
     run: (definition: AgentDefinition, input: string) => Promise<Record<string, unknown>>;
   };
   transcriptFiles?: EditableFileLibrary;
+  fileLibrary?: FileToolLibrary;
   searchTools?: (goal: unknown) => Promise<ToolDefinition[]>;
   searchResources?: (serverId: unknown, query: unknown) => Promise<Record<string, unknown>>;
 };

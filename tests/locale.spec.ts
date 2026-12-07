@@ -54,6 +54,8 @@ test('localizes the Configuration tab and its Method choices in chat settings', 
   await page.getByRole('button', { name: 'Chatinstellingen', exact: true }).click();
   const settings = page.getByRole('dialog', { name: 'Instellingen', exact: true });
   await settings.getByRole('tab', { name: 'Tools', exact: true }).click();
+  await expect(settings.getByRole('switch', { name: 'Bestanden', exact: true })).toHaveCount(1);
+  await expect(settings.getByRole('switch', { name: 'Bestanden', exact: true })).not.toBeChecked();
   await settings.getByRole('switch', { name: 'Chatgeschiedenis', exact: true }).check();
   await settings.getByRole('tab', { name: 'Configuratie', exact: true }).click();
   const config = settings.getByRole('tabpanel', { name: 'Configuratie', exact: true });
