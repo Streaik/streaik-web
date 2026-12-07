@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { normalizeChatPreferences } from '../packages/chat/src/chatPreferences.ts';
 import { createAgentDraft, saveAgentDraft } from '../packages/chat/src/agentDraft.ts';
-import { agentMcpAllows, agentMcpServers, enableAgentSearch, patchAgentMcp, patchAgentTool } from '../packages/chat/src/agentTools.ts';
+import { agentMcpAllows, agentMcpServers, enableAgentBuiltInTool, patchAgentMcp, patchAgentTool } from '../packages/chat/src/agentTools.ts';
 import { apiChatTools, chatRequestTools, configureChatTools } from '../packages/chat/src/chatToolRequest.ts';
 import { filterLocalToolReplay } from '../packages/chat/src/localPlugins.ts';
 import { clientReadResourceName, mcpResourceCatalog, readResourceTool } from '../packages/chat/src/mcpChatContext.ts';
@@ -33,7 +33,7 @@ test('scoped preference normalization preserves explicit off and clears malforme
 
 test('agent edits keep MCP and search in one tools array and preserve unrelated blueprint options', () => {
   const draft = createAgentDraft(agent);
-  draft.tools = patchAgentTool(enableAgentSearch(draft.tools, 'tool_search', true), { type: 'function', name: 'lookup' }, { allowed_callers: [] });
+  draft.tools = patchAgentTool(enableAgentBuiltInTool(draft.tools, 'tool_search', true), { type: 'function', name: 'lookup' }, { allowed_callers: [] });
   draft.tools = patchAgentMcp(draft.tools, 'Inventory EU', { execution: 'server' });
   const saved = JSON.parse(JSON.stringify(saveAgentDraft(draft, agent)));
   assert.deepEqual(saved.tools, [
