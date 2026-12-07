@@ -37,7 +37,8 @@ export async function searchClientTools(request: SearchAgent, input: unknown, de
   const catalog = definitions.filter(tool => tool.defer_loading === true && tool.name !== 'tool_search' && tool.name !== clientToolSearchName);
   const selected = await selectTools(request, object(object(input)?.arguments)?.goal, catalog, signal);
   const { tools, namespaces } = apiChatTools(selected, route, model);
-  return { tools: [...tools.map(({ inputSchema, ...definition }) => ({ type: 'function', ...definition, parameters: inputSchema })), ...namespaces] };
+  return { tools: [...tools.map(({ inputSchema, outputSchema, ...definition }) => ({ type: 'function', ...definition,
+    parameters: inputSchema, ...(outputSchema && { output_schema: outputSchema }) })), ...namespaces] };
 }
 
 export async function searchGoogleClientTools(request: SearchAgent | undefined, input: unknown, definitions: readonly ChatRequestTool[],

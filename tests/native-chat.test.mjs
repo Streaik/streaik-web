@@ -2,12 +2,13 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { readUIMessageStream } from 'ai';
-import { createDirectChat, createGateway, gatewayChatEndpoints, nativeChatEndpoints } from '../packages/gateway/src/index.ts';
+import { createDirectChat, createGateway, gatewayChatEndpoints, nativeChatEndpoints, openAIProgramContinuation } from '../packages/gateway/src/index.ts';
 import { isClientToolSearch, searchClientTools, searchLocalToolCatalog } from '../packages/chat/src/clientToolSearch.ts';
 import { activeChatTools, runLocalTool } from '../packages/chat/src/localPlugins.ts';
 import { chatRequestTools, configureChatTools } from '../packages/chat/src/chatToolRequest.ts';
 import { chatProviderRequest } from '../packages/chat/src/providerChat/settings.ts';
 import { agentProviderRequest, withAgentProviderOptions } from '../packages/chat/src/agentProviderSettings.ts';
+import { prepareOpenAIResponsesHistory } from '../packages/gateway/src/openAIResponsesHistory.ts';
 
 const { providers } = JSON.parse(readFileSync(new URL('../packages/chat/src/provider-directory.json', import.meta.url)));
 const root = new URL('https://gateway.example.test/prefix/');
@@ -57,6 +58,88 @@ function response(endpoint, model, bridged = false) {
 async function send(transport, model, extras = {}) {
   return Array.fromAsync(await transport.sendMessages({ chatId: 'conversation', messages, body: { model }, trigger: 'submit-message', ...extras }));
 }
+
+test('stateless Responses replays native program IDs, hosted search and calls, and parallel client results', async () => {
+  const model = 'openai/gpt-test';
+  const program = { type: 'program', id: 'cm_native', call_id: 'call_program', code: 'text(await tools.lookup({}));', fingerprint: 'opaque' };
+  const reasoning = { type: 'reasoning', id: 'rs_program', summary: [], encrypted_content: 'encrypted' };
+  const caller = { type: 'program', caller_id: program.call_id };
+  const outputSchema = { type: 'object', properties: { found: { type: 'boolean' } }, required: ['found'], additionalProperties: false };
+  const loaded = { type: 'function', name: 'lookup', parameters: { type: 'object' }, output_schema: outputSchema,
+    allowed_callers: ['programmatic'], defer_loading: true };
+  const search = [{ type: 'tool_search_call', id: 'tsc_inventory', execution: 'server', status: 'completed', call_id: null, arguments: { paths: ['lookup'] } },
+    { type: 'tool_search_output', id: 'tso_inventory', execution: 'server', status: 'completed', call_id: null, tools: [loaded] }];
+  const connector = { type: 'mcp', server_label: 'inventory', server_url: 'https://inventory.example.test/mcp', allowed_callers: ['programmatic'], require_approval: 'never' };
+  const hosted = { type: 'mcp_call', id: 'mcp_inventory', server_label: 'inventory', name: 'lookup', arguments: '{}', output: '{}', caller };
+  const calls = ['one', 'two'].map(key => ({ type: 'function_call', id: `fc_${key}`, call_id: `call_${key}`,
+    name: 'lookup', status: 'completed', arguments: '{}', caller }));
+  const result = { type: 'program_output', id: 'cmo_native', call_id: program.call_id, result: 'done', status: 'completed' };
+  const requests = [];
+  const transport = createGateway(root, id => keys[id], async (_url, init) => {
+    requests.push(JSON.parse(init.body));
+    if (requests.length > 2) return response(responses, model);
+    const output = requests.length === 1 ? [reasoning, ...search, program, hosted, ...calls] : [result];
+    const envelope = { id: `resp_${requests.length}`, created_at: 1, model, usage: { input_tokens: 5, output_tokens: 2 }, output };
+    return sse([{ type: 'response.created', response: { ...envelope, output: [] } },
+      ...output.flatMap((item, output_index) => [
+        ...(item.type === 'function_call' ? [{ type: 'response.output_item.added', item: { ...item, arguments: '', status: 'in_progress' }, output_index }] : []),
+        { type: 'response.output_item.done', item, output_index },
+      ]),
+      { type: 'response.completed', response: envelope }]);
+  }).chatTransport(responses);
+  const body = { model, tools: [{ name: 'lookup', inputSchema: { type: 'object' }, outputSchema, allowed_callers: ['programmatic'], defer_loading: true }],
+    providerMetadata: { openai: { tools: [{ type: 'programmatic_tool_calling' }, { type: 'tool_search' }, connector] } } };
+  const user = messages.slice(0, 1);
+  const read = async (messages, message) => (await Array.fromAsync(readUIMessageStream({ message,
+    stream: await transport.sendMessages({ chatId: 'conversation', messages, body, trigger: 'submit-message' }) }))).at(-1);
+  const first = JSON.parse(JSON.stringify(await read(user)));
+  assert.ok(first.parts.some(part => part.toolName === 'programmatic_tool_calling' && part.providerExecuted));
+  assert.deepEqual(requests[0].tools.find(tool => tool.name === 'lookup').output_schema, outputSchema);
+  const client = first.parts.filter(part => !part.providerExecuted && (part.type === 'tool-lookup' || part.toolName === 'lookup'));
+  assert.equal(client.length, 2);
+  for (const part of client) { part.state = 'output-available'; part.output = { found: true }; }
+  const second = JSON.parse(JSON.stringify(await read([...user, first], first)));
+  assert.equal(requests[1].store, false);
+  assert.equal(requests[1].previous_response_id, undefined);
+  assert.deepEqual(requests[1].input.slice(1, 8), [reasoning, ...search, program, hosted, ...calls]);
+  assert.deepEqual(requests[1].input.filter(item => item.type === 'function_call_output').map(item => [item.call_id, item.caller]),
+    calls.map(call => [call.call_id, caller]));
+  assert.ok(second.parts.some(part => part.providerExecuted && part.output?.result === 'done'));
+  assert.ok(openAIProgramContinuation(second.parts.slice(second.parts.findLastIndex(part => part.type === 'step-start') + 1), model));
+  await read([...user, second], second);
+  assert.deepEqual(requests[2].input.filter(item => item.type === 'program' || item.type === 'program_output'), [program, result]);
+});
+
+test('a legacy program call ID cannot be submitted as an OpenAI item ID', async () => {
+  const model = 'openai/gpt-test';
+  let requested = false;
+  const transport = createGateway(root, id => keys[id], async () => {
+    requested = true;
+    return response(responses, model);
+  }).chatTransport(responses);
+  const chunks = await send(transport, model, { messages: [messages[0], { id: 'old', role: 'assistant', metadata: { model }, parts: [
+    { type: 'dynamic-tool', toolName: 'programmatic_tool_calling', toolCallId: 'call_lost', providerExecuted: true,
+      state: 'output-available', input: { code: 'text(1);', fingerprint: 'opaque' }, output: { result: '1', status: 'incomplete' } },
+  ] }], body: { model, providerMetadata: { openai: { tools: [{ type: 'programmatic_tool_calling' }] } } } });
+  assert.equal(requested, false);
+  assert.ok(chunks.some(chunk => chunk.type === 'error' && chunk.errorText.includes('original OpenAI program item ID')));
+});
+
+test('a failed program followed by a direct call replays in order without attaching a caller to the direct result', () => {
+  const model = 'openai/gpt-test';
+  const program = { type: 'program', id: 'cm_failed', call_id: 'call_program', code: 'text(await tools.lookup({}));', fingerprint: 'opaque' };
+  const failure = { type: 'program_output', id: 'cmo_failed', call_id: 'call_program', result: 'Tool is unavailable', status: 'incomplete' };
+  const fallback = { type: 'function_call', id: 'fc_fallback', call_id: 'call_direct', name: 'lookup', arguments: '{}' };
+  const result = { type: 'function_call_output', call_id: fallback.call_id, output: '{"found":true}' };
+  const prepared = prepareOpenAIResponsesHistory([{ role: 'assistant', id: 'assistant', parts: [
+    { type: 'dynamic-tool', toolName: 'programmatic_tool_calling', toolCallId: 'program-card', providerExecuted: true,
+      state: 'output-available', input: { code: program.code }, output: { status: 'incomplete' },
+      callProviderMetadata: { openai: { responsesHosted: true, responsesReplay: { model, items: [program, failure, fallback] } } } },
+  ] }], model, true, false);
+  const marker = prepared.messages[0].parts[0].text;
+  const body = JSON.parse(prepared.body(JSON.stringify({ input: [{ role: 'assistant', content: marker }, { ...fallback, id: undefined }, result] })));
+  assert.deepEqual(body.input, [program, failure, fallback, result]);
+});
 
 test('native hosted search and MCP replay from the same saved UI history on Responses and API chat', async () => {
   const model = 'openai/gpt-6.1-terra';
@@ -873,10 +956,12 @@ for (const direct of [false, true]) {
     const model = 'openai/gpt-6-luna';
     const route = { mode: direct ? 'direct' : 'gateway', endpoint: responses };
     const scope = { id: 'inventory', name: 'inventory' };
-    const tools = [{ name: 'lookup', defer_loading: true, namespace: scope, inputSchema: { type: 'object' } },
+    const outputSchema = { type: 'object', properties: { inStock: { type: 'boolean' } } };
+    const tools = [{ name: 'lookup', defer_loading: true, namespace: scope, inputSchema: { type: 'object' },
+      outputSchema, allowed_callers: ['direct', 'programmatic'] },
       { name: 'eager', inputSchema: { type: 'object' } }];
     const body = { model, tools, providerMetadata: { openai: { tools: [{ type: 'tool_search', execution: 'client',
-      description: 'Search the catalog', parameters: { type: 'object', properties: { goal: { type: 'string' } } } }] } } };
+      description: 'Search the catalog', parameters: { type: 'object', properties: { goal: { type: 'string' } } } }, { type: 'programmatic_tool_calling' }] } } };
     const call = { type: 'tool_search_call', id: 'tsc_client', call_id: 'call_search', execution: 'client', status: 'completed', arguments: { goal: 'stock levels' } };
     const fetcher = async (_url, init) => {
       const request = JSON.parse(init.body);
@@ -895,7 +980,8 @@ for (const direct of [false, true]) {
     assert.equal(part?.state, 'input-available');
     assert.ok(!part.providerExecuted);
     assert.ok(isClientToolSearch(part.input, part.toolCallId, part.callProviderMetadata));
-    assert.deepEqual(requests[0].tools.map(tool => tool.type === 'function' ? tool.name : tool.type), ['eager', 'tool_search']);
+    assert.deepEqual(requests[0].tools.map(tool => tool.type === 'function' ? tool.name : tool.type), ['eager', 'tool_search', 'programmatic_tool_calling']);
+    assert.equal(requests[0].tools[0].allowed_callers, undefined);
     const transport = { async sendMessages({ messages, body }) {
       assert.equal(body.tools, undefined);
       const input = JSON.parse(messages.at(-1).parts[0].text);
@@ -909,6 +995,8 @@ for (const direct of [false, true]) {
     } };
     const output = await searchClientTools({ model, instructions: 'Select tools', context: {}, transport }, part.input, tools, route, model, new AbortController().signal);
     assert.deepEqual(output.tools[0].tools.map(tool => tool.name), ['lookup']);
+    assert.deepEqual(output.tools[0].tools[0].allowed_callers, ['direct', 'programmatic']);
+    assert.deepEqual(output.tools[0].tools[0].output_schema, outputSchema);
     Object.assign(part, { state: 'output-available', output });
     const chunks = await send(client.chatTransport(responses), model, { body, messages: [messages[0], JSON.parse(JSON.stringify(reply))] });
     assert.deepEqual(chunks.filter(chunk => chunk.type === 'error'), []);

@@ -1,4 +1,5 @@
 import { useChat } from '@ai-sdk/react';
+import { openAIProgramContinuation } from '@streaik/gateway';
 import { GatewayError, gatewayChatEndpoints, isSpeechCatalogModel, isVoiceCatalogModel, nativeChatEndpoints, voiceProtocolForModel, pickChatCatalogModels,
   managedAgentProvider, managedSessionReference, scopeManagedHistory } from '@streaik/gateway';
 import type { AgentBackend, ChatRoute, DirectChat, GatewayChatEndpoint, HostedAgentSelection, HostedMcpTool } from '@streaik/gateway';
@@ -762,6 +763,7 @@ type Turn = { model: string; route: ChatRoute; tools: ChatTool[]; context?: Requ
   hostedMcp: HostedMcpTool[];
   agentMcpCredentials: Readonly<Record<string, boolean>>;
   nativeApprovalSubmitting?: boolean;
+  programContinuations?: number;
   providerSettings?: ProviderChatSettings; reasoning?: ChatReasoning; toolSearchAgent?: SearchAgent; resourceSearchAgent?: SearchAgent;
   resourceServers: ReadonlyMap<string, string>;
   toolPolicy: ChatToolPolicy; toolChoice?: ChatToolChoice; toolProgress: ToolProgress; resolved: Set<string> };
@@ -1480,7 +1482,19 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
       return;
     }
     if (status !== 'ready' || toolBusy || operation.current || steering.current || dispatching.current || !turn) return;
+    const step = parts.slice(parts.findLastIndex(part => part.type === 'step-start') + 1);
+    const programPending = !turn.voiceMessage && openAIProgramContinuation(step, turn.model);
     if (!toolParts.length) {
+      if (programPending && !step.some(part => 'toolCallId' in part && !part.providerExecuted)) {
+        if ((turn.programContinuations ?? 0) >= 8) {
+          setToolNotice('OpenAI did not return a final message within the program continuation limit.');
+          setTurn(undefined);
+          return;
+        }
+        turn.programContinuations = (turn.programContinuations ?? 0) + 1;
+        void sendMessage(undefined, { body: requestBody(turn) });
+        return;
+      }
       if (turn.liveClient && last?.role === 'assistant' && last.id !== turn.liveClient.lastId) finishLiveClient(turn, last);
       return;
     }
@@ -1520,7 +1534,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
         // ordinary results. Provider approvals and managed-session results have
         // their own frontier and must be submitted separately.
         const queued = queue[0];
-        if (queued && !queuePaused && !chatVoiceRun.current && !turn.hosted && !turn.hostedMcp.length &&
+        if (queued && !programPending && !queuePaused && !chatVoiceRun.current && !turn.hosted && !turn.hostedMcp.length &&
             !managedAgentProvider(turn.model) && !last?.metadata?.responsesMcp &&
             toolParts.every(({ part }) => !part.providerExecuted && !isEchoInputCall(part))) {
           sendQueued(queued, requestBody(turn));

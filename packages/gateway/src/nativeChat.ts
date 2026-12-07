@@ -202,10 +202,10 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
       const beta = openAIResponses ? new Headers(headers).get('openai-beta') : null;
       const multiAgent = openAIResponses && !managed && isOpenAIMultiAgent(providerMetadata);
       const replayOpenAI = openAIResponses && !managed && !selection && !copilot;
-      const agentOutput = replayOpenAI && (multiAgent || search || nativeTools.some(tool => asRecord(tool)?.type === 'mcp') || mcp.length)
+      const agentOutput = replayOpenAI && (multiAgent || search || nativeTools.some(tool => ['mcp', 'programmatic_tool_calling'].includes(String(asRecord(tool)?.type))) || mcp.length)
         ? openAIResponsesCapture(model, multiAgent, mcpRoute === 'gateway' ? mcpOutput?.observe : undefined) : undefined;
       const nativeHistory = prepareOpenAIResponsesHistory(reasoningHistory(mcpReplay?.messages ?? cleanHistory, endpoint, historyModel),
-        model, replayOpenAI, multiAgent, mcpReplay?.hostedHistory);
+        model, replayOpenAI, multiAgent, mcpReplay?.hostedHistory, target.gateway);
       const anthropicMessages = anthropic && endpoint === '/v1/messages' && !managed;
       const anthropicHistory = prepareAnthropicToolSearchHistory(nativeHistory.messages, anthropicMessages ? model : undefined);
       const anthropicOutput = anthropicMessages ? anthropicToolSearchCapture(model) : undefined;

@@ -7,7 +7,7 @@ import type { AgentEntry, LocalAgentStore } from './agentCatalog.ts';
 import type { AgentDefinition } from './agentDefinition.ts';
 import type { EditableFileLibrary, FileToolLibrary } from './fileLibrary.ts';
 
-export type ToolDefinition = Pick<McpTool, 'name' | 'description' | 'inputSchema'>;
+export type ToolDefinition = Pick<McpTool, 'name' | 'description' | 'inputSchema' | 'outputSchema'>;
 export type SkillEditorStore = {
   read: () => readonly LocalSkill[];
   update: (change: (skills: LocalSkill[]) => LocalSkill[]) => Promise<void>;

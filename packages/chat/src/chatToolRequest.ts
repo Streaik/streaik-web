@@ -34,7 +34,7 @@ export function configureChatTools(tools: readonly ChatTool[], config: ToolConfi
 export function chatRequestTools(rows: readonly ConfiguredChatTool[]): ChatRequestTool[] {
   const namespaces = new Map<string, Namespace>();
   const used = new Set<string>();
-  return rows.map(({ tool: { definition: { name, description, inputSchema } }, options, namespace }) => {
+  return rows.map(({ tool: { definition: { name, description, inputSchema, outputSchema } }, options, namespace }) => {
     if (name === clientToolSearchName) return { name, description, inputSchema };
     let group = namespace && namespaces.get(namespace.id);
     if (namespace && !group) {
@@ -46,7 +46,7 @@ export function chatRequestTools(rows: readonly ConfiguredChatTool[]): ChatReque
       group = { id: namespace.id, name: candidate };
       namespaces.set(namespace.id, group);
     }
-    return { name, description, inputSchema, ...wireToolOptions(options),
+    return { name, description, inputSchema, ...(outputSchema && { outputSchema }), ...wireToolOptions(options),
       ...(group && { namespace: group }) };
   });
 }
@@ -65,16 +65,17 @@ export function chatToolCapabilities(route: ChatRoute | undefined, model?: strin
 export function apiChatTools(definitions: readonly ChatRequestTool[], route: ChatRoute | undefined, model?: string) {
   const capabilities = chatToolCapabilities(route, model);
   const namespaces = new Map<string, { type: 'namespace'; name: string; description: string; tools: object[] }>();
-  const tools = definitions.flatMap(({ namespace, allowed_callers, defer_loading, ...tool }) => {
+  const tools = definitions.flatMap(({ namespace, allowed_callers, defer_loading, outputSchema, ...tool }) => {
     const options = wireToolOptions({ allowed_callers: capabilities.options && !model?.startsWith('google/') ? allowed_callers : undefined, defer_loading });
-    if (!namespace || !capabilities.namespaces) return [{ ...tool, ...options }];
+    if (!namespace || !capabilities.namespaces) return [{ ...tool, ...options, ...(capabilities.namespaces && outputSchema && { outputSchema }) }];
     const name = namespace.name;
     let group = namespaces.get(name);
     if (!group) {
       group = { type: 'namespace', name, description: name === 'local' ? 'Locally available application tools.' : `Tools provided by ${name}.`, tools: [] };
       namespaces.set(name, group);
     }
-    group.tools.push({ type: 'function', name: tool.name, description: tool.description, parameters: tool.inputSchema, ...options });
+    group.tools.push({ type: 'function', name: tool.name, description: tool.description, parameters: tool.inputSchema, ...options,
+      ...(outputSchema && { output_schema: outputSchema }) });
     return [];
   });
   return { tools, namespaces: [...namespaces.values()] };

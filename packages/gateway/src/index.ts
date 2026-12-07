@@ -3,6 +3,7 @@ import type { UIMessage } from 'ai';
 import { readGatewayError, sanitizeChatErrors } from './errorDetails.ts';
 import { nativeChatTransport } from './nativeChat.ts';
 import { apiChatResponsesHistory } from './openAIResponsesHistory.ts';
+export { openAIProgramContinuation } from './openAIResponsesHistory.ts';
 import { hostedActivityHeader } from './hostedActivity.ts';
 import { apiChatModelSelectionTool, modelSelection, modelSelectionProviders, qualifiedModelProvider, readApiChatModelSelection } from './hostedModelSelection.ts';
 export type { HostedModelSelection } from './hostedModelSelection.ts';
