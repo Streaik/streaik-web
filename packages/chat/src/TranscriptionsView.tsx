@@ -347,16 +347,18 @@ export default function TranscriptionsView({ gateway, scope, library, storageMod
   const notice = status || (phaseLabel && t(phaseLabel));
   const dictateLabel = t(dictating ? 'Stop Dictate' : 'Dictate');
   const muteLabel = t(muted ? 'Unmute microphone' : 'Mute microphone');
-  const liveLabel = t(live ? 'Stop Real-time' : 'Real-time');
+  const connecting = phase === 'connecting';
+  const liveLabel = t(connecting ? 'Cancel real-time transcription' : live ? 'Stop Real-time' : 'Real-time');
   const liveIssue = !selectedModel ? 'No compatible Real-time transcription model is available.'
     : !taggedLive ? 'The selected model does not support real-time transcription.'
     : !liveModel ? 'This app cannot start a live session for the selected model.'
     : canCapture && !canLive ? 'Real-time transcription is not supported in this browser.' : '';
   const liveReason = !live && enabled && catalog && !busy && liveIssue ? t(liveIssue) : undefined;
   const liveButton = <Button className="chat-composer-icon" type="button" aria-label={liveLabel} aria-description={liveReason}
-    title={liveReason ? undefined : liveModel ? `${liveLabel} · ${liveModel.name}` : liveLabel} aria-pressed={live} variant={live ? 'primary' : 'subtle'}
+    title={liveReason ? undefined : connecting ? `${t('Connecting microphone…')} · ${liveLabel}` : liveModel ? `${liveLabel} · ${liveModel.name}` : liveLabel}
+    aria-pressed={live} aria-busy={connecting || phase === 'finishing' || undefined} variant={live ? 'primary' : 'subtle'}
     disabled={live ? phase === 'finishing' : busy || !enabled || !canLive} onClick={() => void microphone()}>
-    <ChatIcon name={live ? 'stop' : 'speed'} />
+    {connecting ? <span className="chat-spinner" aria-hidden="true" /> : <ChatIcon name={live ? 'stop' : 'speed'} />}
   </Button>;
   const options = ['finished', 'streaming'] as const;
   return <main className="catalog-main images-main" aria-labelledby={`${id}-heading`}>

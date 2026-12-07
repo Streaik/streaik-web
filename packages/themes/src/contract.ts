@@ -49,7 +49,7 @@ export type MultiSelectProps = Omit<SelectProps, 'multiple' | 'value' | 'onValue
   onValueChange: (value: string[]) => void;
   selectionSummary?: string;
 };
-export type TextareaProps = Omit<ComponentPropsWithoutRef<'textarea'>, 'value' | 'defaultValue'> & { value?: string; defaultValue?: string };
+export type TextareaProps = Omit<ComponentPropsWithRef<'textarea'>, 'value' | 'defaultValue'> & { value?: string; defaultValue?: string };
 export type ThemeSettingsProps = ThemeEnv & { onChange: (value: Preferences) => void; translate: (key: string) => string };
 export type IconName = 'images' | 'videos' | 'models' | 'providers' | 'route' | 'agents' | 'plugins' | 'sidebar' | 'compose' | 'user' | 'settings' | 'logout' | 'more' | 'moreVertical' | 'pin' | 'unpin' | 'trash' |
   'copy' | 'download' | 'upload' | 'check' | 'tokens' | 'cost' | 'timer' | 'speed' | 'stop' | 'send' | 'search' | 'chevronDown' | 'chevronRight' | 'key' | 'lock' | 'lockOpen' | 'add' | 'edit' | 'palette' | 'refresh' | 'tag' |

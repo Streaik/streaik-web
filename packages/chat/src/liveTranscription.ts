@@ -1,4 +1,4 @@
-import { GatewayError, googleLiveTranscriptionSetup, openAITranscriptionSocket } from '@streaik/gateway';
+import { GatewayError, googleLiveTranscriptionSetup, liveTranscriptionProvider, openAITranscriptionSocket } from '@streaik/gateway';
 import type { Gateway, Transcript, TranscriptSegment } from '@streaik/gateway';
 import { assemblyAITranscript, deepgramTranscript } from './binaryTranscription';
 import { chatTranscriptionTurns, commitOnSilence } from './chatTranscriptionTurns';
@@ -48,22 +48,21 @@ export async function runMicrophone(gateway: Gateway, model: string, options: Pa
   signal.addEventListener('abort', release, { once: true });
   try {
     signal.throwIfAborted();
-    const credential = await gateway.liveTranscriptionCredential(model, options, AbortSignal.any([signal, AbortSignal.timeout(20_000)]));
-    signal.throwIfAborted();
     const guardedTurns: TranscriptionTurns | undefined = turns && {
       preview: text => { if (!signal.aborted) turns.preview(text); },
       turn: text => { if (!signal.aborted) turns.turn(text); },
     };
+    if (liveTranscriptionProvider(model) === 'openai') return await runOpenAI(gateway, model, options, stream, callbacks, guardedTurns);
+    const credential = await gateway.liveTranscriptionCredential(model, options, AbortSignal.any([signal, AbortSignal.timeout(20_000)]));
+    signal.throwIfAborted();
     const events: Capture = { ...callbacks, turnEvent: guardedTurns && chatTranscriptionTurns(credential.provider, guardedTurns),
       ready: () => callbacks.ready(muted => {
         if (signal.aborted || callbacks.stop.aborted) return;
         // Disabled tracks produce silence for both WebRTC and PCM capture, without disconnecting.
         for (const track of stream.getAudioTracks()) track.enabled = !muted;
       }) };
-    if (credential.provider === 'openai') {
-      if (openAITranscriptionSocket(model)) await openAISocket(stream, credential.secret, events);
-      else await openAI(stream, credential.secret, events);
-    } else if (credential.provider === 'google') {
+    if (credential.provider === 'openai') throw new GatewayError('Unexpected microphone session provider.');
+    if (credential.provider === 'google') {
       await google(stream, credential.url, googleLiveTranscriptionSetup(model, typeof options === 'string' ? options : options?.google ?? options?.language), events);
     } else if (credential.provider === 'deepgram') {
       const url = new URL(credential.url);
@@ -268,112 +267,267 @@ async function binarySocket(stream: MediaStream, url: string, events: Stop, prot
   }
 }
 
-async function openAISocket(stream: MediaStream, secret: string, events: Capture) {
+const openAIRenewAfter = 55 * 60_000;
+const openAIRenewRetryAfter = 20_000;
+type OpenAIEvents = Pick<Capture, 'signal' | 'update' | 'turnEvent'>;
+type OpenAITransport = {
+  signal: AbortSignal;
+  write?: (bytes: ArrayBuffer) => void;
+  enableAudio?: (enabled: boolean) => void;
+  finish: (drain: boolean) => Promise<void>;
+  close: () => void;
+};
+
+async function openAIRenewalDue(stop: AbortSignal, signal: AbortSignal, at: number) {
+  const timer = new AbortController();
+  const timeout = setTimeout(() => timer.abort(), Math.max(0, at - Date.now()));
+  try {
+    await untilStop(stop, AbortSignal.any([signal, timer.signal]));
+    return false;
+  } catch (error) {
+    if (stop.aborted) return false;
+    if (!timer.signal.aborted || signal.aborted) throw error;
+    return true;
+  } finally { clearTimeout(timeout); }
+}
+
+async function runOpenAI(gateway: Gateway, model: string, options: Parameters<Gateway['liveTranscriptionCredential']>[1], stream: MediaStream,
+  callbacks: Parameters<typeof runMicrophone>[3], turns?: TranscriptionTurns) {
+  const { signal, stop } = callbacks;
+  const setup = AbortSignal.any([signal, stop]);
+  const socketMode = openAITranscriptionSocket(model);
+  const join = (a: string, b: string) => a && b ? `${a} ${b}` : a || b;
+  let prefix = '', muted = false;
+  let capture: Awaited<ReturnType<typeof capturePcm>> | undefined;
+  let active: Awaited<ReturnType<typeof prepare>> | undefined;
+  let finishing: Promise<void> | undefined;
+
+  async function prepare() {
+    setup.throwIfAborted();
+    const credential = await gateway.liveTranscriptionCredential(model, options, AbortSignal.any([setup, AbortSignal.timeout(20_000)]));
+    setup.throwIfAborted();
+    if (credential.provider !== 'openai') throw new GatewayError('Unexpected microphone session provider.');
+    let text = '', partial = '', visible = false;
+    const queuedTurns: string[] = [];
+    const publish = () => { if (!signal.aborted) callbacks.update({ text: join(prefix, text), segments: [] }, partial); };
+    const events: OpenAIEvents = { signal,
+      update(transcript, interim) { text = transcript.text; partial = interim; if (visible) publish(); },
+      turnEvent: turns && chatTranscriptionTurns('openai', {
+        preview(next) { partial = next; if (visible) turns.preview(next); },
+        turn(next) { if (visible) turns.turn(next); else queuedTurns.push(next); },
+      }),
+    };
+    const transport = socketMode ? await openAISocket(credential.secret, events, setup) : await openAI(stream, credential.secret, events, setup);
+    // Secret expiry limits when a connection can be established, not the life of an open session.
+    return { ...transport, renewAt: Date.now() + openAIRenewAfter, confirmed: () => text,
+      reveal() {
+        visible = true;
+        if (turns) {
+          for (const turn of queuedTurns.splice(0)) turns.turn(turn);
+          turns.preview(partial);
+        } else publish();
+      },
+    };
+  }
+
+  function finish() {
+    const current = active;
+    if (!current || finishing) return;
+    finishing = (async () => {
+      current.enableAudio?.(false);
+      try { if (!turns && !current.signal.aborted) await capture?.flush(); }
+      finally { capture?.close(); capture = undefined; stopTracks(stream); }
+      await current.finish(!turns);
+    })();
+    // A user can stop while the previous session is still draining. Observe errors now, then await below.
+    void finishing.catch(() => {});
+  }
+
+  try {
+    active = await prepare();
+    if (socketMode) {
+      const startup = AbortSignal.any([setup, active.signal, AbortSignal.timeout(25_000)]);
+      // Keep the same microphone and worklet through every socket change. Each frame goes to exactly one session.
+      capture = await capturePcm(stream, 24000, signal, startup, bytes => active?.write?.(bytes));
+    }
+    active.signal.throwIfAborted();
+    setup.throwIfAborted();
+    active.enableAudio?.(true);
+    stop.addEventListener('abort', finish, { once: true });
+    callbacks.ready(next => {
+      if (setup.aborted) return;
+      muted = next;
+      for (const track of stream.getAudioTracks()) track.enabled = !muted;
+      active?.enableAudio?.(!muted);
+    });
+    active.reveal();
+    let renewAt = active.renewAt;
+    while (!stop.aborted && await openAIRenewalDue(stop, active.signal, renewAt)) {
+      let next: typeof active;
+      try { next = await prepare(); }
+      catch {
+        signal.throwIfAborted();
+        if (stop.aborted) break;
+        active.signal.throwIfAborted();
+        // Keep transcribing on the current connection if credential creation or setup fails.
+        renewAt = Date.now() + openAIRenewRetryAfter;
+        continue;
+      }
+      if (setup.aborted || next.signal.aborted) {
+        next.close();
+        signal.throwIfAborted();
+        if (stop.aborted) break;
+        active.signal.throwIfAborted();
+        renewAt = Date.now() + openAIRenewRetryAfter;
+        continue;
+      }
+      const previous = active;
+      previous.enableAudio?.(false);
+      active = next;
+      next.enableAudio?.(!muted);
+      // The new connection receives audio immediately, but its results wait for the old tail.
+      try { await previous.finish(true); }
+      catch { signal.throwIfAborted(); } // Retain confirmed text even if the old session cannot finish its tail.
+      finally { previous.close(); }
+      prefix = join(prefix, previous.confirmed());
+      next.reveal();
+      renewAt = next.renewAt;
+    }
+    finish();
+    await finishing;
+  } finally {
+    stop.removeEventListener('abort', finish);
+    capture?.close();
+    active?.close();
+  }
+}
+
+async function finishOpenAI(changes: EventTarget, pending: () => boolean, signal: AbortSignal, timeout: number) {
+  const drain = AbortSignal.timeout(timeout);
+  const deadline = AbortSignal.any([signal, drain]);
+  signal.throwIfAborted();
+  try { while (pending()) await wait(changes, 'transcript', deadline); }
+  catch (error) {
+    if (!drain.aborted || signal.aborted) throw error;
+    throw new GatewayError('OpenAI did not finish the last microphone segment.');
+  }
+}
+
+async function openAISocket(secret: string, events: OpenAIEvents, setup: AbortSignal): Promise<OpenAITransport> {
   const failure = new AbortController();
   const signal = AbortSignal.any([events.signal, failure.signal]);
-  const startup = AbortSignal.any([signal, AbortSignal.timeout(25_000)]);
+  const startup = AbortSignal.any([signal, setup, AbortSignal.timeout(25_000)]);
   const fail = () => failure.abort(new GatewayError('OpenAI microphone transcription disconnected or failed.'));
   // Pass only the ephemeral client secret, in the provider's browser WebSocket subprotocol.
   const socket = new WebSocket('wss://api.openai.com/v1/realtime?intent=transcription', ['realtime', `openai-insecure-api-key.${secret}`]);
   const changes = new EventTarget();
   const turns = new Map<string, { partial: string; final?: string }>();
-  let capture: Awaited<ReturnType<typeof capturePcm>> | undefined;
+  const pending = new Set<string>();
   let bytesSent = 0;
-  let committing = false;
-  let committedId = '';
-  let finished = false;
-  const close = () => socket.close();
+  let awaitingCommit = 0;
+  let closed = false;
   const sendAudio = (bytes: ArrayBuffer) => {
+    if (signal.aborted) return;
     if (socket.readyState !== WebSocket.OPEN || socket.bufferedAmount > 128_000) { fail(); return; }
     try {
       socket.send(JSON.stringify({ type: 'input_audio_buffer.append', audio: pcmBase64(bytes) }));
       bytesSent += bytes.byteLength;
     } catch { fail(); }
   };
-  const send = events.turnEvent ? commitOnSilence(sendAudio, () => {
-    if (signal.aborted) return;
-    try { socket.send(JSON.stringify({ type: 'input_audio_buffer.commit' })); bytesSent = 0; }
+  function commit() {
+    if (signal.aborted || !bytesSent) return;
+    try { socket.send(JSON.stringify({ type: 'input_audio_buffer.commit' })); bytesSent = 0; awaitingCommit++; }
     catch { fail(); }
-  }) : sendAudio;
+  }
+  const write = events.turnEvent ? commitOnSilence(sendAudio, commit) : sendAudio;
   const message = (event: MessageEvent) => {
+    if (signal.aborted) return;
     const part = readEvent(event.data);
     if (part.type === 'error' || part.type === 'conversation.item.input_audio_transcription.failed') { fail(); return; }
-    if (events.turnEvent) { events.turnEvent(part); return; }
     const id = typeof part.item_id === 'string' ? part.item_id : '';
-    if (committing && part.type === 'input_audio_buffer.committed') committedId = id;
-    if (part.type !== 'conversation.item.input_audio_transcription.delta' && part.type !== 'conversation.item.input_audio_transcription.completed') return;
-    const turn = turns.get(id) ?? { partial: '' };
-    if (part.type === 'conversation.item.input_audio_transcription.delta' && typeof part.delta === 'string' && turn.final === undefined) {
-      turn.partial += part.delta;
+    const type = part.type;
+    if (type === 'input_audio_buffer.committed') {
+      if (awaitingCommit) awaitingCommit--;
+      if (turns.get(id)?.final === undefined) pending.add(id);
     }
-    if (part.type === 'conversation.item.input_audio_transcription.completed' && typeof part.transcript === 'string') {
-      turn.final = part.transcript;
-      turn.partial = '';
-      if (committing && (!committedId || id === committedId)) finished = true;
+    if (type === 'conversation.item.input_audio_transcription.completed') pending.delete(id);
+    if (events.turnEvent) events.turnEvent(part);
+    else if (type === 'conversation.item.input_audio_transcription.delta' || type === 'conversation.item.input_audio_transcription.completed') {
+      const turn = turns.get(id) ?? { partial: '' };
+      if (type === 'conversation.item.input_audio_transcription.delta' && typeof part.delta === 'string' && turn.final === undefined) turn.partial += part.delta;
+      if (type === 'conversation.item.input_audio_transcription.completed' && typeof part.transcript === 'string') {
+        turn.final = part.transcript;
+        turn.partial = '';
+      }
+      turns.set(id, turn);
+      events.update({ text: [...turns.values()].map(turn => turn.final?.trim()).filter(Boolean).join(' '), segments: [] },
+        [...turns.values()].map(turn => turn.partial.trim()).filter(Boolean).join(' '));
     }
-    turns.set(id, turn);
-    events.update({ text: [...turns.values()].map(turn => turn.final?.trim()).filter(Boolean).join(' '), segments: [] },
-      [...turns.values()].map(turn => turn.partial.trim()).filter(Boolean).join(' '));
-    if (finished) changes.dispatchEvent(new Event('finished'));
+    changes.dispatchEvent(new Event('transcript'));
   };
+  function close() {
+    if (closed) return;
+    closed = true;
+    events.signal.removeEventListener('abort', close);
+    socket.removeEventListener('close', fail);
+    socket.removeEventListener('error', fail);
+    socket.removeEventListener('message', message);
+    socket.close();
+  }
   events.signal.addEventListener('abort', close, { once: true });
   socket.addEventListener('close', fail);
   socket.addEventListener('error', fail);
   socket.addEventListener('message', message);
   try {
     await wait(socket, 'open', startup, () => socket.readyState === WebSocket.OPEN);
-    capture = await capturePcm(stream, 24000, signal, startup, send);
     startup.throwIfAborted();
-    events.ready();
-    await untilStop(events.stop, signal);
-    if (events.turnEvent) return;
-    await capture.flush();
-    stopTracks(stream);
-    if (!bytesSent) return;
-    // The provider requires at least 100 ms in an explicitly committed buffer.
-    if (bytesSent < 4800) sendAudio(new ArrayBuffer(4800 - bytesSent));
-    signal.throwIfAborted();
-    committing = true;
-    socket.send(JSON.stringify({ type: 'input_audio_buffer.commit' }));
-    const drain = AbortSignal.timeout(10_000);
-    await wait(changes, 'finished', AbortSignal.any([signal, drain]), () => finished).catch(error => {
-      if (!drain.aborted || signal.aborted) throw error;
-      throw new GatewayError('OpenAI did not finish the last microphone segment.');
-    });
-  } finally {
-    capture?.close();
-    events.signal.removeEventListener('abort', close);
-    socket.removeEventListener('close', fail);
-    socket.removeEventListener('error', fail);
-    socket.removeEventListener('message', message);
+    return { signal, close, write, async finish(drain) {
+      if (!drain) return;
+      // The provider requires at least 100 ms in an explicitly committed buffer.
+      if (bytesSent && bytesSent < 4800) sendAudio(new ArrayBuffer(4800 - bytesSent));
+      commit();
+      await finishOpenAI(changes, () => awaitingCommit > 0 || pending.size > 0, signal, 10_000);
+    } };
+  } catch (error) {
     close();
+    throw error;
   }
 }
 
-async function openAI(stream: MediaStream, secret: string, events: Capture) {
+async function openAI(stream: MediaStream, secret: string, events: OpenAIEvents, setup: AbortSignal): Promise<OpenAITransport> {
   const failure = new AbortController();
   const signal = AbortSignal.any([events.signal, failure.signal]);
-  const startup = AbortSignal.any([signal, AbortSignal.timeout(25_000)]);
+  const startup = AbortSignal.any([signal, setup, AbortSignal.timeout(25_000)]);
   const fail = () => failure.abort(new GatewayError('OpenAI microphone transcription disconnected or failed.'));
   const pc = new RTCPeerConnection();
   const channel = pc.createDataChannel('oai-events');
   const changes = new EventTarget();
   const turns = new Map<string, { previous?: string; final?: string; partial: string }>();
   const pending = new Set<string>();
+  const tracks: MediaStreamTrack[] = [];
   let speaking: string | undefined;
   let awaitingCommit = false;
   let commitId = '';
-  const close = () => { channel.close(); pc.close(); };
+  let closed = false;
+  function enableAudio(enabled: boolean) { for (const track of tracks) track.enabled = enabled; }
+  function close() {
+    if (closed) return;
+    closed = true;
+    events.signal.removeEventListener('abort', close);
+    channel.removeEventListener('message', message);
+    channel.removeEventListener('close', fail);
+    channel.removeEventListener('error', fail);
+    pc.removeEventListener('connectionstatechange', connectionState);
+    for (const track of tracks) track.stop();
+    channel.close();
+    pc.close();
+  }
   const connectionState = () => { if (pc.connectionState === 'failed' || pc.connectionState === 'closed') fail(); };
   const message = (event: MessageEvent) => {
+    if (signal.aborted) return;
     const part = readEvent(event.data);
     const id = typeof part.item_id === 'string' ? part.item_id : undefined;
     const type = part.type;
-    if (events.turnEvent) {
-      if (type === 'error' || type === 'conversation.item.input_audio_transcription.failed') fail();
-      else events.turnEvent(part);
-      return;
-    }
     if (type === 'error') {
       const error = record(part.error);
       if (awaitingCommit && error.event_id === commitId && error.code === 'input_audio_buffer_commit_empty') {
@@ -412,9 +566,10 @@ async function openAI(stream: MediaStream, secret: string, events: Capture) {
         ordered.push(value);
       }
       for (const key of turns.keys()) visit(key);
-      events.update({ text: ordered.flatMap(x => x.final?.trim() || []).join(' '), segments: [] },
+      if (!events.turnEvent) events.update({ text: ordered.flatMap(x => x.final?.trim() || []).join(' '), segments: [] },
         ordered.map(x => x.partial.trim()).filter(Boolean).join(' '));
     }
+    if (!signal.aborted) events.turnEvent?.(part);
     changes.dispatchEvent(new Event('transcript'));
   };
   events.signal.addEventListener('abort', close, { once: true });
@@ -423,7 +578,13 @@ async function openAI(stream: MediaStream, secret: string, events: Capture) {
   channel.addEventListener('close', fail);
   channel.addEventListener('error', fail);
   try {
-    for (const track of stream.getAudioTracks()) pc.addTrack(track);
+    for (const source of stream.getAudioTracks()) {
+      // A standby peer can negotiate without sending the same speech to both sessions.
+      const track = source.clone();
+      tracks.push(track);
+      track.enabled = false;
+      pc.addTrack(track);
+    }
     const offer = await pc.createOffer();
     await pc.setLocalDescription(offer);
     const response = await fetch('https://api.openai.com/v1/realtime/calls', { method: 'POST', body: offer.sdp, signal: startup,
@@ -431,30 +592,21 @@ async function openAI(stream: MediaStream, secret: string, events: Capture) {
     if (!response.ok) throw new GatewayError('OpenAI could not start the microphone session. Start again.');
     await pc.setRemoteDescription({ type: 'answer', sdp: await response.text() });
     await wait(channel, 'open', startup, () => channel.readyState === 'open');
-    events.ready();
-    await untilStop(events.stop, signal);
-    if (events.turnEvent) return;
-    stopTracks(stream);
-    if (speaking) {
-      awaitingCommit = true;
-      commitId = crypto.randomUUID();
-      channel.send(JSON.stringify({ type: 'input_audio_buffer.commit', event_id: commitId }));
-    }
-    const drain = AbortSignal.timeout(5000);
-    try {
-      const deadline = AbortSignal.any([signal, drain]);
-      while (awaitingCommit || pending.size) await wait(changes, 'transcript', deadline);
-    } catch (error) {
-      if (!drain.aborted || signal.aborted) throw error;
-      throw new GatewayError('OpenAI did not finish the last microphone segment.');
-    }
-  } finally {
-    events.signal.removeEventListener('abort', close);
-    channel.removeEventListener('message', message);
-    channel.removeEventListener('close', fail);
-    channel.removeEventListener('error', fail);
-    pc.removeEventListener('connectionstatechange', connectionState);
+    startup.throwIfAborted();
+    return { signal, close, enableAudio, async finish(drain) {
+      enableAudio(false);
+      if (!drain) return;
+      signal.throwIfAborted();
+      if (speaking) {
+        awaitingCommit = true;
+        commitId = crypto.randomUUID();
+        channel.send(JSON.stringify({ type: 'input_audio_buffer.commit', event_id: commitId }));
+      }
+      await finishOpenAI(changes, () => awaitingCommit || pending.size > 0, signal, 5000);
+    } };
+  } catch (error) {
     close();
+    throw error;
   }
 }
 

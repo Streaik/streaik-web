@@ -15,6 +15,7 @@ const assemblyAISocket = 'wss://streaming.assemblyai.com/v3/ws?sample_rate=16000
 const file = { name: 'interview.wav', mimeType: 'audio/wav', buffer: Buffer.from('audio fixture') };
 const start = (page: Page) => page.getByRole('button', { name: 'Real-time', exact: true });
 const stop = (page: Page) => page.getByRole('button', { name: 'Stop Real-time', exact: true });
+const cancelLive = (page: Page) => page.getByRole('button', { name: 'Cancel real-time transcription', exact: true });
 const mute = (page: Page) => page.getByRole('button', { name: 'Mute microphone', exact: true });
 const unmute = (page: Page) => page.getByRole('button', { name: 'Unmute microphone', exact: true });
 const preview = (page: Page) => page.getByRole('article', { name: 'Streaming transcript' });
@@ -306,15 +307,19 @@ test('composer prefers a configured realtime model, reports failures without ret
   const model = 'openai/gpt-live-transcribe';
   await mockAudio(page);
   let tokens = 0, recorded = 0;
+  const credentialReady = Promise.withResolvers<void>();
   await page.route('**/gateway/v1/realtime/client_secrets', async route => {
     expect(route.request().postDataJSON().session.audio.input.transcription.model).toBe(model);
     if (++tokens === 2) return route.fulfill({ status: 503 });
+    if (tokens === 1) await credentialReady.promise;
     await route.fulfill({ json: { value: 'fixture-ephemeral-secret' } });
   });
   await page.route('**/gateway/api/transcriptions/stream', route => { recorded++; return route.abort(); });
   let sockets = 0;
+  let activeSocket: WebSocketRoute;
   const closed = new Set<string>();
   await page.routeWebSocket('wss://api.openai.com/v1/realtime?intent=transcription', socket => {
+    activeSocket = socket;
     const id = `live-${++sockets}`;
     let started = false;
     socket.onClose(() => { closed.add(id); });
@@ -342,7 +347,36 @@ test('composer prefers a configured realtime model, reports failures without ret
   const input = composer.getByRole('textbox');
   await input.fill('Draft');
   await dictateButton(composer).click();
+  try {
+    const cancel = composer.getByRole('button', { name: 'Cancel dictation', exact: true });
+    await expect(cancel).toBeEnabled();
+    await expect(cancel).toHaveAttribute('aria-busy', 'true');
+    await expect(cancel.locator('.chat-spinner')).toBeVisible();
+    await expect(stopDictate(composer)).toHaveCount(0);
+    await expect(input).toHaveValue('Draft');
+    expect(sockets).toBe(0);
+  } finally { credentialReady.resolve(); }
   await expect(input).toHaveValue('Draft Live preview');
+  await expectIconOnly(stopDictate(composer));
+
+  let transcript = 'Draft Live preview';
+  async function delta(text: string) {
+    transcript += text;
+    activeSocket.send(JSON.stringify({ type: 'conversation.item.input_audio_transcription.delta', item_id: 'live-1', delta: text }));
+    await expect(input).toHaveValue(transcript);
+  }
+  const bottomGap = () => input.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop);
+  await delta('\nA line of dictated text.'.repeat(15));
+  await expect.poll(bottomGap).toBeLessThanOrEqual(1);
+  await input.focus();
+  await input.evaluate(el => { el.scrollTop = 0; el.dispatchEvent(new Event('scroll')); });
+  await delta('\nA new line while reading earlier text.');
+  await expect.poll(() => input.evaluate(el => el.scrollTop)).toBe(0);
+  await expect(input).toBeFocused();
+  await input.evaluate(el => { el.scrollTop = el.scrollHeight; el.dispatchEvent(new Event('scroll')); });
+  await delta('\nBack to following the latest text.');
+  await expect.poll(bottomGap).toBeLessThanOrEqual(1);
+
   await stopDictate(composer).click();
   await expect(input).toHaveValue('Draft Final realtime.');
   await expect(input).toBeEditable();
@@ -626,7 +660,7 @@ test('AssemblyAI waits for Begin, accepts formatted turns through Termination, a
   await start(page).click();
   await expect.poll(() => socket !== previous).toBe(true);
   await expect(page.getByText('Connecting microphone…', { exact: true })).toBeVisible();
-  await stop(page).click();
+  await cancelLive(page).click();
   await expect(page.locator('html')).toHaveAttribute('data-track', 'stopped');
   await expect.poll(() => closed).toBe(true);
   await expect(start(page)).toBeEnabled();
@@ -999,7 +1033,10 @@ for (const model of [liveModel, composerModel]) test(`${model} microphone uses o
     class Peer extends EventTarget {
       channel = new Events();
       createDataChannel() { return this.channel; }
-      addTrack() {}
+      addTrack(track: MediaStreamTrack) {
+        const fixture = window as Window & { fixturePeerTracks?: MediaStreamTrack[] };
+        (fixture.fixturePeerTracks ??= []).push(track);
+      }
       async createOffer() { return { sdp: 'fixture-offer' }; }
       async setLocalDescription() {}
       async setRemoteDescription() {
@@ -1020,12 +1057,13 @@ for (const model of [liveModel, composerModel]) test(`${model} microphone uses o
     expect(route.request().postDataJSON()).toEqual({ session: { type: 'transcription', audio: { input: {
       transcription: { model }, turn_detection: { type: 'server_vad' },
     } } } });
-    await route.fulfill({ json: { value: 'test-ephemeral-secret', expires_at: expired ? 1 : Math.floor(Date.now() / 1000) + 60 } });
+    await route.fulfill({ json: { value: `test-ephemeral-secret-${secretRequests}`,
+      expires_at: expired ? 1 : await page.evaluate(() => Math.floor(Date.now() / 1000) + 60) } });
   });
   await page.route('https://api.openai.com/v1/realtime/calls', async route => {
     const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, content-type', 'access-control-allow-methods': 'POST, OPTIONS' };
     if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
-    expect(await route.request().headerValue('authorization')).toBe('Bearer test-ephemeral-secret');
+    expect(await route.request().headerValue('authorization')).toBe(`Bearer test-ephemeral-secret-${secretRequests}`);
     expect(await route.request().headerValue('x-openai-key')).toBeNull();
     expect(route.request().postData()).toBe('fixture-offer');
     return route.fulfill({ contentType: 'application/sdp', headers, body: 'fixture-answer' });
@@ -1035,6 +1073,7 @@ for (const model of [liveModel, composerModel]) test(`${model} microphone uses o
   ]);
   await expect(start(page)).toBeDisabled();
   await chooseModel(page, model);
+  if (model === liveModel) await page.clock.install();
   await start(page).click();
   await expect(mute(page)).toBeEnabled();
   await expect(page.getByText('Listening…', { exact: true })).toHaveCount(0);
@@ -1053,12 +1092,25 @@ for (const model of [liveModel, composerModel]) test(`${model} microphone uses o
   await event('conversation.item.input_audio_transcription.completed', { item_id: 'one', transcript: 'Confirmed words' });
   await mute(page).click();
   await expect(unmute(page)).toBeEnabled();
+  let confirmed = 'Confirmed words';
+  if (model === liveModel) {
+    await page.clock.fastForward(55 * 60_000);
+    const senders = () => page.evaluate(() => (window as Window & { fixturePeerTracks?: MediaStreamTrack[] })
+      .fixturePeerTracks?.map(track => [track.readyState, track.enabled]));
+    await expect.poll(senders).toEqual([['ended', false], ['live', false]]);
+    await expect(unmute(page)).toBeEnabled();
+    await unmute(page).click();
+    await expect.poll(senders).toEqual([['ended', false], ['live', true]]);
+    await event('conversation.item.input_audio_transcription.completed', { item_id: 'one', transcript: 'After renewal' });
+    confirmed += ' After renewal';
+    await expect(preview(page)).toContainText(confirmed);
+  }
   await expectIconOnly(stop(page));
   await stop(page).click();
   await expect(page.locator('html')).toHaveAttribute('data-track', 'stopped');
   await expect(page.locator('html')).toHaveAttribute('data-peer', 'closed');
   await page.getByRole('tab', { name: 'Finished', exact: true }).click();
-  await expect(page.getByRole('article').filter({ hasText: 'Confirmed words' })).toHaveCount(1);
+  await expect(page.getByRole('article').filter({ hasText: confirmed })).toHaveCount(1);
 
   expired = true;
   await start(page).click();
@@ -1067,7 +1119,7 @@ for (const model of [liveModel, composerModel]) test(`${model} microphone uses o
   await page.evaluate(() => { document.documentElement.dataset.denyMic = 'true'; });
   await start(page).click();
   await expect(page.getByRole('alert')).toContainText('Allow microphone access');
-  expect(secretRequests).toBe(2);
+  expect(secretRequests).toBe(model === liveModel ? 3 : 2);
 });
 
 test('Gladia consumes the gateway session URL, streams PCM and drains the final transcript on stop', async ({ page }) => {
@@ -1177,6 +1229,111 @@ for (const [model, languageOptions] of [
   await expect(page.getByRole('article').filter({ hasText: 'Final live transcript' })).toHaveCount(1);
 });
 
+test('GPT Live Transcribe retries a failed renewal, switches audio once, and saves one ordered transcript', async ({ page }) => {
+  const model = 'openai/gpt-live-transcribe';
+  const renewal = 55 * 60_000;
+  await mockAudio(page);
+  let secrets = 0;
+  const allowReplacement = Promise.withResolvers<void>();
+  const allowNextRenewal = Promise.withResolvers<void>();
+  await page.route('**/gateway/v1/realtime/client_secrets', async route => {
+    const id = ++secrets;
+    expect(route.request().postDataJSON().session.audio.input.transcription.model).toBe(model);
+    if (id === 2) return route.fulfill({ status: 503 });
+    if (id === 3) await allowReplacement.promise;
+    if (id === 4) await allowNextRenewal.promise;
+    return route.fulfill({ json: { value: `fixture-ephemeral-${id}` } });
+  });
+  const connections: { socket: WebSocketRoute; voice: number; silence: number; commits: number; closed: boolean }[] = [];
+  const event = (socket: WebSocketRoute, type: string, fields: object = {}) => socket.send(JSON.stringify({ type, item_id: 'shared-id', ...fields }));
+  const complete = (socket: WebSocketRoute, transcript: string) =>
+    event(socket, 'conversation.item.input_audio_transcription.completed', { transcript });
+  await page.routeWebSocket('wss://api.openai.com/v1/realtime?intent=transcription', socket => {
+    const connection = { socket, voice: 0, silence: 0, commits: 0, closed: false };
+    const session = connections.push(connection);
+    socket.onClose(() => { connection.closed = true; });
+    socket.onMessage(data => {
+      const { type, audio } = JSON.parse(String(data));
+      if (type === 'input_audio_buffer.append') {
+        if (Buffer.from(audio, 'base64').some(byte => byte !== 0)) connection.voice++;
+        else connection.silence++;
+      } else if (type === 'input_audio_buffer.commit') {
+        connection.commits++;
+        event(socket, 'input_audio_buffer.committed');
+        if (session === 2) complete(socket, 'Second session.');
+      }
+    });
+  });
+  await openTranscriptions(page, 'OpenAI', [{ id: model, type: 'transcription', tags: ['realtime'] }]);
+  await chooseModel(page, model);
+  await page.evaluate(() => {
+    const RoutedWebSocket = window.WebSocket;
+    window.WebSocket = class extends RoutedWebSocket {
+      constructor(url: string | URL, protocols?: string | string[]) {
+        super(url, protocols);
+        if (String(url).startsWith('wss://api.openai.com')) {
+          const html = document.documentElement;
+          html.dataset.transcriptionAuth = [html.dataset.transcriptionAuth, (protocols as string[])[1]].filter(Boolean).join(',');
+        }
+      }
+    };
+  });
+  await page.clock.install();
+  await start(page).click();
+  await expect.poll(() => connections[0]?.voice ?? 0).toBeGreaterThan(0);
+  const first = connections[0];
+  event(first.socket, 'conversation.item.input_audio_transcription.delta', { delta: 'First session in progress.' });
+  await expect(preview(page)).toContainText('First session in progress.');
+  try {
+    await page.clock.fastForward(54 * 60_000);
+    expect(secrets).toBe(1);
+    await page.clock.fastForward(2 * 60_000);
+    await expect.poll(() => secrets).toBe(2);
+    const framesBeforeRetry = first.voice;
+    await expect.poll(() => first.voice).toBeGreaterThan(framesBeforeRetry);
+    expect(first.commits).toBe(0);
+    await expect(stop(page)).toBeEnabled();
+
+    await page.clock.fastForward(21_000);
+    await expect.poll(() => secrets).toBe(3);
+    await mute(page).click();
+    await expect.poll(() => first.silence).toBeGreaterThan(0);
+    expect(connections).toHaveLength(1);
+    expect(first.closed).toBe(false);
+    allowReplacement.resolve();
+    await expect.poll(() => first.commits).toBe(1);
+    await expect.poll(() => connections[1]?.silence ?? 0).toBeGreaterThan(0);
+    const second = connections[1];
+    const framesAtSwitch = first.voice + first.silence;
+    expect(second.voice).toBe(0);
+    expect(first.closed).toBe(false);
+    await expect(unmute(page)).toBeEnabled();
+    await expect(cancelLive(page)).toHaveCount(0);
+    await unmute(page).click();
+    await expect.poll(() => second.voice).toBeGreaterThan(0);
+    expect(first.voice + first.silence).toBe(framesAtSwitch);
+    await expect(page.locator('html')).toHaveAttribute('data-transcription-auth',
+      'openai-insecure-api-key.fixture-ephemeral-1,openai-insecure-api-key.fixture-ephemeral-3');
+
+    event(second.socket, 'conversation.item.input_audio_transcription.delta', { delta: 'Second session in progress.' });
+    complete(first.socket, 'First session.');
+    await expect(preview(page)).toContainText('First session. Second session in progress.');
+    await expect.poll(() => first.closed).toBe(true);
+
+    await page.clock.fastForward(renewal);
+    await expect.poll(() => secrets).toBe(4);
+    await stop(page).click();
+    await expect(page.locator('html')).toHaveAttribute('data-track', 'stopped');
+    await expect.poll(() => second.closed).toBe(true);
+    await page.getByRole('tab', { name: 'Finished', exact: true }).click();
+    await expect(page.getByRole('tabpanel', { name: 'Finished' }).getByText('First session. Second session.', { exact: true })).toHaveCount(1);
+    await expect(page.getByRole('alert')).toHaveCount(0);
+  } finally {
+    allowReplacement.resolve();
+    allowNextRenewal.resolve();
+  }
+});
+
 test('Google Live Transcribe waits for setup, streams PCM, and saves only finalized microphone input', async ({ page }) => {
   await mockAudio(page);
   const setup = { model: 'models/gemini-3.5-transcribe-live', generationConfig: { responseModalities: ['TEXT'] },
@@ -1269,7 +1426,10 @@ test('Google Live Transcribe rejects untrusted socket targets, cleans up on canc
   valid = true;
   await start(page).click();
   await expect.poll(() => sockets).toBe(1);
-  await stop(page).click();
+  await expect(cancelLive(page).locator('.chat-spinner')).toBeVisible();
+  await expect(cancelLive(page)).toHaveAttribute('aria-busy', 'true');
+  await expect(stop(page)).toHaveCount(0);
+  await cancelLive(page).click();
   await expect(page.locator('html')).toHaveAttribute('data-track', 'stopped');
   await expect.poll(() => closed).toBe(true);
   await expect(start(page)).toBeEnabled();

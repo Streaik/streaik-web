@@ -104,19 +104,36 @@ export function ChatComposer(props: ComposerProps) {
   const [preparing, setPreparing] = useState(false);
   const dictation = useComposerDictation(props.dictation, busy || preparing, text => setDraft(appendDictation(draft, text)));
   const dictating = dictation.phase !== undefined;
-  const dictateLabel = t(dictation.phase === 'finishing' ? 'Finishing dictation…' : dictating ? 'Stop Dictate' : 'Dictate');
+  const realtimeDictation = props.dictation?.mode === 'realtime' && dictating;
+  const connectingDictation = realtimeDictation && dictation.phase === 'connecting';
+  const dictateLabel = t(connectingDictation ? 'Cancel dictation' : dictation.phase === 'finishing' ? 'Finishing dictation…' : dictating ? 'Stop Dictate' : 'Dictate');
+  const composerText = capture ? voice?.preview ?? '' : appendDictation(draft, dictation.preview ?? '');
   const [dragging, setDragging] = useState(false);
   const [linkInput, setLinkInput] = useState('');
   const [linkType, setLinkType] = useState('');
   const [linkError, setLinkError] = useState(false);
   const link = httpLink(linkInput);
   const picker = useRef<HTMLInputElement>(null);
+  const textarea = useRef<HTMLTextAreaElement>(null);
+  const pausedDictationScroll = useRef<number | undefined>(undefined);
+  const previousComposerText = useRef(composerText);
+  const wasDictating = useRef(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const dragDepth = useRef(0);
   const pending = useRef(false);
   const mounted = useRef(false);
   const latest = useRef(props);
   useLayoutEffect(() => { latest.current = props; }, [props]);
+  useLayoutEffect(() => {
+    const node = textarea.current;
+    if (node && composerText !== previousComposerText.current && (realtimeDictation || wasDictating.current)) {
+      // Update just the textarea after React writes the value, including the final draft commit.
+      node.scrollTop = pausedDictationScroll.current ?? node.scrollHeight;
+    }
+    if (!realtimeDictation) pausedDictationScroll.current = undefined;
+    previousComposerText.current = composerText;
+    wasDictating.current = realtimeDictation;
+  }, [composerText, realtimeDictation]);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
 
   async function addFiles(files: FileList | readonly PickedFile[]) {
@@ -254,9 +271,14 @@ export function ChatComposer(props: ComposerProps) {
           </AttachmentChip>
         </li>)}
       </ul>}
-      <Textarea aria-label={t(image ? 'Image prompt' : video ? 'Video prompt' : speech ? 'Speech text' : 'Message')}
+      <Textarea ref={textarea} aria-label={t(image ? 'Image prompt' : video ? 'Video prompt' : speech ? 'Speech text' : 'Message')}
         placeholder={t(image ? 'Describe a new image' : video ? 'Describe a new video' : speech ? 'Enter text to generate speech' : 'Ask anything')} rows={media ? 3 : 2}
-        value={capture ? voice?.preview ?? '' : appendDictation(draft, dictation.preview ?? '')} readOnly={capture || dictating || preparing || media && busy}
+        value={composerText} readOnly={capture || dictating || preparing || media && busy}
+        onScroll={event => {
+          if (!realtimeDictation) return;
+          const { scrollTop, scrollHeight, clientHeight } = event.currentTarget;
+          pausedDictationScroll.current = scrollHeight - clientHeight - scrollTop <= 2 ? undefined : scrollTop;
+        }}
         onChange={event => { if (!dictation.active()) setDraft(event.currentTarget.value); }} onKeyDown={event => {
           if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
             event.preventDefault();
@@ -266,6 +288,7 @@ export function ChatComposer(props: ComposerProps) {
       {dragging && <span className="chat-drop-label" aria-hidden="true">{t(speech ? 'Drop files to import text' : 'Drop files to attach')}</span>}
       {notice && <p className="chat-attachment-notice" role="alert">{t(notice)}</p>}
       {dictation.error && <p className="chat-attachment-notice" role="alert">{t(dictation.error)}</p>}
+      {props.dictation?.mode === 'realtime' && <span className="chat-microphone-progress" role="status">{connectingDictation && t('Connecting microphone…')}</span>}
       {preparing && <p className="chat-attachment-notice" role="status">{t('Preparing attachments…')}</p>}
       <div className="chat-composer-actions">
         {active && <ComposerAttachmentMenu label={plusLabel} container={props.menuContainer} side={visual ? 'bottom' : 'top'}
@@ -307,10 +330,11 @@ export function ChatComposer(props: ComposerProps) {
             title={t('View context')} aria-haspopup="dialog" onClick={props.onViewContext}><ChatIcon name="info" /></Button>
         </>}
         <div className="chat-composer-submit">
-          {props.dictation !== undefined && <Button className="chat-composer-icon" type="button" aria-label={dictateLabel} title={dictateLabel}
-            aria-pressed={dictating} aria-busy={dictation.phase === 'finishing' || undefined} variant={dictating ? 'primary' : 'subtle'}
+          {props.dictation !== undefined && <Button className="chat-composer-icon" type="button" aria-label={dictateLabel}
+            title={connectingDictation ? `${t('Connecting microphone…')} · ${dictateLabel}` : dictateLabel}
+            aria-pressed={dictating} aria-busy={connectingDictation || dictation.phase === 'finishing' || undefined} variant={dictating ? 'primary' : 'subtle'}
             disabled={dictation.phase === 'finishing' || !props.dictation || busy || preparing || !!voice?.phase} onClick={() => { if (!pending.current) void dictation.toggle(); }}>
-            <ChatIcon name={dictating ? 'stop' : 'mic'} />
+            {connectingDictation ? <span className="chat-spinner" aria-hidden="true" /> : <ChatIcon name={dictating ? 'stop' : 'mic'} />}
           </Button>}
           {voiceAction ? <Button key="voice" className="chat-send" type="button" variant="primary" aria-label={voiceLabel} title={voiceLabel}
             aria-pressed={!!voice.phase} aria-busy={voice.phase === 'connecting' || voice.phase === 'closing' || undefined}

@@ -189,6 +189,8 @@ body { margin: 0; }
 }
 @keyframes chat-spin { to { transform: rotate(1turn); } }
 @media (prefers-reduced-motion: reduce) { .chat-spinner { animation: none; } }
+.chat-composer-icon .chat-spinner { border-color: currentColor; border-inline-end-color: transparent; }
+.chat-microphone-progress { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .chat-transcript { flex: 1; overflow: auto; min-height: 0; padding-block: .65rem; }
 .chat-message { margin-block: 0 1.3rem; overflow-wrap: anywhere; }
 .chat-message[data-role=user] { width: fit-content; max-width: 85%; margin-inline-start: auto; }
