@@ -129,6 +129,8 @@ const historyTools = [
   }),
 ];
 
+export const localDateTimePluginId = 'local-date-time';
+export const currentDateTimeToolName = 'get_current_date_time';
 export const localToolSearchPluginId = 'local-tool-search';
 export const localResourceSearchPluginId = 'local-resource-search';
 export const clientResourceSearchName = 'client_resource_search';
@@ -151,6 +153,16 @@ export const localPlugins = [
   { id: 'local-csv', label: 'CSV', requiresHistory: false, tools: [
     define('local_csv_instructions', 'Get the format and an example for displaying CSV as a table in your reply. Call when the user asks for CSV or wants to preview CSV data.',
       {}, [], () => csvInstructions),
+  ] },
+  { id: localDateTimePluginId, label: 'Date time', requiresHistory: false, tools: [
+    define(currentDateTimeToolName, 'Get the current date and time in UTC and on the client device.', {}, [], () => {
+      const now = new Date();
+      const offset = -now.getTimezoneOffset();
+      const local = new Date(now.getTime() + offset * 60_000).toISOString().slice(0, -1);
+      const hours = String(Math.floor(Math.abs(offset) / 60)).padStart(2, '0');
+      const minutes = String(Math.abs(offset) % 60).padStart(2, '0');
+      return { utcNow: now.toISOString(), localNow: `${local}${offset < 0 ? '-' : '+'}${hours}:${minutes}` };
+    }),
   ] },
   { id: localToolSearchPluginId, label: 'Tool search', requiresHistory: false, tools: [
     define(clientToolSearchName, 'Find enabled tools that match a goal. Search before calling a deferred tool.',

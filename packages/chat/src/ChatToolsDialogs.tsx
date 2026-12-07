@@ -6,12 +6,12 @@ import { ChatIcon } from './ChatIcon';
 import { AgentWorkflowCard } from './AgentWorkflowCard';
 import type { AgentWorkflowSettings } from './AgentWorkflowCard';
 import { AgentSelectField, AgentSwitch } from './AgentToolControls';
-import { agentSearchTools } from './agentTools';
+import { agentBuiltInTools, agentSearchTools } from './agentTools';
 import { DialogTabs } from './DialogTabs';
 import { ToolDetails, ToolValue } from './ToolDetails';
 import { describeToolOutput } from './toolOutputContent';
 import type { HostedSkillPreview } from './agentChatSkills';
-import { chatSearchKinds, composerToolDefaults, defaultChatSearch, isChatSearchPlugin, toolConfigurationDefaults } from './chatPreferences';
+import { chatSearchKinds, composerToolDefaults, defaultChatSearch, hasDedicatedToolSetting, toolConfigurationDefaults } from './chatPreferences';
 import { ChatExecutionField } from './ChatExecutionField';
 import { ChatModelContextFields } from './ChatModelContextFields';
 import type { ChatModelContextServers } from './ChatModelContextFields';
@@ -91,14 +91,14 @@ function ToolPolicyFields({ value, onChange, rows, disabled }: {
   </section>;
 }
 
-function ChatSearchCard({ title, value = defaultChatSearch, models, onChange, locked }: {
-  title: string; value?: ChatSearchSettings; models: readonly CatalogModel[];
+function ChatToolExecutionCard({ title, value = defaultChatSearch, models, onChange, locked }: {
+  title: string; value?: ChatSearchSettings; models?: readonly CatalogModel[];
   onChange: (settings: ChatSearchSettings) => void; locked: boolean;
 }) {
   const { t } = useAppTranslation();
   const selectSearch = useSelectSearch();
   const id = useId();
-  const modelOptions = new Map(models.map(model => [model.id, model.name || model.id]));
+  const modelOptions = new Map(models?.map(model => [model.id, model.name || model.id]));
   if (value.model && !modelOptions.has(value.model)) modelOptions.set(value.model, value.model);
   return <section className="chat-tool-card" aria-labelledby={id}>
     <header className="agent-mcp-heading"><h3 id={id}>{title}</h3>
@@ -108,9 +108,9 @@ function ChatSearchCard({ title, value = defaultChatSearch, models, onChange, lo
       <AgentSelectField label={t('Execution')} value={value.execution} disabled={locked} options={[
         { value: 'client', label: t('Client') }, { value: 'hosted', label: t('Hosted') },
       ]} onValueChange={execution => onChange({ ...value, execution: execution === 'hosted' ? 'hosted' : 'client' })} />
-      <AgentSelectField label={t('Model')} value={value.model ?? ''} disabled={locked} search={selectSearch(t('Search models'))}
+      {models && <AgentSelectField label={t('Model')} value={value.model ?? ''} disabled={locked} search={selectSearch(t('Search models'))}
         options={[{ value: '', label: t('Default') }, ...[...modelOptions].map(([value, label]) => ({ value, label }))]}
-        onValueChange={model => onChange({ ...value, model: model || undefined })} />
+        onValueChange={model => onChange({ ...value, model: model || undefined })} />}
     </div>}
   </section>;
 }
@@ -205,13 +205,15 @@ export function ChatSettingsDialog({ dialog, value, onChange, gateway, hostedSki
     </div>}
     <div id={`${id}-tools-panel`} role="tabpanel" aria-labelledby={`${id}-tools-tab`} hidden={tab !== 'tools'}>
       <div className="chat-tool-list">
-        {chatSearchKinds.map(kind => <ChatSearchCard key={kind} title={t(agentSearchTools[kind === 'toolSearch' ? 'tool_search' : 'resource_search'])}
+        <ChatToolExecutionCard title={t('Date time')} value={value.dateTime} locked={locked}
+          onChange={({ enabled, execution }) => onChange({ ...value, dateTime: { enabled, execution } })} />
+        {chatSearchKinds.map(kind => <ChatToolExecutionCard key={kind} title={t(agentSearchTools[kind === 'toolSearch' ? 'tool_search' : 'resource_search'])}
           value={value.search[kind]} models={decisionModels} locked={locked}
           onChange={settings => onChange({ ...value, search: { ...value.search, [kind]: settings } })} />)}
         <section className="chat-tool-card">
           <h3>{t('Local')}</h3>
           <div className="chat-tool-switches">
-            {localPlugins.filter(plugin => !isChatSearchPlugin(plugin.id) && localPluginAvailability(plugin.id, localPluginCapabilities) !== 'hidden')
+            {localPlugins.filter(plugin => !hasDedicatedToolSetting(plugin.id) && localPluginAvailability(plugin.id, localPluginCapabilities) !== 'hidden')
               .map(plugin => <Switch key={plugin.id} label={t(plugin.label)} checked={value.plugins.includes(plugin.id)}
               disabled={locked || !localToolsSupported || localPluginAvailability(plugin.id, localPluginCapabilities) !== 'enabled' || (plugin.requiresHistory && !hasHistory) ||
                 (!skillSearchSupported && plugin.id === skillSearchPluginId)}
@@ -344,7 +346,7 @@ export function ChatSettingsDialog({ dialog, value, onChange, gateway, hostedSki
           onChange({ ...value, enabledAgentPluginIds: [], ...(hostedPluginsSupported && { agentPluginExecution: undefined }) });
         }
         else onChange({ ...value, ...(tab === 'tool-configuration' ? toolConfigurationDefaults : composerToolDefaults),
-          ...(tab === 'tools' && { search: {} }),
+          ...(tab === 'tools' && { dateTime: undefined, search: {} }),
           ...(tab === 'skills' && hostedSkillsSupported && { skillExecution: undefined }) });
       }}>{t(providerTab ? 'Reset provider settings' : 'Defaults')}</Button>
       <Button variant={draft || voiceDraft ? 'subtle' : undefined} onClick={() => dialog.current?.close()}>{t(draft || voiceDraft ? 'Cancel' : 'Close')}</Button>
@@ -435,7 +437,7 @@ export function ViewContextDialog({ context, tools, hostedMcp, hostedSkills, hos
               description={options.server_description} options={options} provider={options.execution === 'server'} />;
           }
           const { type, ...options } = tool;
-          return <HostedToolCard key={`hosted:${type}`} name={type} title={t(type === 'tool_search' ? 'Tool search' : 'Resource search')} options={options} />;
+          return <HostedToolCard key={`hosted:${type}`} name={type} title={t(agentBuiltInTools[type])} options={options} />;
         })}
         {hasHostedSkills && <HostedToolCard name="skills" title={t('Skills')} options={{ skills: hostedSkills }} />}
         {hasHostedPlugins && <HostedToolCard name="plugins" title={t('Plugins')} options={{ plugins: hostedPlugins }} />}

@@ -67,13 +67,13 @@ import { chatProviderForModel, chatProviderRequest, chatProviders } from './prov
 import type { ProviderChatSettings } from './providerChat/settings';
 import { chatProviderTools, removeNativeTool } from './providerChat/tools';
 import { filterToolOutputContent } from './toolOutputContent';
-import { buildRequestContext, requestContextText, snapshotRequestContext, withRequestContext, withUserLocation } from './chatContext';
+import { buildRequestContext, requestContextText, withRequestContext, withUserLocation } from './chatContext';
 import type { RequestContext, RequestUserIdentity } from './chatContext';
 import { readChatGeolocation } from './chatGeolocation';
 import type { ChatCoordinates, GeolocationIssue } from './chatGeolocation';
-import { activeChatTools, agentEditorPluginId, agentRuntimePluginId, clientResourceSearchName, filesPluginId, filterLocalToolReplay, googleMultiSpeakerPluginId, localPluginAvailability, localPlugins, localResourceSearchPluginId, localToolSearchPluginId, runLocalTool, searchSkillsName, skillEditorPluginId, toolPartName } from './localPlugins';
+import { activeChatTools, agentEditorPluginId, agentRuntimePluginId, clientResourceSearchName, filesPluginId, filterLocalToolReplay, googleMultiSpeakerPluginId, localDateTimePluginId, localPluginAvailability, localPlugins, localResourceSearchPluginId, localToolSearchPluginId, runLocalTool, searchSkillsName, skillEditorPluginId, toolPartName } from './localPlugins';
 import type { ChatTool, LocalPluginCapabilities } from './localPlugins';
-import { agentMcpAllowsDiscoveredTool, agentMcpServers, agentSkillsTool } from './agentTools';
+import { agentDateTimeTool, agentMcpAllowsDiscoveredTool, agentMcpServers, agentSkillsTool } from './agentTools';
 import { apiChatTools, chatRequestTools, chatToolCapabilities, configureChatTools, toolConfigurationKey } from './chatToolRequest';
 import type { ChatRequestTool } from './chatToolRequest';
 import { isClientToolSearch, searchClientTools, searchGoogleClientTools, searchLocalToolCatalog } from './clientToolSearch';
@@ -871,7 +871,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     chat?.output?.close();
   }, []);
   const chatSettings = useRef<HTMLDialogElement>(null);
-  const [contextOpenedAt, setContextOpenedAt] = useState<Date>();
+  const [contextOpen, setContextOpen] = useState(false);
   const [menuContainer, setMenuContainer] = useState<HTMLDivElement | null>(null);
   const [catalogToolbar, setCatalogToolbar] = useState<HTMLDivElement | null>(null);
   const [pluginSettingsRequest, requestPluginSettings] = useState(0);
@@ -1334,6 +1334,11 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const unavailableMcp = missingMcp.filter(entry => !manualMcp.includes(entry));
   const connectingMcp = embeddedBrowser.loading || pluginMcp.loading || agentMcp.loading || (!hostedRoute && !providerMcp && mcpSelection.loading);
   const { toolSearch, resourceSearch } = preferences.search;
+  const agentClock = agentMode ? agentDateTimeTool(chatAgent?.tools) : undefined;
+  const clockExecution = view !== 'chat' ? undefined : agentMode
+    ? agentClock && (!Array.isArray(agentClock.allowed_callers) || agentClock.allowed_callers.includes('direct'))
+      ? agentClock.execution === 'server' ? 'hosted' : 'client' : undefined
+    : preferences.dateTime?.enabled ? preferences.dateTime.execution : undefined;
   const localToolSearch = toolSearch?.enabled && toolSearch.execution === 'client';
   const localResourceSearch = !hostedRoute && resourceSearch?.enabled && resourceSearch.execution === 'client';
   const preferenceMcp = view === 'chat' && mcpRoute && (preferences.modelContext?.execution !== 'provider' || providerMcp)
@@ -1344,7 +1349,8 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const hasHostedServers = hostedServers.some(server => server.execution !== 'server') ||
     selectedPlugins?.preview.some(plugin => plugin.mcpServers !== 0) === true;
   const hostedSearch = view === 'chat' && gatewayRoute && !voiceProtocol ? chatHostedSearch(preferences.search, hasHostedServers) : [];
-  const hostedMcp = [...hostedServers.map(server => localToolSearch && server.defer_loading ? { ...server, defer_loading: undefined } : server), ...hostedSearch];
+  const hostedDateTime: HostedMcpTool[] = clockExecution === 'hosted' && gatewayRoute && !voiceProtocol ? [{ type: 'date_time' }] : [];
+  const hostedMcp = [...hostedDateTime, ...hostedServers.map(server => localToolSearch && server.defer_loading ? { ...server, defer_loading: undefined } : server), ...hostedSearch];
   const useHostedMcp = preferenceMcp.length > 0;
   const hostedToolSearch = hostedSearch.some(({ type }) => type === 'tool_search') ||
     !localToolSearch && hostedServers.some(server => server.defer_loading === true);
@@ -1396,6 +1402,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     files: !!fileLibrary?.tools,
   };
   const enabledPlugins = [...preferences.plugins];
+  if (clockExecution === 'client') enabledPlugins.push(localDateTimePluginId);
   if (localToolSearch) enabledPlugins.push(localToolSearchPluginId);
   if (deferredResources) enabledPlugins.push(localResourceSearchPluginId);
   const resourceRead = deferredResources ? deferredReadResourceTool : mcpCatalog ? readResourceTool : undefined;
@@ -1685,7 +1692,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   function createTurn(model: string): Turn {
     const seen = new Set(latestMessages.current.flatMap(message => message.parts.flatMap(part => 'toolCallId' in part ? [part.toolCallId] : [])));
     const toolPolicy = toolPolicyForTurn(preferences.toolPolicy, new Set(enabledTools.map(tool => tool.definition.name)));
-    return { model, route: runRoute, tools: enabledTools, context: context && snapshotRequestContext(context), catalog: runCatalog, skills: chatSkills.local,
+    return { model, route: runRoute, tools: enabledTools, context, catalog: runCatalog, skills: chatSkills.local,
       skillDiscovery: enabledTools.some(tool => tool.definition.name === searchSkillsName)
         ? createSkillDiscovery([...localSkills.read(), ...pluginSkills], skillMode === 'gateway' && skillsOnline ? remoteSkills : undefined) : undefined,
       hostedSkills: selectedHostedSkills(),
@@ -2401,7 +2408,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
             convert={preferences.convertAttachmentsToText} badges={badges} usage={{ context: contextUsage, cost: totalCost }} dictation={dictateChat ? dictation : undefined}
              mcp={view === 'chat' && !hostedRoute && mcpServers.available ? { count: new Set([...mcpSelection.entries, ...agentMcp.entries, ...pluginMcp.connected].map(entry => entry.record.id)).size,
                disabled: routesLocked, open: () => setModelContextOpen(true), servers: allBrowserMcp, connect: browserConnection } : undefined}
-            onChatSettings={() => chatSettings.current?.showModal()} onViewContext={() => setContextOpenedAt(new Date())}
+            onChatSettings={() => chatSettings.current?.showModal()} onViewContext={() => setContextOpen(true)}
             reasoning={!voiceProtocol && !hostedRoute ? { value: preferences.reasoning,
               onChange: reasoning => onPreferences({ ...preferences, reasoning }) } : undefined}
             onSend={(parts) => {
@@ -2434,8 +2441,8 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
         toolUsageSupported={!modelId?.startsWith('google/')}
         toolRows={configuredTools.map(({ tool, source, options, namespace }) => ({ key: tool.definition.name, configKey: toolConfigurationKey(tool), label: tool.definition.name, source,
           options, namespace: toolCapabilities.namespaces ? namespace?.name : undefined }))} />
-      {contextOpenedAt && <ViewContextDialog onClose={() => setContextOpenedAt(undefined)}
-        context={withUserLocation(contextTurn ? contextTurn.context : context && snapshotRequestContext(context, contextOpenedAt),
+      {contextOpen && <ViewContextDialog onClose={() => setContextOpen(false)}
+        context={withUserLocation(contextTurn ? contextTurn.context : context,
           preferences.shareLocation && !sharedTurnLocation?.signal.aborted ? sharedTurnLocation?.coordinates : undefined)}
         tools={contextTurn?.tools ?? enabledTools} hostedMcp={contextTurn?.hostedMcp ?? hostedMcp}
         hostedSkills={(contextTurn ? contextTurn.hostedSkills : selectedHostedSkills())?.preview}

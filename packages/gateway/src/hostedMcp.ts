@@ -10,7 +10,7 @@ export type HostedMcpTool = {
   require_approval?: 'always' | 'never' | { always?: McpToolFilter; never?: McpToolFilter };
   allowed_callers?: readonly ('direct' | 'programmatic')[]; defer_loading?: boolean;
   headers?: Readonly<Record<string, string>>; authorization?: string; execution?: 'client' | 'server';
-} | { type: 'tool_search' | 'resource_search'; model?: string };
+} | { type: 'tool_search' | 'resource_search'; model?: string } | { type: 'date_time' };
 
 export function apiChatHostedMcp({ type, ...options }: HostedMcpTool) {
   return { name: type, inputSchema: { type: 'object', [type]: options } };
@@ -18,7 +18,8 @@ export function apiChatHostedMcp({ type, ...options }: HostedMcpTool) {
 
 export function hostedSearchProviders(tools: readonly HostedMcpTool[]) {
   return [...new Set(tools.flatMap(tool => {
-    const provider = tool.type !== 'mcp' && tool.model ? /^([a-z0-9-]+)\/.+$/u.exec(tool.model)?.[1] : undefined;
+    const provider = (tool.type === 'tool_search' || tool.type === 'resource_search') && tool.model
+      ? /^([a-z0-9-]+)\/.+$/u.exec(tool.model)?.[1] : undefined;
     return provider ? [provider] : [];
   }))];
 }

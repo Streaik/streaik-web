@@ -1,5 +1,5 @@
 import type { ChatReasoning } from '@streaik/gateway';
-import { localPlugins, localResourceSearchPluginId, localToolSearchPluginId } from './localPlugins.ts';
+import { localDateTimePluginId, localPlugins, localResourceSearchPluginId, localToolSearchPluginId } from './localPlugins.ts';
 import type { LocalPluginId } from './localPlugins.ts';
 import { defaultMcpPreferences, mcpTimeoutRange } from './mcpPreferences.ts';
 import type { McpPreferences } from './mcpPreferences.ts';
@@ -29,14 +29,16 @@ export type SkillExecution = ChatExecution;
 export const chatSearchPlugins = { toolSearch: localToolSearchPluginId, resourceSearch: localResourceSearchPluginId } as const;
 export const chatSearchKinds = ['toolSearch', 'resourceSearch'] as const;
 export type ChatSearchKind = (typeof chatSearchKinds)[number];
-export type ChatSearchSettings = { enabled: boolean; execution: 'client' | 'hosted'; model?: string };
+export type ChatToolExecutionSettings = { enabled: boolean; execution: 'client' | 'hosted' };
+export type ChatSearchSettings = ChatToolExecutionSettings & { model?: string };
 export type ChatSearchPreferences = Partial<Record<ChatSearchKind, ChatSearchSettings>>;
 export const defaultChatSearch: ChatSearchSettings = { enabled: false, execution: 'client' };
-export const isChatSearchPlugin = (id: LocalPluginId) => chatSearchKinds.some(kind => chatSearchPlugins[kind] === id);
+export const hasDedicatedToolSetting = (id: LocalPluginId) => id === localDateTimePluginId || chatSearchKinds.some(kind => chatSearchPlugins[kind] === id);
 
 export type ChatPreferences = {
   delay: number;
   plugins: LocalPluginId[];
+  dateTime?: ChatToolExecutionSettings;
   search: ChatSearchPreferences;
   enabledAgentPluginIds: string[];
   remoteSkillIds: string[];
@@ -110,7 +112,9 @@ export function normalizeChatPreferences(value: StoredPreferences | null | undef
   }
   return {
     delay: typeof delay === 'number' && Number.isFinite(delay) ? Math.round(Math.max(0, Math.min(1000, delay)) / 10) * 10 : composerToolDefaults.delay,
-    plugins: localPlugins.filter(({ id }) => !isChatSearchPlugin(id) && Array.isArray(plugins) && plugins.includes(id)).map(({ id }) => id),
+    plugins: localPlugins.filter(({ id }) => !hasDedicatedToolSetting(id) && Array.isArray(plugins) && plugins.includes(id)).map(({ id }) => id),
+    ...(typeof value?.dateTime?.enabled === 'boolean' && { dateTime: { enabled: value.dateTime.enabled,
+      execution: value.dateTime.execution === 'hosted' ? 'hosted' : 'client' } }),
     search,
     enabledAgentPluginIds: Array.isArray(value?.enabledAgentPluginIds)
       ? [...new Set(value.enabledAgentPluginIds.filter(id => typeof id === 'string' && /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/.test(id)))] : [],

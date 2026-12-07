@@ -5,7 +5,8 @@ import { toolOptions } from './toolConfiguration.ts';
 import type { ToolOptions } from './toolConfiguration.ts';
 
 export const agentSearchTools = { tool_search: 'Tool search', resource_search: 'Resource search' } as const;
-export type AgentToolIdentity = { type: 'function'; name: string } | { type: keyof typeof agentSearchTools | 'read_resource' };
+export const agentBuiltInTools = { date_time: 'Date time', ...agentSearchTools } as const;
+export type AgentToolIdentity = { type: 'function'; name: string } | { type: keyof typeof agentBuiltInTools | 'read_resource' };
 export const agentToolKey = (id: AgentToolIdentity) => id.type === 'function' ? `function:${id.name}` : id.type;
 export const agentToolList = (tools?: JsonValue): readonly JsonValue[] => Array.isArray(tools) ? tools : [];
 const object = (value?: JsonValue) => isObject(value) ? value as JsonObject : undefined;
@@ -27,10 +28,14 @@ export function patchAgentTool(tools: JsonValue | undefined, id: AgentToolIdenti
   return index < 0 ? [...list, next as JsonObject] : list.map((tool, i) => i === index ? next as JsonObject : tool);
 }
 
-export function enableAgentSearch(tools: JsonValue | undefined, type: keyof typeof agentSearchTools, enabled: boolean) {
+export function enableAgentBuiltInTool(tools: JsonValue | undefined, type: keyof typeof agentBuiltInTools, enabled: boolean) {
   const list = agentToolList(tools);
   if (!enabled) return list.filter(tool => !match(tool, { type }));
   return list.some(tool => match(tool, { type })) ? list : [...list, { type }];
+}
+
+export function agentDateTimeTool(tools: JsonValue | undefined) {
+  return agentToolList(tools).map(object).find(tool => tool?.type === 'date_time');
 }
 
 export function agentMcpServers(value?: JsonValue) {
