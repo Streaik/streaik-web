@@ -2,6 +2,7 @@ import { inferMediaType } from './chatAttachments.ts';
 import { conversationTitle } from './conversations.ts';
 import { localLibraryBlob } from './fileLibrary.ts';
 import type { FileToolLibrary, LibraryFile } from './fileLibrary.ts';
+import { isDocumentMediaType, mediaTypeForFile, zipMediaType } from './fileMediaTypes.ts';
 import { extractFileText, isTextAttachment } from './fileText.ts';
 import { define, string } from './localToolSpec.ts';
 import { filename } from './toolResources.ts';
@@ -61,7 +62,7 @@ export const fileTools = [
       const { matches, total, contentSearchLimited } = await searchLibraryFiles(files, query, offset, limit, signal);
       return { query, ...pageResult(matches.map(({ file, snippet }) => ({ ...fileInfo(file), snippet })), total, offset), contentSearchLimited };
     }),
-  define('local_files_read', 'Read text from a local file by ID, including PDF text and OCR from supported images. Remote links are not fetched.', {
+  define('local_files_read', 'Read a local file by ID. Supports text, PDF, DOCX, XLSX, PPTX, Outlook MSG, ZIP contents, and image OCR. Remote links are not fetched.', {
     id: fileId,
     offset: { ...filters.offset, description: 'Zero-based character offset in extracted text (default 0).' },
     limit: { ...filters.limit, description: 'Maximum characters to return (default 12000, maximum 16000).' },
@@ -70,11 +71,14 @@ export const fileTools = [
     if (!file) throw new Error('File not found.');
     const blob = await localLibraryBlob(file, signal);
     if (!blob) throw new Error('This file is a link and has no local content.');
-    const extracted = await extractFileText(blob, file.mediaType, { ocr: true, signal });
+    const mediaType = mediaTypeForFile(file.mediaType || blob.type, file.name);
+    const extracted = await extractFileText(blob, mediaType, { ocr: true, signal });
     if (!extracted) throw new Error('Text extraction is not supported for this file type.');
-    if (!extracted.text.trim() && !isTextAttachment(file.mediaType)) {
-      throw new Error(file.mediaType === 'application/pdf' ? 'No PDF text layer could be read. Image-only PDFs are not OCR-scanned.'
-        : 'No text could be recognized in this image.');
+    if (!extracted.text.trim() && !isTextAttachment(mediaType)) {
+      if (mediaType === 'application/pdf') throw new Error('No PDF text layer could be read. Image-only PDFs are not OCR-scanned.');
+      if (mediaType === zipMediaType) throw new Error(extracted.truncated ? 'No ZIP text was found within extraction limits.' : 'The ZIP contains no readable text files.');
+      if (isDocumentMediaType(mediaType)) throw new Error('This document contains no readable text.');
+      throw new Error('No text could be recognized in this image.');
     }
     const start = offset as number;
     const text = extracted.text.slice(start, start + Math.min(limit as number, 16_000));

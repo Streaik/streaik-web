@@ -1,6 +1,8 @@
 import type { ChatMessage } from '@streaik/gateway';
+import { inferMediaType, mediaTypeForFile } from './fileMediaTypes.ts';
 import { createFileTextConverter } from './fileText.ts';
 
+export { inferMediaType } from './fileMediaTypes.ts';
 export { isTextAttachment } from './fileText.ts';
 
 export type AttachmentPart = Extract<ChatMessage['parts'][number], { type: 'file' | 'text' }>;
@@ -12,26 +14,8 @@ export type DraftAttachment = { id: number; name: string } & (
 export const attachmentByteLimit = 10 * 1024 * 1024;
 export const attachmentCountLimit = 10;
 
-const mediaTypes: Readonly<Record<string, string>> = {
-  txt: 'text/plain', md: 'text/markdown', markdown: 'text/markdown', log: 'text/plain', csv: 'text/csv',
-  tsv: 'text/tab-separated-values', json: 'application/json', jsonl: 'application/jsonl', xml: 'application/xml',
-  html: 'text/html', htm: 'text/html', css: 'text/css', js: 'text/javascript', ts: 'text/plain',
-  yml: 'application/yaml', yaml: 'application/yaml', pdf: 'application/pdf',
-  doc: 'application/msword', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-  png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp',
-  mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', mpeg: 'video/mpeg',
-  mp3: 'audio/mpeg', m4a: 'audio/mp4', wav: 'audio/wav', aac: 'audio/aac', flac: 'audio/flac', ogg: 'audio/ogg',
-};
-
-export function inferMediaType(name: string) {
-  const extension = name.match(/\.([a-z0-9]+)$/i)?.[1].toLowerCase();
-  return extension && Object.hasOwn(mediaTypes, extension) ? mediaTypes[extension] : undefined;
-}
-
 export function fileMediaType(file: File) {
-  const type = file.type.toLowerCase();
-  if (type !== 'application/octet-stream' && /^[\w.+-]+\/[\w.+-]+$/.test(type)) return type;
-  return inferMediaType(file.name) ?? 'application/octet-stream';
+  return mediaTypeForFile(file.type, file.name);
 }
 
 export function httpLink(value: string) {
@@ -71,7 +55,7 @@ export async function composeAttachmentParts(text: string, attachments: readonly
       signal?.throwIfAborted();
       const { name, mediaType } = attachment;
       if ('file' in attachment && converter) {
-        const result = await converter.read(attachment.file, mediaType).catch(() => undefined);
+        const result = await converter.read(attachment.file, mediaType, name).catch(() => undefined);
         signal?.throwIfAborted();
         if (result?.text.trim()) {
           const content = result.truncated ? `${result.text}\n\n[Text extraction limit reached.]` : result.text;
