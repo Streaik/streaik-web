@@ -8,7 +8,7 @@ export async function readPdfText(blob: Blob, maxChars: number, maxPages: number
   GlobalWorkerOptions.workerSrc = fileEngineUrl('pdf/pdf.worker.min.mjs');
   const task = getDocument({ data, cMapUrl: fileEngineUrl('pdf/cmaps/'), cMapPacked: true,
     standardFontDataUrl: fileEngineUrl('pdf/standard_fonts/'), wasmUrl: fileEngineUrl('pdf/wasm/'),
-    isEvalSupported: false, enableXfa: false });
+    enableXfa: false });
   // Destroying the loading task also cancels any in-flight requests to its worker.
   let destruction: Promise<void> | undefined;
   const destroy = () => destruction ??= task.destroy().catch(() => {});
