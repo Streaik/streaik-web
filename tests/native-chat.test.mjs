@@ -58,6 +58,124 @@ async function send(transport, model, extras = {}) {
   return Array.fromAsync(await transport.sendMessages({ chatId: 'conversation', messages, body: { model }, trigger: 'submit-message', ...extras }));
 }
 
+test('native hosted search and MCP replay from the same saved UI history on Responses and API chat', async () => {
+  const model = 'openai/gpt-6.1-terra';
+  const connector = { type: 'mcp', server_label: 'countries', server_url: 'https://countries.example.test/mcp', defer_loading: true,
+    allowed_tools: { read_only: true }, require_approval: 'never' };
+  const body = { model, providerMetadata: { openai: { tools: [{ type: 'tool_search' }, connector] } } };
+  const items = [
+    { type: 'reasoning', id: 'rs_countries', summary: [], encrypted_content: 'opaque-reasoning' },
+    { type: 'tool_search_call', id: 'tsc_countries', execution: 'server', status: 'completed', call_id: null, arguments: { paths: ['countries'] } },
+    { type: 'tool_search_output', id: 'tso_countries', execution: 'server', status: 'completed', call_id: null, tools: [connector] },
+    { type: 'mcp_list_tools', id: 'mcpl_countries', server_label: 'countries', tools: [{ name: 'lookup', input_schema: { type: 'object' } }] },
+    { type: 'mcp_call', id: 'mcp_countries', status: 'completed', server_label: 'countries', name: 'lookup', arguments: '{}', output: 'NL' },
+    { type: 'message', id: 'msg_countries', role: 'assistant', status: 'completed', phase: 'final_answer',
+      content: [{ type: 'output_text', text: 'I found the country tools.', annotations: [] }] },
+  ];
+  const gateway = createGateway(root, request => ({ [`X-${request.provider}-Key`]: keys[request.provider] }), async (url, init) => {
+    const request = JSON.parse(init.body);
+    if (String(url).endsWith('/api/chat')) {
+      // Mirrors the gateway's provider-keyed UI frames; the gateway regression exercises the real producer.
+      const call = items[1];
+      const searchOutput = items[2];
+      const part = { toolCallId: call.id, dynamic: true, providerExecuted: true };
+      const nativeMeta = item => ({ openai: { model, itemId: item.id, responsesHosted: true, nativeItem: item } });
+      return sse([{ type: 'start' }, { type: 'start-step' },
+        { type: 'tool-input-available', ...part, toolName: 'tool_search', input: { arguments: call.arguments, call_id: null }, providerMetadata: nativeMeta(call) },
+        { type: 'tool-output-available', ...part, output: { tools: searchOutput.tools },
+          providerMetadata: { openai: { ...nativeMeta(searchOutput).openai, responsesReplay: { model, items } } } },
+        { type: 'text-start', id: items[5].id }, { type: 'text-delta', id: items[5].id, delta: items[5].content[0].text },
+        { type: 'text-end', id: items[5].id }, { type: 'finish', finishReason: 'stop' }, '[DONE]']);
+    }
+    assert.deepEqual(request.tools, body.providerMetadata.openai.tools);
+    const envelope = { id: 'resp_countries', created_at: 1, model, usage: { input_tokens: 5, output_tokens: 10, total_tokens: 15 } };
+    return sse([{ type: 'response.created', response: envelope },
+      { type: 'response.output_item.added', output_index: 0, item: { type: 'reasoning', id: items[0].id, summary: [] } },
+      ...items.map((item, output_index) => ({ type: 'response.output_item.done', output_index, item })),
+      { type: 'response.completed', response: { ...envelope, status: 'completed', output: items } }]);
+  });
+  const first = await gateway.chatTransport(responses).sendMessages({ chatId: 'countries', messages: [messages[0]], body, trigger: 'submit-message' });
+  const saved = JSON.parse(JSON.stringify((await Array.fromAsync(readUIMessageStream({ stream: first, terminateOnError: true }))).at(-1)));
+  const cards = saved.parts.filter(part => part.type === 'dynamic-tool');
+  assert.equal(cards.filter(part => part.toolName === 'tool_search').length, 1);
+  assert.deepEqual(cards.find(part => part.toolName === 'tool_search').resultProviderMetadata.openai.nativeItem, items[2]);
+  assert.equal(cards.find(part => part.toolCallId === 'mcp_countries').state, 'output-available');
+  assert.ok(cards.every(part => part.providerExecuted));
+  const poland = { id: 'poland', role: 'user', parts: [{ type: 'text', text: 'poland' }] };
+  const history = [messages[0], saved, poland];
+  const fresh = createGateway(root, request => ({ [`X-${request.provider}-Key`]: keys[request.provider] }), async (url, init) => {
+    const request = JSON.parse(init.body);
+    if (String(url).endsWith('/api/chat')) {
+      assert.deepEqual(request.messages[1].parts, saved.parts);
+      return sse([{ type: 'start' }, { type: 'finish', finishReason: 'stop' }, '[DONE]']);
+    }
+    if (request.model === model) assert.deepEqual(request.input.slice(1, -1), items);
+    else assert.doesNotMatch(JSON.stringify(request), /tsc_countries|mcp_countries|opaque-reasoning/);
+    assert.equal(request.store, false);
+    assert.equal(request.previous_response_id, undefined);
+    return response(responses, request.model);
+  });
+  for (const [endpoint, options] of [[responses, body], ['/api/chat', body], [responses, { model: 'openai/gpt-4.1-mini' }], [responses, body]]) {
+    const parts = await send(fresh.chatTransport(endpoint), options.model, { body: options, messages: history });
+    assert.deepEqual(parts.filter(part => part.type === 'error'), []);
+  }
+  const apiStream = await gateway.chatTransport('/api/chat').sendMessages({ chatId: 'countries', messages: [messages[0]], body, trigger: 'submit-message' });
+  const apiSaved = JSON.parse(JSON.stringify((await Array.fromAsync(readUIMessageStream({ stream: apiStream, terminateOnError: true }))).at(-1)));
+  const continued = await send(fresh.chatTransport(responses), model, { body, messages: [messages[0], apiSaved, poland] });
+  assert.deepEqual(continued.filter(part => part.type === 'error'), []);
+});
+
+test('Anthropic hosted search keeps native blocks in UI metadata across Messages and API chat', async () => {
+  const model = 'anthropic/claude-sonnet';
+  const native = [{ type: 'tool_search_tool_bm25_20251119', name: 'tool_search_tool_bm25' },
+    { name: 'lookup', input_schema: { type: 'object' }, defer_loading: true }];
+  const body = { model, providerMetadata: { anthropic: { tools: native, max_tokens: 64 } } };
+  const call = { type: 'server_tool_use', name: 'tool_search_tool_bm25', id: 'srvtoolu_countries', input: { query: 'countries' } };
+  const result = { type: 'tool_search_tool_result', tool_use_id: call.id,
+    content: { type: 'tool_search_tool_search_result', tool_references: [{ type: 'tool_reference', tool_name: 'lookup' }] } };
+  const makeGateway = fetcher => createGateway(root, () => ({ 'X-Anthropic-Key': keys.anthropic }), fetcher);
+  const gateway = makeGateway(async (_url, init) => {
+    assert.deepEqual(JSON.parse(init.body).tools, native);
+    return sse([
+      { type: 'message_start', message: { type: 'message', id: 'message-search', model, role: 'assistant', content: [], usage: { input_tokens: 10, output_tokens: 0 } } },
+      { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
+      { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Looking for tools.' } },
+      { type: 'content_block_stop', index: 0 },
+      { type: 'content_block_start', index: 1, content_block: { ...call, input: {} } },
+      { type: 'content_block_delta', index: 1, delta: { type: 'input_json_delta', partial_json: '{"query":"countries"}' } },
+      { type: 'content_block_stop', index: 1 },
+      { type: 'content_block_start', index: 2, content_block: result },
+      { type: 'content_block_stop', index: 2 },
+      { type: 'content_block_start', index: 3, content_block: { type: 'text', text: '' } },
+      { type: 'content_block_delta', index: 3, delta: { type: 'text_delta', text: 'Found a tool.' } },
+      { type: 'content_block_stop', index: 3 },
+      { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 5 } },
+      { type: 'message_stop' },
+    ]);
+  });
+  const stream = await gateway.chatTransport(messagesApi).sendMessages({ chatId: 'anthropic-search', messages: [messages[0]], body, trigger: 'submit-message' });
+  const saved = JSON.parse(JSON.stringify((await Array.fromAsync(readUIMessageStream({ stream, terminateOnError: true }))).at(-1)));
+  const tool = saved.parts.find(part => part.toolCallId === call.id);
+  assert.equal(tool.providerExecuted, true);
+  assert.deepEqual(tool.callProviderMetadata.anthropic.nativeBlock, call);
+  assert.deepEqual(tool.resultProviderMetadata.anthropic.nativeBlock, result);
+  const fresh = makeGateway(async (url, init) => {
+    const request = JSON.parse(init.body);
+    if (String(url).endsWith('/api/chat')) {
+      assert.deepEqual(request.messages[1].parts.find(part => part.toolCallId === call.id), tool);
+      return sse([{ type: 'start' }, { type: 'finish', finishReason: 'stop' }, '[DONE]']);
+    }
+    assert.equal(request.messages[1].content[0].text, 'Looking for tools.');
+    assert.deepEqual(request.messages[1].content.slice(1, 3), [call, result]);
+    assert.deepEqual(request.tools, native);
+    return response(messagesApi, model);
+  });
+  for (const route of [messagesApi, '/api/chat']) {
+    const frames = await send(fresh.chatTransport(route), model, { body, messages: [messages[0], saved, messages[2]] });
+    assert.deepEqual(frames.filter(part => part.type === 'error'), []);
+  }
+});
+
 for (const endpoint of nativeChatEndpoints) test(`Copilot projects grounding sources and replays its continuation over ${endpoint}`, async () => {
   const model = 'copilot/copilot';
   const url = 'https://contoso.sharepoint.com/plan.docx';
