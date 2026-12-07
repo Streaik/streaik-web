@@ -7,12 +7,18 @@ export function sampleConfig(port: number, defaultTarget: string, defaultAppName
     const env = loadEnv(mode, process.cwd(), ['STREAIK_', 'VITE_APP_NAME']);
     const appName = env.VITE_APP_NAME?.trim() || defaultAppName;
     const htmlTitle = appName.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+    // UTC (YYMMDD.HHmm), fixed for this build or dev-server session.
+    const iso = new Date().toISOString();
+    const buildStamp = `${iso.slice(2, 10).replaceAll('-', '')}.${iso.slice(11, 16).replace(':', '')}`;
     return {
       plugins: [react(), fileEngineAssets(), {
         name: 'streak-app-title',
         transformIndexHtml: (html) => html.replace('<title><!-- app-name --></title>', () => `<title>${htmlTitle}</title>`),
       }],
-      define: { 'import.meta.env.VITE_APP_NAME': JSON.stringify(appName) },
+      define: {
+        'import.meta.env.VITE_APP_NAME': JSON.stringify(appName),
+        __STREAIK_BUILD_STAMP__: JSON.stringify(buildStamp),
+      },
       resolve: { dedupe: ['react', 'react-dom'] },
       // Linked workspace sources and their optimized dependencies must use
       // the same React module, including the dev JSX runtime.

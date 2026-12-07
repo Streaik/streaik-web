@@ -327,6 +327,10 @@ type RoutedConnection = Connection & { agentExecution?: AgentBackend };
 
 const noGateway = createGateway(undefined, () => ({}));
 
+// Hosts outside the Streaik build can use ChatApp without a build stamp.
+declare const __STREAIK_BUILD_STAMP__: string | undefined;
+const buildStamp = typeof __STREAIK_BUILD_STAMP__ === 'undefined' ? undefined : __STREAIK_BUILD_STAMP__;
+
 export function ChatApp({ appName = 'Streaik', gateway, connection, agents, providerDefaults, children }: {
   appName?: string; gateway: Gateway; connection: Connection; agents?: AgentsConfig;
   children?: ReactNode;
@@ -2492,7 +2496,10 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
       {view === 'chat' && mcpServers.available && modelContextOpen && <ModelContextDialog store={mcpServers} options={connection.mcp}
         selection={mcpSelection} locked={routesLocked} onEdit={setMcpEditor} close={() => setModelContextOpen(false)} />}
       {mcpServers.available && mcpEditor && <McpServerEditor key={mcpServers.vault?.state} target={mcpEditor} options={connection.mcp} store={mcpServers} close={() => setMcpEditor(undefined)} />}
-       <footer className="chat-disclaimer" hidden={view !== 'chat' || !!locationIssue}>{t('{{appName}} can make mistakes. Check important information.', { appName })}</footer>
+      <footer className="chat-disclaimer" hidden={view !== 'chat' || !!locationIssue}>
+        <span>{t('{{appName}} can make mistakes. Check important information.', { appName })}</span>
+        {buildStamp && <span className="chat-build-stamp">{buildStamp}</span>}
+      </footer>
       {view === 'images' ? <Suspense fallback={<main className="catalog-main"><p role="status">{t('Loading images…')}</p></main>}>
         <ImagesView gateway={gateway} scope={scope} library={contentStorage?.images} route={images.selected} toolbar={mediaToolbar} menuContainer={menuContainer} catalog={mediaModels?.catalog}
           loading={mediaReady && !mediaModels} router={mediaRouter} status={mediaStatus} blocked={mediaBlocked} dictation={dictation} launch={launch}
