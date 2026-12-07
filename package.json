@@ -29,6 +29,7 @@
     "vite": "^8.3.8"
   },
   "allowScripts": {
-    "@parcel/watcher@2.6.0": true
+    "@parcel/watcher@2.6.0": true,
+    "tesseract.js@7.0.0": true
   }
 }
