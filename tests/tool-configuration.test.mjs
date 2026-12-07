@@ -57,12 +57,12 @@ test('chat applies agent inheritance to the resolved MCP endpoint and retains cl
   assert.equal(openai.namespaces.find(ns => ns.name === 'local').tools[0].name, 'activate_skill');
   assert.equal(openai.namespaces.find(ns => ns.name === 'local').tools[0].defer_loading, true);
   assert.deepEqual(openai.namespaces.filter(ns => ns.name === 'inventory_eu').map(ns => [ns.name, ns.tools]), [['inventory_eu', [
-    { type: 'function', name: tool.name, description: undefined, parameters: schema, allowed_callers: ['direct', 'programmatic'] },
+    { type: 'function', name: tool.name, description: undefined, parameters: schema, allowed_callers: ['direct', 'programmatic'], defer_loading: false },
   ]]]);
   const anthropic = apiChatTools(definitions, route, 'anthropic/test');
   assert.deepEqual(anthropic.namespaces, []);
   assert.deepEqual(anthropic.tools[0].allowed_callers, ['direct', 'programmatic']);
-  assert.equal(anthropic.tools[0].defer_loading, undefined);
+  assert.equal(anthropic.tools[0].defer_loading, false);
   assert.equal(apiChatTools(definitions, route, 'groq/test').tools[0].allowed_callers, undefined);
   assert.equal('allowed_callers' in tool, false);
 });
@@ -84,10 +84,9 @@ test('mixed execution gives browser resource reads a distinct name and leaves sa
   const browserRead = { ...readResourceTool, name: clientReadResourceName };
   const configured = configureChatTools([{ source: 'mcp-resource', definition: browserRead }],
     { read_resource: { defer_loading: true } }, false);
-  const definitions = chatRequestTools(configured, true);
+  const definitions = chatRequestTools(configured);
   assert.equal(definitions[0].name, clientReadResourceName);
-  assert.equal(definitions[0].defer_loading, undefined);
-  assert.equal(chatRequestTools(configured)[0].defer_loading, true);
+  assert.equal(definitions[0].defer_loading, true);
   const catalog = mcpResourceCatalog([{ record: tool.server, discovery: { hasResources: true, resources: [], resourceTemplates: [] } }], clientReadResourceName);
   assert.equal(catalog.mcpResourceCatalog.readTool, clientReadResourceName);
 

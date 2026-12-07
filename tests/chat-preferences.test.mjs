@@ -159,7 +159,7 @@ test('MCP defaults are backward compatible and saved settings remain scoped and 
   assert.deepEqual(normalizeChatPreferences({ mcp: { toolTimeoutMinutes: NaN, formElicitation: 'false' } }).mcp, defaultMcpPreferences);
 });
 
-test('hosted MCP normalizes per-server callers and deferral, and honors a saved Local search selection', () => {
+test('hosted and provider MCP preserve per-server deferral independently of search', () => {
   const eager = 'https://eager.example/mcp';
   const configured = 'https://configured.example/mcp';
   const inherited = 'https://inherited.example/mcp';
@@ -173,15 +173,13 @@ test('hosted MCP normalizes per-server callers and deferral, and honors a saved 
   assert.deepEqual(modelContext.servers, { [eager]: { allowedCallers: ['programmatic'], deferLoading: false }, [configured]: { deferLoading: true } });
   const servers = [eager, configured, inherited].map((endpoint, index) => ({ record: { id: `mcp-${index}`, title: new URL(endpoint).hostname, endpoint } }));
   const descriptors = servers.map(({ record }) => ({ type: 'mcp', server_label: record.title, server_url: record.endpoint }));
-  const first = { ...descriptors[0], allowed_callers: ['programmatic'] };
+  const first = { ...descriptors[0], allowed_callers: ['programmatic'], defer_loading: false };
   const deferred = { ...descriptors[1], defer_loading: true };
-  assert.deepEqual(chatHostedMcp(modelContext, servers, { hostedToolSearch: true }), [first, deferred, { ...descriptors[2], defer_loading: true }]);
   assert.deepEqual(chatHostedMcp(modelContext, servers), [first, deferred, descriptors[2]]);
-  assert.deepEqual(chatHostedMcp(modelContext, servers, { clientToolSearch: true }), [first, ...descriptors.slice(1)]);
-  assert.deepEqual(chatHostedMcp(modelContext, servers), [first, deferred, descriptors[2]]);
+  assert.deepEqual(chatHostedMcp({ ...modelContext, execution: 'provider' }, servers).map(tool => tool.defer_loading), [false, true, undefined]);
   assert.deepEqual(chatHostedMcp({ ...modelContext, execution: 'client' }, servers), []);
   assert.deepEqual(chatHostedSearch(search, true), [{ type: 'tool_search' }, { type: 'resource_search' }]);
-  assert.deepEqual(chatHostedSearch(search, false), []);
+  assert.deepEqual(chatHostedSearch(search, false), [{ type: 'tool_search' }]);
 });
 
 test('hosted search sends each explicit model and omits the client side and disabled search', () => {

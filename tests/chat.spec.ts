@@ -64,6 +64,41 @@ async function expectMcpConnected(dialog: Locator, ...names: string[]) {
   }
 }
 
+async function openInstalledMcp(page: Page) {
+  await page.getByRole('button', { name: 'Add to message', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Model Context', exact: true }).click();
+  const context = page.getByRole('dialog', { name: 'Model Context', exact: true });
+  await context.getByRole('tab', { name: 'Installed', exact: true }).click();
+  return context;
+}
+
+async function connectMcpFixture(page: Page, context: Locator, name: string, path: string) {
+  await context.getByRole('button', { name: 'Add by URL', exact: true }).click();
+  const editor = page.getByRole('dialog', { name: 'Add MCP server' });
+  await editor.getByLabel('Name', { exact: true }).fill(name);
+  await editor.getByLabel('URL', { exact: true }).fill(new URL(path, page.url()).href);
+  await editor.getByRole('button', { name: 'Save', exact: true }).click();
+  await context.getByRole('switch', { name, exact: true }).check();
+  await expectMcpConnected(context, name);
+}
+
+async function mockMcpCatalog(page: Page, path: string, { tools = [], resources = [], resourceTemplates = [] }: {
+  tools?: object[]; resources?: object[]; resourceTemplates?: object[];
+} = {}) {
+  await page.route(`**${path}`, route => {
+    const { id, method } = route.request().postDataJSON();
+    const complete = { resultType: 'complete', ttlMs: 0, cacheScope: 'private' };
+    const results = {
+      'server/discover': { supportedVersions: ['2026-07-28'], capabilities: { tools: {}, resources: {} } },
+      'tools/list': { ...complete, tools },
+      'resources/list': { ...complete, resources },
+      'resources/templates/list': { ...complete, resourceTemplates },
+    };
+    expect(Object.keys(results)).toContain(method);
+    return route.fulfill({ json: { jsonrpc: '2.0', id, result: results[method as keyof typeof results] } });
+  });
+}
+
 function pluginResponse(round: number, call?: { name: string; input: object; answerModel?: string }, text?: string) {
   const headers = { 'content-type': 'text/event-stream', 'x-vercel-ai-ui-message-stream': 'v1' };
   if (!call) return { headers, body: sse(text!, round) };
@@ -1863,14 +1898,23 @@ test.describe('System context timestamps', () => {
     await expect(execution).toHaveText('Client');
     await expect(clock.getByRole('combobox', { name: 'Model', exact: true })).toHaveCount(0);
     await settings.getByRole('button', { name: 'Close', exact: true }).click();
+    const badge = page.getByRole('button', { name: 'Remove Date time', exact: true });
+    await expect(badge).toBeVisible();
     await send('Second timestamp');
     await expect(page.getByText('Timestamp reply 2', { exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Stop', exact: true })).toBeHidden();
     await openTools();
     await selectOptionByName(page, execution, 'Hosted');
     await settings.getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(badge).toBeVisible();
     await send('Hosted timestamp');
     await expect(page.getByText('Timestamp reply 3', { exact: true })).toBeVisible();
+    await badge.click();
+    await expect(badge).toHaveCount(0);
+    await openTools();
+    await expect(toggle).not.toBeChecked();
+    await toggle.check();
+    await expect(execution).toHaveText('Hosted');
     expect(toolNames.map(names => names.filter(name => name === 'date_time' || name === 'get_current_date_time')))
       .toEqual([[], ['get_current_date_time'], ['date_time']]);
     expect(requests).toEqual([requests[0], requests[0], requests[0]]);
@@ -3887,11 +3931,9 @@ test('Entra app-managed MCP keeps RESTCountries anonymous in Hosted chat and sen
 
 for (const path of ['/v1/messages', '/v1/chat/completions'] as const) test(`Chat settings can send Hosted MCP through Gateway ${path}`, async ({ page }) => {
   await mockModels(page);
-  await page.route('**/native-hosted-mcp-fixture', route => {
-    const { id, method } = route.request().postDataJSON();
-    const result = method === 'server/discover' ? { supportedVersions: ['2026-07-28'], capabilities: { tools: {} } }
-      : { resultType: 'complete', ttlMs: 0, cacheScope: 'private', tools: [{ name: 'lookup', inputSchema: { type: 'object' } }] };
-    return route.fulfill({ json: { jsonrpc: '2.0', id, result } });
+  await mockMcpCatalog(page, '/native-hosted-mcp-fixture', {
+    tools: [{ name: 'lookup', inputSchema: { type: 'object' } }],
+    resources: [{ name: 'Manual', uri: 'fixture://native/manual' }],
   });
   let url: string;
   await page.route(`**/gateway${path}`, route => {
@@ -3962,9 +4004,12 @@ test('chat Model Context opts into Gateway-hosted MCP and preserves per-route ap
     const { id, method } = route.request().postDataJSON();
     const reply = (result: unknown) => route.fulfill({ json: { jsonrpc: '2.0', id, result } });
     methods.push(method);
-    if (method === 'server/discover') return reply({ supportedVersions: ['2026-07-28'], capabilities: { tools: {} } });
+    if (method === 'server/discover') return reply({ supportedVersions: ['2026-07-28'], capabilities: { tools: {}, resources: {} } });
+    const complete = { resultType: 'complete', ttlMs: 0, cacheScope: 'private' };
+    if (method === 'resources/list') return reply({ ...complete, resources: [{ name: 'Manual', uri: 'fixture://inventory/manual' }] });
+    if (method === 'resources/templates/list') return reply({ ...complete, resourceTemplates: [] });
     expect(method).toBe('tools/list');
-    return reply({ resultType: 'complete', ttlMs: 0, cacheScope: 'private', tools: [
+    return reply({ ...complete, tools: [
       { name: 'lookup', annotations: { readOnlyHint: true }, inputSchema: { type: 'object' } },
       { name: 'update', inputSchema: { type: 'object' } },
     ] });
@@ -4063,7 +4108,7 @@ test('chat Model Context opts into Gateway-hosted MCP and preserves per-route ap
   await expect(serverSearch).toHaveCount(0);
   await expect(panel.getByRole('switch', { name: /^(Tool|Resource) search$/ })).toHaveCount(0);
   await toolsTab.click();
-  await expect(toolsPanel.getByRole('heading', { level: 3 })).toHaveText(['Tool search', 'Resource search', 'Local']);
+  await expect(toolsPanel.getByRole('heading', { level: 3 })).toHaveText(['Date time', 'Tool search', 'Resource search', 'Local']);
   await expect(searchExecution(resourceCard)).toHaveCount(0);
   await resourceCard.getByRole('switch').check();
   await expect(searchExecution(resourceCard)).toHaveText('Client');
@@ -4080,12 +4125,12 @@ test('chat Model Context opts into Gateway-hosted MCP and preserves per-route ap
     await expect(page.getByText(reply, { exact: true })).toBeVisible();
   };
   await submit('Use default execution', 'MCP reply 1');
-  expect(requests[0].tools?.map(({ name }) => name)).toEqual([expect.stringMatching(/_lookup$/), expect.stringMatching(/_update$/)]);
+  expect(requests[0].tools?.map(({ name }) => name)).toEqual([expect.stringMatching(/_lookup$/), expect.stringMatching(/_update$/), 'read_resource']);
   await openContext();
   await readOnly.check();
   await closeSettingsDialog();
   await submit('Use read-only browser policy', 'MCP reply 2');
-  expect(requests[1].tools?.map(({ name }) => name)).toEqual([expect.stringMatching(/_lookup$/)]);
+  expect(requests[1].tools?.map(({ name }) => name)).toEqual([expect.stringMatching(/_lookup$/), 'read_resource']);
 
   await openContext();
   await selectOptionByName(page, execution, 'Hosted');
@@ -4145,11 +4190,10 @@ test('chat Model Context opts into Gateway-hosted MCP and preserves per-route ap
   expect(requests).toHaveLength(3);
   const descriptor = { server_label: 'Inventory fixture', server_url: endpoint, allowed_tools: { read_only: true, tool_names: ['lookup'] }, allowed_callers: ['direct'] };
   const searches = [{ type: 'tool_search', model: selector }, { type: 'resource_search' }];
-  const expectedTools = [expect.objectContaining({ name: 'local_chart_instructions' }),
+  const expectedTools = [expect.objectContaining({ name: 'local_chart_instructions', defer_loading: true }),
     { name: 'mcp', inputSchema: { type: 'object', mcp: { ...descriptor, defer_loading: true, require_approval: 'always' } } },
     ...searches.map(({ type: name, ...options }) => ({ name, inputSchema: { type: 'object', [name]: options } }))];
   expect(requests[2].tools).toEqual(expectedTools);
-  expect(requests[2].tools?.find(tool => tool.name === 'local_chart_instructions')).not.toHaveProperty('defer_loading');
   expect(requests[2].id).toBeTruthy();
   await review.getByRole('button', { name: 'Approve and run', exact: true }).click();
   await expect(page.getByText('MCP reply 4', { exact: true })).toBeVisible();
@@ -4191,12 +4235,12 @@ test('chat Model Context opts into Gateway-hosted MCP and preserves per-route ap
   expect(responsesRequests[2].tools).toEqual([expect.objectContaining({ type: 'function', name: 'local_chart_instructions' }),
     { type: 'mcp', name: 'mcp', ...descriptor, require_approval: 'never' },
     ...searches.map(({ type }) => ({ type, name: type }))]);
-  expect(responsesRequests[2].tools.find(tool => tool.name === 'local_chart_instructions')).not.toHaveProperty('defer_loading');
+  expect(responsesRequests[2].tools.find(tool => tool.name === 'local_chart_instructions')).toMatchObject({ defer_loading: true });
   expect(responsesRequests[2].input).toEqual(expect.arrayContaining([expect.objectContaining({ type: 'mcp_call', id: nativeResult.id })]));
   expect(responsesRequests[2].streaik_mcp_history).toEqual({ [nativeResult.id]: 'gateway-history-receipt' });
   expect(responsesRequests[2].input.some(item => item.type?.startsWith('mcp_approval_'))).toBe(false);
   expect(JSON.stringify(responsesRequests[2].input)).not.toContain(hostedActivity.callId);
-  expect(methods).toEqual(['server/discover', 'tools/list']);
+  expect(methods).toEqual(['server/discover', 'tools/list', 'resources/list', 'resources/templates/list']);
 
   await openContext();
   await selectOptionByName(page, execution, 'Client');
@@ -4226,6 +4270,106 @@ test('chat Model Context opts into Gateway-hosted MCP and preserves per-route ap
   await tab.click();
   await expect(execution).toBeVisible();
   await expect(panel.getByRole('heading', { name: 'Inventory fixture', exact: true })).toHaveCount(0);
+});
+
+for (const execution of ['Client', 'Hosted'] as const) test(`${execution} Tool search stays explicitly enabled when its MCP catalog is disconnected`, async ({ page }) => {
+  await mockModels(page);
+  await mockMcpCatalog(page, '/mcp-search-empty');
+  await mockMcpCatalog(page, '/mcp-search-tools', { tools: [{ name: 'lookup', inputSchema: { type: 'object' } }] });
+  await mockMcpCatalog(page, '/mcp-search-resources', { resourceTemplates: [{ name: 'Manual', uriTemplate: 'fixture://manual/{id}' }] });
+  const requests: string[][] = [];
+  await page.route('**/gateway/api/chat', route => {
+    requests.push((route.request().postDataJSON().tools ?? []).map(({ name }: { name: string }) => name));
+    return route.fulfill({ contentType: 'text/event-stream', body: sse(`Search reply ${requests.length}`, requests.length) });
+  });
+  await page.goto('/');
+  await showSettings(page); await addKey(page); await closeSettings(page);
+  await chooseChatModel(page);
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+  const searchCard = (name: string) => settings.getByRole('region', { name, exact: true });
+  const resourceToggle = searchCard('Resource search').getByRole('switch');
+  const toolToggle = searchCard('Tool search').getByRole('switch');
+  const remove = (name: string) => page.getByRole('button', { name: `Remove ${name}`, exact: true });
+  const close = (dialog: Locator) => dialog.getByRole('button', { name: 'Close', exact: true }).click();
+  const openTools = async () => {
+    await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
+    await settings.getByRole('tab', { name: 'Tools', exact: true }).click();
+  };
+  let context = await openInstalledMcp(page);
+  await connectMcpFixture(page, context, 'Empty catalogs', '/mcp-search-empty');
+  await close(context);
+  await openTools();
+  await expect(toolToggle).toBeEnabled();
+  await expect(resourceToggle).toBeDisabled();
+  await close(settings);
+
+  context = await openInstalledMcp(page);
+  await connectMcpFixture(page, context, 'Tool catalog', '/mcp-search-tools');
+  await close(context);
+  await openTools();
+  await expect(toolToggle).toBeEnabled();
+  await expect(resourceToggle).toBeDisabled();
+  await close(settings);
+
+  context = await openInstalledMcp(page);
+  await connectMcpFixture(page, context, 'Resource catalog', '/mcp-search-resources');
+  await close(context);
+  await openTools();
+  if (execution === 'Hosted') {
+    await settings.getByRole('tab', { name: 'Model Context', exact: true }).click();
+    await selectOptionByName(page, settings.getByRole('combobox', { name: 'Execution', exact: true }), 'Hosted');
+    await settings.getByRole('tab', { name: 'Tools', exact: true }).click();
+  }
+  for (const name of ['Tool search', 'Resource search']) {
+    await searchCard(name).getByRole('switch').check();
+    if (execution === 'Hosted') await selectOptionByName(page, searchCard(name).getByRole('combobox', { name: 'Execution' }), 'Hosted');
+  }
+  await close(settings);
+  await expect(remove('Tool search')).toBeVisible();
+  await expect(remove('Resource search')).toBeVisible();
+  const composer = page.getByRole('textbox', { name: 'Message', exact: true });
+  await composer.fill('Search with both catalogs'); await composer.press('Enter');
+  await expect(page.getByText('Search reply 1', { exact: true })).toBeVisible();
+  expect(requests[0]).toEqual(expect.arrayContaining(execution === 'Client'
+    ? ['client_tool_search', 'client_resource_search', 'read_resource'] : ['tool_search', 'resource_search']));
+
+  await remove('Tool search').click();
+  await expect(remove('Tool search')).toHaveCount(0);
+  await expect(remove('Resource search')).toBeVisible();
+  await remove('Resource search').click();
+  await expect(remove('Resource search')).toHaveCount(0);
+  await openTools();
+  for (const name of ['Tool search', 'Resource search']) {
+    const toggle = searchCard(name).getByRole('switch');
+    await expect(toggle).not.toBeChecked();
+    await toggle.check();
+    await expect(searchCard(name).getByRole('combobox', { name: 'Execution' })).toHaveText(execution);
+  }
+  await close(settings);
+
+  await remove('Resource catalog').click();
+  await expect(remove('Resource search')).toHaveCount(0);
+  await expect(remove('Tool search')).toBeVisible();
+  await remove('Tool catalog').click();
+  await expect(remove('Tool search')).toBeVisible();
+  await openTools();
+  await expect(resourceToggle).toBeDisabled();
+  await expect(resourceToggle).not.toBeChecked();
+  await expect(toolToggle).toBeEnabled();
+  await expect(toolToggle).toBeChecked();
+  await close(settings);
+  await composer.fill('Send without matching catalogs'); await composer.press('Enter');
+  await expect(page.getByText('Search reply 2', { exact: true })).toBeVisible();
+  expect(requests[1].filter(name => /(?:_search|read_resource)$/.test(name))).toEqual([execution === 'Client' ? 'client_tool_search' : 'tool_search']);
+
+  context = await openInstalledMcp(page);
+  await context.getByRole('switch', { name: 'Resource catalog', exact: true }).check();
+  await expectMcpConnected(context, 'Resource catalog');
+  await close(context);
+  await openTools();
+  await expect(resourceToggle).toBeEnabled();
+  await expect(resourceToggle).not.toBeChecked();
+  await expect(toolToggle).toBeChecked();
 });
 
 test('chat charts preview with the plugin off and follow the active theme', async ({ page }) => {
@@ -7722,6 +7866,9 @@ for (const endpoint of ['/v1/responses', '/v1/messages'] as const) test(`browser
   await page.getByRole('menuitemradio', { name: endpoint, exact: true }).click();
   await showSettings(page); await addKey(page, 'OpenAI'); await closeSettings(page);
   await chooseModel(page, 'gpt-4.1-mini');
+  const context = await openInstalledMcp(page);
+  await connectMcpFixture(page, context, 'Deferred resources fixture', '/mcp-deferred-resources');
+  await context.getByRole('button', { name: 'Close', exact: true }).click();
   await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
   await settings.getByRole('tab', { name: 'Tools', exact: true }).click();
@@ -7729,18 +7876,6 @@ for (const endpoint of ['/v1/responses', '/v1/messages'] as const) test(`browser
   const search = settings.getByRole('region', { name: 'Resource search', exact: true });
   await selectOptionByName(page, search.getByRole('button', { name: 'Model', exact: true }), 'Resource override');
   await settings.getByRole('button', { name: 'Close', exact: true }).click();
-  await page.getByRole('button', { name: 'Add to message', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Model Context', exact: true }).click();
-  const context = page.getByRole('dialog', { name: 'Model Context', exact: true });
-  await context.getByRole('tab', { name: 'Installed', exact: true }).click();
-  await context.getByRole('button', { name: 'Add by URL' }).click();
-  const editor = page.getByRole('dialog', { name: 'Add MCP server' });
-  await editor.getByLabel('Name', { exact: true }).fill('Deferred resources fixture');
-  await editor.getByLabel('URL', { exact: true }).fill(new URL('/mcp-deferred-resources', page.url()).href);
-  await editor.getByRole('button', { name: 'Save', exact: true }).click();
-  await context.getByRole('switch', { name: 'Deferred resources fixture' }).check();
-  await expectMcpConnected(context, 'Deferred resources fixture');
-  await context.getByRole('button', { name: 'Close', exact: true }).click();
   const composer = page.getByRole('textbox', { name: 'Message', exact: true });
   await composer.fill('Find and read the manual.'); await composer.press('Enter');
   await expect(page.getByText('Deferred resource read complete.', { exact: true })).toBeVisible();
@@ -7750,16 +7885,19 @@ for (const endpoint of ['/v1/responses', '/v1/messages'] as const) test(`browser
 test('browser tool search uses the chat decision override', async ({ page }) => {
   const selector = 'openai/tool-override';
   let rounds = 0, decisions = 0;
+  await mockMcpCatalog(page, '/mcp-chart-tool-search', { tools: [{ name: 'chart_data', inputSchema: { type: 'object' } }] });
   await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [
     { id: model, type: 'language' }, { id: 'openai/gpt-6-luna', type: 'decision' }, { id: selector, name: 'Tool override', type: 'decision' },
   ] } }));
   await page.route('**/gateway/v1/decisions', route => {
     const body = route.request().postDataJSON();
     expect(body.model).toBe(selector);
-    expect(body.questions).toHaveLength(1);
-    expect(body.questions[0].instructions).toContain('local_chart_instructions');
+    expect(body.questions).toHaveLength(2);
+    expect(body.questions.map(({ instructions }: { instructions: string }) => instructions)).toEqual(expect.arrayContaining([
+      expect.stringContaining('local_chart_instructions'), expect.stringContaining('chart_data'),
+    ]));
     decisions++;
-    return route.fulfill({ json: { answers: [{ type: 'predicate', name: body.questions[0].name, probability: .9 }] } });
+    return route.fulfill({ json: { answers: body.questions.map(({ name }: { name: string }) => ({ type: 'predicate', name, probability: .9 })) } });
   });
   await page.route('**/gateway/v1/responses', route => {
     const body = route.request().postDataJSON();
@@ -7778,6 +7916,9 @@ test('browser tool search uses the chat decision override', async ({ page }) => 
   await page.getByRole('menuitemradio', { name: '/v1/responses', exact: true }).click();
   await showSettings(page); await addKey(page, 'OpenAI'); await closeSettings(page);
   await chooseChatModel(page);
+  const context = await openInstalledMcp(page);
+  await connectMcpFixture(page, context, 'Chart data fixture', '/mcp-chart-tool-search');
+  await context.getByRole('button', { name: 'Close', exact: true }).click();
   await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
   await settings.getByRole('tab', { name: 'Tools', exact: true }).click();
