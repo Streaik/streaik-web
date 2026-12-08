@@ -19,6 +19,7 @@ import { responsesMcpOutput, responsesMcpReplay } from './responsesMcp.ts';
 import { hostedActivityHeader, hostedActivityRelay, withoutHostedActivity } from './hostedActivity.ts';
 import { isOpenAIMultiAgent, openAIResponsesCapture, prepareOpenAIResponsesHistory } from './openAIResponsesHistory.ts';
 import { anthropicToolSearchCapture, prepareAnthropicToolSearchHistory } from './anthropicToolSearchHistory.ts';
+import { normalizeDirectAnthropicCallers, prepareAnthropicProgramHistory } from './anthropicProgramHistory.ts';
 import { managedAgentProvider, managedSessionReference, nativeManagedAgentRelay, scopeManagedHistory } from './managedAgentHistory.ts';
 import { copilotContinuation, copilotCreationTool, copilotModel, readCopilotCreation, withoutCopilotActivities } from './copilotHistory.ts';
 
@@ -98,8 +99,9 @@ function withNativeReasoning(body: RequestInit['body'], endpoint: NativeChatEndp
 function reasoningHistory(messages: ChatMessage[], endpoint: NativeChatEndpoint, model: string | undefined) {
   return messages.map(message => ({ ...message, parts: message.parts.filter(part => {
     if (part.type !== 'reasoning') return true;
-    if (model === undefined || model !== message.metadata?.model) return false;
     const anthropic = part.providerMetadata?.anthropic;
+    if (endpoint === '/v1/messages' && model && asRecord(anthropic?.nativeMessagesStep)?.model === model) return true;
+    if (model === undefined || model !== message.metadata?.model) return false;
     return endpoint === '/v1/messages' && (!!anthropic?.signature || !!anthropic?.redactedData)
       || endpoint === '/v1/responses' && !!part.providerMetadata?.openai?.reasoningEncryptedContent;
   }) }));
@@ -207,8 +209,9 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
       const nativeHistory = prepareOpenAIResponsesHistory(reasoningHistory(mcpReplay?.messages ?? cleanHistory, endpoint, historyModel),
         model, replayOpenAI, multiAgent, mcpReplay?.hostedHistory, target.gateway);
       const anthropicMessages = anthropic && endpoint === '/v1/messages' && !managed;
-      const anthropicHistory = prepareAnthropicToolSearchHistory(nativeHistory.messages, anthropicMessages ? model : undefined);
-      const anthropicOutput = anthropicMessages ? anthropicToolSearchCapture(model) : undefined;
+      const anthropicProgram = prepareAnthropicProgramHistory(nativeHistory.messages, anthropicMessages ? model : undefined);
+      const anthropicHistory = prepareAnthropicToolSearchHistory(anthropicProgram.messages, anthropicMessages ? model : undefined);
+      const anthropicOutput = anthropicMessages ? anthropicToolSearchCapture(model, nativeHistory.messages) : undefined;
       const definitionsList = Array.isArray(definitions) ? definitions : [];
       const anthropicSearch = anthropic && endpoint === '/v1/messages' &&
         definitionsList.some(definition => asRecord(definition)?.name === clientToolSearchName);
@@ -237,6 +240,8 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
         body = withNativeHostedMcp(body, endpoint, mcp, toolChoice);
         body = nativeHistory.body(body);
         body = anthropicHistory.body(body);
+        body = anthropicProgram.body(body);
+        if (anthropicMessages && !target.gateway) body = normalizeDirectAnthropicCallers(body);
         if (mcpReplay) body = mcpReplay.body(body);
         if (selection) body = withResponsesModelSelection(body, selection);
         if (copilotRequest && typeof body === 'string') body = JSON.stringify({ ...JSON.parse(body), copilot: copilotRequest });

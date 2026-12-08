@@ -259,6 +259,58 @@ test('Anthropic hosted search keeps native blocks in UI metadata across Messages
   }
 });
 
+test('Anthropic Messages resumes a saved program with its container and a single client result batch', async () => {
+  const model = 'anthropic/claude-sonnet';
+  const lookup = { name: 'lookup', inputSchema: { type: 'object' }, allowed_callers: ['programmatic'] };
+  const code = { name: 'code_execution', type: 'code_execution_20260521' };
+  const body = { model, tools: [lookup], providerMetadata: { anthropic: { tools: [code], max_tokens: 64 } } };
+  const container = { id: 'container_saved', expires_at: '2026-12-08T09:15:00Z' };
+  const parent = { type: 'server_tool_use', name: 'code_execution', id: 'srvtoolu_parent', input: { code: '# fixture' } };
+  const caller = { type: 'code_execution_20260120', tool_id: parent.id };
+  const calls = ['toolu_one', 'toolu_two'].map(id => ({ type: 'tool_use', id, name: lookup.name, input: {}, caller }));
+  const content = [{ type: 'text', text: 'Looking up rows.' }, parent, ...calls];
+  const makeGateway = fetcher => createGateway(root, () => ({ 'X-Anthropic-Key': keys.anthropic }), fetcher);
+  let initialTools;
+  const gateway = makeGateway(async (_url, init) => {
+    initialTools = JSON.parse(init.body).tools;
+    assert.deepEqual(initialTools.find(tool => tool.name === lookup.name).allowed_callers, ['programmatic']);
+    return sse([
+      { type: 'message_start', message: { type: 'message', id: 'msg_pause', model, role: 'assistant', content: [], usage: { input_tokens: 10, output_tokens: 0 } } },
+      ...content.flatMap((block, index) => [
+        { type: 'content_block_start', index, content_block: block.type === 'text' ? { type: 'text', text: '' } : block },
+        ...(block.type === 'text' ? [{ type: 'content_block_delta', index, delta: { type: 'text_delta', text: block.text } }] : []),
+        { type: 'content_block_stop', index },
+      ]),
+      { type: 'message_delta', delta: { stop_reason: 'tool_use', container }, usage: { output_tokens: 5 } },
+      { type: 'message_stop' },
+    ]);
+  });
+  const stream = await gateway.chatTransport(messagesApi).sendMessages({ chatId: 'anthropic-program', messages: [messages[0]], body,
+    trigger: 'submit-message' });
+  const saved = JSON.parse(JSON.stringify((await Array.fromAsync(readUIMessageStream({ stream, terminateOnError: true }))).at(-1)));
+  assert.deepEqual(saved.parts.find(part => part.type === 'reasoning').providerMetadata.anthropic.nativeMessagesStep.content, content);
+  assert.equal(saved.parts.find(part => part.toolCallId === parent.id).providerExecuted, true);
+  for (const call of calls) {
+    const part = saved.parts.find(part => part.toolCallId === call.id);
+    assert.equal(part.providerExecuted, false);
+    assert.deepEqual(part.callProviderMetadata.anthropic.nativeBlock.caller, caller);
+    Object.assign(part, { state: 'output-available', output: `result:${call.id}` });
+  }
+
+  const fresh = makeGateway(async (_url, init) => {
+    const request = JSON.parse(init.body);
+    assert.deepEqual(request.tools, initialTools);
+    assert.equal(request.container, container.id);
+    assert.deepEqual(request.messages[1].content, content);
+    assert.equal(request.messages[2].role, 'user');
+    assert.deepEqual(request.messages[2].content.map(part => [part.type, part.tool_use_id]), calls.map(call => ['tool_result', call.id]));
+    assert.deepEqual(request.messages[2].content.map(part => part.content), calls.map(call => `result:${call.id}`));
+    return response(messagesApi, model);
+  });
+  const chunks = await send(fresh.chatTransport(messagesApi), model, { body, messages: [messages[0], saved] });
+  assert.deepEqual(chunks.filter(part => part.type === 'error'), []);
+});
+
 for (const endpoint of nativeChatEndpoints) test(`Copilot projects grounding sources and replays its continuation over ${endpoint}`, async () => {
   const model = 'copilot/copilot';
   const url = 'https://contoso.sharepoint.com/plan.docx';
