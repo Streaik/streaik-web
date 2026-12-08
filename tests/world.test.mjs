@@ -3,6 +3,7 @@ import test from 'node:test';
 import { pickChatCatalogModels, readModelCatalog, realtimeProtocolForModel } from '../packages/gateway/src/index.ts';
 import { readWorldCredential } from '../packages/gateway/src/world.ts';
 import { remainingWorldInlineBytes, withoutWorldActivities, worldMedia, worldOutput, worldTool } from '../packages/chat/src/worldActivity.ts';
+import { worldErrorCode, worldErrorMessage } from '../packages/chat/src/worldError.ts';
 import { startWorldRun } from '../packages/chat/src/worldRun.ts';
 
 test('catalog keeps Genie out of text routing, without changing Google voice or transcription', () => {
@@ -59,7 +60,7 @@ function fixture({ acknowledge = true } = {}) {
     detach() { sent.push('detach'); },
   };
   const run = startWorldRun({ id: 'test', prompt: 'A garden.', budget: 0, connect: async () => session,
-    phase: phase => { if (phase === 'active') ready.resolve(); }, update() {}, finish: finished.resolve });
+    phase: phase => { if (phase === 'active') ready.resolve(); }, update() {}, report() {}, finish: finished.resolve });
   return { run, sent, ready: ready.promise, finished: finished.promise, event };
 }
 
@@ -87,8 +88,9 @@ test('a lost transport never masquerades as provider acknowledgement', async () 
   const { finished, event, ready, sent } = fixture({ acknowledge: false });
   await ready;
   event.resolve(undefined);
-  assert.equal((await finished).structuredContent.world.outcome, 'unconfirmed');
-  assert.deepEqual(sent.slice(-3), ['complete', 'cancel', 'detach']);
+  const { outcome, issue, stopUnconfirmed } = (await finished).structuredContent.world;
+  assert.deepEqual({ outcome, issue, stopUnconfirmed }, { outcome: 'failed', issue: 'transport', stopUnconfirmed: true });
+  assert.deepEqual(sent.map(event => event?.event_type ?? event), ['world_setup', 'detach']);
 });
 
 test('stopping before the handshake prevents any world setup even if the handshake wins the race', async () => {
@@ -96,9 +98,20 @@ test('stopping before the handshake prevents any world setup even if the handsha
   const finished = Promise.withResolvers();
   const detached = Promise.withResolvers();
   const run = startWorldRun({ id: 'test', prompt: 'Never generate.', budget: 0, connect: () => pending.promise,
-    phase() {}, update() {}, finish: finished.resolve });
+    phase() {}, update() {}, report() {}, finish: finished.resolve });
   await run.stop();
   pending.resolve({ send: () => assert.fail('world setup must never be sent'), async cancel() {}, detach: detached.resolve });
   await detached.promise;
   assert.equal((await finished.promise).structuredContent.world.outcome, 'interrupted');
+});
+
+test('transient Google errors retain actionable text but redact credentials and links and bound their length', () => {
+  const code = worldErrorCode('invalid_argument');
+  assert.equal(worldErrorCode('arbitrary-provider-string'), undefined);
+  assert.equal(worldErrorCode(0), undefined);
+  const detail = worldErrorMessage('Choose an original setting.\nAuthorization: Bearer example-secret; auth_tokens/scoped-secret https://example.com/path?key=hidden-secret', code);
+  assert.match(detail, /^INVALID_ARGUMENT: Choose an original setting\./);
+  assert.doesNotMatch(detail, /example-secret|scoped-secret|hidden-secret|https:/);
+  assert.ok(worldErrorMessage('a'.repeat(500)).length <= 361);
+  assert.equal(worldErrorMessage('a'.repeat(8193), code), 'INVALID_ARGUMENT');
 });

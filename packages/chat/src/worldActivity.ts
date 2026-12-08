@@ -8,6 +8,7 @@ export const worldKeys = {
 export type WorldKey = typeof worldKeys[keyof typeof worldKeys];
 export type WorldAction = { atMs: number } & ({ action: 'key_down' | 'key_up' | 'key_click'; key: WorldKey } | { action: 'text'; text: string });
 export type WorldOutcome = 'connecting' | 'generating' | 'completed' | 'interrupted' | 'failed' | 'unconfirmed';
+export type WorldIssue = 'setup' | 'google' | 'transport' | 'reconnection';
 export const maxWorldPromptBytes = 16 * 1024;
 export const maxWorldInlineBytes = 8 * 1024 * 1024;
 
@@ -15,11 +16,14 @@ type AudioBlock = { type: 'audio'; mimeType: string; data: string };
 type VideoBlock = { type: 'resource'; resource: { uri: string; mimeType: string; blob: string } };
 export type WorldOutput = {
   content: (AudioBlock | VideoBlock)[];
-  structuredContent: { world: { version: 1; outcome: WorldOutcome; actions: readonly WorldAction[]; durationMs?: number } };
+  structuredContent: { world: { version: 1; outcome: WorldOutcome; actions: readonly WorldAction[]; durationMs?: number;
+    issue?: WorldIssue; stopUnconfirmed?: true } };
 };
 
-export function worldOutput(outcome: WorldOutcome, actions: readonly WorldAction[] = [], content: WorldOutput['content'] = [], durationMs?: number): WorldOutput {
-  return { content, structuredContent: { world: { version: 1, outcome, actions, ...(durationMs !== undefined && { durationMs }) } } };
+export function worldOutput(outcome: WorldOutcome, actions: readonly WorldAction[] = [], content: WorldOutput['content'] = [],
+  durationMs?: number, issue?: WorldIssue, stopUnconfirmed?: true): WorldOutput {
+  return { content, structuredContent: { world: { version: 1, outcome, actions, ...(durationMs !== undefined && { durationMs }),
+    ...(issue && { issue }), ...(stopUnconfirmed && { stopUnconfirmed }) } } };
 }
 
 export function isWorldPart(part: ChatMessage['parts'][number]) {

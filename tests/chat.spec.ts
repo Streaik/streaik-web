@@ -590,13 +590,13 @@ async function mockModels(page: Page, extra: { id: string; type: string }[] = []
   });
 }
 
-test('Genie uses the existing realtime token route and replays inline media after reload', async ({ page }) => {
+async function openWorldFixture(page: Page, mode: 'normal' | 'google-error' | 'no-stop-ack' | 'terminal-error') {
   const id = 'google/genie-4';
   const permanent = 'test-google-world-key';
   const ephemeral = 'auth_tokens/world-fixture';
   const origin = 'https://generativelanguage.googleapis.com';
   const interaction = `${origin}/v1beta/interactions/world_1`;
-  const events: { event_type: string; action?: string; input?: string }[] = [];
+  const events: { event_type: string; action?: string; input?: string; content?: { type: string; text: string }[] }[] = [];
   let tokenRequests = 0;
   let ordinaryChat = 0;
   await page.exposeFunction('receiveWorldFixtureEvent', (event: typeof events[number]) => events.push(event));
@@ -613,7 +613,7 @@ test('Genie uses the existing realtime token route and replays inline media afte
     const requestHeaders = Object.values(await route.request().allHeaders()).join(' ');
     expect(`${route.request().url()} ${requestHeaders}`).toContain(ephemeral);
     expect(requestHeaders).not.toContain(permanent);
-    const answer = await page.evaluate(async (offer: string) => {
+    const answer = await page.evaluate(async ({ offer, mode }) => {
       const peer = new RTCPeerConnection();
       const canvas = document.createElement('canvas');
       canvas.width = 320; canvas.height = 180;
@@ -632,7 +632,14 @@ test('Genie uses the existing realtime token route and replays inline media afte
         channel.onmessage = ({ data }) => {
           const event = JSON.parse(data);
           void (window as unknown as { receiveWorldFixtureEvent: (event: unknown) => Promise<void> }).receiveWorldFixtureEvent(event);
-          if (event.event_type === 'interaction.complete') channel.send(JSON.stringify({ event_type: 'interaction.completed', interaction: { id: 'world_1' } }));
+          if (event.event_type === 'interaction.complete' && mode !== 'no-stop-ack') channel.send(JSON.stringify({
+            event_type: 'interaction.completed', status: mode === 'terminal-error' ? { code: 8, message: 'The generation quota was reached.' } : { code: 0 },
+          }));
+          if (mode === 'google-error' && event.event_type === 'input') {
+            if (event.content[0]?.text === 'Start a new scene.') channel.send(JSON.stringify({ event_type: 'error',
+              error: { code: 'INVALID_ARGUMENT', message: 'Keep steering inside the current scene. auth_tokens/world-fixture', details: 'private provider details' } }));
+            if (event.content[0]?.text === 'Disconnect the fixture.') channel.close();
+          }
         };
         channel.onclose = () => { clearInterval(paint); tone.stop(); void sound.close(); peer.close(); };
       };
@@ -643,7 +650,7 @@ test('Genie uses the existing realtime token route and replays inline media afte
         peer.onicegatheringstatechange = () => { if (peer.iceGatheringState === 'complete') { clearTimeout(timeout); resolve(); } };
       });
       return peer.localDescription!.sdp;
-    }, route.request().postDataJSON().offer_sdp);
+    }, { offer: route.request().postDataJSON().offer_sdp as string, mode });
     await route.fulfill({ headers, json: { answer_sdp: answer } });
   });
 
@@ -654,34 +661,107 @@ test('Genie uses the existing realtime token route and replays inline media afte
   await composer.fill('A garden with a fountain.');
   await page.getByRole('button', { name: 'Realtime', exact: true }).click();
   await expect(page.getByRole('tab', { name: 'World', exact: true })).toHaveAttribute('aria-selected', 'true');
-  await expect.poll(() => page.locator('video[aria-label="Live generated world"]').evaluate(video => (video as HTMLVideoElement).readyState)).toBeGreaterThan(1);
-  await page.getByRole('group', { name: 'World keyboard controls' }).focus();
-  await page.keyboard.down('ArrowLeft');
-  await composer.focus(); // Blur releases the held key.
-  await page.keyboard.up('ArrowLeft');
-  await page.getByRole('button', { name: 'Look up', exact: true }).click();
-  await composer.fill('Make the fountain glow.');
-  await page.getByRole('button', { name: 'Send', exact: true }).click();
-  await expect.poll(() => events.map(event => [event.event_type, event.action])).toEqual(expect.arrayContaining([
-    ['world_setup', undefined], ['user_action', 'key_down'], ['user_action', 'key_up'], ['user_action', 'key_click'], ['input', undefined],
-  ]));
-  await page.getByRole('button', { name: 'Stop realtime world' }).click();
-  await expect(page.getByText('World finished.', { exact: true })).toBeVisible();
-  await expect(page.locator('video[aria-label="World recording"]')).toBeVisible();
-  await expect.poll(() => page.evaluate(async () => {
+  const liveVideo = page.locator('video[aria-label="Live generated world"]');
+  const playhead = () => liveVideo.evaluate(video => (video as HTMLVideoElement).currentTime);
+  await expect.poll(playhead).toBeGreaterThan(0);
+  const steer = async (text: string) => {
+    await composer.fill(text);
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
+  };
+  const inputs = () => events.filter(event => event.event_type === 'input').map(event => event.content);
+  return { events, inputs, composer, steer, playhead, assertSingleWorld() {
+    expect(tokenRequests).toBe(1);
+    expect(ordinaryChat).toBe(0);
+  } };
+}
+
+async function savedWorlds(page: Page) {
+  return page.evaluate(async () => {
     const open = indexedDB.open('streaik-conversations');
     const db = await new Promise<IDBDatabase>((resolve, reject) => { open.onsuccess = () => resolve(open.result); open.onerror = () => reject(open.error); });
     try {
       const request = db.transaction('conversations').objectStore('conversations').getAll();
       const values = await new Promise<unknown[]>((resolve, reject) => { request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error); });
-      const json = JSON.stringify(values);
-      return json.includes('"type":"audio","mimeType":"audio/') && json.includes('"outcome":"completed"') && !json.includes('auth_tokens/');
+      return JSON.stringify(values);
     } finally { db.close(); }
-  })).toBe(true);
+  });
+}
+
+test('Genie steers over one WebRTC session and replays inline media after reload', async ({ page }) => {
+  const world = await openWorldFixture(page, 'normal');
+  await expect(page.getByText('Focus the world to move', { exact: false })).toHaveCount(0);
+  await page.getByRole('group', { name: 'World keyboard controls' }).focus();
+  await page.keyboard.down('ArrowLeft');
+  await world.composer.focus(); // Blur releases the held key.
+  await page.keyboard.up('ArrowLeft');
+  const lookUp = page.getByRole('button', { name: 'Look up', exact: true });
+  const movement = () => world.events.filter(event => event.event_type === 'user_action').map(event => [event.action, event.input]);
+  await lookUp.click();
+  await expect.poll(movement).toHaveLength(4);
+  await lookUp.click();
+  await expect.poll(movement).toEqual([
+    ['key_down', 'arrow_left'], ['key_up', 'arrow_left'], ['key_down', 'arrow_up'], ['key_up', 'arrow_up'],
+    ['key_down', 'arrow_up'], ['key_up', 'arrow_up'],
+  ]);
+  const before = await world.playhead();
+  await world.steer('Make the fountain glow.');
+  await expect.poll(world.inputs).toEqual(Array.from({ length: 10 }, () => [{ type: 'text', text: 'Make the fountain glow.' }]));
+  await expect.poll(world.playhead).toBeGreaterThan(before + 0.5);
+  await page.getByRole('button', { name: 'Stop realtime world' }).click();
+  await expect(page.getByText('World finished.', { exact: true })).toBeVisible();
+  expect(world.events.filter(event => event.event_type === 'world_setup')).toHaveLength(1);
+  expect(world.events.filter(event => event.event_type === 'interaction.complete')).toHaveLength(1);
+  await expect(page.locator('video[aria-label="World recording"]')).toBeVisible();
+  await expect.poll(async () => {
+    const json = await savedWorlds(page);
+    return json.includes('"type":"audio","mimeType":"audio/') && json.includes('"outcome":"completed"') && !json.includes('auth_tokens/');
+  }).toBe(true);
   await page.reload();
   await expect(page.locator('video[aria-label="World recording"]')).toBeVisible();
-  expect(tokenRequests).toBe(1);
-  expect(ordinaryChat).toBe(0);
+  world.assertSingleWorld();
+});
+
+test('Genie shows a Google input error without ending a live world, and preserves it on disconnect', async ({ page }) => {
+  const world = await openWorldFixture(page, 'google-error');
+  await world.steer('Start a new scene.');
+  const detail = page.getByText(/INVALID_ARGUMENT: Keep steering inside the current scene/);
+  await expect(detail).toBeVisible();
+  await expect(detail).not.toContainText('world-fixture');
+  await expect(detail).not.toContainText('private provider details');
+  const before = await world.playhead();
+  await page.getByRole('button', { name: 'Move forward', exact: true }).click();
+  await expect.poll(() => world.events.filter(event => event.input === 'key_w').map(event => event.action)).toEqual(['key_down', 'key_up']);
+  await expect.poll(world.playhead).toBeGreaterThan(before + 2);
+  expect(world.inputs()).toHaveLength(1); // No further pulses once Google rejects the input.
+
+  await world.steer('Disconnect the fixture.');
+  await expect(page.getByText('Google did not confirm that the world stopped.', { exact: false })).toBeVisible();
+  await expect(detail).toBeVisible();
+  await expect.poll(async () => {
+    const json = await savedWorlds(page);
+    return json.includes('"outcome":"failed"') && json.includes('"issue":"google"') &&
+      !json.includes('Keep steering inside') && !json.includes('private provider details') && !json.includes('auth_tokens/');
+  }).toBe(true);
+  world.assertSingleWorld();
+});
+
+test('Genie delivers the cancel fallback when Google does not acknowledge Stop', async ({ page }) => {
+  const world = await openWorldFixture(page, 'no-stop-ack');
+  await page.getByRole('button', { name: 'Stop realtime world' }).click();
+  await expect(page.getByText('Google did not confirm that the world stopped.', { exact: false })).toBeVisible();
+  expect(world.events.filter(event => event.event_type.startsWith('interaction.')).map(event => event.event_type))
+    .toEqual(['interaction.complete', 'interaction.cancel']);
+  world.assertSingleWorld();
+});
+
+test('Genie displays a terminal Google error even when Stop was acknowledged', async ({ page }) => {
+  const world = await openWorldFixture(page, 'terminal-error');
+  await page.getByRole('button', { name: 'Stop realtime world' }).click();
+  await expect(page.getByText(/The generation quota was reached/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Stop realtime world' })).toHaveCount(0);
+  await expect(page.getByText('World finished.', { exact: true })).toHaveCount(0);
+  await expect(page.getByText(/Google did not confirm/)).toHaveCount(0);
+  world.assertSingleWorld();
 });
 
 test('new chat shows a skeleton instead of the model picker while models load', async ({ page }) => {

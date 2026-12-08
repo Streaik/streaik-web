@@ -861,6 +861,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const [voicePhase, setVoicePhase] = useState<'connecting' | 'active' | 'closing'>();
   const worldRun = useRef<WorldRun | undefined>(undefined);
   const [worldPhase, setWorldPhase] = useState<'connecting' | 'active' | 'closing'>();
+  const [worldDetail, setWorldDetail] = useState<{ id: string; message: string }>();
   useEffect(() => {
     const hide = () => { void worldRun.current?.stop('interrupted'); };
     const blur = () => worldRun.current?.release();
@@ -2135,8 +2136,10 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     const update = (output: WorldOutput) => setMessages(current => current.map(message => message.id === id ? activity(output) : message));
     setMessages(current => [...current, user, activity(worldOutput('connecting'))]);
     setWorldPhase('connecting');
+    setWorldDetail(undefined);
     worldRun.current = startWorldRun({ id, prompt, budget: remainingWorldInlineBytes(latestMessages.current),
       connect: signal => gateway.connectWorld(modelId, signal), update, phase: setWorldPhase,
+      report: message => setWorldDetail({ id, message }),
       finish: output => { update(output); worldRun.current = undefined; setWorldPhase(undefined); } });
   }
 
@@ -2527,7 +2530,8 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
       </div>
       </main>}
       <main className="chat-main" data-empty={!messages.length} hidden={view !== 'chat' || !!locationIssue}>
-        <WorldRunContext.Provider value={worldRun.current && worldPhase ? { run: worldRun.current, phase: worldPhase } : undefined}>
+        <WorldRunContext.Provider value={{ detail: worldDetail,
+          live: worldRun.current && worldPhase ? { run: worldRun.current, phase: worldPhase } : undefined }}>
         {displayedMessages.length ? <Transcript messages={displayedMessages} queued={queuedIds} showMessageTokens={preferences.showMessageTokens}
           showProviderLogo={preferences.showProviderLogo} showMetrics={preferences.showMetrics} showDecisions={preferences.showDecisions}
           gateway={gateway} speechModel={chatVoiceRun.current ? undefined : speechModel} speechRoute={resolveSpeechRoute(speechOverride, speechModel)} scope={scope} menuContainer={menuContainer}
