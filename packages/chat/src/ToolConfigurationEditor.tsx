@@ -4,7 +4,7 @@ import { useAppTranslation } from './i18n';
 import { toolCallers } from './toolConfiguration';
 import type { ToolCaller, ToolOptions } from './toolConfiguration';
 
-export type ToolConfigurationRow = { key: string; configKey?: string; label: string; source: string; options: ToolOptions; namespace?: string };
+export type ToolConfigurationRow = { key: string; configKey?: string; label: string; source: string; options: ToolOptions; namespace?: string; usageSupported?: boolean };
 
 export function ToolConfigurationEditor({ rows, onChange, namespaces, disabled, usageSupported = true }: {
   rows: readonly ToolConfigurationRow[];
@@ -17,7 +17,8 @@ export function ToolConfigurationEditor({ rows, onChange, namespaces, disabled, 
   const sorted = [...rows].sort((a, b) => (a.namespace ?? '').localeCompare(b.namespace ?? '') || a.label.localeCompare(b.label));
   const all = t('All tools');
   const allKeys = sorted.map(row => row.configKey ?? row.key);
-  const allCallers = toolCallers.filter(caller => sorted.every(row => row.options.allowed_callers?.includes(caller)));
+  const usageRows = sorted.filter(row => row.usageSupported ?? usageSupported);
+  const allCallers = toolCallers.filter(caller => usageRows.every(row => row.options.allowed_callers?.includes(caller)));
   function callers(label: string, values: readonly ToolCaller[], keys: readonly string[]) {
     const name = t('Method for {{tool}}', { tool: label });
     return <Select multiple label={name} value={values} options={callerOptions} disabled={disabled}
@@ -33,14 +34,14 @@ export function ToolConfigurationEditor({ rows, onChange, namespaces, disabled, 
     {namespaces && <Switch className="tool-config-namespaces" label={t('Namespace')} checked={namespaces.checked}
       disabled={disabled || namespaces.disabled} onCheckedChange={namespaces.onChange} />}
     {!sorted.length ? <p>{t('No tools enabled.')}</p> : <table className="tool-config-table">
-      <thead><tr><th scope="col">{t('Tool')}</th>{usageSupported && <th scope="col">{t('Method')}</th>}<th scope="col">{t('Search')}</th></tr></thead>
+      <thead><tr><th scope="col">{t('Tool')}</th>{usageRows.length > 0 && <th scope="col">{t('Method')}</th>}<th scope="col">{t('Search')}</th></tr></thead>
       <tbody>
-        <tr><th scope="row">{all}</th>{usageSupported && <td>{callers(all, allCallers, allKeys)}</td>}
+        <tr><th scope="row">{all}</th>{usageRows.length > 0 && <td>{callers(all, allCallers, usageRows.map(row => row.configKey ?? row.key))}</td>}
           <td>{search(all, sorted.every(row => row.options.defer_loading === true), allKeys)}</td></tr>
         {sorted.map((row, index) => <tr key={row.key}>
           <th scope="row">{row.namespace && row.namespace !== sorted[index - 1]?.namespace && <small>{t('Namespace')}: {row.namespace}</small>}
             {row.label}<small>{row.source}</small>
-          </th>{usageSupported && <td>{callers(row.label, row.options.allowed_callers ?? [], [row.configKey ?? row.key])}</td>}
+          </th>{usageRows.length > 0 && <td>{(row.usageSupported ?? usageSupported) && callers(row.label, row.options.allowed_callers ?? [], [row.configKey ?? row.key])}</td>}
           <td>{search(row.label, row.options.defer_loading === true, [row.configKey ?? row.key])}</td>
         </tr>)}
       </tbody>

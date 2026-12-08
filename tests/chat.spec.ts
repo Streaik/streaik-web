@@ -1954,6 +1954,10 @@ test.describe('System context timestamps', () => {
     await expect(page.getByRole('button', { name: 'Stop', exact: true })).toBeHidden();
     await openTools();
     await selectOptionByName(page, execution, 'Hosted');
+    await settings.getByRole('tab', { name: 'Configuration', exact: true }).click();
+    const configuration = settings.getByRole('tabpanel', { name: 'Configuration', exact: true });
+    await expect(configuration.getByRole('button', { name: 'Method for Date time', exact: true })).toBeVisible();
+    await configuration.getByRole('switch', { name: 'Search for Date time', exact: true }).check();
     await settings.getByRole('button', { name: 'Close', exact: true }).click();
     await expect(badge).toBeVisible();
     await send('Hosted timestamp');
@@ -4176,8 +4180,8 @@ test('chat Model Context opts into Gateway-hosted MCP and preserves per-route ap
   const execution = panel.getByRole('combobox', { name: 'Execution', exact: true });
   const approval = panel.getByRole('combobox', { name: 'Require approval', exact: true });
   const allowed = panel.getByRole('button', { name: 'Allowed tools', exact: true });
-  const callers = panel.getByRole('button', { name: 'Method', exact: true });
-  const serverSearch = panel.getByRole('switch', { name: 'Search', exact: true });
+  const contextMethod = panel.getByRole('button', { name: 'Method', exact: true });
+  const contextSearch = panel.getByRole('switch', { name: 'Search', exact: true });
   const readOnly = panel.getByRole('switch', { name: 'Read-only', exact: true });
   const toolsTab = settings.getByRole('tab', { name: 'Tools', exact: true });
   const toolsPanel = settings.getByRole('tabpanel', { name: 'Tools', exact: true });
@@ -4187,6 +4191,10 @@ test('chat Model Context opts into Gateway-hosted MCP and preserves per-route ap
   const searchExecution = (card: Locator) => card.getByRole('combobox', { name: 'Execution', exact: true });
   const searchModel = (card: Locator) => card.getByRole('button', { name: 'Model', exact: true });
   const configTab = settings.getByRole('tab', { name: 'Configuration', exact: true });
+  const configuration = settings.getByRole('tabpanel', { name: 'Configuration', exact: true });
+  const methodLabel = 'Method for Inventory fixture';
+  const callers = configuration.getByRole('button', { name: methodLabel, exact: true });
+  const serverSearch = configuration.getByRole('switch', { name: 'Search for Inventory fixture', exact: true });
   const chartSearch = settings.getByRole('switch', { name: 'Search for local_chart_instructions', exact: true });
   const bulkSearch = settings.getByRole('switch', { name: 'Search for All tools', exact: true });
   const openContext = async () => { await openSettings(); await tab.click(); };
@@ -4211,11 +4219,11 @@ test('chat Model Context opts into Gateway-hosted MCP and preserves per-route ap
   await expect(allowed).toBeVisible();
   await expect(execution).toHaveText('Default');
   await expect(approval).toBeDisabled();
-  await expect(callers).toHaveCount(0);
-  await expect(serverSearch).toHaveCount(0);
+  await expect(contextMethod).toHaveCount(0);
+  await expect(contextSearch).toHaveCount(0);
   await expect(panel.getByRole('switch', { name: /^(Tool|Resource) search$/ })).toHaveCount(0);
   await toolsTab.click();
-  await expect(toolsPanel.getByRole('heading', { level: 3 })).toHaveText(['Date time', 'Tool search', 'Resource search', 'Local']);
+  await expect(toolsPanel.getByRole('heading', { level: 3 })).toHaveText(['Date time', 'Tool search', 'Resource search', 'Skill Discovery', 'Local']);
   await expect(searchExecution(resourceCard)).toHaveCount(0);
   await resourceCard.getByRole('switch').check();
   await expect(searchExecution(resourceCard)).toHaveText('Client');
@@ -4245,17 +4253,21 @@ test('chat Model Context opts into Gateway-hosted MCP and preserves per-route ap
   await expect(readOnly).not.toBeChecked();
   await readOnly.check();
   await expect(panel.getByText('Select Always to review hosted tool results before sharing them with the model.')).toHaveCount(0);
-  await expect(callers).toBeVisible();
-  await expect(serverSearch).not.toBeChecked();
+  await expect(contextMethod).toHaveCount(0);
+  await expect(contextSearch).toHaveCount(0);
   await expect(panel.getByRole('switch', { name: 'Namespace', exact: true })).toHaveCount(0);
   await selectOptionByName(page, approval, 'Always');
   await selectOptionByName(page, allowed, 'lookup');
   await page.keyboard.press('Escape');
+  await configTab.click();
+  await expect(callers).toBeVisible();
+  await expect(serverSearch).not.toBeChecked();
+  await expect(configuration.getByRole('button', { name: 'Method for Resource search', exact: true })).toBeVisible();
   await callers.click();
-  const method = panel.getByRole('dialog', { name: 'Method', exact: true });
+  const method = configuration.getByRole('listbox', { name: methodLabel, exact: true });
   await expect(method.getByRole('option')).toHaveText(['Direct', 'Code']);
   await expect(method.getByRole('searchbox')).toHaveCount(0);
-  await method.getByRole('option', { name: 'Code', exact: true }).click();
+  await method.getByRole('option', { name: 'Direct', exact: true }).click();
   await page.keyboard.press('Escape');
   await toolsTab.click();
   await toolSearch.check();
@@ -4264,17 +4276,16 @@ test('chat Model Context opts into Gateway-hosted MCP and preserves per-route ap
   await toolsPanel.getByRole('switch', { name: 'Charts', exact: true }).check();
   await tab.click();
   await expect(panel.getByRole('switch', { name: /^(Tool|Resource) search$/ })).toHaveCount(0);
+  await configTab.click();
   await expect(serverSearch).toBeEnabled();
   await serverSearch.check();
-  await configTab.click();
   await chartSearch.check();
   await toolsTab.click();
   await selectOptionByName(page, searchExecution(toolCard), 'Hosted');
   await selectOptionByName(page, searchModel(toolCard), 'Decision override');
   await expect(toolSearch).toBeChecked();
-  await tab.click();
-  await expect(serverSearch).toBeChecked();
   await configTab.click();
+  await expect(serverSearch).toBeChecked();
   await expect(chartSearch).toBeEnabled();
   await expect(chartSearch).toBeChecked();
   await expect(bulkSearch).toBeEnabled();
@@ -4331,6 +4342,7 @@ test('chat Model Context opts into Gateway-hosted MCP and preserves per-route ap
   await openContext();
   await expect(readOnly).toBeChecked();
   await selectOptionByName(page, approval, 'Never');
+  await configTab.click();
   await serverSearch.uncheck();
   await toolsTab.click();
   await expect(toolSearch).toBeChecked();
@@ -4340,7 +4352,7 @@ test('chat Model Context opts into Gateway-hosted MCP and preserves per-route ap
   await closeSettingsDialog();
   await submit('Use hosted Responses with no approval', 'Responses follow-up');
   expect(responsesRequests[2].tools).toEqual([expect.objectContaining({ type: 'function', name: 'local_chart_instructions' }),
-    { type: 'mcp', name: 'mcp', ...descriptor, require_approval: 'never' },
+    { type: 'mcp', name: 'mcp', ...descriptor, defer_loading: false, require_approval: 'never' },
     ...searches.map(({ type }) => ({ type, name: type }))]);
   expect(responsesRequests[2].tools.find(tool => tool.name === 'local_chart_instructions')).toMatchObject({ defer_loading: true });
   expect(responsesRequests[2].input).toEqual(expect.arrayContaining([expect.objectContaining({ type: 'mcp_call', id: nativeResult.id })]));
@@ -4354,10 +4366,10 @@ test('chat Model Context opts into Gateway-hosted MCP and preserves per-route ap
   await expect(readOnly).toBeEnabled();
   await expect(readOnly).toBeChecked();
   await expect(approval).toBeDisabled();
-  await expect(callers).toHaveCount(0);
-  await expect(serverSearch).toHaveCount(0);
   await expect(panel.getByRole('switch', { name: /^(Tool|Resource) search$/ })).toHaveCount(0);
   await configTab.click();
+  await expect(callers).toHaveCount(0);
+  await expect(serverSearch).toHaveCount(0);
   await expect(chartSearch).toBeEnabled();
   await expect(chartSearch).toBeChecked();
   await toolsTab.click();

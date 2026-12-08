@@ -5,8 +5,8 @@ import type { ChatSearchPreferences } from './chatPreferences.ts';
 import type { McpTool } from './mcp.ts';
 import { isObject, maxMcpServers, mcpEndpoint } from './mcpConfiguration.ts';
 import type { McpServerRecord } from './mcpConfiguration.ts';
-import { toolOptions } from './toolConfiguration.ts';
-import type { ToolCaller } from './toolConfiguration.ts';
+import { hostedToolConfigurationKey, toolOptions, wireToolOptions } from './toolConfiguration.ts';
+import type { ToolCaller, ToolConfiguration } from './toolConfiguration.ts';
 
 export type ChatExecution = 'client' | 'hosted' | 'provider';
 export type McpPolicyFlag = keyof typeof agentMcpPolicy;
@@ -114,10 +114,11 @@ export function chatHostedMcp(settings: ChatModelContext | undefined,
   });
 }
 
-export function chatHostedSearch(search: ChatSearchPreferences, hasHostedServers: boolean): HostedMcpTool[] {
+export function chatHostedSearch(search: ChatSearchPreferences, hasHostedServers: boolean, config?: ToolConfiguration): HostedMcpTool[] {
   return ([['tool_search', search.toolSearch], ['resource_search', search.resourceSearch]] as const).flatMap(([type, settings]) =>
     settings?.enabled && settings.execution === 'hosted' && (type === 'tool_search' || hasHostedServers)
-      ? [{ type, ...(settings.model && { model: settings.model }) }] : []);
+      ? [{ type, ...(settings.model && { model: settings.model }),
+        ...(type === 'resource_search' && wireToolOptions(config?.[hostedToolConfigurationKey(type)] ?? {})) }] : []);
 }
 
 /** Make a wire-only copy so credentials do not enter turn state or review metadata. */

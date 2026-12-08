@@ -3,14 +3,15 @@ import { nativeHostedTool, nativeHostedToolChoice } from './nativeHostedTool.ts'
 import type { NativeChatEndpoint } from './index.ts';
 
 type McpToolFilter = { tool_names?: readonly string[]; read_only?: boolean };
+type HostedToolOptions = { allowed_callers?: readonly ('direct' | 'programmatic')[]; defer_loading?: boolean };
 
 export type HostedMcpTool = {
   type: 'mcp'; server_label: string; server_url: string; server_description?: string;
   allowed_tools?: readonly string[] | McpToolFilter;
   require_approval?: 'always' | 'never' | { always?: McpToolFilter; never?: McpToolFilter };
-  allowed_callers?: readonly ('direct' | 'programmatic')[]; defer_loading?: boolean;
   headers?: Readonly<Record<string, string>>; authorization?: string; execution?: 'client' | 'server';
-} | { type: 'tool_search' | 'resource_search' | 'skill_discovery'; model?: string } | { type: 'date_time' };
+} & HostedToolOptions | { type: 'tool_search'; model?: string }
+  | ({ type: 'resource_search' | 'skill_discovery'; model?: string } | { type: 'date_time' }) & HostedToolOptions;
 
 export function apiChatHostedMcp({ type, ...options }: HostedMcpTool) {
   return { name: type, inputSchema: { type: 'object', [type]: options } };

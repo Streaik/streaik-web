@@ -15,6 +15,8 @@ import { chatSearchKinds, composerToolDefaults, defaultChatSearch, hasDedicatedT
 import { ChatExecutionField } from './ChatExecutionField';
 import { ChatModelContextFields } from './ChatModelContextFields';
 import type { ChatModelContextServers } from './ChatModelContextFields';
+import { normalizeChatModelContext } from './chatModelContext';
+import { hostedToolConfigurationKey } from './toolConfiguration';
 import type { ChatPreferences, ChatSearchSettings } from './chatPreferences';
 import { normalizeToolPolicy, toolPolicyForTurn } from './chatToolPolicy';
 import type { ChatToolPolicy } from './chatToolPolicy';
@@ -116,7 +118,7 @@ function ChatToolExecutionCard({ title, value = defaultChatSearch, models, onCha
   </section>;
 }
 
-export function ChatSettingsDialog({ dialog, value, onChange, gateway, hostedSkillsSupported, hostedPluginsSupported, browserToolsSupported, localToolsSupported, localPluginCapabilities, hasHistory, locked, localSkills, remoteSkills, agentPlugins, pluginMcp, pluginSettingsRequest, providerModels, decisionModels, searchAvailable, toolRows, namespaceSupported, toolOptionsSupported, toolUsageSupported, voice, modelContext, workflow }: {
+export function ChatSettingsDialog({ dialog, value, onChange, gateway, hostedSkillsSupported, hostedPluginsSupported, browserToolsSupported, localToolsSupported, localPluginCapabilities, hasHistory, locked, localSkills, remoteSkills, agentPlugins, pluginMcp, pluginSettingsRequest, providerModels, decisionModels, searchAvailable, toolRows, hostedConfigTools, namespaceSupported, toolOptionsSupported, toolUsageSupported, voice, modelContext, workflow }: {
   dialog: DialogRef; value: ChatPreferences; onChange: (preferences: ChatPreferences) => void;
   hostedSkillsSupported: boolean; hostedPluginsSupported: boolean;
   localPluginCapabilities: LocalPluginCapabilities;
@@ -126,12 +128,26 @@ export function ChatSettingsDialog({ dialog, value, onChange, gateway, hostedSki
   decisionModels: readonly CatalogModel[];
   searchAvailable: Readonly<Record<(typeof chatSearchKinds)[number], boolean>>;
   voice?: { protocol: VoiceProtocol; models: readonly ChatModel[]; agents: readonly LiveClientAgent[] };
-  toolRows: readonly ToolConfigurationRow[]; namespaceSupported: boolean; toolOptionsSupported: boolean; toolUsageSupported?: boolean;
+  toolRows: readonly ToolConfigurationRow[]; hostedConfigTools: readonly HostedMcpTool[];
+  namespaceSupported: boolean; toolOptionsSupported: boolean; toolUsageSupported?: boolean;
   modelContext: ChatModelContextServers;
   workflow?: AgentWorkflowSettings;
 }) {
   const { t } = useAppTranslation();
   const id = useId();
+  const mcpKeys = new Map<string, string>();
+  const hostedRows = hostedConfigTools.flatMap((tool): ToolConfigurationRow[] => {
+    if (tool.type === 'tool_search') return [];
+    if (tool.type === 'mcp') {
+      const key = `hosted-mcp:${tool.server_url}`;
+      mcpKeys.set(key, tool.server_url);
+      return [{ key, label: modelContext.servers.find(({ record }) => record.endpoint === tool.server_url)?.record.title ?? tool.server_label,
+        source: tool.execution === 'server' ? t('Provider') : t('Hosted'), usageSupported: tool.execution !== 'server',
+        options: { allowed_callers: tool.allowed_callers, defer_loading: tool.defer_loading } }];
+    }
+    return [{ key: hostedToolConfigurationKey(tool.type), label: t(tool.type === 'date_time' ? 'Date time' : agentSearchTools[tool.type]),
+      source: t('Hosted'), usageSupported: true, options: { allowed_callers: tool.allowed_callers, defer_loading: tool.defer_loading } }];
+  });
   const [open, setOpen] = useState(false);
   const [requestedTab, setTab] = useState<ChatSettingsTab>('general');
   const [skillQuery, setSkillQuery] = useState('');
@@ -163,7 +179,7 @@ export function ChatSettingsDialog({ dialog, value, onChange, gateway, hostedSki
   const showSkills = hasSkills || (canBrowseRemote && error !== undefined) || (requestedTab === 'skills' && remoteLoading);
   const tabs: [ChatSettingsTab, string, boolean?][] = [['general', t('General')]];
   if (hasModelContext) tabs.push(['model-context', t('Model Context')]);
-  tabs.push(['tools', t('Tools')], ['tool-configuration', t('Configuration'), !toolRows.length]);
+  tabs.push(['tools', t('Tools')], ['tool-configuration', t('Configuration'), !toolRows.length && !hostedRows.length]);
   if (showSkills) tabs.push(['skills', t('Skills')]);
   if (hasPlugins) tabs.push(['plugins', t('Plugins')]);
   if (voice) tabs.push(['realtime', voiceLabel]);
@@ -226,13 +242,21 @@ export function ChatSettingsDialog({ dialog, value, onChange, gateway, hostedSki
     </div>
     <div id={`${id}-tool-configuration-panel`} role="tabpanel" aria-labelledby={`${id}-tool-configuration-tab`} hidden={tab !== 'tool-configuration'}>
       {tab === 'tool-configuration' && <>
-        {!toolOptionsSupported && <p>{t('This route does not send tool usage or search options.')}</p>}
-        <ToolConfigurationEditor rows={toolRows} disabled={locked} usageSupported={toolUsageSupported}
+        {!toolOptionsSupported && !!toolRows.length && <p>{t('This route does not send tool usage or search options.')}</p>}
+        <ToolConfigurationEditor rows={[...toolRows, ...hostedRows]} disabled={locked} usageSupported={toolUsageSupported}
           namespaces={{ checked: value.useToolNamespaces, disabled: !namespaceSupported,
           onChange: useToolNamespaces => onChange({ ...value, useToolNamespaces }) }} onChange={(keys, patch) => {
-          const toolRequestConfig = { ...value.toolRequestConfig, ...Object.fromEntries(keys.map(key =>
+          const toolRequestConfig = { ...value.toolRequestConfig, ...Object.fromEntries(keys.filter(key => !mcpKeys.has(key)).map(key =>
             [key, { ...(Object.hasOwn(value.toolRequestConfig, key) && value.toolRequestConfig[key]), ...patch }])) };
-          onChange({ ...value, toolRequestConfig });
+          const servers = { ...value.modelContext?.servers };
+          for (const key of keys) {
+            const endpoint = mcpKeys.get(key);
+            if (!endpoint) continue;
+            servers[endpoint] = { ...servers[endpoint],
+              ...('allowed_callers' in patch && { allowedCallers: patch.allowed_callers?.length ? patch.allowed_callers : undefined }),
+              ...('defer_loading' in patch && { deferLoading: patch.defer_loading }) };
+          }
+          onChange({ ...value, toolRequestConfig, modelContext: normalizeChatModelContext({ ...value.modelContext, servers }) });
         }} />
       </>}
     </div>

@@ -2,6 +2,8 @@ export const toolCallers = ['direct', 'programmatic'] as const;
 export type ToolCaller = typeof toolCallers[number];
 export type ToolOptions = { allowed_callers?: readonly ToolCaller[]; defer_loading?: boolean };
 export type ToolConfiguration = Readonly<Record<string, ToolOptions>>;
+export type HostedConfigurableKind = 'date_time' | 'resource_search' | 'skill_discovery';
+export const hostedToolConfigurationKey = (kind: HostedConfigurableKind) => `hosted:${kind}`;
 
 export function toolOptions(value: unknown): ToolOptions {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {};

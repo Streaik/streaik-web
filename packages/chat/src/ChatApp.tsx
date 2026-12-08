@@ -65,6 +65,7 @@ import type { Invocation } from './ChatActivity';
 import { chatSearchKinds, chatSearchPlugins, loadChatPreferences, saveChatPreferences } from './chatPreferences';
 import type { ChatPreferences } from './chatPreferences';
 import { agentHostedMcp, browserMcpAllows, chatHostedMcp, chatHostedSearch, hostedMcpRoute, supportsProviderMcp, withMcpHeaders } from './chatModelContext';
+import { hostedToolConfigurationKey, toolOptions, wireToolOptions } from './toolConfiguration';
 import { chatProviderForModel, chatProviderRequest, chatProviders } from './providerChat/settings';
 import type { ProviderChatSettings } from './providerChat/settings';
 import { chatProviderTools, removeNativeTool } from './providerChat/tools';
@@ -1333,7 +1334,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const agentDiscovery = Array.isArray(chatAgent?.tools)
     ? chatAgent.tools.find(tool => tool && typeof tool === 'object' && 'type' in tool && tool.type === 'skill_discovery') : undefined;
   const skillDiscovery = agentMode
-    ? agentDiscovery && (!Array.isArray(agentDiscovery.allowed_callers) || agentDiscovery.allowed_callers.includes('direct'))
+    ? agentDiscovery && (agentDiscovery.execution === 'server' || !Array.isArray(agentDiscovery.allowed_callers) || agentDiscovery.allowed_callers.includes('direct'))
       ? { enabled: true, execution: agentDiscovery.execution === 'server' ? 'hosted' : 'client',
         model: typeof agentDiscovery.model === 'string' ? agentDiscovery.model : undefined } : undefined
     : preferences.search.skillDiscovery;
@@ -1341,7 +1342,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const deviceSkillDiscovery = skillDiscoverySupported && skillDiscovery?.enabled && skillDiscovery.execution === 'client';
   const agentClock = agentMode ? agentDateTimeTool(chatAgent?.tools) : undefined;
   const clockExecution = view !== 'chat' ? undefined : agentMode
-    ? agentClock && (!Array.isArray(agentClock.allowed_callers) || agentClock.allowed_callers.includes('direct'))
+    ? agentClock && (agentClock.execution === 'server' || !Array.isArray(agentClock.allowed_callers) || agentClock.allowed_callers.includes('direct'))
       ? agentClock.execution === 'server' ? 'hosted' : 'client' : undefined
     : preferences.dateTime?.enabled ? preferences.dateTime.execution : undefined;
   const searchable = view === 'chat' && !hostedRoute && !voiceProtocol;
@@ -1385,10 +1386,12 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const hasHostedServers = hostedServers.some(server => server.execution !== 'server') ||
     selectedPlugins?.preview.some(plugin => plugin.mcpServers !== 0) === true;
   const hostedSearch = chatHostedSearch({ toolSearch: searchable && mcpRoute ? toolSearch : undefined,
-    resourceSearch: hostedResourceCatalog ? resourceSearch : undefined }, hasHostedServers);
-  const hostedDateTime: HostedMcpTool[] = clockExecution === 'hosted' && gatewayRoute && !voiceProtocol ? [{ type: 'date_time' }] : [];
+    resourceSearch: hostedResourceCatalog ? resourceSearch : undefined }, hasHostedServers, preferences.toolRequestConfig);
+  const hostedDateTime: HostedMcpTool[] = clockExecution === 'hosted' && gatewayRoute && !voiceProtocol ? [{ type: 'date_time',
+    ...wireToolOptions(agentMode ? toolOptions(agentClock) : preferences.toolRequestConfig[hostedToolConfigurationKey('date_time')] ?? {}) }] : [];
   const hostedDiscovery: HostedMcpTool[] = skillDiscoverySupported && gatewayRoute && skillDiscovery?.enabled && skillDiscovery.execution === 'hosted'
-    ? [{ type: 'skill_discovery', ...(skillDiscovery.model && { model: skillDiscovery.model }) }] : [];
+    ? [{ type: 'skill_discovery', ...(skillDiscovery.model && { model: skillDiscovery.model }),
+      ...wireToolOptions(agentMode ? toolOptions(agentDiscovery) : preferences.toolRequestConfig[hostedToolConfigurationKey('skill_discovery')] ?? {}) }] : [];
   const hostedMcp = [...hostedDateTime, ...hostedServers, ...hostedSearch, ...hostedDiscovery];
   const appAgentContext = useMemo(() => buildRequestContext(appName, language, darkMode, [], [], undefined, sharedTheme),
     [appName, language, darkMode, sharedTheme]);
@@ -1793,7 +1796,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
       if (!Array.isArray(nativeTools) || !nativeTools.some(tool => tool && typeof tool === 'object' && 'type' in tool &&
         typeof tool.type === 'string' && /^code_execution_\d{8}$/.test(tool.type) && tool.type >= 'code_execution_20260120')) return false;
       return requestTools.some(tool => tool.allowed_callers?.includes('programmatic')) ||
-        gatewayTools.some(tool => tool.type === 'mcp' && tool.allowed_callers?.includes('programmatic'));
+        gatewayTools.some(tool => 'allowed_callers' in tool && tool.allowed_callers?.includes('programmatic'));
     })();
     return { model, route: apiProgram ? { mode: 'gateway', endpoint: '/api/chat' } : runRoute, tools: enabledTools, context, catalog: runCatalog, skills: chatSkills.local,
       skillDiscovery: enabledTools.some(tool => tool.definition.name === searchSkillsName)
@@ -2543,7 +2546,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
         localPluginCapabilities={localPluginCapabilities}
         hasHistory={hasHistory} locked={routesLocked} localSkills={localSkills} remoteSkills={remoteSkills}
         providerModels={providerModels} namespaceSupported={toolCapabilities.namespaces} toolOptionsSupported={toolCapabilities.options}
-        toolUsageSupported={!modelId?.startsWith('google/')}
+        toolUsageSupported={!modelId?.startsWith('google/')} hostedConfigTools={[...preferenceMcp, ...hostedSearch, ...(agentMode ? [] : [...hostedDateTime, ...hostedDiscovery])]}
         toolRows={configuredTools.map(({ tool, source, options, namespace }) => ({ key: tool.definition.name, configKey: toolConfigurationKey(tool), label: tool.definition.name, source,
           options, namespace: toolCapabilities.namespaces ? namespace?.name : undefined }))} />
       {contextOpen && <ViewContextDialog onClose={() => setContextOpen(false)}

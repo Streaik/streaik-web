@@ -4,7 +4,8 @@ import { defaultChatPreferences, loadChatPreferences, normalizeChatPreferences, 
 import { chatAttachmentIssue, defaultChatAttachmentPreferences } from '../packages/chat/src/chatAttachmentPolicy.ts';
 import { modelFavoriteKey, toggleFavorite } from '../packages/chat/src/favorites.ts';
 import { chatHostedMcp, chatHostedSearch, withMcpHeaders } from '../packages/chat/src/chatModelContext.ts';
-import { apiChatHostedMcp, withResponsesHostedMcp } from '../packages/gateway/src/hostedMcp.ts';
+import { apiChatHostedMcp, withNativeHostedMcp, withResponsesHostedMcp } from '../packages/gateway/src/hostedMcp.ts';
+import { hostedToolConfigurationKey, wireToolOptions } from '../packages/chat/src/toolConfiguration.ts';
 import { defaultMcpPreferences } from '../packages/chat/src/mcpPreferences.ts';
 import { conversationCost, latestContextUsage, messageCost } from '../packages/chat/src/messageMetadata.ts';
 import { filterToolOutputContent } from '../packages/chat/src/toolOutputContent.ts';
@@ -85,6 +86,26 @@ test('search preferences migrate the two legacy sources and round-trip independe
   assert.deepEqual(updated.search, { toolSearch: { enabled: false, execution: 'hosted', model: 'openai/decision' },
     resourceSearch: { enabled: true, execution: 'client' } });
   assert.deepEqual(normalizeChatPreferences(JSON.parse(JSON.stringify(updated))), updated);
+});
+
+test('hosted tool options stay on the named descriptors even with Tool Search disabled', () => {
+  const kinds = ['date_time', 'resource_search', 'skill_discovery'];
+  const options = { allowed_callers: ['programmatic'], defer_loading: true };
+  const saved = normalizeChatPreferences(JSON.parse(JSON.stringify({
+    search: { toolSearch: { enabled: false, execution: 'hosted' }, resourceSearch: { enabled: true, execution: 'hosted' } },
+    toolRequestConfig: Object.fromEntries(kinds.map(kind => [hostedToolConfigurationKey(kind), options])),
+  })));
+  const tools = [
+    { type: 'date_time', ...wireToolOptions(saved.toolRequestConfig[hostedToolConfigurationKey('date_time')]) },
+    ...chatHostedSearch(saved.search, true, saved.toolRequestConfig),
+    { type: 'skill_discovery', ...wireToolOptions(saved.toolRequestConfig[hostedToolConfigurationKey('skill_discovery')]) },
+  ];
+  assert.deepEqual(tools.map(tool => tool.type), kinds);
+  for (const tool of tools) {
+    assert.deepEqual(apiChatHostedMcp(tool).inputSchema[tool.type], options);
+    const messages = JSON.parse(withNativeHostedMcp('{}', '/v1/messages', [tool]));
+    assert.deepEqual(messages.tools[0].input_schema[tool.type], options);
+  }
 });
 
 test('showing voice models defaults to on and a saved opt-out is scoped to the profile', (t) => {

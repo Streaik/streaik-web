@@ -1,4 +1,3 @@
-import { AgentSelectField, AgentSwitch, useToolMethodOptions } from './AgentToolControls';
 import { ChatExecutionField } from './ChatExecutionField';
 import { browserMcpPolicy, normalizeChatModelContext, supportsProviderMcp } from './chatModelContext';
 import type { ChatMcpServerOptions, ChatModelContext, hostedMcpRoute } from './chatModelContext';
@@ -6,7 +5,6 @@ import { useAppTranslation } from './i18n';
 import type { McpOptions } from './mcp';
 import { McpServerCard } from './McpServersView';
 import { McpPolicyCard, McpToolAccessFields } from './McpToolControls';
-import { toolCallers } from './toolConfiguration';
 import { useMcpRegistry } from './useMcpRegistry';
 import type { McpSelection } from './useMcpServers';
 
@@ -22,7 +20,6 @@ export function ChatModelContextFields({ servers, registry, descriptions, route,
   value?: ChatModelContext; onChange: (value: ChatModelContext | undefined) => void; locked: boolean;
 }) {
   const { t } = useAppTranslation();
-  const callerOptions = useToolMethodOptions();
   const { byEndpoint } = useMcpRegistry(registry, false, servers.map(({ record }) => record));
   const hosted = !!route && value?.execution === 'hosted';
   const providerSupported = supportsProviderMcp(route);
@@ -43,16 +40,6 @@ export function ChatModelContextFields({ servers, registry, descriptions, route,
       const { id, endpoint, title } = record;
       const options = value?.servers?.[endpoint];
       return <McpServerCard key={id} title={title} registryEntry={byEndpoint.get(endpoint)} description={descriptions.get(endpoint)} inDialog>
-        {(hosted || provider) && <div className="agent-mcp-usage">
-          {hosted && <AgentSelectField multiple label={t('Method')} value={options?.allowedCallers ?? toolCallers} disabled={locked}
-            options={callerOptions} search={false}
-            onValueChange={next => {
-              const callers = toolCallers.filter(caller => next.includes(caller));
-              if (callers.length) changeServer(endpoint, { allowedCallers: callers.length === toolCallers.length ? undefined : callers });
-            }} />}
-          <AgentSwitch label={t('Search')} checked={options?.deferLoading === true}
-            onChange={locked ? undefined : deferLoading => changeServer(endpoint, { deferLoading })} />
-        </div>}
         <McpToolAccessFields allowedTools={{ available: discovery?.tools.map(tool => tool.remoteName) ?? options?.allowedTools ?? [],
           names: options?.allowedTools, disabled: locked || !discovery, onChange: allowedTools => changeServer(endpoint, { allowedTools }),
         }} readOnly={hosted || provider ? {
