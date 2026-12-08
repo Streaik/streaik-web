@@ -745,7 +745,7 @@ type AgentSelectionPreparation = { key: string; complete: (body: object | Error)
 type HostedChatSkills = NonNullable<ReturnType<typeof hostedChatSkills>>;
 type HostedChatPlugins = NonNullable<ReturnType<typeof hostedPluginSelection>>;
 type Turn = { model: string; route: ChatRoute; tools: ChatTool[]; context?: RequestContext; hosted?: HostedTurn;
-  requestTools: ChatRequestTool[];
+  requestTools: ChatRequestTool[]; apiProgram?: boolean;
   voiceMessage?: string; liveClient?: { id: string; lastId?: string; finished: boolean };
   catalog: readonly CatalogModel[]; skills: readonly LocalSkill[]; skillArchives?: TurnSkillArchives; skillDiscovery?: TurnSkillDiscovery;
   hostedSkills?: HostedChatSkills;
@@ -1699,20 +1699,39 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   function createTurn(model: string): Turn {
     const seen = new Set(latestMessages.current.flatMap(message => message.parts.flatMap(part => 'toolCallId' in part ? [part.toolCallId] : [])));
     const toolPolicy = toolPolicyForTurn(preferences.toolPolicy, new Set(enabledTools.map(tool => tool.definition.name)));
-    return { model, route: runRoute, tools: enabledTools, context, catalog: runCatalog, skills: chatSkills.local,
+    const requestTools = chatRequestTools(configuredTools);
+    const hostedSkills = selectedHostedSkills();
+    const providerSettings = !hostedRoute ? turnProviderSettings : undefined;
+    const apiProgram = !hostedRoute && model.startsWith('anthropic/') && runRoute.mode === 'gateway' && (() => {
+      // Once this conversation has handed a program across executors, native Messages cannot restore that step.
+      if (latestMessages.current.some(message => message.parts.some(part => {
+        if (part.type !== 'reasoning') return false;
+        const step = part.providerMetadata?.anthropic?.nativeMessagesStep;
+        return step && typeof step === 'object' && 'model' in step && step.model === model && 'hostedProof' in step;
+      }))) return true;
+      if (toolPolicy.toolChoice === 'none' || !requestTools.length) return false;
+      const gatewayTools = hostedMcp.filter(tool => tool.type !== 'mcp' || tool.execution !== 'server');
+      if (!gatewayTools.length && !hostedSkills && !selectedPlugins) return false;
+      const nativeTools = chatProviderRequest(providerSettings, model)?.providerMetadata.anthropic?.tools;
+      if (!Array.isArray(nativeTools) || !nativeTools.some(tool => tool && typeof tool === 'object' && 'type' in tool &&
+        typeof tool.type === 'string' && /^code_execution_\d{8}$/.test(tool.type) && tool.type >= 'code_execution_20260120')) return false;
+      return requestTools.some(tool => tool.allowed_callers?.includes('programmatic')) ||
+        gatewayTools.some(tool => tool.type === 'mcp' && tool.allowed_callers?.includes('programmatic'));
+    })();
+    return { model, route: apiProgram ? { mode: 'gateway', endpoint: '/api/chat' } : runRoute, tools: enabledTools, context, catalog: runCatalog, skills: chatSkills.local,
       skillDiscovery: enabledTools.some(tool => tool.definition.name === searchSkillsName)
         ? createSkillDiscovery([...localSkills.read(), ...pluginSkills], skillMode === 'gateway' && skillsOnline ? remoteSkills : undefined) : undefined,
-      hostedSkills: selectedHostedSkills(),
+      hostedSkills,
       hostedPlugins: selectedPlugins,
       agentMcpCredentials: Object.fromEntries(hostedDeclarations.flatMap(({ endpoint, server }) => endpoint
         ? [[endpoint, agentMcp.requiresVault(endpoint) || server.authorization != null || (typeof server.headers === 'object' && server.headers !== null && Object.keys(server.headers).length > 0)]] : [])),
       hostedMcp,
       toolPolicy, toolChoice: hostedRoute ? undefined : toolPolicy.toolChoice, toolProgress: { seen, completed: 0 }, resolved: new Set(),
-      requestTools: chatRequestTools(configuredTools), toolSearchAgent,
+      requestTools, toolSearchAgent,
       resourceSearchAgent: deferredResources ? searchAgentFor(resourceSearchRoleId, resourceSearch?.model) : undefined,
       resourceServers: new Map(resourceServers.map(({ record }) => [record.id, record.endpoint])),
       hosted: hostedRoute && hostedSelection ? { endpoint: hostedRoute.endpoint, selection: hostedSelection, key: agentChat.option?.key } : undefined,
-      providerSettings: !hostedRoute ? turnProviderSettings : undefined,
+      providerSettings, apiProgram,
       reasoning: !hostedRoute && !voiceProtocol && preferences.reasoning !== 'none' ? preferences.reasoning : undefined,
       skillArchives: chatSkills.archives.length ? { skills: chatSkills.archives, bundles: new Map() } : undefined };
   }
@@ -1744,7 +1763,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     setPendingModel(decision ? undefined : model);
     const next = createTurn(model);
     setTurn(next);
-    const routeDecision = preferences.routeDecision && preferences.decisionExecution === 'client' && !next.hosted &&
+    const routeDecision = preferences.routeDecision && preferences.decisionExecution === 'client' && !next.hosted && !next.apiProgram &&
       next.route.mode === 'gateway' && !voiceProtocol && !agentTransportEndpoint(chatAgent?.transport)
       ? appDecisionRouter(agents, next.catalog, decisions.selected, selectRouteRoleId) : undefined;
     return { ...requestBody(next), ...(hostedModelSelection ? { hostedModelSelection } : decision && { decision }),

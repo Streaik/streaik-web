@@ -7617,6 +7617,71 @@ test('Anthropic chat settings send native fields and headers, persist edits, and
   expect(requests[2].metadata).toEqual({ anthropic: { max_tokens: 128000 } });
 });
 
+test('mixed Anthropic programmatic tools use API Chat and replay hosted history from the UI', async ({ page }) => {
+  const claude = 'anthropic/claude-example';
+  const local = 'local_ai_providers_list';
+  const snapshot = { model: claude, id: 'msg_mixed', stopReason: 'tool_use',
+    hosted: { prefix: [], results: [{ type: 'tool_result', tool_use_id: 'hosted', content: 'UTC' }] }, hostedProof: 'fixture-proof' };
+  await page.addInitScript(({ local }) => {
+    const scope = JSON.stringify([new URL('/gateway/api/chat', location.href).href, 'byok']);
+    const key = `streaik-chat-preferences:${scope}`;
+    if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({
+      dateTime: { enabled: true, execution: 'hosted' }, toolRequestConfig: { [local]: { allowed_callers: ['programmatic'] } },
+      providerSettings: { anthropic: { tools: [{ type: 'code_execution_20260521', name: 'code_execution' }] } },
+    }));
+  }, { local });
+  await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [{ id: claude, name: 'Claude Example', type: 'language' }] } }));
+  let native = 0;
+  await page.route('**/gateway/v1/messages', route => { native++; return route.abort(); });
+  const requests: { tools: unknown[]; messages: { role: string; parts: Record<string, unknown>[] }[] }[] = [];
+  const headers = { 'content-type': 'text/event-stream', 'x-vercel-ai-ui-message-stream': 'v1' };
+  await page.route('**/gateway/api/chat', route => {
+    requests.push(route.request().postDataJSON());
+    if (requests.length > 1) return route.fulfill({ headers, body: sse('Mixed Anthropic completed', 2, claude) });
+    const frames = [
+      { type: 'start' }, { type: 'start-step' },
+      { type: 'tool-input-available', toolCallId: 'hosted', toolName: 'get_current_date_time', input: {}, dynamic: true, providerExecuted: true,
+        toolMetadata: { streaikHosted: true } },
+      { type: 'tool-output-available', toolCallId: 'hosted', output: 'UTC', dynamic: true, providerExecuted: true },
+      { type: 'tool-input-available', toolCallId: 'browser', toolName: local, input: {}, dynamic: true },
+      { type: 'tool-approval-request', toolCallId: 'browser', approvalId: 'browser-review', signature: 'fixture-signature' },
+      { type: 'reasoning-start', id: 'messages-step' },
+      { type: 'reasoning-end', id: 'messages-step', providerMetadata: { anthropic: { nativeMessagesStep: snapshot } } },
+      { type: 'finish-step' }, { type: 'finish', finishReason: 'tool-calls' },
+    ];
+    return route.fulfill({ headers, body: frames.map(event => `data: ${JSON.stringify(event)}\n\n`).join('') + 'data: [DONE]\n\n' });
+  });
+  await page.goto('/');
+  await showSettings(page); await addKey(page, 'Anthropic', 'test-anthropic-key'); await closeSettings(page);
+  await chooseModel(page, 'Claude Example');
+  await openRoute(page, 'Gateway');
+  await page.getByRole('menuitemradio', { name: '/v1/messages', exact: true }).click();
+  await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+  await settings.getByRole('tab', { name: 'Tools', exact: true }).click();
+  await settings.getByRole('switch', { name: 'Artificial Intelligence', exact: true }).check();
+  await settings.getByRole('button', { name: 'Close', exact: true }).click();
+  const composer = page.getByRole('textbox', { name: 'Message', exact: true });
+  await composer.fill('Run a hosted and a browser tool.'); await composer.press('Enter');
+  const approve = page.getByRole('dialog', { name: 'Approve tool execution' }).getByRole('button', { name: 'Approve and run' });
+  await expect(approve).toBeVisible();
+  expect(requests).toHaveLength(1);
+  expect(requests[0].tools).toEqual(expect.arrayContaining([
+    expect.objectContaining({ name: local, allowed_callers: ['programmatic'] }),
+    expect.objectContaining({ name: 'date_time', inputSchema: expect.objectContaining({ date_time: {} }) }),
+  ]));
+  await approve.click();
+  await expect(page.getByText('Mixed Anthropic completed', { exact: true })).toBeVisible();
+  expect(native).toBe(0);
+  expect(requests).toHaveLength(2);
+  const parts = requests[1].messages.filter(message => message.role === 'assistant').flatMap(message => message.parts);
+  expect(parts).toEqual(expect.arrayContaining([
+    expect.objectContaining({ toolCallId: 'browser', state: 'output-available' }),
+    expect.objectContaining({ type: 'reasoning', providerMetadata: { anthropic: { nativeMessagesStep: snapshot } } }),
+  ]));
+  expect(parts.some(part => part.toolCallId === 'hosted')).toBe(false);
+});
+
 test('native provider settings match active chat models and send only the Decisions winner’s options', async ({ page }) => {
   const cerebras = 'cerebras/gpt-oss-120b';
   const together = 'together/openai/gpt-oss-120b';
