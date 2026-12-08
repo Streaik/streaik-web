@@ -9,7 +9,7 @@ type DeferDialog = (open: () => void) => void;
 
 export function ComposerAttachmentMenu({ label, container, disabled, side = 'top', direct, icon = 'add', onSelectFile, onSearchFiles, children }: {
   label: string; container: HTMLDivElement | null; disabled: boolean; side?: 'top' | 'bottom'; direct?: boolean;
-  icon?: 'add' | 'attachment'; onSelectFile: () => void; onSearchFiles?: () => void;
+  icon?: 'add' | 'attachment'; onSelectFile?: () => void; onSearchFiles?: () => void;
   children?: (deferDialog: DeferDialog) => ReactNode;
 }) {
   const { t } = useAppTranslation();
@@ -32,7 +32,7 @@ export function ComposerAttachmentMenu({ label, container, disabled, side = 'top
           open();
         }}>
         <Menu.Sub>
-          <Menu.SubTrigger className="chat-menu-item"><ChatIcon name="attachment" />{t('Files')}<span className="chat-menu-arrow" aria-hidden="true">›</span></Menu.SubTrigger>
+          <Menu.SubTrigger className="chat-menu-item" disabled={!onSelectFile}><ChatIcon name="attachment" />{t('Files')}<span className="chat-menu-arrow" aria-hidden="true">›</span></Menu.SubTrigger>
           <Menu.Portal container={container}>
             <Menu.SubContent className="chat-menu" sideOffset={4} collisionPadding={8} hideWhenDetached>
               <Menu.Item className="chat-menu-item" onSelect={onSelectFile}><ChatIcon name="attachment" />{t('Select')}</Menu.Item>

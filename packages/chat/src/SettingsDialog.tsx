@@ -6,6 +6,7 @@ import { useAgents } from './AgentsProvider';
 import { AgentSettings } from './AgentSettings';
 import { AgentSelectField } from './AgentToolControls';
 import { ChatIcon } from './ChatIcon';
+import { chatFileSizeRange } from './chatAttachmentPolicy';
 import { DialogTabs } from './DialogTabs';
 import type { StorageMode } from './contentStorage';
 import { mcpTimeoutRange } from './mcpPreferences';
@@ -68,7 +69,7 @@ function ModelContextSettings({ value, onChange }: { value: McpPreferences; onCh
 function TranscriptionSplitSettings({ value, onChange }: { value: TranscriptionSplitPreferences; onChange: (value: TranscriptionSplitPreferences) => void }) {
   const { t } = useAppTranslation();
   const id = useId();
-  const slider = (key: 'overlap' | 'maxChunkSizeMb', label: string, units: string) => <div className="transcription-split-slider">
+  const slider = (key: 'overlap' | 'maxChunkSizeMb', label: string, units: string) => <div className="chat-setting-slider">
     <div><label htmlFor={`${id}-${key}`}>{t(label)}</label><span aria-hidden="true">{value[key]} {units}</span></div>
     <input id={`${id}-${key}`} type="range" {...transcriptionSplitLimits[key]} step={1} value={value[key]} disabled={!value.enabled}
       aria-valuetext={`${value[key]} ${units}`} onChange={event => onChange({ ...value, [key]: event.currentTarget.valueAsNumber })} />
@@ -167,8 +168,21 @@ export function SettingsDialog({ dialog, selected, onSelect, apiKeySettings, acc
     </div>,
   });
   if (agents?.config.roles?.length) tabs.push({ id: 'agents', label: t('Agents'), icon: 'agents', content: <AgentSettings /> });
+  const { chatAttachments } = preferences;
   tabs.push({ id: 'attachments', label: t('Attachments'), icon: 'attachment', content:
-    <div className="chat-tool-switches">{preference('convertAttachmentsToText', 'Convert files to text')}</div>,
+    <section className="chat-tool-card">
+      <div className="chat-tool-switches">
+        <SettingSwitch label={t('File uploads')} checked={chatAttachments.uploadsEnabled}
+          onChange={uploadsEnabled => onPreferences({ ...preferences, chatAttachments: { ...chatAttachments, uploadsEnabled } })} />
+        {preference('convertAttachmentsToText', 'Convert to text')}
+      </div>
+      <div className="chat-setting-slider">
+        <div><label htmlFor={`${id}-max-chat-file`}>{t('Maximum file size')}</label><span aria-hidden="true">{chatAttachments.maxFileMb} MB</span></div>
+        <input id={`${id}-max-chat-file`} type="range" {...chatFileSizeRange} step={1} value={chatAttachments.maxFileMb}
+          disabled={!chatAttachments.uploadsEnabled} aria-valuetext={`${chatAttachments.maxFileMb} MB`}
+          onChange={event => onPreferences({ ...preferences, chatAttachments: { ...chatAttachments, maxFileMb: event.currentTarget.valueAsNumber } })} />
+      </div>
+    </section>,
   });
   tabs.push({ id: 'transcriptions', label: t('Transcriptions'), icon: 'mic', content:
     <TranscriptionSplitSettings value={preferences.transcriptionSplit} onChange={transcriptionSplit => onPreferences({ ...preferences, transcriptionSplit })} />,

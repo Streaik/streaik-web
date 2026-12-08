@@ -16,6 +16,8 @@ import type { TranscriptionSplitPreferences } from './transcriptionSplitPreferen
 import { normalizeChatModelContext } from './chatModelContext.ts';
 import type { ChatExecution, ChatModelContext } from './chatModelContext.ts';
 import { normalizeFavoriteKeys } from './favorites.ts';
+import { defaultChatAttachmentPreferences, normalizeChatAttachmentPreferences } from './chatAttachmentPolicy.ts';
+import type { ChatAttachmentPreferences } from './chatAttachmentPolicy.ts';
 
 export const pinnableViews = ['models', 'providers', 'files', 'plugins'] as const;
 export type PinnableView = (typeof pinnableViews)[number];
@@ -46,6 +48,7 @@ export type ChatPreferences = {
   agentPluginExecution?: 'client' | 'hosted';
   modelContext?: ChatModelContext;
   convertAttachmentsToText: boolean;
+  chatAttachments: ChatAttachmentPreferences;
   pinnedViews: PinnableView[];
   favoriteModelKeys: string[];
   favoriteAgentKeys: string[];
@@ -76,13 +79,14 @@ export const composerToolDefaults: Pick<ChatPreferences, 'delay' | 'plugins' | '
   delay: 40, plugins: [], remoteSkillIds: [], toolPolicy: { stopTools: [] },
 };
 export const defaultChatPreferences: ChatPreferences = { ...composerToolDefaults, ...toolConfigurationDefaults, search: {}, enabledAgentPluginIds: [], convertAttachmentsToText: false, pinnedViews: [],
-  favoriteModelKeys: [], favoriteAgentKeys: [],
+  chatAttachments: defaultChatAttachmentPreferences, favoriteModelKeys: [], favoriteAgentKeys: [],
   shareTheme: true, dictate: true, showContextSize: true, showMessageTokens: true, showProviderLogo: true, showMetrics: false, showDecisions: false,
   decisionExecution: 'client', routeDecision: false, showVoiceModels: true, toolOutput: toolOutputDefaults, mcp: defaultMcpPreferences,
   transcriptionSplit: defaultTranscriptionSplit, providerSettings: {}, reasoning: 'none' };
 
-type StoredPreferences = Partial<Omit<ChatPreferences, 'toolOutput' | 'mcp' | 'providerSettings' | 'modelContext'> & {
+type StoredPreferences = Partial<Omit<ChatPreferences, 'toolOutput' | 'mcp' | 'providerSettings' | 'modelContext' | 'chatAttachments'> & {
   toolOutput: Partial<ToolOutputPreferences>; mcp: Partial<McpPreferences>; providerSettings: unknown;
+  chatAttachments: Partial<ChatAttachmentPreferences>;
   modelContext: ChatModelContext & Partial<Record<ChatSearchKind, boolean>>;
 }>;
 
@@ -123,6 +127,7 @@ export function normalizeChatPreferences(value: StoredPreferences | null | undef
     ...(value?.agentPluginExecution === 'hosted' || value?.agentPluginExecution === 'client' ? { agentPluginExecution: value.agentPluginExecution } : {}),
     ...(modelContext && { modelContext }),
     convertAttachmentsToText: value?.convertAttachmentsToText === true,
+    chatAttachments: normalizeChatAttachmentPreferences(value?.chatAttachments),
     pinnedViews: pinnableViews.filter(view => Array.isArray(pinned) && pinned.includes(view)),
     favoriteModelKeys: normalizeFavoriteKeys(value?.favoriteModelKeys),
     favoriteAgentKeys: normalizeFavoriteKeys(value?.favoriteAgentKeys),

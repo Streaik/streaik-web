@@ -2412,7 +2412,8 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
             voice={voiceRun.current || (voiceProtocol && !chatVoiceRun.current) ? { phase: voicePhase, start: () => { void startVoice(); }, stop: stopTurn,
               manualTurn: () => voiceRun.current?.session?.manualTurn() } : chatVoiceRun.current || (modelId && voiceTranscriber)
               ? { emptyOnly: true, phase: voicePhase, preview: voicePreview, start: startChatVoice, stop: stopTurn } : undefined}
-            convert={preferences.convertAttachmentsToText} badges={badges} usage={{ context: contextUsage, cost: totalCost }} dictation={dictateChat ? dictation : undefined}
+            convert={preferences.convertAttachmentsToText} attachmentPreferences={preferences.chatAttachments}
+            badges={badges} usage={{ context: contextUsage, cost: totalCost }} dictation={dictateChat ? dictation : undefined}
              mcp={view === 'chat' && !hostedRoute && mcpServers.available ? { count: new Set([...mcpSelection.entries, ...agentMcp.entries, ...pluginMcp.connected].map(entry => entry.record.id)).size,
                disabled: routesLocked, open: () => setModelContextOpen(true), servers: allBrowserMcp, connect: browserConnection } : undefined}
             onChatSettings={() => chatSettings.current?.showModal()} onViewContext={() => setContextOpen(true)}

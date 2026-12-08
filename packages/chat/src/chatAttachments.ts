@@ -4,15 +4,15 @@ import { createFileTextConverter } from './fileText.ts';
 
 export { inferMediaType } from './fileMediaTypes.ts';
 export { isTextAttachment } from './fileText.ts';
+export { attachmentCountLimit } from './chatAttachmentPolicy.ts';
 
 export type AttachmentPart = Extract<ChatMessage['parts'][number], { type: 'file' | 'text' }>;
 export type DraftAttachment = { id: number; name: string } & (
   { file: File; mediaType: string } | { url: string; mediaType: string }
 );
 
-// Leave room for base64, conversation history and tool payloads in the chat request.
+// Independent media-input and text-extraction budgets; chat upload limits live in chatAttachmentPolicy.
 export const attachmentByteLimit = 10 * 1024 * 1024;
-export const attachmentCountLimit = 10;
 
 export function fileMediaType(file: File) {
   return mediaTypeForFile(file.type, file.name);

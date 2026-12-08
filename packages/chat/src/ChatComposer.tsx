@@ -3,6 +3,8 @@ import { Button, Select, Textarea, Tooltip } from '@streaik/themes';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { ChatIcon } from './ChatIcon';
+import { chatAttachmentIssue, chatAttachmentTotalMb, exceedsChatAttachmentTotal } from './chatAttachmentPolicy';
+import type { ChatAttachmentIssue, ChatAttachmentPreferences } from './chatAttachmentPolicy';
 import { attachmentByteLimit, attachmentCountLimit, composeAttachmentParts, fileMediaType, httpLink, isTextAttachment, linkMediaType } from './chatAttachments';
 import type { AttachmentPart, DraftAttachment } from './chatAttachments';
 import { canExtractFileText } from './fileText';
@@ -41,7 +43,7 @@ type ComposerMcp = { count: number; disabled: boolean; open: () => void; servers
   connect: (record: McpServerRecord) => McpServer | undefined };
 type ComposerProps = { busy: boolean; canSend: boolean; dictation?: ComposerDictation } & (
   { image?: undefined; video?: undefined; speech?: undefined; convert: boolean; onSend: (parts: AttachmentPart[]) => void; onChatSettings: () => void; onViewContext: () => void; linkedDraft?: string;
-    mcp?: ComposerMcp; badges?: readonly ComposerBadge[]; usage?: Parameters<typeof ComposerUsage>[0];
+    attachmentPreferences: ChatAttachmentPreferences; mcp?: ComposerMcp; badges?: readonly ComposerBadge[]; usage?: Parameters<typeof ComposerUsage>[0];
     onStop: () => void; menuContainer: HTMLDivElement | null; active?: boolean; canSendWhileBusy?: boolean;
     voice?: { phase?: 'connecting' | 'active' | 'closing'; start: () => void; stop: () => void; manualTurn?: () => void;
       emptyOnly?: boolean; preview?: string };
@@ -51,16 +53,21 @@ type ComposerProps = { busy: boolean; canSend: boolean; dictation?: ComposerDict
   { image?: undefined; video?: undefined; speech: { text: string; onChange: (text: string) => void; onSend: () => void; onSettings: () => void }; onStop: () => void; menuContainer: HTMLDivElement | null }
 );
 
+const chatPolicyFor = (props: ComposerProps) => props.image || props.video || props.speech ? undefined : props.attachmentPreferences;
+class InvalidChatAttachments extends Error {}
+
 export function ChatComposer(props: ComposerProps) {
   const { busy, canSend, onStop, image, video, speech } = props;
   const visual = image ?? video;
   const media = !!(visual || speech);
   const convert = !image && !video && !speech && props.convert;
   const { t } = useAppTranslation();
+  const chatPolicy = chatPolicyFor(props);
+  const allowFileUploads = chatPolicy?.uploadsEnabled ?? true;
   const reasoning = !image && !video && !speech ? props.reasoning : undefined;
   const library = useFileLibrary();
   const active = image || video || speech ? true : props.active !== false;
-  const browseFiles = !!library?.scope && active;
+  const browseFiles = !!library?.scope && active && allowFileUploads;
   const libraryFiles = useLibraryFiles(browseFiles ? library : undefined);
   const acceptsFile = (file: LibraryFile) => image ? file.mediaType.startsWith('image/')
     : video ? isVideoInputMedia(file.mediaType) : !speech || !isRemoteFile(file) && isSpeechTextFile(file.name, file.mediaType);
@@ -97,10 +104,25 @@ export function ChatComposer(props: ComposerProps) {
   const textAvailable = canSend || !!canSendWhileBusy;
   const voiceAction = voice && (!voice.emptyOnly || voice.phase || (!draft.trim() && !fileCount && !busy));
   const capture = !!voice?.emptyOnly && !!voice.phase;
-  const byteCount = attachments.reduce((sum, item) => sum + ('file' in item ? item.file.size : 0), 0) + resources.reduce((sum, item) => sum + item.size, 0);
+  const embeddedBytes = resources.reduce((sum, item) => sum + item.size, 0);
+  const byteCount = attachments.reduce((sum, item) => sum + ('file' in item ? item.file.size : 0), embeddedBytes);
+  const getChatIssue = (policy: ChatAttachmentPreferences, draftFiles = attachments) => chatAttachmentIssue(policy,
+    draftFiles.length + resources.length, draftFiles.flatMap(item => 'file' in item ? [item.file.size] : []), embeddedBytes);
+  const draftIssue = chatPolicy && getChatIssue(chatPolicy);
   const setDraft = (prompt: string) => visual ? visual.onChange({ prompt, attachments }) : speech ? speech.onChange(prompt) : setLocalDraft(prompt);
   const setAttachments = (items: DraftAttachment[]) => visual ? visual.onChange({ prompt: draft, attachments: items }) : setLocalAttachments(items);
-  const [notice, setNotice] = useState('');
+  const [notice, setNotice] = useState<string | { issue: ChatAttachmentIssue; policy: ChatAttachmentPreferences }>('');
+  if (typeof notice !== 'string' && notice.policy !== chatPolicy) setNotice('');
+  function issueText(issue: ChatAttachmentIssue, policy: ChatAttachmentPreferences) {
+    switch (issue) {
+      case 'disabled': return t('Chat file uploads are turned off.');
+      case 'file': return t('Choose files up to {{limit}} MB each.', { limit: policy.maxFileMb });
+      case 'total': return t('Add up to {{limit}} MB of attachments per message.', { limit: chatAttachmentTotalMb });
+      case 'count': return t('Add up to 10 attachments per message.');
+    }
+  }
+  const noticeText = draftIssue && chatPolicy ? issueText(draftIssue, chatPolicy)
+    : typeof notice === 'string' ? notice && t(notice) : notice.policy === chatPolicy ? issueText(notice.issue, notice.policy) : '';
   const [preparing, setPreparing] = useState(false);
   const dictation = useComposerDictation(props.dictation, busy || preparing, text => setDraft(appendDictation(draft, text)));
   const dictating = dictation.phase !== undefined;
@@ -137,7 +159,9 @@ export function ChatComposer(props: ComposerProps) {
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
 
   async function addFiles(files: FileList | readonly PickedFile[]) {
-    if (capture || pending.current || (media && busy) || !files.length) return;
+    if (!mounted.current || capture || pending.current || (media && busy) || !files.length) return;
+    const policy = chatPolicyFor(latest.current);
+    if (policy && !policy.uploadsEnabled) { setNotice({ issue: 'disabled', policy }); return; }
     if (speech) {
       if (dictation.active()) return;
       pending.current = true;
@@ -156,11 +180,17 @@ export function ChatComposer(props: ComposerProps) {
       ? { name: file.name, file, mediaType: fileMediaType(file) } : file) }));
     if (image && added.some(item => !item.mediaType.startsWith('image/') || 'file' in item && !item.file.size)) { setNotice('Choose an image file.'); return; }
     if (video && added.some(item => !isVideoInputMedia(item.mediaType) || 'file' in item && !item.file.size)) { setNotice('Choose a non-empty image, video, or audio file.'); return; }
-    if (fileCount + added.length > attachmentCountLimit) { setNotice('Add up to 10 attachments per message.'); return; }
-    if (byteCount + added.reduce((sum, item) => sum + ('file' in item ? item.file.size : 0), 0) > attachmentByteLimit) {
-      setNotice('Add up to 10 MB of files per message.'); return;
+    const next = [...attachments, ...added];
+    if (policy) {
+      const issue = getChatIssue(policy, next);
+      if (issue) { setNotice({ issue, policy }); return; }
+    } else {
+      if (next.length > attachmentCountLimit) { setNotice('Add up to 10 attachments per message.'); return; }
+      if (byteCount + added.reduce((sum, item) => sum + ('file' in item ? item.file.size : 0), 0) > attachmentByteLimit) {
+        setNotice('Add up to 10 MB of files per message.'); return;
+      }
     }
-    setAttachments([...attachments, ...added]);
+    setAttachments(next);
     setNotice('');
   }
 
@@ -182,15 +212,18 @@ export function ChatComposer(props: ComposerProps) {
       if (voice.phase === 'active' && !draft.trim() && !fileCount) voice.manualTurn?.();
       return;
     }
-    if (!hasDraft || !textAvailable || busy && !canSendWhileBusy || pending.current || dictation.active()) return;
+    if (!hasDraft || draftIssue || !textAvailable || busy && !canSendWhileBusy || pending.current || dictation.active()) return;
     const mediaComposer = image ?? video ?? speech;
     if (mediaComposer) { setNotice(''); mediaComposer.onSend(); return; }
     try { await sendText(draft); }
-    catch { if (mounted.current) setNotice('Could not prepare the attachments.'); }
+    catch (error) { if (mounted.current && !(error instanceof InvalidChatAttachments)) setNotice('Could not prepare the attachments.'); }
   }
 
   async function sendText(text: string, signal?: AbortSignal) {
     if (pending.current || !textAvailable || busy && (!canSendWhileBusy || signal) || dictation.active()) throw new Error('The composer is unavailable.');
+    const policy = chatPolicyFor(latest.current);
+    if (!policy) throw new Error('The composer is unavailable.');
+    validateDraft(policy);
     pending.current = true;
     setPreparing(true);
     setNotice('');
@@ -202,12 +235,18 @@ export function ChatComposer(props: ComposerProps) {
         || resources.some(item => !resourceAttached(item, current.mcp))) {
         throw new Error('The composer is unavailable.');
       }
+      validateDraft(current.attachmentPreferences);
       current.onSend([...parts, ...resources.flatMap(item => item.parts)]);
       // A prompt runs as its own turn; leave any unsent text draft intact.
       if (!signal) setDraft('');
       setAttachments([]);
       setMcpResources([]);
     } finally { pending.current = false; if (mounted.current) setPreparing(false); }
+
+    function validateDraft(policy: ChatAttachmentPreferences) {
+      const issue = getChatIssue(policy);
+      if (issue) throw new InvalidChatAttachments(issueText(issue, policy));
+    }
   }
 
   function attachResource(record: McpServerRecord, uri: string, label: string, output: McpOutput) {
@@ -217,9 +256,14 @@ export function ChatComposer(props: ComposerProps) {
     for (const url of output.images) parts.push({ type: 'file', mediaType: url.slice(5, url.indexOf(';')), url, filename: label });
     if (!parts.length) return 'The resource has no supported content.';
     const same = resources.find(item => item.record === record && item.uri === uri);
-    const size = new TextEncoder().encode(output.text).length + output.images.reduce((sum, image) => sum + Math.ceil(image.length * 0.75), 0);
+    const size = parts.reduce((sum, part) => {
+      if (part.type === 'text') return sum + new TextEncoder().encode(part.text).length;
+      const payloadLength = part.url.length - part.url.indexOf(',') - 1;
+      const padding = part.url.endsWith('==') ? 2 : part.url.endsWith('=') ? 1 : 0;
+      return sum + Math.floor(payloadLength * 3 / 4) - padding;
+    }, 0);
     if (!same && fileCount >= attachmentCountLimit) return 'Add up to 10 attachments per message.';
-    if (byteCount - (same?.size ?? 0) + size > attachmentByteLimit) return 'Add up to 10 MB of files per message.';
+    if (chatPolicy && exceedsChatAttachmentTotal(byteCount - (same?.size ?? 0) + size)) return issueText('total', chatPolicy);
     setMcpResources([...resources.filter(item => item !== same), { record, uri, label, parts, size }]);
     setNotice('');
   }
@@ -235,16 +279,16 @@ export function ChatComposer(props: ComposerProps) {
       </ul>}
       {hasUsage && <ComposerUsage {...usage} />}
     </div>}
-    <form className="chat-composer" onSubmit={submit} aria-label={t(image ? 'Image composer' : video ? 'Video composer' : speech ? 'Speech composer' : 'Message composer')} data-file-drag={dragging || undefined}
+    <form className="chat-composer" onSubmit={submit} aria-label={t(image ? 'Image composer' : video ? 'Video composer' : speech ? 'Speech composer' : 'Message composer')} data-file-drag={allowFileUploads && dragging || undefined}
       onDragEnter={event => {
         if (!event.dataTransfer.types.includes('Files')) return;
         event.preventDefault();
         dragDepth.current++;
-        if (!capture && !pending.current && !(media && busy) && !(speech && dictating)) setDragging(true);
+        if (allowFileUploads && !capture && !pending.current && !(media && busy) && !(speech && dictating)) setDragging(true);
       }} onDragOver={event => {
         if (!event.dataTransfer.types.includes('Files')) return;
         event.preventDefault();
-        event.dataTransfer.dropEffect = capture || pending.current || media && busy || speech && dictating ? 'none' : 'copy';
+        event.dataTransfer.dropEffect = !allowFileUploads || capture || pending.current || media && busy || speech && dictating ? 'none' : 'copy';
       }} onDragLeave={() => {
         dragDepth.current = Math.max(0, dragDepth.current - 1);
         if (!dragDepth.current) setDragging(false);
@@ -285,15 +329,15 @@ export function ChatComposer(props: ComposerProps) {
             if (!dictation.active()) event.currentTarget.form?.requestSubmit();
           }
         }} />
-      {dragging && <span className="chat-drop-label" aria-hidden="true">{t(speech ? 'Drop files to import text' : 'Drop files to attach')}</span>}
-      {notice && <p className="chat-attachment-notice" role="alert">{t(notice)}</p>}
+      {allowFileUploads && dragging && <span className="chat-drop-label" aria-hidden="true">{t(speech ? 'Drop files to import text' : 'Drop files to attach')}</span>}
+      {noticeText && <p className="chat-attachment-notice" role="alert">{noticeText}</p>}
       {dictation.error && <p className="chat-attachment-notice" role="alert">{t(dictation.error)}</p>}
       {props.dictation?.mode === 'realtime' && <span className="chat-microphone-progress" role="status">{connectingDictation && t('Connecting microphone…')}</span>}
       {preparing && <p className="chat-attachment-notice" role="status">{t('Preparing attachments…')}</p>}
       <div className="chat-composer-actions">
         {active && <ComposerAttachmentMenu label={plusLabel} container={props.menuContainer} side={visual ? 'bottom' : 'top'}
           disabled={capture || preparing || media && busy || !!speech && dictating} icon={speech ? 'attachment' : 'add'} direct={!!speech && !browseFiles}
-          onSelectFile={() => picker.current?.click()} onSearchFiles={canSearchFiles ? () => setFilePicker(true) : undefined}>
+           onSelectFile={allowFileUploads ? () => picker.current?.click() : undefined} onSearchFiles={canSearchFiles ? () => setFilePicker(true) : undefined}>
           {deferDialog => <>
             {!speech && <Menu.Item className="chat-menu-item" aria-haspopup="dialog" onSelect={() => deferDialog(() => {
               setLinkInput(''); setLinkType(''); setLinkError(false);
@@ -309,7 +353,7 @@ export function ChatComposer(props: ComposerProps) {
             </Menu.Item>}
           </>}
         </ComposerAttachmentMenu>}
-        <input ref={picker} type="file" multiple hidden accept={image ? 'image/*' : video ? videoAttachmentAccept : speech ? speechFileAccept : undefined} onChange={event => {
+        <input ref={picker} type="file" multiple hidden disabled={!allowFileUploads} accept={image ? 'image/*' : video ? videoAttachmentAccept : speech ? speechFileAccept : undefined} onChange={event => {
           if (event.currentTarget.files) void addFiles(event.currentTarget.files);
           event.currentTarget.value = '';
         }} />
@@ -345,12 +389,12 @@ export function ChatComposer(props: ComposerProps) {
           : busy && onStop && (!canSendWhileBusy || !hasDraft) ? <Button key="stop" className="chat-send" type="button" aria-label={t('Stop')} title={t('Stop')}
             onClick={onStop}><ChatIcon name="stop" /></Button>
           : <Button key="send" className="chat-send" type="submit" variant="primary" aria-label={t('Send')} title={t('Send')}
-            disabled={busy && !canSendWhileBusy || !textAvailable || preparing || dictating || !hasDraft}><ChatIcon name="send" /></Button>}
+            disabled={!!draftIssue || busy && !canSendWhileBusy || !textAvailable || preparing || dictating || !hasDraft}><ChatIcon name="send" /></Button>}
         </div>
       </div>
     </form>
     {browseFiles && filePicker && <FilePicker accepts={acceptsFile} onPick={files => { void addFiles(files); }} close={() => setFilePicker(false)} />}
-    {mcp && mcpPicker && <McpComposerPicker mode={mcpPicker} servers={mcp.servers} canSend={canSend && !dictating} connect={mcp.connect}
+    {mcp && mcpPicker && <McpComposerPicker mode={mcpPicker} servers={mcp.servers} canSend={canSend && !dictating && !draftIssue} connect={mcp.connect}
       onPrompt={sendText} onResource={attachResource} close={() => setMcpPicker(undefined)} />}
     {!speech && <dialog ref={dialog} className="chat-settings chat-link-dialog" aria-labelledby={`${id}-link-title`}>
       <form onSubmit={addLink}>

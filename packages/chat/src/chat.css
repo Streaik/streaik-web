@@ -333,9 +333,9 @@ body { margin: 0; }
 .chat-settings-section p { margin: 0; color: var(--muted); }
 .chat-route-setting { min-width: 0; display: grid; gap: .4rem; padding-block: .35rem; }
 .chat-route-setting input { min-width: 0; color: inherit; background: transparent; border: 1px solid var(--border); border-radius: .35rem; padding: .4rem .55rem; font: inherit; }
-.transcription-split-slider { display: grid; gap: .35rem; }
-.transcription-split-slider > div { display: flex; justify-content: space-between; gap: .75rem; }
-.transcription-split-slider > div > span { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.chat-setting-slider { display: grid; gap: .35rem; }
+.chat-setting-slider > div { display: flex; justify-content: space-between; gap: .75rem; }
+.chat-setting-slider > div > span { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .chat-settings-dialog {
   box-sizing: border-box; width: min(49rem, calc(100% - 1.5rem)); height: min(37rem, calc(100dvh - 1.5rem));
   overflow: hidden; padding: clamp(.75rem, 3vw, 1.25rem);
