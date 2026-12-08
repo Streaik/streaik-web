@@ -7,7 +7,6 @@ import { AgentSettings } from './AgentSettings';
 import { AgentSelectField } from './AgentToolControls';
 import { ChatIcon } from './ChatIcon';
 import { DialogTabs } from './DialogTabs';
-import type { GeolocationIssue } from './chatGeolocation';
 import type { StorageMode } from './contentStorage';
 import { mcpTimeoutRange } from './mcpPreferences';
 import type { McpPreferences } from './mcpPreferences';
@@ -19,11 +18,6 @@ import type { TranscriptionSplitPreferences } from './transcriptionSplitPreferen
 
 type SettingsTab = { id: string; label: string; icon: IconName; content: ReactNode };
 const toolOutputLabels = { text: 'Text', links: 'Links', images: 'Images', audio: 'Audio', video: 'Video', documents: 'Documents' } as const;
-const locationIssueLabels = {
-  denied: 'Location permission was denied. You can change it in your browser settings.',
-  unavailable: 'Your location could not be determined.',
-  timeout: 'Getting your location timed out.',
-} as const satisfies Record<GeolocationIssue, string>;
 
 function SettingSwitch({ label, checked, onChange, hint }: { label: string; checked: boolean; onChange?: (value: boolean) => void; hint?: string }) {
   const id = useId();
@@ -89,7 +83,7 @@ function TranscriptionSplitSettings({ value, onChange }: { value: TranscriptionS
 
 const routeLabels = { direct: 'Direct', gateway: 'Gateway', agents: 'Agents' } as const;
 
-export function SettingsDialog({ dialog, selected, onSelect, apiKeySettings, accountSettings, preferences, onPreferences, geolocationIssue, storage,
+export function SettingsDialog({ dialog, selected, onSelect, apiKeySettings, accountSettings, preferences, onPreferences, storage,
   routes, onToggleRoute, routeEditsLocked }: {
   dialog: RefObject<HTMLDialogElement | null>;
   selected: string;
@@ -98,7 +92,6 @@ export function SettingsDialog({ dialog, selected, onSelect, apiKeySettings, acc
   accountSettings?: ReactNode;
   preferences: ChatPreferences;
   onPreferences: (value: ChatPreferences) => void;
-  geolocationIssue?: GeolocationIssue;
   storage?: { mode: StorageMode; onChange: (mode: StorageMode) => void };
   routes: readonly ResolvedRouteOption[];
   onToggleRoute: (id: RouteKind, value: boolean) => void;
@@ -121,14 +114,14 @@ export function SettingsDialog({ dialog, selected, onSelect, apiKeySettings, acc
           { value: 'cloud', label: t('Cloud') }, { value: 'local', label: t('Local') },
         ]} onValueChange={value => storage.onChange(value === 'local' ? 'local' : 'cloud')} />
       </div>}
-      <div className="chat-tool-switches"><Switch label={t('Share location')} checked={preferences.shareLocation}
-        onCheckedChange={shareLocation => onPreferences({ ...preferences, shareLocation })} /></div>
-      {preferences.shareLocation && geolocationIssue && <p role="status">{t(locationIssueLabels[geolocationIssue])}</p>}
     </div>,
   }, { id: 'theme', label: t('Theme'), icon: 'palette', content:
     <div className="chat-settings-section">
       <h3>{t('Theme')}</h3>
       <ThemeSettings translate={t} themeText={(theme, action) => t(action === 'reset' ? 'Reset {{theme}} settings' : '{{theme}} settings', { theme })} />
+      <div className="chat-tool-switches"><SettingSwitch label={t('Share theme')} checked={preferences.shareTheme}
+        hint={t('Share the current theme name with the model in chat context.')}
+        onChange={shareTheme => onPreferences({ ...preferences, shareTheme })} /></div>
     </div>,
   }];
   if (apiKeySettings) tabs.push({ id: 'api-keys', label: t('API keys'), icon: 'key', content: apiKeySettings });

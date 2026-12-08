@@ -78,6 +78,11 @@ export function useColorScheme() {
   return useContext(Appearance)?.env.scheme ?? fallback.scheme;
 }
 
+export function useThemeName() {
+  const active = useContext(Appearance);
+  return active ? registry[active.theme].label : undefined;
+}
+
 export function JsonViewer(props: JsonViewerProps) {
   const active = useContext(Appearance);
   const Viewer = active?.adapter.JsonViewer;

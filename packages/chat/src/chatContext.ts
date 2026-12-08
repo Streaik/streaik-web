@@ -3,31 +3,26 @@ import { skillSystemBlock } from './skillTools.ts';
 import type { SkillSummary } from './skillTools.ts';
 import type { LocalSkill } from './skillBundles';
 import type { mcpResourceCatalog } from './mcpChatContext';
-import type { ChatCoordinates } from './chatGeolocation';
 
 type SystemInformation = { appName: string; timezone: string };
-export type RequestUserIdentity = { name?: string; email?: string; accountId?: string };
+export type RequestUserIdentity = { name?: string; email?: string; id?: string };
 
 export type RequestContext = {
   system?: { systemInformation: SystemInformation };
   chatInstructions?: string;
-  user?: RequestUserIdentity & { preferredLanguage?: string; darkMode?: boolean; location?: ChatCoordinates };
+  user?: RequestUserIdentity & { preferredLanguage?: string; darkMode?: boolean; theme?: string };
   skills?: ReturnType<typeof skillSystemBlock>;
   mcp?: ReturnType<typeof mcpResourceCatalog>;
   resourceSearchInstructions?: string;
 };
 
 export function buildRequestContext(appName: string, preferredLanguage: string, darkMode: boolean,
-  skills: readonly LocalSkill[] = [], archives: readonly SkillSummary[] = [], identity?: RequestUserIdentity): RequestContext {
+  skills: readonly LocalSkill[] = [], archives: readonly SkillSummary[] = [], identity?: RequestUserIdentity, theme?: string): RequestContext {
   const catalog = skillSystemBlock(skills, archives);
-  const { name, email, accountId } = identity ?? {};
+  const { name, email, id } = identity ?? {};
   return { system: { systemInformation: { appName, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone } },
-    user: { preferredLanguage, darkMode, ...(name && { name }), ...(email && { email }), ...(accountId && { accountId }) },
+    user: { preferredLanguage, darkMode, ...(theme && { theme }), ...(name && { name }), ...(email && { email }), ...(id && { id }) },
     ...(catalog && { skills: catalog }) };
-}
-
-export function withUserLocation(context: RequestContext | undefined, location: ChatCoordinates | undefined): RequestContext | undefined {
-  return location ? { ...context, user: { ...context?.user, location } } : context;
 }
 
 export function requestContextText(context: RequestContext) {

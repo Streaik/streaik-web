@@ -37,7 +37,9 @@ export function EntraApp({ appName, base, agentBase, contentBase, auth, mcpConfi
     const username = account.username?.trim();
     const emailClaim = account.idTokenClaims?.email;
     const email = (typeof emailClaim === 'string' && emailClaim.trim()) || (username && /^[^\s@]+@[^\s@]+$/.test(username) ? username : undefined);
-    return name || email ? { name, email } : { accountId: account.localAccountId || account.homeAccountId };
+    const oid = account.idTokenClaims?.oid;
+    const id = (typeof oid === 'string' && oid.trim()) || account.localAccountId?.trim() || account.homeAccountId?.trim();
+    return { name, email, id };
   }, [account]);
 
   async function authenticate(signOut = false) {

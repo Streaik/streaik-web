@@ -6,6 +6,7 @@ import type { LocalSkill } from './skillBundles.ts';
 import type { AgentEntry, LocalAgentStore } from './agentCatalog.ts';
 import type { AgentDefinition } from './agentDefinition.ts';
 import type { EditableFileLibrary, FileToolLibrary } from './fileLibrary.ts';
+import type { GeolocationResult } from './chatGeolocation.ts';
 
 export type ToolDefinition = Pick<McpTool, 'name' | 'description' | 'inputSchema' | 'outputSchema'>;
 export type SkillEditorStore = {
@@ -27,6 +28,7 @@ export type PluginContext = {
   };
   transcriptFiles?: EditableFileLibrary;
   fileLibrary?: FileToolLibrary;
+  readLocation?: () => Promise<GeolocationResult | undefined>;
   searchTools?: (goal: unknown) => Promise<ToolDefinition[]>;
   searchResources?: (serverId: unknown, query: unknown) => Promise<Record<string, unknown>>;
 };

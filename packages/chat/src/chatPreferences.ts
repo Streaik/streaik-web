@@ -49,7 +49,7 @@ export type ChatPreferences = {
   pinnedViews: PinnableView[];
   favoriteModelKeys: string[];
   favoriteAgentKeys: string[];
-  shareLocation: boolean;
+  shareTheme: boolean;
   dictate: boolean;
   showContextSize: boolean;
   showMessageTokens: boolean;
@@ -77,7 +77,7 @@ export const composerToolDefaults: Pick<ChatPreferences, 'delay' | 'plugins' | '
 };
 export const defaultChatPreferences: ChatPreferences = { ...composerToolDefaults, ...toolConfigurationDefaults, search: {}, enabledAgentPluginIds: [], convertAttachmentsToText: false, pinnedViews: [],
   favoriteModelKeys: [], favoriteAgentKeys: [],
-  shareLocation: false, dictate: true, showContextSize: true, showMessageTokens: true, showProviderLogo: true, showMetrics: false, showDecisions: false,
+  shareTheme: true, dictate: true, showContextSize: true, showMessageTokens: true, showProviderLogo: true, showMetrics: false, showDecisions: false,
   decisionExecution: 'client', routeDecision: false, showVoiceModels: true, toolOutput: toolOutputDefaults, mcp: defaultMcpPreferences,
   transcriptionSplit: defaultTranscriptionSplit, providerSettings: {}, reasoning: 'none' };
 
@@ -126,7 +126,7 @@ export function normalizeChatPreferences(value: StoredPreferences | null | undef
     pinnedViews: pinnableViews.filter(view => Array.isArray(pinned) && pinned.includes(view)),
     favoriteModelKeys: normalizeFavoriteKeys(value?.favoriteModelKeys),
     favoriteAgentKeys: normalizeFavoriteKeys(value?.favoriteAgentKeys),
-    shareLocation: value?.shareLocation === true,
+    shareTheme: booleanPreference(value?.shareTheme, defaultChatPreferences.shareTheme),
     dictate: booleanPreference(value?.dictate, defaultChatPreferences.dictate),
     showContextSize: booleanPreference(value?.showContextSize, defaultChatPreferences.showContextSize),
     showMessageTokens: booleanPreference(value?.showMessageTokens, defaultChatPreferences.showMessageTokens),

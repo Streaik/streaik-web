@@ -1,6 +1,6 @@
 export type ChatCoordinates = { latitude: number; longitude: number; accuracy: number };
 export type GeolocationIssue = 'denied' | 'unavailable' | 'timeout';
-type GeolocationResult = { location: ChatCoordinates } | { issue: GeolocationIssue };
+export type GeolocationResult = { location: ChatCoordinates } | { issue: GeolocationIssue };
 
 export function readChatGeolocation(signal: AbortSignal, geolocation = globalThis.navigator?.geolocation, timeout = 5_000): Promise<GeolocationResult | undefined> {
   if (signal.aborted) return Promise.resolve(undefined);

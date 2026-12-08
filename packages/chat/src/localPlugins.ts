@@ -131,6 +131,7 @@ const historyTools = [
 
 export const localDateTimePluginId = 'local-date-time';
 export const currentDateTimeToolName = 'get_current_date_time';
+export const localLocationPluginId = 'local-location';
 export const localToolSearchPluginId = 'local-tool-search';
 export const localResourceSearchPluginId = 'local-resource-search';
 export const clientResourceSearchName = 'client_resource_search';
@@ -163,6 +164,21 @@ export const localPlugins = [
       const minutes = String(Math.abs(offset) % 60).padStart(2, '0');
       return { utcNow: now.toISOString(), localNow: `${local}${offset < 0 ? '-' : '+'}${hours}:${minutes}` };
     }),
+  ] },
+  { id: localLocationPluginId, label: 'Location', requiresHistory: false, tools: [
+    define('get_current_location', 'Get the user’s current browser location as latitude, longitude, and accuracy in meters, subject to browser permission.',
+      {}, [], async (_input, { readLocation, signal }) => {
+        if (!readLocation) throw new Error('The Location tool is not enabled.');
+        const result = await readLocation();
+        signal?.throwIfAborted();
+        if (!result) throw new Error('The location lookup was canceled.');
+        if ('location' in result) return result.location;
+        throw new Error({
+          denied: 'Location permission was denied. You can change it in your browser settings.',
+          unavailable: 'Your location could not be determined.',
+          timeout: 'Getting your location timed out.',
+        }[result.issue]);
+      }),
   ] },
   { id: localToolSearchPluginId, label: 'Tool search', requiresHistory: false, tools: [
     define(clientToolSearchName, 'Find enabled tools that match a goal. Search before calling a deferred tool.',
