@@ -205,10 +205,12 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
       const beta = openAIResponses ? new Headers(headers).get('openai-beta') : null;
       const multiAgent = openAIResponses && !managed && isOpenAIMultiAgent(providerMetadata);
       const replayOpenAI = openAIResponses && !managed && !selection && !copilot;
-      const agentOutput = replayOpenAI && (multiAgent || search || nativeTools.some(tool => ['mcp', 'programmatic_tool_calling'].includes(String(asRecord(tool)?.type))) || mcp.length)
-        ? openAIResponsesCapture(model, multiAgent, mcpRoute === 'gateway' ? mcpOutput?.observe : undefined) : undefined;
-      const nativeHistory = prepareOpenAIResponsesHistory(reasoningHistory(mcpReplay?.messages ?? cleanHistory, endpoint, historyModel),
-        model, replayOpenAI, multiAgent, mcpReplay?.hostedHistory, target.gateway);
+      const include = nativeOptions?.include;
+      const replayReasoning = include === undefined || Array.isArray(include) && include.includes('reasoning.encrypted_content');
+      const agentOutput = replayOpenAI
+        ? openAIResponsesCapture(model, multiAgent, mcpRoute === 'gateway' ? mcpOutput?.observe : undefined, replayReasoning) : undefined;
+      const nativeHistory = prepareOpenAIResponsesHistory(mcpReplay?.messages ?? cleanHistory,
+        model, replayOpenAI, multiAgent, mcpReplay?.hostedHistory, target.gateway, replayReasoning);
       const anthropicMessages = anthropic && endpoint === '/v1/messages' && !managed;
       const anthropicProgram = prepareAnthropicProgramHistory(nativeHistory.messages, anthropicMessages ? model : undefined);
       const anthropicHistory = prepareAnthropicToolSearchHistory(anthropicProgram.messages, anthropicMessages ? model : undefined);
@@ -302,7 +304,8 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
       // completed in an internal round and would otherwise reject a valid final text reply.
       const requiredByGateway = toolChoice === 'required' && target.gateway && (skills.length > 0 || mcp.length > 0);
       const result = streamText({
-        model: adapter, messages: await convertToModelMessages(nativeAttachmentMessages(withoutHostedActivity(anthropicHistory.messages), endpoint), { tools, ignoreIncompleteToolCalls: true }),
+        model: adapter, messages: await convertToModelMessages(nativeAttachmentMessages(withoutHostedActivity(
+          reasoningHistory(anthropicHistory.messages, endpoint, replayReasoning ? historyModel : undefined)), endpoint), { tools, ignoreIncompleteToolCalls: true }),
         instructions, tools, toolChoice: !requiredByGateway && (Object.keys(tools).length || nativeTools.length || target.gateway && skills.length || mcp.length)
           ? chatToolChoice(toolChoice) : undefined,
         ...(typeof anthropicLimit === 'number' && { maxOutputTokens: anthropicLimit }),

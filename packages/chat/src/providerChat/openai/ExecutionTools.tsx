@@ -4,6 +4,7 @@ import { Card, Choice, FieldGrid, ListField, Text, Toggle, setOption } from '../
 import type { OptionsEditor } from '../fields';
 import type { NativeOptions, NativeValue } from '../settings';
 import { list, object, toggleInclude, typedItem, updateTypedItem } from './options';
+import { ResponseInclude } from './ResponseInclude';
 import { ShellSkillPicker } from './ShellSkillPicker';
 import type { ShellSkillCatalog } from './ShellSkillPicker';
 
@@ -100,8 +101,7 @@ export function ExecutionTools({ value, onChange, shellSkills }: OptionsEditor &
         </FieldGrid>
         {useContainerId ? <p>{t('Use an existing container only on gateways that allow native container IDs. Shared-key gateways require signed references.')}</p>
           : <ContainerOptions value={object(code.container)} onChange={container => setTool('code_interpreter', { ...code, container })} />}
-        <Toggle label="Include Code Interpreter outputs" checked={list(value.include).includes('code_interpreter_call.outputs')}
-          onChange={on => onChange(setOption(value, 'include', toggleInclude(value.include, 'code_interpreter_call.outputs', on)))} />
+        <ResponseInclude value={value} onChange={onChange} name="code_interpreter_call.outputs" label="Include Code Interpreter outputs" />
       </>}
     </Card>
     <Card title="Shell">

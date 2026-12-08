@@ -23,6 +23,19 @@ export function toggleInclude(value: NativeValue | undefined, key: string, enabl
 
 export const encryptedReasoningInclude = 'reasoning.encrypted_content';
 
+export function normalizeOpenAIOptions(value: NativeOptions): NativeOptions {
+  if (!Object.hasOwn(value, 'includeEncryptedReasoning')) return value;
+  const { includeEncryptedReasoning, ...native } = value;
+  if (includeEncryptedReasoning === false) return { ...native,
+    include: list(native.include).filter(item => item !== encryptedReasoningInclude) };
+  return native;
+}
+
+export function openAIResponseIncludes(value: NativeOptions): NativeValue {
+  const { include = [encryptedReasoningInclude] } = normalizeOpenAIOptions(value);
+  return include;
+}
+
 export const efforts = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
 export const summaries = ['auto', 'concise', 'detailed'];
 export const tiers = ['auto', 'default', 'flex', 'scale', 'priority', 'fast', 'ultrafast'];
@@ -62,12 +75,8 @@ export function persistOpenAIOptions(value: NativeOptions, { keepInlineShellSkil
 
 export function openAIChatOptions(value: NativeOptions, allowClientSearch = false, onTool?: (index: number) => void): NativeOptions {
   // Managed session options are native to the session endpoint, not the Responses endpoint.
-  const { agent: _agent, environment: _environment, includeEncryptedReasoning, include, tools: saved, ...response } = value;
-  // The opt-out is a local preference. Only the native include array goes to API Chat.
-  const entries = list(include);
-  const includes = includeEncryptedReasoning === false ? entries.filter(entry => entry !== encryptedReasoningInclude)
-    : !Array.isArray(include) ? undefined
-    : entries.includes(encryptedReasoningInclude) ? entries : [...entries, encryptedReasoningInclude];
+  const native = normalizeOpenAIOptions(value);
+  const { agent: _agent, environment: _environment, tools: saved, ...response } = native;
   const tools = list(saved).flatMap((item, index) => {
     const includeTool = (entry: NativeValue) => { onTool?.(index); return [entry]; };
     const tool = object(item);
@@ -86,7 +95,7 @@ export function openAIChatOptions(value: NativeOptions, allowClientSearch = fals
     if (tool.type === 'file_search' && Array.isArray(tool.vector_store_ids) && !tool.vector_store_ids.length) return [];
     return includeTool(item);
   });
-  return { ...response, ...(includes && { include: includes }), ...(tools.length && { tools }) };
+  return { ...response, include: openAIResponseIncludes(native), ...(tools.length && { tools }) };
 }
 
 export const openAIChatHeaders = (config: NativeOptions) => object(config.multi_agent).enabled === true

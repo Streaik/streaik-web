@@ -3,7 +3,8 @@ import { useAppTranslation } from '../../i18n';
 import { Card, Choice, FieldGrid, Integer, ParallelCalls, Text, Toggle, setOption } from '../fields';
 import type { OptionsEditor, ProviderFormProps } from '../fields';
 import type { NativeValue } from '../settings';
-import { efforts, list, object, summaries, tiers } from './options';
+import { efforts, encryptedReasoningInclude, list, object, summaries, tiers } from './options';
+import { ResponseInclude } from './ResponseInclude';
 import { HostedTools } from './HostedTools';
 import { ExecutionTools } from './ExecutionTools';
 import { ManagedSessions } from './ManagedSessions';
@@ -62,8 +63,7 @@ function ResponseOptions({ value, onChange }: OptionsEditor) {
           onChange={next => merge('reasoning', 'context', next)} />
         <Choice label="Reasoning mode" value={reasoning.mode} choices={['standard', 'pro']} onChange={next => merge('reasoning', 'mode', next)} />
       </FieldGrid>}
-      <Toggle label="Include encrypted reasoning" checked={value.includeEncryptedReasoning !== false}
-        onChange={on => set('includeEncryptedReasoning', on ? undefined : false)} />
+      <ResponseInclude value={value} onChange={onChange} name={encryptedReasoningInclude} label="Include encrypted reasoning" />
     </Card>
     <ContextManagement value={value} onChange={onChange} />
     <Card title="Prompt caching">
@@ -110,6 +110,9 @@ export function OpenAIChatConfigForm({ value, onChange, shellSkills }: ProviderF
           onChange(setOption(value, 'text', Object.keys(patch).length ? patch : undefined));
         }} />
         <ParallelCalls {...props} />
+        <ResponseInclude {...props} name="message.input_image.image_url" label="Include input image URLs" />
+        <ResponseInclude {...props} name="message.output_text.logprobs" label="Include output text logprobs" />
+        <ResponseInclude {...props} name="computer_call_output.output.image_url" label="Include computer output image URLs" />
       </FieldGrid>
     </Card>
   </>;

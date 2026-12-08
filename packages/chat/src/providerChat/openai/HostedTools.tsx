@@ -1,12 +1,8 @@
 import { Card, Choice, FieldGrid, Integer, ListField, Text, Toggle, setOption } from '../fields';
 import type { OptionsEditor } from '../fields';
 import type { NativeOptions, NativeValue } from '../settings';
-import { efforts, list, object, toggleInclude, typedItem, updateTypedItem } from './options';
-
-function Include({ value, onChange, name, label }: OptionsEditor & { name: string; label: string }) {
-  return <Toggle label={label} checked={list(value.include).includes(name)}
-    onChange={on => onChange(setOption(value, 'include', toggleInclude(value.include, name, on)))} />;
-}
+import { efforts, list, object, typedItem, updateTypedItem } from './options';
+import { ResponseInclude } from './ResponseInclude';
 
 export function HostedTools(props: OptionsEditor) {
   const { value, onChange } = props;
@@ -46,8 +42,8 @@ export function HostedTools(props: OptionsEditor) {
         <Toggle label="External web access" checked={web.external_web_access !== false}
           onChange={on => patch('web_search', 'external_web_access', on ? undefined : false)} />
         <FieldGrid>
-          <Include {...props} name="web_search_call.action.sources" label="Include web sources" />
-          <Include {...props} name="web_search_call.results" label="Include web search results" />
+          <ResponseInclude {...props} name="web_search_call.action.sources" label="Include web sources" />
+          <ResponseInclude {...props} name="web_search_call.results" label="Include web search results" />
           {(['text', 'image'] as const).map(type => <Toggle key={type} label={type === 'text' ? 'Search text' : 'Search images'}
             checked={enabledContent.includes(type)} disabled={enabledContent.length === 1 && enabledContent.includes(type)} onChange={on => {
               const next = on ? [...enabledContent, type] : enabledContent.filter(item => item !== type);
@@ -106,7 +102,7 @@ export function HostedTools(props: OptionsEditor) {
         <FieldGrid>
           <Integer label="Maximum file search results" value={file.max_num_results} min={1} max={50}
             onChange={next => patch('file_search', 'max_num_results', next)} />
-          <Include {...props} name="file_search_call.results" label="Include file search results" />
+          <ResponseInclude {...props} name="file_search_call.results" label="Include file search results" />
         </FieldGrid>
       </>}
     </Card>

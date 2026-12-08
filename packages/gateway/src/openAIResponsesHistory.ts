@@ -71,8 +71,14 @@ export function apiChatResponsesHistory(messages: ChatMessage[], model: unknown,
           (multiAgent || !!native && (nativeHosted(native) || programItem(native)) && !needsMultiAgent(native)) ? [part] : [];
       }
       if (legacyProgram(part) && (!compatible || message.metadata?.model !== model)) return [];
-      if (replay && (!compatible || replay.model !== model) && (part.type === 'text' || part.type === 'reasoning')) {
-        return [{ ...part, providerMetadata: withoutReplay(part.providerMetadata) }];
+      if (part.type === 'text' || part.type === 'reasoning') {
+        const providerMetadata = replay && (!compatible || replay.model !== model) ? withoutReplay(part.providerMetadata) : part.providerMetadata;
+        if (providerMetadata?.openai && (!compatible || message.metadata?.model != null && message.metadata.model !== model)) {
+          if (part.type === 'reasoning') return [];
+          const { openai: _openai, ...rest } = providerMetadata;
+          return [{ ...part, providerMetadata: rest }];
+        }
+        if (providerMetadata !== part.providerMetadata) return [{ ...part, providerMetadata }];
       }
       return [part];
     });
@@ -113,7 +119,15 @@ type ActivityResult = Extract<Chunk, { type: 'tool-output-available' }>;
 const replayMetadata = (replay: Replay) => ({ [replayKey]: replay }) as unknown as NonNullable<ActivityResult['providerMetadata']>['openai'];
 
 /** Only the native Responses transport needs the raw SSE tap. Other routes keep their original codecs. */
-export function openAIResponsesCapture(model: string, multiAgent: boolean, observeMcp?: (frame: unknown) => void) {
+export function openAIResponsesCapture(model: string, multiAgent: boolean, observeMcp?: (frame: unknown) => void,
+  includeEncryptedReasoning = true) {
+  const visibleItem = (item: Item) => {
+    if (includeEncryptedReasoning || item.type !== 'reasoning' || !Object.hasOwn(item, 'encrypted_content')) return item;
+    const { encrypted_content: _encrypted, ...visible } = item;
+    return visible;
+  };
+  const replayableReasoning = (item: Item) => item.type !== 'reasoning' ||
+    typeof item.encrypted_content === 'string' && item.encrypted_content.length > 0;
   const indexed = new Map<number, Item>();
   const ids = new Map<string, Item>();
   const textSeen = new Set<string>();
@@ -258,7 +272,8 @@ export function openAIResponsesCapture(model: string, multiAgent: boolean, obser
             const response = asRecord(frame.response);
             if (observeMcp && (type === 'response.completed' || type === 'response.incomplete')) observeMcp(frame);
             const index = typeof frame.output_index === 'number' ? frame.output_index : undefined;
-            const streamed = asRecord(frame.item);
+            const original = asRecord(frame.item);
+            const streamed = original && visibleItem(original);
             let item = typeof frame.item_id === 'string' ? ids.get(frame.item_id) : undefined;
             item ??= index === undefined ? undefined : indexed.get(index);
             if (streamed && index !== undefined && (type === 'response.output_item.added' || type === 'response.output_item.done')) {
@@ -288,7 +303,7 @@ export function openAIResponsesCapture(model: string, multiAgent: boolean, obser
             if (response && (type === 'response.completed' || type === 'response.incomplete') && Array.isArray(response.output)) {
               const items = records(response.output).map(entry => {
                 const agent = typeof entry.id === 'string' ? ids.get(entry.id)?.agent : undefined;
-                return entry.agent == null && agent != null ? { ...entry, agent } : entry;
+                return visibleItem(entry.agent == null && agent != null ? { ...entry, agent } : entry);
               });
               const results = new Set(items.filter(entry => entry.type === 'multi_agent_call_output').map(entry => entry.call_id));
               for (const [index, item] of items.entries()) {
@@ -307,16 +322,17 @@ export function openAIResponsesCapture(model: string, multiAgent: boolean, obser
               if (items.some(programItem)) {
                 const shellCalls = new Set(items.filter(hostedShell).map(item => item.call_id));
                 const containers = asRecord(asRecord(response.metadata)?.streaik)?.containers;
-                const replay = { model, items: items.filter(item => item.type === 'function_call' || replayTypes.has(String(item.type)) || nativeHosted(item) || hidden(item) ||
-                  hostedShell(item) || item.type === 'shell_call_output' && shellCalls.has(item.call_id) || programInterpreter(item)),
+                const replay = { model, items: items.filter(item => replayableReasoning(item) && (item.type === 'function_call' || replayTypes.has(String(item.type)) || nativeHosted(item) || hidden(item) ||
+                  hostedShell(item) || item.type === 'shell_call_output' && shellCalls.has(item.call_id) || programInterpreter(item))),
                   ...(Array.isArray(containers) && { containers: records(containers) }),
                   programPending: type === 'response.completed' && !items.some(item => item.type === 'message' && item.role === 'assistant' && !internalMessage(item)) };
                 projectPrograms(replay);
-              } else if (type === 'response.completed' && (multiAgent && items.length || items.some(item => nativeHosted(item) || hidden(item)))) {
-                const replay = { model, items: items.filter(item => item.type === 'function_call' || replayTypes.has(String(item.type)) || nativeHosted(item) || hidden(item)) };
+              } else {
+                const replay = { model, items: items.filter(item => replayableReasoning(item) &&
+                  (item.type === 'function_call' || replayTypes.has(String(item.type)) || nativeHosted(item) || hidden(item))) };
                 const anchor = [...tools.values()].findLast(tool => tool.output)?.output;
-                if (anchor) write({ ...anchor, providerMetadata: { openai: { ...anchor.providerMetadata?.openai, ...replayMetadata(replay) } } });
-                else fallback = replay;
+                if (replay.items.length && anchor) write({ ...anchor, providerMetadata: { openai: { ...anchor.providerMetadata?.openai, ...replayMetadata(replay) } } });
+                else if (replay.items.length) fallback = replay;
               }
               // The SDK operates on the visible root transcript. Hosted actions use standard UI tool chunks.
               send(JSON.stringify({ ...frame, response: { ...response,
@@ -325,7 +341,8 @@ export function openAIResponsesCapture(model: string, multiAgent: boolean, obser
             }
             if (item && (programItem(item) || observeMcp && isHostedMcpExecution(item) || nativeHosted(item) || multiAgent && (internalMessage(item) || activity(item)))) return;
             if (multiAgent && agent !== '/root' && /^(response\.(output_text|refusal|reasoning|content_part))/.test(type)) return;
-            forward();
+            if (streamed !== original) send(JSON.stringify({ ...frame, item: streamed }), event.event);
+            else forward();
           } });
           reader = bytes => parser.feed(decoder.decode(bytes, { stream: true }));
           finish = () => parser.feed(decoder.decode());
@@ -347,11 +364,19 @@ export function openAIResponsesCapture(model: string, multiAgent: boolean, obser
           if (lastEnd) controller.enqueue(lastEnd);
           lastEnd = chunk;
         } else if (chunk.type !== 'start' && chunk.type !== 'start-step') {
-          if (lastEnd && (chunk.type === 'finish-step' || chunk.type === 'finish' || chunk.type === 'error' || chunk.type === 'abort')) {
-            const providerMetadata = lastEnd.providerMetadata;
-            controller.enqueue(fallback ? { ...lastEnd, providerMetadata: { ...providerMetadata,
-              openai: { ...providerMetadata?.openai, ...replayMetadata(fallback) } } } : lastEnd);
+          if (chunk.type === 'finish-step' || chunk.type === 'finish' || chunk.type === 'error' || chunk.type === 'abort') {
+            if (lastEnd) {
+              const providerMetadata = lastEnd.providerMetadata;
+              controller.enqueue(fallback ? { ...lastEnd, providerMetadata: { ...providerMetadata,
+                openai: { ...providerMetadata?.openai, ...replayMetadata(fallback) } } } : lastEnd);
+            } else if (fallback && chunk.type === 'finish-step') {
+              // Terminal-only reasoning or function calls may have no SDK text/reasoning part to hold the snapshot.
+              const id = `openai-replay:${crypto.randomUUID()}`;
+              controller.enqueue({ type: 'reasoning-start', id });
+              controller.enqueue({ type: 'reasoning-end', id, providerMetadata: { openai: replayMetadata(fallback) } });
+            }
             lastEnd = undefined;
+            fallback = undefined;
           }
           controller.enqueue(chunk);
         }
@@ -404,8 +429,13 @@ function replayableMessage(item: Item) {
 
 /** Keep SDK conversion for ordinary turns, attachments and client tool outputs. A marker replaces only a captured step. */
 export function prepareOpenAIResponsesHistory(messages: ChatMessage[], model: string, enabled: boolean, multiAgent: boolean,
-  hostedMcp?: ReadonlyMap<string, Item>, useContainerReferences = false) {
+  hostedMcp?: ReadonlyMap<string, Item>, useContainerReferences = false, includeEncryptedReasoning = true) {
   const snapshots = new Map<string, Replay>();
+  const mark = (snapshot: Replay): Part => {
+    const marker = `streaik-native-history:${crypto.randomUUID()}`;
+    snapshots.set(marker, snapshot);
+    return { type: 'text', text: marker };
+  };
   const prepared = messages.map(message => {
     let step: Part[] = [];
     const parts: Part[] = [];
@@ -416,12 +446,19 @@ export function prepareOpenAIResponsesHistory(messages: ChatMessage[], model: st
         (!legacyProgram(part) || enabled && message.metadata?.model === model && !snapshot?.items.some(programItem))).map(part =>
         part.type === 'text' || part.type === 'reasoning' ? { ...part, providerMetadata: withoutReplay(part.providerMetadata) } : part);
       if (snapshot?.items.length) {
-        const marker = `streaik-native-history:${crypto.randomUUID()}`;
-        snapshots.set(marker, snapshot);
-        parts.push({ type: 'text', text: marker });
+        parts.push(mark(snapshot));
         const coversText = snapshot.items.some(item => item.type === 'message' && item.role === 'assistant' && !internalMessage(item) && replayableMessage(item));
         parts.push(...ordinary.filter(part => (!coversText || part.type !== 'text') && part.type !== 'reasoning'));
-      } else parts.push(...ordinary);
+      } else for (const part of ordinary) {
+        // Older API Chat conversations stored native items on individual parts rather than on the step.
+        const native = enabled && message.role === 'assistant' && message.metadata?.model === model &&
+          (part.type === 'text' || part.type === 'reasoning') ? asRecord(part.providerMetadata?.openai?.nativeItem) : undefined;
+        if (native && typeof native.id === 'string' && !internalMessage(native) &&
+          (part.type === 'text' && native.type === 'message' && replayableMessage(native) ||
+            part.type === 'reasoning' && native.type === 'reasoning' && includeEncryptedReasoning && typeof native.encrypted_content === 'string' && native.encrypted_content.length))
+          parts.push(mark({ model, items: [native] }));
+        else parts.push(part);
+      }
       step = [];
     };
     for (const part of message.parts) {
@@ -483,7 +520,7 @@ export function prepareOpenAIResponsesHistory(messages: ChatMessage[], model: st
             const reference = containers?.find(entry => entry.container_id === native.container_id)?.reference;
             if (typeof reference === 'string') interpreter.streaik_container_ref = reference;
           }
-          if (native.type === 'reasoning' && typeof native.encrypted_content !== 'string') continue;
+          if (native.type === 'reasoning' && (!includeEncryptedReasoning || typeof native.encrypted_content !== 'string' || !native.encrypted_content.length)) continue;
           if (native.type === 'message' && !replayableMessage(native)) continue;
           if (id) emitted.add(id);
           input.push(native);

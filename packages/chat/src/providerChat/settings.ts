@@ -1,5 +1,5 @@
 import type { ChatModel } from '@streaik/gateway';
-import { openAIChatHeaders, openAIChatOptions, persistOpenAIOptions } from './openai/options.ts';
+import { normalizeOpenAIOptions, openAIChatHeaders, openAIChatOptions, persistOpenAIOptions } from './openai/options.ts';
 import { anthropicChatHeaders, anthropicChatOptions } from './anthropic/options.ts';
 
 export type NativeValue = string | number | boolean | null | NativeOptions | readonly NativeValue[];
@@ -48,7 +48,9 @@ export function normalizeProviderChatSettings(value: unknown): ProviderChatSetti
   const settings: Partial<Record<ChatProviderId, NativeOptions>> = {};
   for (const [id, config] of Object.entries(nativeObject(value) ?? {})) {
     const options = nativeObject(config);
-    if (isProvider(id) && options && Object.keys(options).length) settings[id] = options;
+    if (!isProvider(id) || !options) continue;
+    const native = id === 'openai' ? normalizeOpenAIOptions(options) : options;
+    if (Object.keys(native).length) settings[id] = native;
   }
   return settings;
 }
@@ -80,7 +82,7 @@ export function chatProviderRequest(settings: ProviderChatSettings | undefined, 
   if (!modelId) return;
   const provider = chatProviderForModel(modelId);
   if (!provider) return;
-  const saved = settings?.[provider] ?? (provider === 'anthropic' ? {} : undefined);
+  const saved = settings?.[provider] ?? (provider === 'anthropic' || provider === 'openai' ? {} : undefined);
   if (!saved) return;
   const adapter: ProviderAdapter = chatProviders[provider];
   const options = adapter.options(saved, modelId, allowClientSearch, onTool);
