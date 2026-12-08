@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createGateway } from '../packages/gateway/src/index.ts';
-import { importSpeechText } from '../packages/chat/src/speechFiles.ts';
+import { importSpeechText, mergeSpeechText } from '../packages/chat/src/speechFiles.ts';
 import { normalizeSpeechPreferences, speechOptionsForModel } from '../packages/chat/src/speechPreferences.ts';
+import { synthesizeSpeech } from '../packages/chat/src/speechSynthesis.ts';
 import { chatLocation } from '../packages/chat/src/chatLocation.ts';
 import { defaultAgentModelIds, resolveModelSelection } from '../packages/chat/src/modelSelection.ts';
 
@@ -94,7 +95,7 @@ test('speech defaults stay live until explicitly overridden and only selected pr
   const gemini = speechOptionsForModel('/api/speech', google, preferences);
   assert.equal(gemini.outputFormat, 'wav');
   assert.equal(gemini.language, 'nl');
-  assert.deepEqual(gemini.providerOptions, { google: { generation_config: { temperature: 0 } } });
+  assert.equal(gemini.providerOptions, undefined);
   const compatible = speechOptionsForModel('/v1/audio/speech', model, preferences);
   assert.equal(compatible.streamFormat, 'sse');
   assert.equal(compatible.voice, 'cedar');
@@ -103,6 +104,35 @@ test('speech defaults stay live until explicitly overridden and only selected pr
   const vercel = speechOptionsForModel('/api/speech/stream', model, preferences);
   assert.equal(vercel.voice, 'cedar');
   assert.equal(vercel.streamFormat, undefined);
+});
+
+test('a dropped Google transcript stays standalone and sends native settings only for dialogue', async () => {
+  const transcript = JSON.stringify([{ type: 'user_input', content: ['Joe', 'Jane'].map(speaker => ({ type: 'text',
+    text: `Hello from ${speaker}!`, annotations: [{ type: 'speech_metadata', speaker, style: 'calm' }] })) }]);
+  const file = new File([transcript], 'dialogue.json', { type: 'application/json' });
+  assert.equal(mergeSpeechText('Previous draft', (await importSpeechText([file])).text), transcript);
+  assert.equal((await importSpeechText([file, new File(['other'], 'other.txt')])).text, '');
+  assert.equal(mergeSpeechText('First', 'Second'), 'First\n\nSecond');
+  const model = { id: 'google/gemini-3.8-flash-tts' };
+  const settings = normalizeSpeechPreferences({ googleSpeakers: [{ speaker: ' Joe ', voice: 'Puck' }, { speaker: 'Jane', voice: 'Kore' }],
+    general: { instructions: 'Do not prefix structured turns.', voice: 'Kore' }, providers: { google: { temperature: 1 } } });
+  const calls = [];
+  const client = { generateSpeech(route, request) { calls.push({ route, request }); } };
+  for (const route of ['/api/speech', '/v1/audio/speech', '/api/speech/stream']) {
+    await synthesizeSpeech(client, route, model, transcript, settings, new AbortController().signal);
+  }
+  assert.equal(calls.length, 3);
+  for (const { request } of calls) {
+    assert.equal(request.text, transcript);
+    assert.equal(request.outputFormat, 'wav');
+    assert.equal(request.instructions, undefined);
+    assert.equal(request.voice, undefined);
+    assert.deepEqual(request.providerOptions, { google: { generation_config: { speech_config: { speakers: settings.googleSpeakers } } } });
+  }
+  assert.throws(() => synthesizeSpeech(client, '/api/speech', model, transcript, { ...settings, googleSpeakers: [] }), /exact names/);
+  await synthesizeSpeech(client, '/api/speech', model, 'Read me.', settings, new AbortController().signal);
+  assert.equal(calls.at(-1).request.providerOptions, undefined);
+  assert.equal(calls.at(-1).request.voice, 'Kore');
 });
 
 test('speech imports editable text in order without returning uploaded files', async () => {

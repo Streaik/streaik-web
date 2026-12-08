@@ -16,6 +16,40 @@ async function result(...args) {
   return output.structuredContent;
 }
 
+test('Google Multi Speaker synthesizes a saved transcript with scalar voice selections', async () => {
+  const input = [{ type: 'user_input', content: ['Jane', 'Joe'].map(speaker => ({ type: 'text', text: ' Hello! ',
+    annotations: [{ type: 'speech_metadata', speaker, style: 'calm' }] })) }];
+  const blob = new Blob([JSON.stringify(input)], { type: 'application/json' });
+  const audio = new Blob(['wave'], { type: 'audio/wav' });
+  const model = 'google/gemini-3.8-flash-tts';
+  const clips = [], calls = [];
+  const voiceArgs = { fileId: 'transcript-1', firstVoice: 'Kore', secondVoice: 'Puck' };
+  const context = { transcriptFiles: { read: async id => id === 'transcript-1' ? { id, name: 'Dialogue.json', blob } : undefined },
+    transcriptSpeech: {
+      catalog: [{ id: model, type: 'speech' }],
+      async generate(route, request) {
+        calls.push({ route, request });
+        return { audio, format: 'wav', model, timestamp: '2026-12-01T00:00:00Z', warnings: [] };
+      },
+      library: { save: async clip => clips.push(clip) },
+    } };
+  const output = await result('google_multi_speaker_synthesize', voiceArgs, context);
+  assert.equal(output.savedIn, 'My speech');
+  assert.equal(output.clipId, clips[0].id);
+  assert.equal(clips[0].title, 'Dialogue');
+  assert.equal(clips[0].audio, audio);
+  assert.equal(calls[0].route, '/api/speech');
+  assert.deepEqual(JSON.parse(calls[0].request.text), input);
+  assert.deepEqual(calls[0].request.providerOptions.google.generation_config.speech_config.speakers, [
+    { speaker: 'Jane', voice: 'Kore' }, { speaker: 'Joe', voice: 'Puck' },
+  ]);
+  assert.equal(calls[0].request.outputFormat, 'wav');
+  assert.equal(output.audio, undefined);
+  assert.equal((await call('google_multi_speaker_synthesize', { ...voiceArgs, firstVoice: 'not-a-voice' }, context)).isError, true);
+  assert.equal((await call('google_multi_speaker_synthesize', { ...voiceArgs, fileId: 'missing' }, context)).isError, true);
+  assert.equal(calls.length, 1);
+});
+
 test('new local plugins are independent, capability-gated, and all browser-owned schemas use scalar arguments', () => {
   assert.deepEqual(active([]), []);
   for (const id of plugins) {

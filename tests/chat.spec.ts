@@ -379,11 +379,23 @@ test('local plugin parity: Skill editor persists a local skill and search activa
   expect(downloads).toBe(1);
 });
 
-test('Google Multi Speaker edits one downloadable Gemini input file in the browser library', async ({ page }) => {
-  await mockModels(page);
+test('Google Multi Speaker edits one downloadable transcript and saves its rendered speech', async ({ page }) => {
+  await mockModels(page, [{ id: geminiSpeech, type: 'speech' }]);
   const prefix = 'local_google_multi_speaker_';
   let round = 0, fileId: string;
   const name = 'Studio dialogue.json';
+  const expectedInput = [{ type: 'user_input', content: [
+    { type: 'text', text: 'Hello Joe!', annotations: [{ type: 'speech_metadata', speaker: 'Jane' }] },
+    { type: 'text', text: 'Hello Jane!', annotations: [{ type: 'speech_metadata', speaker: 'Joe', style: 'cheerful' }] },
+  ] }];
+  await page.route('**/gateway/api/speech', route => {
+    const body = route.request().postDataJSON();
+    expect(body).toMatchObject({ model: geminiSpeech, outputFormat: 'wav', providerOptions: { google: { generation_config: {
+      speech_config: { speakers: [{ speaker: 'Jane', voice: 'Kore' }, { speaker: 'Joe', voice: 'Puck' }] },
+    } } } });
+    expect(JSON.parse(body.text)).toEqual(expectedInput);
+    return route.fulfill({ json: { audio: { base64: speechWav().toString('base64'), format: 'wav', mimeType: 'audio/wav' } } });
+  });
   await page.route('**/gateway/api/chat', route => {
     const body = route.request().postDataJSON();
     expect(body.tools.map((tool: { name: string }) => tool.name)).toContain(prefix + 'create');
@@ -401,13 +413,20 @@ test('Google Multi Speaker edits one downloadable Gemini input file in the brows
       expect(result('append_turn').structuredContent).toMatchObject({ fileId, turnCount: 1 });
       return route.fulfill(pluginResponse(round, { name: prefix + 'insert_turn', input: { fileId, position: 1, speaker: 'Jane', text: 'Hello Joe!' } }));
     }
-    expect(round).toBe(4);
-    expect(result('insert_turn').structuredContent).toMatchObject({ fileId, turnCount: 2 });
+    if (round === 4) {
+      expect(result('insert_turn').structuredContent).toMatchObject({ fileId, turnCount: 2, speakers: ['Jane', 'Joe'] });
+      return route.fulfill(pluginResponse(round, { name: prefix + 'synthesize', input: { fileId, firstVoice: 'Kore', secondVoice: 'Puck' } }));
+    }
+    expect(round).toBe(5);
+    expect(result('synthesize')).toMatchObject({ structuredContent: { savedIn: 'My speech', title: 'Studio dialogue', model: geminiSpeech } });
     return route.fulfill(pluginResponse(round, undefined, 'Transcript saved.'));
   });
 
   await page.goto('/');
   await connectLaunchFixture(page);
+  await showSettings(page);
+  await addKey(page, 'Google', 'test-google-key');
+  await closeSettings(page);
   await chooseChatModel(page);
   await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
@@ -418,7 +437,7 @@ test('Google Multi Speaker edits one downloadable Gemini input file in the brows
   const composer = page.getByRole('textbox', { name: 'Message', exact: true });
   await composer.fill('Make a short dialogue transcript.');
   await composer.press('Enter');
-  for (const request of [1, 2, 3]) {
+  for (const request of [1, 2, 3, 4]) {
     await expect.poll(() => round).toBe(request);
     await page.getByRole('button', { name: 'Approve and run' }).click();
   }
@@ -431,10 +450,9 @@ test('Google Multi Speaker edits one downloadable Gemini input file in the brows
   await transcript.getByRole('button', { name: `Download ${name}` }).click();
   const download = await downloading;
   expect(download.suggestedFilename()).toBe(name);
-  expect(JSON.parse(await readFile((await download.path())!, 'utf8'))).toEqual([{ type: 'user_input', content: [
-    { type: 'text', text: 'Hello Joe!', annotations: [{ type: 'speech_metadata', speaker: 'Jane' }] },
-    { type: 'text', text: 'Hello Jane!', annotations: [{ type: 'speech_metadata', speaker: 'Joe', style: 'cheerful' }] },
-  ] }]);
+  expect(JSON.parse(await readFile((await download.path())!, 'utf8'))).toEqual(expectedInput);
+  await page.goto('/speech');
+  await expect(page.getByRole('region', { name: 'My speech' }).getByRole('link', { name: 'Download' })).toHaveAttribute('download', 'Studio dialogue.wav');
 });
 
 const modelPicker = (page: Page) => page.getByRole('button', { name: 'Model', exact: true });
@@ -565,10 +583,10 @@ async function addKey(page: Page, provider = 'OpenAI', key = fakeKey) {
   await expect(input).toHaveCount(0);
 }
 
-async function mockModels(page: Page) {
+async function mockModels(page: Page, extra: { id: string; type: string }[] = []) {
   await page.route('**/gateway/v1/models', async (route) => {
     expect(await route.request().headerValue('x-openai-key')).toBe(fakeKey);
-    await route.fulfill({ json: { data: [{ id: model }, { id: 'imagerouter/a/b', type: 'image' }] } });
+    await route.fulfill({ json: { data: [{ id: model }, { id: 'imagerouter/a/b', type: 'image' }, ...extra] } });
   });
 }
 
@@ -6795,7 +6813,8 @@ test('Speech imports local text, routes via Decisions, and saves playable histor
   await composer.getByRole('button', { name: 'Speech settings' }).click();
   await expect(settings.getByRole('tab', { name: 'General' })).toHaveAttribute('aria-selected', 'true');
   await settings.getByRole('tab', { name: 'Google' }).click();
-  await settings.getByLabel('Temperature').fill('0.5');
+  await expect(settings.getByRole('button', { name: 'Add speaker' })).toBeVisible();
+  await expect(settings.getByLabel('Temperature')).toHaveCount(0);
   await settings.getByRole('tab', { name: 'OpenAI', exact: true }).click();
   const provider = settings.getByRole('tabpanel', { name: 'OpenAI', exact: true });
   await provider.getByRole('combobox', { name: 'Voice', exact: true }).selectOption('cedar');
@@ -6830,6 +6849,55 @@ test('Speech imports local text, routes via Decisions, and saves playable histor
   await expect(saved).toHaveCount(0);
   await page.reload();
   await expect(page.getByRole('link', { name: 'Download' })).toHaveCount(0);
+});
+
+test('Speech drops a Google transcript as a standalone draft and remembers edited speaker voices', async ({ page }) => {
+  const input = [{ type: 'user_input', content: [
+    { type: 'text', text: 'Hello Jane!', annotations: [{ type: 'speech_metadata', speaker: 'Joe', style: 'calm' }] },
+    { type: 'text', text: 'Hi Joe!', annotations: [{ type: 'speech_metadata', speaker: 'Jane' }] },
+  ] }];
+  await page.route('**/gateway/api/speech', route => {
+    const body = route.request().postDataJSON();
+    expect(body).toMatchObject({ model: geminiSpeech, outputFormat: 'wav', providerOptions: { google: { generation_config: {
+      speech_config: { speakers: [{ speaker: 'Joe', voice: 'Charon' }, { speaker: 'Jane', voice: 'Kore' }] },
+    } } } });
+    expect(JSON.parse(body.text)).toEqual(input);
+    return route.fulfill({ json: { audio: { base64: speechWav().toString('base64'), format: 'wav', mimeType: 'audio/wav' } } });
+  });
+  await prepareSpeech(page);
+  const composer = page.getByRole('form', { name: 'Speech composer' });
+  const textarea = composer.getByRole('textbox', { name: 'Speech text' });
+  await textarea.fill('An old draft');
+  const text = JSON.stringify(input);
+  const dataTransfer = await page.evaluateHandle(text => {
+    const data = new DataTransfer();
+    data.items.add(new File([text], 'dialogue.json', { type: 'application/json' }));
+    return data;
+  }, text);
+  await textarea.dispatchEvent('drop', { dataTransfer });
+  await expect(textarea).toHaveValue(text);
+  await composer.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(page.getByText('In Google speech settings, assign a voice to each speaker using the exact names in the transcript.')).toBeVisible();
+  const settings = page.getByRole('dialog', { name: 'Speech settings' });
+  await composer.getByRole('button', { name: 'Speech settings' }).click();
+  await settings.getByRole('tab', { name: 'Google' }).click();
+  const add = settings.getByRole('button', { name: 'Add speaker' });
+  await add.click();
+  await add.click();
+  const first = settings.getByRole('group', { name: 'Speaker 1' });
+  await expect(first.getByLabel('Speaker name')).toHaveValue('Joe');
+  await first.getByLabel('Voice').selectOption('Charon');
+  await settings.getByRole('button', { name: 'Save', exact: true }).click();
+  await composer.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(page.getByRole('link', { name: 'Download' })).toHaveAttribute('download', 'Hello Jane!.wav');
+  await page.reload();
+  await showSettings(page);
+  await addKey(page, 'Google', 'test-google-key');
+  await closeSettings(page);
+  await expect(modelPicker(page)).toHaveText('gemini-3.8-flash-tts');
+  await composer.getByRole('button', { name: 'Speech settings' }).click();
+  await settings.getByRole('tab', { name: 'Google' }).click();
+  await expect(first.getByLabel('Voice')).toHaveValue('Charon');
 });
 
 test('Speech plays supported MP3 while streaming and falls back to saved WAV controls', async ({ page }) => {
