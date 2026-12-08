@@ -83,21 +83,24 @@ test('favorites survive a reload, distinguish model capabilities, and stay in th
   assert.deepEqual(toggleFavorite([], model), [model]);
 });
 
-test('location sharing requires a boolean opt-in and is isolated per profile', (t) => {
+test('theme sharing defaults on, opt-outs persist per profile, and legacy location sharing is ignored', (t) => {
   const storage = new Map();
   const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
   t.after(() => { if (original) Object.defineProperty(globalThis, 'localStorage', original); else delete globalThis.localStorage; });
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
     getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value),
   } });
-  for (const shareLocation of [undefined, null, false, 'true', 1]) {
-    assert.equal(normalizeChatPreferences({ shareLocation }).shareLocation, false);
+  for (const shareTheme of [undefined, null, 'false', 0, true]) {
+    assert.equal(normalizeChatPreferences({ shareTheme }).shareTheme, true);
   }
-  saveChatPreferences('alpha', { ...defaultChatPreferences, shareLocation: true });
-  assert.equal(loadChatPreferences('alpha').shareLocation, true);
-  assert.equal(loadChatPreferences('beta').shareLocation, false);
+  assert.deepEqual(normalizeChatPreferences({ shareLocation: true }), defaultChatPreferences);
+  saveChatPreferences('alpha', { ...defaultChatPreferences, shareTheme: false, plugins: ['local-location'] });
+  assert.equal(loadChatPreferences('alpha').shareTheme, false);
+  assert.deepEqual(loadChatPreferences('alpha').plugins, ['local-location']);
+  assert.equal(loadChatPreferences('beta').shareTheme, true);
+  assert.deepEqual(loadChatPreferences('beta').plugins, []);
   saveChatPreferences('alpha', defaultChatPreferences);
-  assert.equal(loadChatPreferences('alpha').shareLocation, false);
+  assert.equal(loadChatPreferences('alpha').shareTheme, true);
 });
 
 test('decision execution defaults to Client, route decision defaults off, and both persist per profile', (t) => {

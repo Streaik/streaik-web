@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { activeChatTools, filterLocalToolReplay, runLocalTool } from '../packages/chat/src/localPlugins.ts';
+import { activeChatTools, filterLocalToolReplay, localLocationPluginId, runLocalTool } from '../packages/chat/src/localPlugins.ts';
 import { defaultChatPreferences, normalizeChatPreferences } from '../packages/chat/src/chatPreferences.ts';
 import { buildRequestContext, withRequestContext } from '../packages/chat/src/chatContext.ts';
 import { createConversationSearch } from '../packages/chat/src/conversationSearch.ts';
@@ -263,6 +263,28 @@ test('discovery results replay only on the originating turn and still need API C
   assert.equal(filterLocalToolReplay(messages, definitions, false, new Set(), undefined, false, calls)[0].parts.length, 2);
   assert.deepEqual(filterLocalToolReplay(messages, definitions, false), []);
   assert.deepEqual(filterLocalToolReplay(messages, [], false, new Set(), undefined, false, calls), []);
+});
+
+test('Location only reads on a valid tool call with an enabled browser lookup', async () => {
+  const route = { mode: 'gateway', endpoint: '/api/chat' };
+  const base = { catalog: [], history: [] };
+  const location = { latitude: 52.25, longitude: 5.125, accuracy: 30 };
+  assert.deepEqual(activeChatTools(route, [], false, []), []);
+  const [tool] = activeChatTools(route, [localLocationPluginId], false, []);
+  assert.equal(tool.definition.name, 'get_current_location');
+  let calls = 0;
+  const context = { ...base, readLocation: async () => { calls++; return { location }; } };
+  assert.equal((await runLocalTool(tool, { extra: true }, context)).isError, true);
+  assert.equal(calls, 0);
+  assert.equal((await runLocalTool(tool, {}, base)).isError, true);
+  assert.deepEqual(await runLocalTool(tool, {}, context), { content: [], structuredContent: location });
+  assert.equal(calls, 1);
+  for (const [issue, message] of [['denied', /denied/], ['unavailable', /not be determined/], ['timeout', /timed out/]]) {
+    const error = await runLocalTool(tool, {}, { ...base, readLocation: async () => ({ issue }) });
+    assert.equal(error.isError, true);
+    assert.equal(error.structuredContent, undefined);
+    assert.match(error.content[0].text, message);
+  }
 });
 
 test('context is request-only and disabled local results do not leak through replay', () => {

@@ -616,8 +616,12 @@ async function connectLaunchFixture(page: Page, google = false) {
 type TestCoordinates = { latitude: number; longitude: number; accuracy: number };
 type TestGeolocation = Window & { locationLookups: { options?: PositionOptions; respond: (result: TestCoordinates | number) => void }[] };
 const firstFix = { latitude: 52.25, longitude: 5.125, accuracy: 30 };
-const secondFix = { latitude: 51.375, longitude: 4.5, accuracy: 18 };
-const locationSwitch = (page: Page) => page.getByRole('tabpanel', { name: 'General', exact: true }).getByRole('switch', { name: 'Share location' });
+async function openLocationTools(page: Page) {
+  await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+  await settings.getByRole('tab', { name: 'Tools', exact: true }).click();
+  return { settings, location: settings.getByRole('switch', { name: 'Location', exact: true }) };
+}
 const locationLookups = (page: Page) => page.evaluate(() => (window as unknown as TestGeolocation).locationLookups.map(({ options }) => options));
 async function mockGeolocation(page: Page) {
   await page.addInitScript(() => {
@@ -637,14 +641,24 @@ async function respondToLocation(page: Page, index: number, result: TestCoordina
   await page.evaluate(({ index, result }) => (window as unknown as TestGeolocation).locationLookups[index].respond(result), { index, result });
 }
 
-test('chat location: Gateway shares only fresh opted-in coordinates and drops an in-flight fix on opt-out', async ({ page }) => {
+test('chat location: only approved tool calls read coordinates, never the system context', async ({ page }) => {
   await mockGeolocation(page);
   await mockModels(page);
-  const requests: string[] = [];
+  const name = 'get_current_location';
+  const requests: { messages: { role: string; parts: { toolCallId?: string; output?: unknown }[] }[]; tools?: { name: string }[] }[] = [];
   await page.route('**/gateway/api/chat', route => {
-    requests.push(JSON.stringify(route.request().postDataJSON()));
+    requests.push(route.request().postDataJSON());
+    const n = requests.length;
+    const id = `location-${n}`;
+    const stream = n === 3 || n === 5 ? [
+      { type: 'start', messageId: id }, { type: 'start-step' },
+      { type: 'tool-input-available', toolCallId: id, toolName: name, input: {}, dynamic: true },
+      { type: 'tool-approval-request', toolCallId: id, approvalId: `review-${id}`, signature: 'fixture-signature' },
+      { type: 'finish-step' }, { type: 'finish', finishReason: 'tool-calls' },
+    ].map(event => `data: ${JSON.stringify(event)}\n\n`).join('') + 'data: [DONE]\n\n'
+      : n === 4 || n === 6 ? sse(`Location reply ${n}`, n).replace(/^data: [^\n]+\n\n/, '') : sse(`Location reply ${n}`, n);
     return route.fulfill({ contentType: 'text/event-stream', headers: { 'x-vercel-ai-ui-message-stream': 'v1' },
-      body: sse(`Location reply ${requests.length}`, requests.length) });
+      body: stream });
   });
   await page.goto('/');
   await connectLaunchFixture(page);
@@ -652,87 +666,51 @@ test('chat location: Gateway shares only fresh opted-in coordinates and drops an
   const composer = page.getByRole('textbox', { name: 'Message', exact: true });
   const send = async (turn: number) => { await composer.fill(`Location question ${turn}`); await composer.press('Enter'); };
   const reply = (turn: number) => expect(page.getByText(`Location reply ${turn}`, { exact: true })).toBeVisible();
-  await showSettings(page);
-  await expect(locationSwitch(page)).not.toBeChecked();
-  await expect(page.getByText('Send your current coordinates', { exact: false })).toHaveCount(0);
-  await closeSettings(page);
+  const openTools = () => openLocationTools(page);
+  const disabled = await openTools();
+  await expect(disabled.location).not.toBeChecked();
+  await disabled.settings.getByRole('button', { name: 'Close', exact: true }).click();
   await send(1); await reply(1);
+  expect(requests[0].tools?.map(tool => tool.name) ?? []).not.toContain(name);
+  const enabled = await openTools();
+  await enabled.location.check();
+  await enabled.settings.getByRole('button', { name: 'Close', exact: true }).click();
+  await send(2); await reply(2);
+  expect(requests[1].tools).toEqual(expect.arrayContaining([expect.objectContaining({ name })]));
   expect(await locationLookups(page)).toEqual([]);
-  expect(requests[0]).not.toContain('latitude');
 
-  await showSettings(page);
-  await locationSwitch(page).check();
-  await closeSettings(page);
+  const review = page.getByRole('dialog', { name: 'Approve tool execution' });
+  await send(3);
+  await expect(review).toContainText(name);
   expect(await locationLookups(page)).toEqual([]);
-  await send(2); await respondToLocation(page, 0, firstFix); await reply(2);
-  await send(3); await respondToLocation(page, 1, secondFix); await reply(3);
-  expect(await locationLookups(page)).toEqual([{ maximumAge: 0, timeout: 5000 }, { maximumAge: 0, timeout: 5000 }]);
-  const userContext = (request: string) => JSON.parse(request).messages[0].parts.map(({ text }: { text: string }) => text)
-    .find((text: string) => text.includes('preferredLanguage'));
-  expect(JSON.parse(userContext(requests[1]))).toEqual({ preferredLanguage: 'en', darkMode: expect.any(Boolean), location: firstFix });
-  expect(JSON.parse(userContext(requests[2])).location).toEqual(secondFix);
-  expect(requests[2]).not.toContain(String(firstFix.latitude));
+  await review.getByRole('button', { name: 'Approve and run' }).click();
+  await respondToLocation(page, 0, firstFix);
+  await reply(4);
+  const output = (n: number) => requests[n].messages.at(-1)?.parts.find(part => part.toolCallId)?.output;
+  expect(output(3)).toEqual({ content: [], structuredContent: firstFix });
+
+  await send(5);
+  await review.getByRole('button', { name: 'Approve and run' }).click();
+  await respondToLocation(page, 1, 1);
+  await reply(6);
+  expect(output(5)).toEqual({ isError: true, content: [{ type: 'text', text: expect.stringContaining('Location permission was denied.') }] });
+  expect(await locationLookups(page)).toEqual(Array(2).fill({ maximumAge: 0, timeout: 5000 }));
+  for (const request of requests) {
+    expect(JSON.stringify(request.messages.filter(({ role }) => role === 'system'))).not.toMatch(/latitude|longitude|accuracy/);
+  }
 
   await page.getByRole('button', { name: 'View context', exact: true }).click();
   const context = page.getByRole('dialog', { name: 'Context', exact: true });
   await context.getByRole('tab', { name: 'User', exact: true }).click();
-  await expect(context.getByRole('tree', { name: 'JSON' })).toContainText('location');
+  await expect(context.getByRole('tree', { name: 'JSON' })).not.toContainText('location');
   await context.getByRole('button', { name: 'Close', exact: true }).click();
 
-  await send(4);
-  await expect.poll(() => locationLookups(page)).toHaveLength(3);
-  await showSettings(page);
-  await locationSwitch(page).uncheck();
-  await closeSettings(page);
-  await respondToLocation(page, 2, firstFix);
-  await reply(4);
-  expect(requests[3]).not.toContain('latitude');
-  await showSettings(page); await locationSwitch(page).check(); await closeSettings(page);
-  const saved = await page.evaluate(() => Object.entries(localStorage).find(([key]) => key.startsWith('streaik-chat-preferences:'))?.[1]);
-  expect(JSON.parse(saved!)).toMatchObject({ shareLocation: true });
-  expect(saved).not.toMatch(/latitude|longitude/);
   await page.reload();
-  await showSettings(page);
-  await expect(locationSwitch(page)).toBeChecked();
+  await expect((await openTools()).location).toBeChecked();
   expect(await locationLookups(page)).toEqual([]);
 });
 
-test('chat location: Direct carries only the new coordinates and sends normally if permission is denied', async ({ page }) => {
-  await mockGeolocation(page);
-  await mockModels(page);
-  const requests: { role: string; content: string }[][] = [];
-  await page.route('https://api.openai.com/v1/**', route => {
-    const headers = { 'access-control-allow-origin': 'http://localhost:15173', 'access-control-allow-methods': 'GET, POST, OPTIONS',
-      'access-control-allow-headers': 'authorization, content-type' };
-    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
-    if (route.request().method() === 'GET') return route.fulfill({ headers, json: { data: [{ id: 'gpt-4.1-mini' }] } });
-    requests.push(route.request().postDataJSON().messages);
-    return route.fulfill({ headers: { ...headers, 'content-type': 'text/event-stream' }, body: nativeChatSse(`Direct location reply ${requests.length}`) });
-  });
-  await page.goto('/');
-  await openRoute(page, 'Direct');
-  await page.getByRole('menuitemradio', { name: '/v1/chat/completions', exact: true }).click();
-  await connectLaunchFixture(page);
-  await chooseChatModel(page);
-  await showSettings(page); await locationSwitch(page).check(); await closeSettings(page);
-  const composer = page.getByRole('textbox', { name: 'Message', exact: true });
-  await composer.fill('Direct location question'); await composer.press('Enter');
-  await respondToLocation(page, 0, firstFix);
-  await expect(page.getByText('Direct location reply 1', { exact: true })).toBeVisible();
-  const system = requests[0].filter(({ role }) => role === 'system' || role === 'developer');
-  expect(system.map(({ content }) => content)).toContain(JSON.stringify({ location: firstFix }));
-  expect(JSON.stringify(system)).not.toMatch(/systemInformation|preferredLanguage|altitude/);
-
-  await composer.fill('Direct question after permission was revoked'); await composer.press('Enter');
-  await respondToLocation(page, 1, 1);
-  await expect(page.getByText('Direct location reply 2', { exact: true })).toBeVisible();
-  expect(JSON.stringify(requests[1])).not.toMatch(/latitude|longitude/);
-  await showSettings(page);
-  await expect(page.getByRole('dialog', { name: 'Settings' }).getByRole('status')).toContainText('Location permission was denied.');
-  await expect(locationSwitch(page)).toBeChecked();
-});
-
-test('chat location: an automatic prompt and its title request never read or send coordinates', async ({ page }) => {
+test('chat location: legacy location sharing does not turn on the plugin', async ({ page }) => {
   await mockGeolocation(page);
   await page.addInitScript(() => {
     const scope = JSON.stringify([new URL('/gateway/api/chat', location.href).href, 'byok']);
@@ -751,9 +729,62 @@ test('chat location: an automatic prompt and its title request never read or sen
   await expect(page.getByText('Automatic reply', { exact: true })).toBeVisible();
   await expect.poll(() => requests.some(body => body.includes('Name the conversation'))).toBe(true);
   expect(await locationLookups(page)).toEqual([]);
-  expect(requests.every(body => !body.includes('latitude'))).toBe(true);
+  expect(requests.every(body => !/latitude|get_current_location/.test(body))).toBe(true);
   await showSettings(page);
-  await expect(locationSwitch(page)).toBeChecked();
+  await expect(page.getByRole('tabpanel', { name: 'General', exact: true }).getByRole('switch', { name: 'Share location' })).toHaveCount(0);
+  await closeSettings(page);
+  await expect((await openLocationTools(page)).location).not.toBeChecked();
+});
+
+test('Share theme is on by default and omits the theme after a persisted opt-out', async ({ page }) => {
+  await mockModels(page);
+  const users: unknown[] = [];
+  await page.route('**/gateway/api/chat', route => {
+    const body = route.request().postDataJSON();
+    const text = body.messages.find(({ role }: { role: string }) => role === 'system')?.parts
+      .find(({ text }: { text?: string }) => text?.startsWith('{"preferredLanguage"'))?.text;
+    users.push(text && JSON.parse(text));
+    return route.fulfill({ contentType: 'text/event-stream', headers: { 'x-vercel-ai-ui-message-stream': 'v1' },
+      body: sse(`Theme reply ${users.length}`, users.length) });
+  });
+  await page.goto('/');
+  await connectLaunchFixture(page);
+  await chooseChatModel(page);
+  const themeSettings = async () => {
+    const settings = await showSettings(page);
+    await settings.getByRole('tab', { name: 'Theme', exact: true }).click();
+    return settings.getByRole('tabpanel', { name: 'Theme', exact: true });
+  };
+  const send = async (n: number) => {
+    const composer = page.getByRole('textbox', { name: 'Message', exact: true });
+    await composer.fill(`Theme question ${n}`);
+    await composer.press('Enter');
+    await expect(page.getByText(`Theme reply ${n}`, { exact: true })).toBeVisible();
+  };
+  const panel = await themeSettings();
+  const shareTheme = panel.getByLabel('Share theme', { exact: true });
+  await expect(shareTheme).toBeChecked();
+  await closeSettings(page);
+  await send(1);
+  expect(users[0]).toEqual({ preferredLanguage: 'en', darkMode: expect.any(Boolean), theme: 'shadcn' });
+
+  await themeSettings();
+  await selectTheme(page, panel.getByRole('combobox', { name: 'Theme', exact: true }), 'html');
+  await closeSettings(page);
+  await send(2);
+  expect(users[1]).toEqual({ preferredLanguage: 'en', darkMode: expect.any(Boolean), theme: 'HTML' });
+
+  await themeSettings();
+  await shareTheme.uncheck();
+  await closeSettings(page);
+  await page.reload();
+  await themeSettings();
+  await expect(shareTheme).not.toBeChecked();
+  await closeSettings(page);
+  await connectLaunchFixture(page);
+  await chooseChatModel(page);
+  await send(3);
+  expect(users[2]).toEqual({ preferredLanguage: 'en', darkMode: expect.any(Boolean) });
 });
 
 test('model deep links: catalog cards offer an icon-only action for runnable models', async ({ page }) => {
@@ -1941,7 +1972,7 @@ test('local Skills tabs persist versions and chat progressively discloses approv
     expect(skillId).toMatch(/^local:/);
     expect(skills).toEqual({ skills: [{ name: 'weekly-digest', skill_id: skillId, description }] });
     expect(system).toEqual({ systemInformation: { appName: expect.any(String), timezone: expect.any(String) } });
-    expect(user).toEqual({ preferredLanguage: 'en', darkMode: expect.any(Boolean) });
+    expect(user).toEqual({ preferredLanguage: 'en', darkMode: expect.any(Boolean), theme: 'shadcn' });
     expect(body.tools.map((tool: { name: string }) => tool.name)).toEqual(['activate_skill', 'read_skill_resource']);
     expect(body).not.toHaveProperty('clientToolResultApproval');
     const number = requests.length;
@@ -8305,7 +8336,7 @@ test('switching from API Chat to a native gateway route keeps inline history and
     expect(context).toEqual([
       { skills: [{ name: skill.name, skill_id: skill.id, description: skill.description }] },
       { systemInformation: { appName: expect.any(String), timezone: expect.any(String) } },
-      { preferredLanguage: 'en', darkMode: expect.any(Boolean) },
+      { preferredLanguage: 'en', darkMode: expect.any(Boolean), theme: 'shadcn' },
     ]);
     expect(JSON.stringify(body.messages)).toContain('API Chat reply');
     expect(JSON.stringify(body.messages)).toContain('Native continuation');
@@ -9556,8 +9587,8 @@ test('signed-in Entra can chat with Mistral on a gateway route, browse live mode
     contentType: 'application/javascript',
     body: `export const readMcpScopes = () => undefined;
     export async function createEntraAuth() {
-      const account = { homeAccountId: 'test-account', environment: 'test', tenantId: 'test', name: 'Taylor Smith', username: 'taylor@login.example.test',
-        idTokenClaims: { email: 'taylor@example.test' } };
+      const account = { homeAccountId: 'test-account', localAccountId: 'test-local-id', environment: 'test', tenantId: 'test',
+        name: 'Taylor Smith', username: 'taylor@login.example.test', idTokenClaims: { email: 'taylor@example.test', oid: 'test-object-id' } };
       return {
         getAccount: () => account,
         headers: () => new Headers({ Authorization: 'Bearer test-entra-token' }),
@@ -9577,8 +9608,8 @@ test('signed-in Entra can chat with Mistral on a gateway route, browse live mode
     expect(body).toMatchObject({ model: mistral, stream: true, store: false });
     const userContext = body.messages.find(({ role, content }: { role: string; content: unknown }) =>
       role === 'system' && typeof content === 'string' && content.startsWith('{"preferredLanguage"'));
-    expect(JSON.parse(userContext.content)).toEqual({ preferredLanguage: 'en', darkMode: expect.any(Boolean),
-      name: 'Taylor Smith', email: 'taylor@example.test' });
+    expect(JSON.parse(userContext.content)).toEqual({ preferredLanguage: 'en', darkMode: expect.any(Boolean), theme: 'shadcn',
+      name: 'Taylor Smith', email: 'taylor@example.test', id: 'test-object-id' });
     await route.fulfill({ contentType: 'text/event-stream', body: nativeChatSse('Entra native reply') });
   });
   await page.goto('http://localhost:15174');
@@ -9619,6 +9650,7 @@ test('signed-in Entra can chat with Mistral on a gateway route, browse live mode
   const user = context.getByRole('tabpanel', { name: 'User', exact: true });
   await expect(user).toContainText('Taylor Smith');
   await expect(user).toContainText('taylor@example.test');
+  await expect(user).toContainText('test-object-id');
   await context.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(page).toHaveURL(/\/c\/[0-9a-f-]{36}$/);
   const conversation = page.url();
