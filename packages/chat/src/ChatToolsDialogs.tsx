@@ -112,11 +112,11 @@ function ChatToolExecutionCard({ title, value = defaultChatSearch, models, onCha
       <AgentSelectField label={t('Execution')} value={value.execution} disabled={locked} options={[
         { value: 'client', label: t('Client') }, { value: 'hosted', label: t('Hosted') },
       ]} onValueChange={execution => onChange({ ...value, execution: execution === 'hosted' ? 'hosted' : 'client' })} />
-      {approval && value.execution === 'hosted' && <McpApprovalField approval={value.require_approval} disabled={locked}
-        onChange={require_approval => onChange({ ...value, require_approval })} />}
       {models && <AgentSelectField label={t('Model')} value={value.model ?? ''} disabled={locked} search={selectSearch(t('Search models'))}
         options={[{ value: '', label: t('Default') }, ...[...modelOptions].map(([value, label]) => ({ value, label }))]}
         onValueChange={model => onChange({ ...value, model: model || undefined })} />}
+      {approval && <McpApprovalField approval={value.require_approval} disabled={locked || value.execution !== 'hosted'}
+        onChange={require_approval => onChange({ ...value, require_approval })} />}
     </div>}
     {readOnly && available && value.enabled && <div className="hosted-tool-read-only">
       <AgentSwitch label={t('Read-only')} checked={value.allowed_tools?.read_only === true}

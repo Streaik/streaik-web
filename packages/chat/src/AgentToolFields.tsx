@@ -38,11 +38,11 @@ export function AgentToolsFields({ draft, patch, catalog }: Props & { catalog: r
           options={[{ value: 'client', label: t('Client') }, { value: 'server', label: t('Hosted') }]}
           onValueChange={execution => change({ execution: execution === 'server' ? 'server' : 'client' })} />
         : <AgentExecutionField execution={tool.execution} onChange={execution => change({ execution })} />}
-          {type !== 'tool_search' && tool.execution === 'server' && <McpApprovalField approval={hostedApprovalValue(tool.require_approval)}
-            onChange={require_approval => change({ require_approval })} />}
           {(type === 'resource_search' || type === 'skill_discovery') && <AgentSelectField label={t('Model')} value={model}
             options={[{ value: '', label: t('Default') }, ...[...models].map(([value, label]) => ({ value, label }))]}
             search={selectSearch(t('Search models'))} onValueChange={model => change({ model: model || undefined })} />}
+          {type !== 'tool_search' && <McpApprovalField approval={hostedApprovalValue(tool.require_approval)} disabled={tool.execution !== 'server'}
+            onChange={require_approval => change({ require_approval })} />}
         </div>
         {type === 'skill_discovery' && <div className="hosted-tool-read-only"><AgentSwitch label={t('Read-only')}
           checked={isObject(tool.allowed_tools) && tool.allowed_tools.read_only === true}
