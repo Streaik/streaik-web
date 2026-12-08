@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createSkillDiscovery } from '../packages/chat/src/skillDiscovery.ts';
 import { normalizeChatPreferences } from '../packages/chat/src/chatPreferences.ts';
+import { activeChatTools } from '../packages/chat/src/localPlugins.ts';
 
 test('migrates legacy Skill search to a client discovery preference without keeping the Local toggle', () => {
   const migrated = normalizeChatPreferences({ plugins: ['skill-search'] });
@@ -38,4 +39,25 @@ test('client discovery prefers Decisions without loading an archive or trusting 
   assert.equal(modelCalls, 1);
   assert.equal(await discovery.resolve('fixture/not-offered', true, signal), undefined);
   await assert.rejects(discovery.resolve('fixture/planner', false, signal), /activate_discovered_skill/);
+});
+
+test('read-only discovery keeps catalog search, hides activation, and refuses a direct activation attempt', async () => {
+  const saved = normalizeChatPreferences({
+    dateTime: { enabled: true, execution: 'hosted', require_approval: 'never' },
+    search: { skillDiscovery: { enabled: true, execution: 'hosted', require_approval: 'always', allowed_tools: { read_only: true } },
+      resourceSearch: { enabled: true, execution: 'hosted', require_approval: true, allowed_tools: { read_only: true } } },
+  });
+  assert.equal(saved.dateTime.require_approval, 'never');
+  assert.deepEqual(saved.search.skillDiscovery, { enabled: true, execution: 'hosted', require_approval: 'always', allowed_tools: { read_only: true } });
+  assert.deepEqual(saved.search.resourceSearch, { enabled: true, execution: 'hosted' });
+  const tools = activeChatTools({ mode: 'gateway' }, ['skill-search'], false, [], true, undefined, true, undefined, true);
+  assert.deepEqual(tools.map(tool => tool.definition.name), ['activate_skill', 'read_skill_resource', 'discover_skills']);
+  const signal = new AbortController().signal;
+  const discovery = createSkillDiscovery([], {
+    readCatalog: async () => ({ skills: [{ id: 'fixture/notes', name: 'Notes', description: 'Summarize notes.' }], incomplete: false }),
+    download: () => assert.fail('read-only discovery must not download an archive'),
+  }, undefined, true);
+  assert.equal((await discovery.search('', 10, signal)).skills[0].skill_id, 'fixture/notes');
+  await assert.rejects(discovery.resolve('fixture/notes', true, signal), /read-only/);
+  await assert.rejects(discovery.resolve('fixture/notes', false, signal), /read-only/);
 });

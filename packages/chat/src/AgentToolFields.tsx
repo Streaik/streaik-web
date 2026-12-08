@@ -1,10 +1,13 @@
 import { isObject } from './agentDefinition';
+import type { CatalogModel } from '@streaik/gateway';
 import type { AgentDraft } from './agentDraft';
 import { agentBuiltInTools, agentMcpAllows, agentMcpServers, agentMcpToolNames, agentToolKey, agentToolList, agentToolOptions,
   enableAgentBuiltInTool, patchAgentTool } from './agentTools';
 import type { AgentToolIdentity } from './agentTools';
 import { AgentExecutionField, AgentSelectField, AgentSwitch } from './AgentToolControls';
-import { useAppTranslation } from './i18n';
+import { useAppTranslation, useSelectSearch } from './i18n';
+import { hostedApprovalValue } from './chatPreferences';
+import { McpApprovalField } from './McpToolControls';
 import { ToolConfigurationEditor } from './ToolConfigurationEditor';
 import type { ToolConfigurationRow } from './ToolConfigurationEditor';
 import { toolOptions } from './toolConfiguration';
@@ -14,22 +17,37 @@ import type { McpSelection } from './useMcpServers';
 type Props = { draft: AgentDraft; patch: (change: Partial<AgentDraft>) => void };
 const builtInTypes = Object.keys(agentBuiltInTools) as (keyof typeof agentBuiltInTools)[];
 
-export function AgentToolsFields({ draft, patch }: Props) {
+export function AgentToolsFields({ draft, patch, catalog }: Props & { catalog: readonly CatalogModel[] }) {
   const { t } = useAppTranslation();
+  const selectSearch = useSelectSearch();
   return builtInTypes.map(type => {
     const tool = agentToolList(draft.tools).find(entry => isObject(entry) && entry.type === type);
     const label = t(agentBuiltInTools[type]);
+    const change = (value: Parameters<typeof patchAgentTool>[2]) => patch({ tools: patchAgentTool(draft.tools, { type }, value) });
+    const model = isObject(tool) && typeof tool.model === 'string' ? tool.model : '';
+    const models = new Map(catalog.filter(model => model.type === 'decision').map(model => [model.id, model.name || model.id]));
+    if (model && !models.has(model)) models.set(model, model);
     return <section key={type} aria-label={label} className="agent-field-group">
       <header className="agent-mcp-heading">
         <h3>{label}</h3>
         <AgentSwitch label={label} hideLabel checked={!!tool} onChange={enabled => patch({ tools: enableAgentBuiltInTool(draft.tools, type, enabled) })} />
       </header>
-      {isObject(tool) && (type === 'date_time'
+      {isObject(tool) && <>
+        <div className="chat-search-fields">{type === 'date_time'
         ? <AgentSelectField label={t('Execution')} value={tool.execution === 'server' ? 'server' : 'client'}
           options={[{ value: 'client', label: t('Client') }, { value: 'server', label: t('Hosted') }]}
-          onValueChange={execution => patch({ tools: patchAgentTool(draft.tools, { type }, { execution: execution === 'server' ? 'server' : 'client' }) })} />
-        : <AgentExecutionField execution={tool.execution}
-          onChange={execution => patch({ tools: patchAgentTool(draft.tools, { type }, { execution }) })} />)}
+          onValueChange={execution => change({ execution: execution === 'server' ? 'server' : 'client' })} />
+        : <AgentExecutionField execution={tool.execution} onChange={execution => change({ execution })} />}
+          {type !== 'tool_search' && tool.execution === 'server' && <McpApprovalField approval={hostedApprovalValue(tool.require_approval)}
+            onChange={require_approval => change({ require_approval })} />}
+          {(type === 'resource_search' || type === 'skill_discovery') && <AgentSelectField label={t('Model')} value={model}
+            options={[{ value: '', label: t('Default') }, ...[...models].map(([value, label]) => ({ value, label }))]}
+            search={selectSearch(t('Search models'))} onValueChange={model => change({ model: model || undefined })} />}
+        </div>
+        {type === 'skill_discovery' && <div className="hosted-tool-read-only"><AgentSwitch label={t('Read-only')}
+          checked={isObject(tool.allowed_tools) && tool.allowed_tools.read_only === true}
+          onChange={checked => change({ allowed_tools: checked ? { read_only: true } : undefined })} /></div>}
+      </>}
     </section>;
   });
 }

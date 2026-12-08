@@ -240,17 +240,20 @@ registeredNames.add(readResourceTool.name);
 registeredNames.add(clientReadResourceName);
 
 export function activeChatTools(route: ChatRoute, enabled: readonly LocalPluginId[], historyAvailable: boolean, mcpTools: readonly McpTool[], hasSkills = false,
-  resourceTool?: ToolDefinition, skillSearchSupported = true, capabilities?: LocalPluginCapabilities): ChatTool[] {
+  resourceTool?: ToolDefinition, skillSearchSupported = true, capabilities?: LocalPluginCapabilities, skillDiscoveryReadOnly = false): ChatTool[] {
   const tools: ChatTool[] = [];
   const hasSkillSearch = skillSearchSupported && enabled.includes(skillSearchPluginId);
   if (hasSkills && (route.mode === 'gateway' || route.mode === 'direct')) {
     for (const definition of skillTools) tools.push({ source: 'skill', definition });
   }
-  if (hasSkillSearch) for (const definition of discoveredSkillTools) tools.push({ source: 'skill', definition });
+  if (hasSkillSearch && !skillDiscoveryReadOnly) for (const definition of discoveredSkillTools) tools.push({ source: 'skill', definition });
   for (const plugin of localPlugins) {
     if (enabled.includes(plugin.id) && localPluginAvailability(plugin.id, capabilities) === 'enabled' && (!plugin.requiresHistory || historyAvailable) &&
         (plugin.id !== localResourceSearchPluginId || resourceTool) && (plugin.id !== skillSearchPluginId || hasSkillSearch)) {
-      for (const spec of plugin.tools) tools.push({ source: 'local', plugin, spec, definition: spec.definition });
+      for (const spec of plugin.tools) tools.push({ source: 'local', plugin, spec,
+        definition: skillDiscoveryReadOnly && spec.definition.name === searchSkillsName
+          ? { ...spec.definition, description: 'Find skills in the caller’s catalog or browse without a query. Catalog skills cannot be activated in this mode.' }
+          : spec.definition });
     }
   }
   for (const tool of mcpTools) {

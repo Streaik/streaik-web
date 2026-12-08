@@ -6,6 +6,7 @@ import { ChatIcon } from './ChatIcon';
 import { AgentWorkflowCard } from './AgentWorkflowCard';
 import type { AgentWorkflowSettings } from './AgentWorkflowCard';
 import { AgentSelectField, AgentSwitch } from './AgentToolControls';
+import { McpApprovalField } from './McpToolControls';
 import { agentBuiltInTools, agentSearchTools } from './agentTools';
 import { DialogTabs } from './DialogTabs';
 import { ToolDetails, ToolValue } from './ToolDetails';
@@ -93,9 +94,9 @@ function ToolPolicyFields({ value, onChange, rows, disabled }: {
   </section>;
 }
 
-function ChatToolExecutionCard({ title, value = defaultChatSearch, models, onChange, locked, available = true }: {
+function ChatToolExecutionCard({ title, value = defaultChatSearch, models, onChange, locked, available = true, approval, readOnly }: {
   title: string; value?: ChatSearchSettings; models?: readonly CatalogModel[];
-  onChange: (settings: ChatSearchSettings) => void; locked: boolean; available?: boolean;
+  onChange: (settings: ChatSearchSettings) => void; locked: boolean; available?: boolean; approval?: boolean; readOnly?: boolean;
 }) {
   const { t } = useAppTranslation();
   const selectSearch = useSelectSearch();
@@ -111,9 +112,15 @@ function ChatToolExecutionCard({ title, value = defaultChatSearch, models, onCha
       <AgentSelectField label={t('Execution')} value={value.execution} disabled={locked} options={[
         { value: 'client', label: t('Client') }, { value: 'hosted', label: t('Hosted') },
       ]} onValueChange={execution => onChange({ ...value, execution: execution === 'hosted' ? 'hosted' : 'client' })} />
+      {approval && value.execution === 'hosted' && <McpApprovalField approval={value.require_approval} disabled={locked}
+        onChange={require_approval => onChange({ ...value, require_approval })} />}
       {models && <AgentSelectField label={t('Model')} value={value.model ?? ''} disabled={locked} search={selectSearch(t('Search models'))}
         options={[{ value: '', label: t('Default') }, ...[...modelOptions].map(([value, label]) => ({ value, label }))]}
         onValueChange={model => onChange({ ...value, model: model || undefined })} />}
+    </div>}
+    {readOnly && available && value.enabled && <div className="hosted-tool-read-only">
+      <AgentSwitch label={t('Read-only')} checked={value.allowed_tools?.read_only === true}
+        onChange={locked ? undefined : checked => onChange({ ...value, allowed_tools: checked ? { read_only: true } : undefined })} />
     </div>}
   </section>;
 }
@@ -222,10 +229,11 @@ export function ChatSettingsDialog({ dialog, value, onChange, gateway, hostedSki
     </div>}
     <div id={`${id}-tools-panel`} role="tabpanel" aria-labelledby={`${id}-tools-tab`} hidden={tab !== 'tools'}>
       <div className="chat-tool-list">
-        <ChatToolExecutionCard title={t('Date time')} value={value.dateTime} locked={locked}
-          onChange={({ enabled, execution }) => onChange({ ...value, dateTime: { enabled, execution } })} />
+        <ChatToolExecutionCard title={t('Date time')} value={value.dateTime} locked={locked} approval
+          onChange={dateTime => onChange({ ...value, dateTime })} />
         {chatSearchKinds.map(kind => <ChatToolExecutionCard key={kind} title={t(agentSearchTools[{ toolSearch: 'tool_search', resourceSearch: 'resource_search', skillDiscovery: 'skill_discovery' }[kind] as keyof typeof agentSearchTools])}
           value={value.search[kind]} models={decisionModels} locked={locked} available={searchAvailable[kind]}
+          approval={kind !== 'toolSearch'} readOnly={kind === 'skillDiscovery'}
           onChange={settings => onChange({ ...value, search: { ...value.search, [kind]: settings } })} />)}
         <section className="chat-tool-card">
           <h3>{t('Local')}</h3>

@@ -41,7 +41,7 @@ function McpAllowedToolsField({ available, names, custom, onChange, disabled }: 
   }} />;
 }
 
-function McpApprovalField({ approval, onChange, disabled }: {
+export function McpApprovalField({ approval, onChange, disabled }: {
   approval?: unknown; onChange: (approval: 'always' | 'never' | undefined) => void; disabled?: boolean;
 }) {
   const { t } = useAppTranslation();

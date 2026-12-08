@@ -56,7 +56,7 @@ async function rankSkills(entries: Entry[], keywords: string[], signal: AbortSig
   return [...ranked].sort(([, a], [, b]) => b.coverage - a.coverage || b.relevance - a.relevance).map(([entry]) => entry);
 }
 
-export function createSkillDiscovery(skills: readonly LocalSkill[], remote?: Source, agent?: SearchAgent) {
+export function createSkillDiscovery(skills: readonly LocalSkill[], remote?: Source, agent?: SearchAgent, readOnly = false) {
   const local: Entry[] = skills.map(skill => {
     const { metadata: { name, description }, version } = defaultSkillVersion(skill);
     return { id: skill.id, name, description, origin: 'local', version: String(version), defaultVersion: String(version),
@@ -96,6 +96,7 @@ export function createSkillDiscovery(skills: readonly LocalSkill[], remote?: Sou
       return { skills, incomplete };
     },
     async resolve(id: string, activate: boolean, signal: AbortSignal) {
+      if (readOnly) throw new Error('Catalog skill activation and file reads are disabled in read-only mode.');
       const existing = active.get(id);
       if (existing) return existing;
       const entry = local.find(skill => skill.id === id) ?? (await read(signal)).entries.find(skill => skill.id === id);

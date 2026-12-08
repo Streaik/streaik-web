@@ -115,10 +115,13 @@ export function chatHostedMcp(settings: ChatModelContext | undefined,
 }
 
 export function chatHostedSearch(search: ChatSearchPreferences, hasHostedServers: boolean, config?: ToolConfiguration): HostedMcpTool[] {
-  return ([['tool_search', search.toolSearch], ['resource_search', search.resourceSearch]] as const).flatMap(([type, settings]) =>
-    settings?.enabled && settings.execution === 'hosted' && (type === 'tool_search' || hasHostedServers)
-      ? [{ type, ...(settings.model && { model: settings.model }),
-        ...(type === 'resource_search' && wireToolOptions(config?.[hostedToolConfigurationKey(type)] ?? {})) }] : []);
+  return ([['tool_search', search.toolSearch], ['resource_search', search.resourceSearch]] as const).flatMap<HostedMcpTool>(([type, settings]) => {
+    if (!settings?.enabled || settings.execution !== 'hosted') return [];
+    const model = settings.model ? { model: settings.model } : {};
+    if (type === 'tool_search') return [{ type, ...model }];
+    return hasHostedServers ? [{ type, ...model, ...wireToolOptions(config?.[hostedToolConfigurationKey(type)] ?? {}),
+      ...(settings.require_approval && { require_approval: settings.require_approval }) }] : [];
+  });
 }
 
 /** Make a wire-only copy so credentials do not enter turn state or review metadata. */

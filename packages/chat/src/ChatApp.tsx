@@ -62,7 +62,7 @@ import { ChatSettingsDialog, ToolApprovalDialog, ViewContextDialog } from './Cha
 import type { ToolReview } from './ChatToolsDialogs';
 import { ChatActivity, groupMessageParts, invocationName } from './ChatActivity';
 import type { Invocation } from './ChatActivity';
-import { chatSearchKinds, chatSearchPlugins, loadChatPreferences, saveChatPreferences } from './chatPreferences';
+import { chatSearchKinds, chatSearchPlugins, hostedApprovalValue, loadChatPreferences, saveChatPreferences } from './chatPreferences';
 import type { ChatPreferences } from './chatPreferences';
 import { agentHostedMcp, browserMcpAllows, chatHostedMcp, chatHostedSearch, hostedMcpRoute, supportsProviderMcp, withMcpHeaders } from './chatModelContext';
 import { hostedToolConfigurationKey, toolOptions, wireToolOptions } from './toolConfiguration';
@@ -1336,7 +1336,10 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const skillDiscovery = agentMode
     ? agentDiscovery && (agentDiscovery.execution === 'server' || !Array.isArray(agentDiscovery.allowed_callers) || agentDiscovery.allowed_callers.includes('direct'))
       ? { enabled: true, execution: agentDiscovery.execution === 'server' ? 'hosted' : 'client',
-        model: typeof agentDiscovery.model === 'string' ? agentDiscovery.model : undefined } : undefined
+        model: typeof agentDiscovery.model === 'string' ? agentDiscovery.model : undefined,
+        require_approval: hostedApprovalValue(agentDiscovery.require_approval),
+        allowed_tools: { read_only: !!(agentDiscovery.allowed_tools && typeof agentDiscovery.allowed_tools === 'object'
+          && 'read_only' in agentDiscovery.allowed_tools && agentDiscovery.allowed_tools.read_only === true) } } : undefined
     : preferences.search.skillDiscovery;
   const skillDiscoverySupported = !hostedRoute && view === 'chat' && !voiceProtocol;
   const deviceSkillDiscovery = skillDiscoverySupported && skillDiscovery?.enabled && skillDiscovery.execution === 'client';
@@ -1388,9 +1391,12 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const hostedSearch = chatHostedSearch({ toolSearch: searchable && mcpRoute ? toolSearch : undefined,
     resourceSearch: hostedResourceCatalog ? resourceSearch : undefined }, hasHostedServers, preferences.toolRequestConfig);
   const hostedDateTime: HostedMcpTool[] = clockExecution === 'hosted' && gatewayRoute && !voiceProtocol ? [{ type: 'date_time',
+    require_approval: agentMode ? hostedApprovalValue(agentClock?.require_approval) : preferences.dateTime?.require_approval,
     ...wireToolOptions(agentMode ? toolOptions(agentClock) : preferences.toolRequestConfig[hostedToolConfigurationKey('date_time')] ?? {}) }] : [];
   const hostedDiscovery: HostedMcpTool[] = skillDiscoverySupported && gatewayRoute && skillDiscovery?.enabled && skillDiscovery.execution === 'hosted'
     ? [{ type: 'skill_discovery', ...(skillDiscovery.model && { model: skillDiscovery.model }),
+      require_approval: skillDiscovery.require_approval,
+      ...(skillDiscovery.allowed_tools?.read_only === true && { allowed_tools: { read_only: true } }),
       ...wireToolOptions(agentMode ? toolOptions(agentDiscovery) : preferences.toolRequestConfig[hostedToolConfigurationKey('skill_discovery')] ?? {}) }] : [];
   const hostedMcp = [...hostedDateTime, ...hostedServers, ...hostedSearch, ...hostedDiscovery];
   const appAgentContext = useMemo(() => buildRequestContext(appName, language, darkMode, [], [], undefined, sharedTheme),
@@ -1443,7 +1449,8 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     ? activeChatTools({ mode: 'gateway', endpoint: hostedRoute.endpoint }, enabledPlugins.filter(id => id !== canvasPluginId),
       hasHistory, [], false, undefined, false, localPluginCapabilities) : []
     : activeChatTools(runRoute, enabledPlugins, hasHistory, mcpTools, hasSkills,
-      resourceRead && { ...resourceRead, name: resourceReadName }, deviceSkillDiscovery === true, localPluginCapabilities);
+      resourceRead && { ...resourceRead, name: resourceReadName }, deviceSkillDiscovery === true, localPluginCapabilities,
+      skillDiscovery?.allowed_tools?.read_only === true);
   const configuredTools = configureChatTools(enabledTools, preferences.toolRequestConfig, preferences.useToolNamespaces, chatAgent);
   const baseContext = useMemo(() => gatewayRoute || hasSkills
     ? buildRequestContext(appName, language, darkMode, chatSkills.local, chatSkills.archives, connection.userIdentity, sharedTheme) : undefined,
@@ -1813,7 +1820,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     return { model, route: apiProgram ? { mode: 'gateway', endpoint: '/api/chat' } : runRoute, tools: enabledTools, context, catalog: runCatalog, skills: chatSkills.local,
       skillDiscovery: enabledTools.some(tool => tool.definition.name === searchSkillsName)
         ? createSkillDiscovery([...localSkills.read(), ...pluginSkills], skillsOnline ? remoteSkills : undefined,
-          searchAgentFor(skillDiscoveryRoleId, skillDiscovery?.model ?? model)) : undefined,
+          searchAgentFor(skillDiscoveryRoleId, skillDiscovery?.model ?? model), skillDiscovery?.allowed_tools?.read_only === true) : undefined,
       hostedSkills,
       hostedPlugins: selectedPlugins,
       agentMcpCredentials: Object.fromEntries(hostedDeclarations.flatMap(({ endpoint, server }) => endpoint

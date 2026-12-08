@@ -19,11 +19,14 @@ export function agentToolOptions(tools: JsonValue | undefined, id: AgentToolIden
   return toolOptions(agentToolList(tools).find(tool => match(tool, id)));
 }
 
-export function patchAgentTool(tools: JsonValue | undefined, id: AgentToolIdentity, patch: ToolOptions & { execution?: 'server' | 'client' }): readonly JsonValue[] {
+export function patchAgentTool(tools: JsonValue | undefined, id: AgentToolIdentity, patch: ToolOptions & {
+  execution?: 'server' | 'client'; model?: string; require_approval?: 'always' | 'never'; allowed_tools?: { read_only?: boolean };
+}): readonly JsonValue[] {
   const list = agentToolList(tools);
   const index = list.findIndex(tool => match(tool, id));
   const next = { ...id, ...object(list[index]), ...patch };
-  if (Object.hasOwn(patch, 'execution') && patch.execution === undefined) delete next.execution;
+  for (const field of ['execution', 'model', 'require_approval', 'allowed_tools'] as const)
+    if (Object.hasOwn(patch, field) && patch[field] === undefined) delete next[field];
   // Keep an empty caller array: the runtime uses it to clear an inherited server default.
   return index < 0 ? [...list, next as JsonObject] : list.map((tool, i) => i === index ? next as JsonObject : tool);
 }

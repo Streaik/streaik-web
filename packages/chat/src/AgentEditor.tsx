@@ -119,7 +119,7 @@ export function AgentEditor({ entry, seed, catalog, catalogStatus, tags, mcpServ
                        onChange={mode => patch({ tools: patchAgentSkills(draft.tools, { execution: mode === 'hosted' ? 'server' : mode === 'client' ? 'client' : undefined }) })} />}
                      onChange={entries => patch({ tools: patchAgentSkills(draft.tools, { skills: entries ?? [] }) })}
                      onBusyChange={setSkillBusy} local={localSkills} remote={remoteSkills} gateway={gateway} />
-                   : key === 'tools' ? <AgentToolsFields {...{ draft, patch }} />
+                   : key === 'tools' ? <AgentToolsFields {...{ draft, patch, catalog }} />
                     : <AgentToolConfigurationFields {...{ draft, patch, discovery }} />}
         </section>)}
         {providerTabs.map(({ key, provider, entries }) => <section key={key} className="agent-panel" id={`${id}-${key}-panel`}
