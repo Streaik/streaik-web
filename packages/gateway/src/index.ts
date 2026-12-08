@@ -30,9 +30,13 @@ import { isRealtimeOnlySpeechModel, realtimeSpeechProvider, streamRealtimeSpeech
 import type { SpeechPcm } from './realtimeSpeech.ts';
 import { googleLiveTranscriptionSetup, isTranscriptionEndpoint, liveTranscriptionProvider, openAITranscriptionSession, readLiveTranscriptionCredential, readNativeTranscript, readTranscript, readTranscriptStream, supportsFileTranscription, transcriptionBody } from './transcriptions.ts';
 import type { GatewayTranscriptionEndpoint, LiveTranscriptionOptions, TranscriptionOptions } from './transcriptions.ts';
-export { deepgramTranscriptionSwitches, gatewayTranscriptionEndpoints, googleLiveTranscriptionSetup, isLiveTranscriptionModel, isTranscriptionEndpoint, liveTranscriptionProvider, openAITranscriptionFormats, openAITranscriptionSocket, supportsFileTranscription, transcriptionFileAccept, transcriptionMediaType, transcriptionUploadLimit, usesTranscriptionWebSocket } from './transcriptions.ts';
+export { deepgramTranscriptionSwitches, deepLTargetLanguage, gatewayTranscriptionEndpoints, googleLiveTranscriptionSetup, isLiveTranscriptionModel, isTranscriptionEndpoint, liveTranscriptionProvider, openAITranscriptionFormats, openAITranscriptionSocket, supportsFileTranscription, transcriptionFileAccept, transcriptionMediaType, transcriptionUploadLimit, usesTranscriptionWebSocket } from './transcriptions.ts';
 export type { GatewayTranscriptionEndpoint, GoogleLiveTranscriptionConfig, LiveTranscriptionOptions, NativeSocketTranscriptionCredential, Transcript, TranscriptSegment, TranscriptionConfig, TranscriptionOptions } from './transcriptions.ts';
 import { readTokenPricing } from './tokenPricing.ts';
+import { providerVoiceForModel, readProviderVoiceCredential } from './providerVoice.ts';
+import type { ProviderVoice } from './providerVoice.ts';
+export type { ProviderVoice } from './providerVoice.ts';
+const palabraBrowserSession = { connection_type: 'ws', expires_in_seconds: 90, single_use: true } as const;
 import type { TokenRates } from './tokenPricing.ts';
 export { createDirectChat } from './directChat.ts';
 export type { DirectChat } from './directChat.ts';
@@ -222,8 +226,8 @@ export function socketVoiceProvider(id: string): SocketVoiceProvider | undefined
     !/-(?:transcribe|transcription|tts|stt|asr)(?:-|$)/.test(id)) return 'google';
 }
 
-export type VoiceProtocol = NonNullable<ReturnType<typeof openAiVoiceProtocol>> | SocketVoiceProvider;
-export const voiceProtocolForModel = (id: string): VoiceProtocol | undefined => openAiVoiceProtocol(id) ?? socketVoiceProvider(id);
+export type VoiceProtocol = NonNullable<ReturnType<typeof openAiVoiceProtocol>> | SocketVoiceProvider | ProviderVoice;
+export const voiceProtocolForModel = (id: string): VoiceProtocol | undefined => openAiVoiceProtocol(id) ?? socketVoiceProvider(id) ?? providerVoiceForModel(id);
 
 export function isVoiceCatalogModel(model: CatalogModel) {
   return model.type === 'audio' && model.tags.includes('realtime') && !!voiceProtocolForModel(model.id);
@@ -499,7 +503,8 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
         const endpoint = session ? 'v1/realtime/client_secrets' : `api/realtime/token/${path}`;
         const response = await request(new URL(endpoint, root).href, { kind: 'realtime', provider }, {
           method: 'POST', headers: { accept: 'application/json', 'content-type': 'application/json' },
-          body: session ? JSON.stringify({ session, expires_after: { anchor: 'created_at', seconds: 60 } }) : '{}',
+          body: session ? JSON.stringify({ session, expires_after: { anchor: 'created_at', seconds: 60 } })
+            : provider === 'palabraai' ? JSON.stringify({ sessionConfig: { providerOptions: { palabraai: palabraBrowserSession } } }) : '{}',
           cache: 'no-store', signal: credentialSignal,
         });
         try { return await response.json(); } catch {
@@ -598,6 +603,17 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
       signal.throwIfAborted();
       return voiceSocketCredential(provider, payload, model);
     },
+    async providerVoiceCredential(model: string, options: object, signal: AbortSignal) {
+      const provider = providerVoiceForModel(model);
+      if (!root || !provider) throw new GatewayError('Choose a compatible gateway voice model.');
+      const response = await request(new URL('v1/realtime/client_secrets', root).href, { kind: 'realtime', provider }, {
+        method: 'POST', headers: { accept: 'application/json', 'content-type': 'application/json' }, cache: 'no-store', signal,
+        body: JSON.stringify({ session: { model }, providerOptions: { [provider]: provider === 'palabraai' ? palabraBrowserSession : options } }),
+      });
+      const result: unknown = await response.json().catch(() => undefined);
+      signal.throwIfAborted();
+      return readProviderVoiceCredential(provider, result);
+    },
     async liveTranscriptionCredential(model: string, options: LiveTranscriptionOptions | string | undefined, signal: AbortSignal) {
       const { language, google } = typeof options === 'string' ? { language: options } : options ?? {};
       const provider = liveTranscriptionProvider(model);
@@ -611,7 +627,8 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
             encoding: 'wav/pcm', sample_rate: 16000, channels: 1, bit_depth: 16,
             ...(language ? { language_config: { languages: [language] } } : {}),
           } } } } : provider === 'soniox' ? { sessionConfig: { providerOptions: { soniox: { expires_in_seconds: 60 } } } }
-            : provider === 'mistral' ? { sessionConfig: { providerOptions: { mistral: { ttl_seconds: 60 } } } } : {};
+            : provider === 'mistral' ? { sessionConfig: { providerOptions: { mistral: { ttl_seconds: 60 } } } }
+              : provider === 'palabraai' ? { sessionConfig: { providerOptions: { palabraai: palabraBrowserSession } } } : {};
       const response = await request(root && new URL(path, root).href, { kind: 'realtime', provider }, {
         method: 'POST', headers: { accept: 'application/json', 'content-type': 'application/json' }, body: JSON.stringify(body), cache: 'no-store', signal,
       });

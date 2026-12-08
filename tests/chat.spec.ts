@@ -1323,6 +1323,85 @@ test('OpenAI voice uses the existing model picker, composer slot, and conversati
   expect((await checkProbe()).stops).toBeGreaterThanOrEqual(2);
 });
 
+for (const provider of ['opperai', 'palabraai'] as const) test(`Provider realtime voice: ${provider} authenticates and drains audio and text in the browser`, async ({ page }) => {
+  const translation = provider === 'palabraai';
+  const id = translation ? 'palabraai/s2s' : 'opperai/openai/gpt-realtime-2';
+  const name = translation ? 'Palabra Translation Fixture' : 'Opper Voice Fixture';
+  const url = translation ? 'wss://streaming.palabra.ai/streaming-api/shard/v1/speech-to-speech/stream' : 'wss://api.opper.ai/v3/realtime';
+  const frames: string[] = [];
+  let closed = false, hasAudio = false;
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator.mediaDevices, 'getUserMedia', { value: async () => {
+      const context = new AudioContext();
+      const destination = context.createMediaStreamDestination();
+      const oscillator = context.createOscillator(); oscillator.connect(destination); oscillator.start(); await context.resume();
+      const track = destination.stream.getAudioTracks()[0];
+      const stop = track.stop.bind(track);
+      track.stop = () => { stop(); if (context.state !== 'closed') void context.close(); };
+      return destination.stream;
+    } });
+  });
+  await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [{ id: model }, { id, name, type: 'audio', tags: ['realtime'] }] } }));
+  await page.route('**/gateway/v1/realtime/client_secrets', route => {
+    const body = route.request().postDataJSON();
+    expect(body.session.model).toBe(id);
+    expect(route.request().headers()[`x-${provider}-key`]).toBe('voice-provider-key');
+    expect(route.request().headers()['x-openai-key']).toBeUndefined();
+    if (translation) expect(body.providerOptions.palabraai).toEqual({ connection_type: 'ws', expires_in_seconds: 90, single_use: true });
+    else expect(body.providerOptions.opperai.config).toMatchObject({ model: 'openai/gpt-realtime-2', modalities: ['audio'] });
+    return route.fulfill({ json: { value: 'temporary', expires_at: Math.floor(Date.now() / 1000) + 90, url,
+      ...(translation && { providerMetadata: { palabraai: { intent: 's2s', connection_type: 'ws' } } }) } });
+  });
+  await page.routeWebSocket(`${url}*`, socket => {
+    const send = (value: object) => socket.send(JSON.stringify(value));
+    socket.onClose(() => { closed = true; });
+    socket.onMessage(raw => {
+      const event = JSON.parse(String(raw)), kind = event.type ?? event.message_type;
+      if (frames.length < 256) frames.push(kind);
+      if (translation && kind === 'set_task') {
+        expect(new URL(socket.url()).searchParams.get('token')).toBe('temporary');
+        expect(event.data.pipeline.translations[0].target_language).toBe('nl');
+        send({ message_type: 'task_status', data: { command: 'set_task', event: 'started', task_status: 'running' } });
+      } else if (!translation && kind === 'session.start') {
+        send({ type: 'session.started', audio_format: 'pcm16', input_sample_rate: 16000, output_sample_rate: 24000 });
+      } else if (translation && kind === 'input_audio_data' && !hasAudio) {
+        hasAudio = typeof event.data.data === 'string' && !!event.data.data.length;
+        send({ message_type: 'validated_transcription', data: { transcription: { text: 'Hello translator' } } });
+        send({ message_type: 'output_audio_data', data: { data: 'AAABAA==' } });
+      } else if (translation && kind === 'end_task') {
+        send({ message_type: 'translated_transcription', data: { transcription: { text: 'Hallo vertaler' } } });
+        send({ message_type: 'end_of_stream' });
+      } else if (!translation && kind === 'audio.append' && !hasAudio) {
+        hasAudio = typeof event.audio === 'string' && !!event.audio.length;
+        send({ type: 'transcript.committed', transcript: 'Spoken question' });
+        send({ type: 'response.started' }); send({ type: 'text.delta', delta: 'Spoken ' }); send({ type: 'text.delta', delta: 'answer' });
+        send({ type: 'audio.delta', audio: 'AAABAA==' }); send({ type: 'response.completed' });
+      }
+    });
+  });
+  await page.goto('/'); await showSettings(page); await addKey(page);
+  await addKey(page, translation ? 'PalabraAI' : 'OpperAI', 'voice-provider-key'); await closeSettings(page);
+  await chooseModel(page, name);
+  if (translation) await page.getByLabel('Target language', { exact: true }).fill('nl');
+  const start = page.getByRole('button', { name: 'Start voice session', exact: true });
+  await start.click();
+  await expect(page.getByText(translation ? 'Hello translator' : 'Spoken answer', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Mute microphone', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Unmute microphone', exact: true })).toBeVisible();
+  if (!translation) {
+    const message = page.getByRole('textbox', { name: 'Message', exact: true });
+    await message.fill('Typed voice turn'); await message.press('Enter');
+    await expect(page.getByText('Typed voice turn', { exact: true })).toBeVisible();
+    await expect.poll(() => frames.includes('text.input')).toBe(true);
+  }
+  await page.getByRole('button', { name: 'Stop voice session', exact: true }).click();
+  await expect(start).toBeVisible();
+  if (translation) await expect(page.getByText('Hallo vertaler', { exact: true })).toBeVisible();
+  await expect.poll(() => closed).toBe(true);
+  expect(hasAudio).toBe(true);
+  expect(frames[0]).toBe(translation ? 'set_task' : 'session.start');
+});
+
 test('Gemini Live and Grok Voice switch in the same composer and save portable turns', async ({ page }) => {
   const google = 'google/gemini-2.5-flash-native-audio-preview';
   const spacexsi = 'spacexsi/grok-voice-latest';
@@ -6671,6 +6750,7 @@ async function sendReadAloudFixture(page: Page) {
 }
 
 const speechSockets = [
+  { id: 'palabraai/tts', url: 'wss://stream.palabra.ai/tts-api/v1/text-to-speech/stream', token: 'palabra-fixture' },
   { id: 'deepgram/aura-2-asteria-en', url: 'wss://api.deepgram.com/v1/speak?model=aura-2-asteria-en', token: 'deepgram-fixture' },
   { id: 'cartesia/tts/sonic-3.6/fixture-voice', url: 'wss://api.cartesia.ai/tts/websocket?cartesia_version=2026-08-14', token: 'cartesia-fixture' },
   { id: 'mistral/voxtral-mini-tts-3-0', url: 'wss://api.mistral.ai/v1/audio/speech/realtime?model=voxtral-mini-tts-3-0', token: 'rt_fixture' },
@@ -6707,7 +6787,7 @@ async function prepareRealtimeSpeech(page: Page, id: string) {
   await showSettings(page);
   await addKey(page);
   const provider = id.split('/')[0];
-  if (!openAI) await addKey(page, provider === 'smallestai' ? 'SmallestAI' : provider[0].toUpperCase() + provider.slice(1), `test-${provider}-key`);
+  if (!openAI) await addKey(page, provider === 'smallestai' ? 'SmallestAI' : provider === 'palabraai' ? 'PalabraAI' : provider[0].toUpperCase() + provider.slice(1), `test-${provider}-key`);
   await closeSettings(page);
   await page.getByRole('button', { name: 'Speech', exact: true }).click();
   await expect(page).toHaveURL(/\/speech$/);
@@ -6730,7 +6810,9 @@ for (const { id, url, token } of speechSockets) {
             output: { format: { type: 'audio/pcm', rate: 24000 } } } }, expires_after: { anchor: 'created_at', seconds: 60 } });
         return route.fulfill({ json: { value: token, expires_at: Math.floor(Date.now() / 1000) + 60 } });
       }
-      expect(route.request().postDataJSON()).toEqual({});
+      expect(route.request().postDataJSON()).toEqual(provider === 'palabraai' ? { sessionConfig: { providerOptions: {
+        palabraai: { connection_type: 'ws', expires_in_seconds: 90, single_use: true },
+      } } } : {});
       return route.fulfill({ json: { url, token, expiresAt: Math.floor(Date.now() / 1000) + 60 } });
     });
     await page.route(/\/gateway\/(api\/speech(?:\/stream)?|v1\/audio\/speech)$/, route => { http++; return route.abort(); });
@@ -6747,6 +6829,21 @@ for (const { id, url, token } of speechSockets) {
             inputs.push(text);
             socket.send(pcm.subarray(0, 799)); socket.send(pcm.subarray(799));
             complete = () => send({ type: 'Flushed' });
+          }
+        } else if (provider === 'palabraai') {
+          expect(new URL(socket.url()).searchParams.get('token')).toBe(token);
+          if (event.type === 'cancel') { canceled++; return; }
+          if (event.type === 'init') {
+            expect(event).toMatchObject({ output: { format: 'pcm', sample_rate: 24000 }, language: 'en' });
+            send({ message_type: 'init_response' });
+          } else if (event.type === 'text') {
+            text += event.text;
+            if (event.is_eos) {
+              inputs.push(text);
+              send({ message_type: 'audio_chunk', data: { generation_id: 'unrelated', audio: 'ignored' } });
+              send({ message_type: 'audio_chunk', data: { generation_id: event.generation_id, audio: pcm.toString('base64'), size: pcm.length } });
+              complete = () => send({ message_type: 'audio_chunk', data: { generation_id: event.generation_id, last_chunk: true } });
+            }
           }
         } else if (provider === 'cartesia') {
           expect(new URL(socket.url()).searchParams.get('access_token')).toBe(token);
@@ -6840,7 +6937,7 @@ for (const { id, url, token } of speechSockets) {
     expect(inputs).toEqual(['Realtime input', 'Read this assistant reply.', 'Read this assistant reply.']);
     expect(tokens).toBe(3);
     expect(http).toBe(0);
-    if (provider === 'smallestai') expect(canceled).toBe(1);
+    if (provider === 'smallestai' || provider === 'palabraai') expect(canceled).toBe(1);
     await page.getByRole('button', { name: 'Speech', exact: true }).click();
     await expect(downloads).toHaveCount(1);
     if (provider === 'openai') {

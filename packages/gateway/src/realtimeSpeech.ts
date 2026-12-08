@@ -12,10 +12,11 @@ const tokenPart = /^[!#$%&'*+.^_`|~\w-]+$/;
 const frameLimit = 2 * 1024 * 1024;
 const audioLimit = 25 * 1024 * 1024;
 
-export const isRealtimeOnlySpeechModel = (id: string) => openAIModel.test(id);
+export const isRealtimeOnlySpeechModel = (id: string) => openAIModel.test(id) || id === 'palabraai/tts';
 
 export function realtimeSpeechProvider(id: string) {
-  if (isRealtimeOnlySpeechModel(id)) return 'openai';
+  if (openAIModel.test(id)) return 'openai';
+  if (id === 'palabraai/tts') return 'palabraai';
   if (id === 'mistral/voxtral-mini-tts-3-0') return 'mistral';
   if (id === 'deepgram/aura-2-asteria-en') return 'deepgram';
   if (cartesiaModel.test(id)) return 'cartesia';
@@ -164,6 +165,49 @@ function protocolFor(request: SpeechRequest, output: SpeechPcm): Protocol {
     return openAIProtocol(localModel, request, output);
   }
 
+  if (provider === 'palabraai') {
+    checkOptions(['deaccent_strength']);
+    if (speed !== undefined && speed !== 1) throw invalidSetting('Speed');
+    const lang = language?.trim().toLowerCase() || 'en';
+    if (!/^(ar(?:-egyptian|-gulf|-levantine|-maghrebi)?|zh|cs|da|nl|en(?:-us|-gb)?|fi|fr(?:-ca|-eu)?|de|el|he|hi|hu|id|it|ja|ko|pl|pt(?:-eu|-la)?|ro|ru|sk|es(?:-eu|-la)?|sv|tr|uk|vi)$/.test(lang)) throw invalidSetting('Language');
+    const voiceId = voice?.trim() || 'default_low';
+    if (voiceId.length > 256) throw invalidSetting('Voice');
+    const deaccent = options.deaccent_strength;
+    if (deaccent !== undefined && (typeof deaccent !== 'number' || !Number.isFinite(deaccent) || deaccent < 0 || deaccent > 1)) throw invalidSetting('Deaccent strength');
+    const sampleRate = request.outputSampleRate ?? 24000;
+    if (!Number.isInteger(sampleRate) || sampleRate < 8000 || sampleRate > 48000) throw invalidSetting('The selected sample rate');
+    const url = new URL('wss://stream.palabra.ai/tts-api/v1/text-to-speech/stream');
+    const generation = crypto.randomUUID();
+    let ready = false;
+    return { url, cancel: () => ({ type: 'cancel' }), connect(token) {
+      const target = new URL(url);
+      target.searchParams.set('token', token);
+      return new WebSocket(target);
+    }, start(send) {
+      send({ type: 'init', language: lang, voice_options: { voice_id: voiceId, deaccent_strength: deaccent },
+        output: { format: 'pcm', sample_rate: sampleRate } });
+    }, event(event, send) {
+      if (event.message_type === 'init_response') {
+        if (ready) throw new Error('Duplicate speech initialization');
+        ready = true;
+        const characters = Array.from(text);
+        // At most 25 frames for the shared 100,000-character limit, below PalabraAI's 50/s limit.
+        for (let i = 0; i < characters.length; i += 4096) send({ type: 'text', text: characters.slice(i, i + 4096).join(''),
+          generation_id: generation, is_eos: i + 4096 >= characters.length });
+      }
+      if (event.message_type !== 'audio_chunk') return;
+      if (!ready) throw new Error('Audio before speech initialization');
+      const data = event.data as { generation_id?: unknown; audio?: unknown; size?: unknown; last_chunk?: unknown } | undefined;
+      if (data?.generation_id !== generation) return;
+      if (data.audio) {
+        const pcm = decode(data.audio);
+        if (pcm.length % 2 || (data.size !== undefined && data.size !== pcm.length)) throw new Error('Invalid speech chunk');
+        output(pcm, sampleRate);
+      }
+      return data.last_chunk === true;
+    } };
+  }
+
   if (provider === 'deepgram') {
     checkOptions(['sample_rate', 'mip_opt_out']);
     if (language) throw invalidSetting('Language');
@@ -297,10 +341,10 @@ export async function streamRealtimeSpeech(request: SpeechRequest, credential: (
   const secret = await credential(AbortSignal.any([signal, AbortSignal.timeout(15_000)]), protocol.session) as
     { token?: unknown; url?: unknown; expiresAt?: unknown; value?: unknown; expires_at?: unknown } | null;
   signal.throwIfAborted();
-  const openAI = isRealtimeOnlySpeechModel(request.model);
+  const openAI = openAIModel.test(request.model);
   const token = openAI ? secret?.value : secret?.token;
   const expiry = openAI ? secret?.expires_at : secret?.expiresAt;
-  if (typeof token !== 'string' || !token || token.length > 4096 ||
+  if (typeof token !== 'string' || !/^\S{1,4096}$/.test(token) ||
       (openAI ? !/^ek_[A-Za-z0-9_-]+$/.test(token) : secret?.url !== protocol.url.href) ||
       (request.model.startsWith('mistral/') && (!token.startsWith('rt_') || !tokenPart.test(token))) ||
       (request.model.startsWith('deepgram/') && !tokenPart.test(token)) ||
@@ -361,7 +405,7 @@ export async function streamRealtimeSpeech(request: SpeechRequest, credential: (
         }
         if (typeof data !== 'string' || data.length > frameLimit) throw new Error('Invalid speech frame');
         const event = JSON.parse(data) as Event;
-        if (event.type === 'error' || event.type === 'Error' || event.status === 'error' || (typeof event.status_code === 'number' && event.status_code >= 400)) {
+        if (event.type === 'error' || event.type === 'Error' || event.status === 'error' || event.message_type === 'error' || (typeof event.status_code === 'number' && event.status_code >= 400)) {
           fail('The provider reported a WebSocket speech error. Check the selected model and settings.');
           return;
         }

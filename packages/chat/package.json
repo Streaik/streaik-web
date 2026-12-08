@@ -3,9 +3,14 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "exports": { ".": "./src/ChatApp.tsx", "./mcp": "./src/mcp.ts", "./credential-vault": "./src/credentialVault.ts" },
+  "exports": {
+    ".": "./src/ChatApp.tsx",
+    "./mcp": "./src/mcp.ts",
+    "./credential-vault": "./src/credentialVault.ts"
+  },
   "dependencies": {
     "@ai-sdk/react": "^4.0.183",
+    "@fishaudio/agent-client": "^1.2.0",
     "@modelcontextprotocol/client": "^2.4.0",
     "@molotochok/msg-viewer": "^1.0.3",
     "@orama/orama": "^3.1.18",

@@ -48,6 +48,7 @@ export function voicePlayback(context: AudioContext, format: VoiceFormat) {
   const nodes = new Set<AudioBufferSourceNode>();
   let cursor = 0;
   return {
+    remaining: () => Math.max(0, cursor - context.currentTime),
     play(encoded: string, mimeType?: string) {
       const rate = mimeType ? Number(/(?:^|;)\s*rate=(\d+)/.exec(mimeType)?.[1] ?? voiceSampleRate(format)) : voiceSampleRate(format);
       if (rate < 8000 || rate > 48000 || cursor - context.currentTime > 12) throw new Error('Invalid realtime audio stream.');

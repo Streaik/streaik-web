@@ -14,7 +14,7 @@ export type TranscriptionConfig = { [key: string]: TranscriptionValue | undefine
 export type TranscriptionOptions = { providerOptions?: Readonly<Record<string, TranscriptionConfig>>; language?: string; prompt?: string; diarization?: boolean };
 export type GoogleLiveTranscriptionConfig = { languageCodes?: string[]; customVocabulary?: string[]; mode?: 'VERBATIM' | 'SMART' };
 export type LiveTranscriptionOptions = { language?: string; google?: GoogleLiveTranscriptionConfig };
-export type NativeSocketTranscriptionProvider = 'elevenlabs' | 'soniox' | 'mistral';
+export type NativeSocketTranscriptionProvider = 'elevenlabs' | 'soniox' | 'mistral' | 'deepl' | 'palabraai';
 export type NativeSocketTranscriptionCredential = { provider: NativeSocketTranscriptionProvider; url: string; secret: string };
 export type LiveTranscriptionCredential = { provider: 'openai'; secret: string }
   | { provider: 'gladia' | 'google' | 'assemblyai'; url: string }
@@ -47,6 +47,8 @@ const googleLiveSocket = 'wss://generativelanguage.googleapis.com/ws/google.ai.g
 const deepgramLiveSocket = 'wss://api.deepgram.com/v1/listen';
 const assemblyAILiveSocket = 'wss://streaming.assemblyai.com/v3/ws';
 const assemblyAIRealtime = 'assemblyai/assemblyai-stt-3-7-realtime';
+const deepLModel = /^deepl\/voice-realtime(?:\/translate-to\/([a-z]{2,3}(?:-[a-z0-9]{2,8})*))?$/i;
+export const deepLTargetLanguage = (model: string) => deepLModel.exec(model)?.[1]?.toLowerCase();
 
 function googleLiveTranscription(model: string) {
   return model === 'google/gemini-3.5-transcribe-live';
@@ -65,6 +67,8 @@ export function liveTranscriptionProvider(model: string) {
   if (/^elevenlabs\/scribe_v2_realtime(?:_turbo|_lite)?$/.test(model)) return 'elevenlabs';
   if (/^soniox\/stt-rt-[a-z0-9][a-z0-9._-]*$/.test(model)) return 'soniox';
   if (/^mistral\/voxtral-mini-transcribe-realtime-(?:2602|3|3-0)$/.test(model)) return 'mistral';
+  if (model.length <= 96 && deepLModel.test(model)) return 'deepl';
+  if (model === 'palabraai/stt') return 'palabraai';
 }
 
 export function usesTranscriptionWebSocket(model: string) {
@@ -259,6 +263,16 @@ export function readLiveTranscriptionCredential(model: string, payload: unknown,
   const { value, url, token, expires_at, expiresAt = expires_at } = object(payload);
   if (typeof expiresAt === 'number' && expiresAt * 1000 <= Date.now()) throw new GatewayError('The microphone session credential expired. Start again.');
   if (provider === 'openai' && typeof value === 'string' && value.trim()) return { provider, secret: value };
+  if ((provider === 'deepl' || provider === 'palabraai') && typeof token === 'string' && /^\S{1,8192}$/.test(token) &&
+      typeof expiresAt === 'number' && Number.isSafeInteger(expiresAt) && typeof url === 'string') {
+    if (provider === 'palabraai' && url === 'wss://stream.palabra.ai/asr/v1/speech-to-text/stream') return { provider, url, secret: token };
+    if (provider === 'deepl') {
+      let target: URL | undefined;
+      try { target = new URL(url); } catch { /* Invalid upstream URL. */ }
+      if (target?.protocol === 'wss:' && target.hostname.endsWith('.deepl.com') && !target.port && !target.username && !target.password && !target.hash)
+        return { provider, url: target.href, secret: token };
+    }
+  }
   if (provider === 'google' && url === googleLiveSocket && typeof token === 'string' && /^\S{1,4096}$/.test(token) &&
       typeof expiresAt === 'number' && Number.isFinite(expiresAt)) {
     const target = new URL(googleLiveSocket);

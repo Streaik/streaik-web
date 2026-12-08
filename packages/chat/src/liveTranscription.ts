@@ -74,7 +74,8 @@ export async function runMicrophone(gateway: Gateway, model: string, options: Pa
       await binarySocket(stream, credential.url, events, {
         name: 'AssemblyAI', begin: 'Begin', stop: 'Terminate', terminal: 'Termination', minBytes: 640, message: events.turnEvent ?? assemblyAITranscript(events.update),
       });
-    } else if (credential.provider === 'elevenlabs' || credential.provider === 'soniox' || credential.provider === 'mistral') {
+    } else if (credential.provider === 'elevenlabs' || credential.provider === 'soniox' || credential.provider === 'mistral' ||
+      credential.provider === 'deepl' || credential.provider === 'palabraai') {
       const language = typeof options === 'string' ? options : options?.language;
       await nativeSocket(stream, events, nativeTranscriptionProtocol(credential, model, language, { update: events.update, turns: guardedTurns }));
     } else await gladia(stream, credential.url, events);

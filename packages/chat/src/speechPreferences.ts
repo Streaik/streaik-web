@@ -98,6 +98,10 @@ export function writeSpeechPreferences(scope: string | undefined, value: SpeechP
 }
 
 export function speechOptionsForModel(route: SpeechRoute, model: string, settings: SpeechPreferences): Omit<SpeechRequest, 'model' | 'text'> {
+  if (route === 'websocket' && model === 'palabraai/tts') {
+    const { voice, language } = settings.general;
+    return { voice, language };
+  }
   if (route === 'websocket' && isRealtimeOnlySpeechModel(model)) {
     // HTTP preferences (including encoded formats) do not configure a Realtime session.
     const { voice, instructions, speed } = settings.general;

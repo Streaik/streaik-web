@@ -34,18 +34,18 @@ function GoogleSpeakerFields({ speakers, names, onChange }: {
   </div>;
 }
 
-function SpeechFields({ options, onChange, compatible, native, realtimeOnly }: {
+function SpeechFields({ options, onChange, compatible, native, realtimeOnly, palabra }: {
   options: NativeSpeechOptions & { language?: string }; onChange: (value: typeof options) => void; compatible?: boolean; native?: boolean;
-  realtimeOnly?: boolean;
+  realtimeOnly?: boolean; palabra?: boolean;
 }) {
   const { t } = useAppTranslation();
   const [custom, setCustom] = useState(() => !!options.voice && !voices.includes(options.voice));
   return <div className="image-settings-fields">
-    <label><span>{t('Speed')}</span><input type="number" placeholder="1" min={compatible ? 0.25 : 0.5} max={realtimeOnly ? 1.5 : compatible ? 4 : 2} step="0.01"
+    {!palabra && <label><span>{t('Speed')}</span><input type="number" placeholder="1" min={compatible ? 0.25 : 0.5} max={realtimeOnly ? 1.5 : compatible ? 4 : 2} step="0.01"
       value={options.speed ?? ''} onChange={event => {
         const speed = event.currentTarget.valueAsNumber;
         onChange({ ...options, speed: Number.isFinite(speed) ? speed : undefined });
-      }} /></label>
+      }} /></label>}
     {compatible ? <>
       <label><span>{t('Voice')}</span><select value={custom ? 'custom' : options.voice ?? ''} onChange={event => {
         const value = event.currentTarget.value;
@@ -65,10 +65,10 @@ function SpeechFields({ options, onChange, compatible, native, realtimeOnly }: {
       onChange={event => onChange({ ...options, streamFormat: event.currentTarget.value === 'sse' ? 'sse' : event.currentTarget.value === 'audio' ? 'audio' : undefined })}>
       <option value="">{t('Default')}</option><option value="audio">{t('Audio')}</option><option value="sse">SSE</option>
     </select></label>}
-    {!compatible && !realtimeOnly && <label><span>{t('Language')}</span><input maxLength={35} value={options.language ?? ''}
+    {!compatible && (!realtimeOnly || palabra) && <label><span>{t('Language')}</span><input maxLength={35} value={options.language ?? ''}
       onChange={event => onChange({ ...options, language: event.currentTarget.value })} /></label>}
-    <label className="speech-instructions"><span>{t('Instructions')}</span><textarea rows={3} maxLength={4096} value={options.instructions ?? ''}
-      onChange={event => onChange({ ...options, instructions: event.currentTarget.value })} /></label>
+    {!palabra && <label className="speech-instructions"><span>{t('Instructions')}</span><textarea rows={3} maxLength={4096} value={options.instructions ?? ''}
+      onChange={event => onChange({ ...options, instructions: event.currentTarget.value })} /></label>}
   </div>;
 }
 
@@ -87,6 +87,7 @@ export function SpeechSettingsDialog({ route, models, initial, transcriptNames, 
   const [issue, setIssue] = useState('');
   const native = route === '/v1/audio/speech';
   const realtimeOnly = route === 'websocket' && models.length > 0 && models.every(model => isRealtimeOnlySpeechModel(model.id));
+  const palabra = realtimeOnly && models.every(model => model.id === 'palabraai/tts');
   const providers = [...new Set(models.map(({ id }) => id.split('/', 1)[0]))].filter(provider =>
     Object.hasOwn(speechProviderFields, provider) || provider === 'google' && route !== 'websocket' || provider === 'openai' && !native && !realtimeOnly);
   const tabs = [['general', t('General')] as const, ...providers.map(provider => [provider, providerName(provider)] as const)];
@@ -109,7 +110,7 @@ export function SpeechSettingsDialog({ route, models, initial, transcriptNames, 
       {tabs.map(([key]) => <div key={key} role="tabpanel" id={`${id}-${key}-panel`} aria-labelledby={`${id}-${key}-tab`}
         hidden={key !== active} onInvalid={() => setTab(key)}>
         <section className="chat-tool-card">
-          {key === 'general' ? <SpeechFields key={`${route}:${reset}`} options={native ? value.native : value.general} native={native} compatible={native} realtimeOnly={realtimeOnly}
+          {key === 'general' ? <SpeechFields key={`${route}:${reset}`} options={native ? value.native : value.general} native={native} compatible={native} realtimeOnly={realtimeOnly} palabra={palabra}
             onChange={options => setValue(current => ({ ...current, [native ? 'native' : 'general']: options }))} />
           : key === 'openai' ? <SpeechFields key={reset} options={value.native} compatible
               onChange={native => setValue(current => ({ ...current, native }))} />

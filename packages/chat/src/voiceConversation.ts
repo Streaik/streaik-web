@@ -35,7 +35,9 @@ type Options = {
   history: VoiceHistoryItem[]; liveClient: boolean; manual?: 'commit' | 'respond'; transcription: boolean; exposeInput: boolean;
   toolNames: ReadonlySet<string>; signal: AbortSignal; events: VoiceCallbacks;
 };
-export type VoiceSession = Awaited<ReturnType<typeof startVoiceConversation>>;
+export type VoiceSession = Awaited<ReturnType<typeof startVoiceConversation>> & {
+  sendText?: (text: string) => void; setMuted?: (muted: boolean) => void; interrupt?: () => void;
+};
 
 /** Each adapter owns provider IDs and event ordering; it only emits normal chat rows and validated function calls. */
 export function createVoiceProtocol(options: Pick<Options, 'protocol' | 'history' | 'liveClient' | 'manual' | 'transcription' | 'exposeInput' | 'toolNames' | 'events'>,

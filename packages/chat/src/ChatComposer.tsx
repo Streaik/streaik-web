@@ -46,7 +46,7 @@ type ComposerProps = { busy: boolean; canSend: boolean; dictation?: ComposerDict
     attachmentPreferences: ChatAttachmentPreferences; mcp?: ComposerMcp; badges?: readonly ComposerBadge[]; usage?: Parameters<typeof ComposerUsage>[0];
     onStop: () => void; menuContainer: HTMLDivElement | null; active?: boolean; canSendWhileBusy?: boolean;
     voice?: { phase?: 'connecting' | 'active' | 'closing'; start: () => void; stop: () => void; manualTurn?: () => void;
-      emptyOnly?: boolean; preview?: string };
+      emptyOnly?: boolean; preview?: string; sendText?: (text: string) => void; mute?: () => void; muted?: boolean; interrupt?: () => void };
     world?: { phase?: 'connecting' | 'active' | 'closing'; ready: boolean; submit: (text: string) => string | undefined; stop: () => void };
     reasoning?: { value: ReasoningLevel; onChange: (value: ReasoningLevel) => void } } |
   { image: { draft: ImageDraft; onChange: (value: ImageDraft) => void; onSend: () => void; onSettings: () => void }; video?: undefined; speech?: undefined; onStop: () => void; menuContainer: HTMLDivElement | null } |
@@ -218,6 +218,11 @@ export function ChatComposer(props: ComposerProps) {
       return;
     }
     if (voiceAction) {
+      if (voice.phase === 'active' && voice.sendText && draft.trim() && !fileCount) {
+        try { voice.sendText(draft.trim()); setDraft(''); setNotice(''); }
+        catch (error) { setNotice(error instanceof Error ? error.message : 'Could not send the voice turn.'); }
+        return;
+      }
       if (voice.phase === 'active' && !draft.trim() && !fileCount) voice.manualTurn?.();
       return;
     }
@@ -398,13 +403,18 @@ export function ChatComposer(props: ComposerProps) {
               {world.phase ? <ChatIcon name="send" /> : <svg className="chat-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
                 strokeLinecap="round" aria-hidden="true" focusable="false"><path d="M4 10v4m4-7v10m4-14v18m4-14v10m4-7v4" /></svg>}
             </Button>
-          </> : voiceAction ? <Button key="voice" className="chat-send" type="button" variant="primary" aria-label={voiceLabel} title={voiceLabel}
+          </> : voiceAction ? <>{voice.phase === 'active' && <>
+            {voice.mute && <Button type="button" variant="subtle" aria-pressed={!!voice.muted} onClick={voice.mute}>
+              {t(voice.muted ? 'Unmute microphone' : 'Mute microphone')}</Button>}
+            {voice.interrupt && <Button type="button" variant="subtle" onClick={voice.interrupt}>{t('Interrupt')}</Button>}
+            {voice.sendText && draft.trim() && !fileCount && <Button type="submit" variant="subtle">{t('Send')}</Button>}
+          </>}<Button key="voice" className="chat-send" type="button" variant="primary" aria-label={voiceLabel} title={voiceLabel}
             aria-pressed={!!voice.phase} aria-busy={voice.phase === 'connecting' || voice.phase === 'closing' || undefined}
             disabled={voice.phase === 'closing' || !voice.phase && (busy || !canSend || preparing || dictating)}
             onClick={() => { if (voice.phase) voice.stop(); else if (!pending.current && !dictation.active()) voice.start(); }}>{voice.phase ? <ChatIcon name="stop" /> :
               <svg className="chat-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
                 strokeLinecap="round" aria-hidden="true" focusable="false"><path d="M4 10v4m4-7v10m4-14v18m4-14v10m4-7v4" /></svg>}</Button>
-          : busy && onStop && (!canSendWhileBusy || !hasDraft) ? <Button key="stop" className="chat-send" type="button" aria-label={t('Stop')} title={t('Stop')}
+          </> : busy && onStop && (!canSendWhileBusy || !hasDraft) ? <Button key="stop" className="chat-send" type="button" aria-label={t('Stop')} title={t('Stop')}
             onClick={onStop}><ChatIcon name="stop" /></Button>
           : <Button key="send" className="chat-send" type="submit" variant="primary" aria-label={t('Send')} title={t('Send')}
             disabled={!!draftIssue || busy && !canSendWhileBusy || !textAvailable || preparing || dictating || !hasDraft}><ChatIcon name="send" /></Button>}

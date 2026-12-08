@@ -1,4 +1,5 @@
 import type { NativeSocketTranscriptionCredential, Transcript } from '@streaik/gateway';
+import { translatedTranscriptionProtocol } from './translatedTranscription.ts';
 import type { TranscriptionTurns } from './chatTranscriptionTurns.ts';
 
 export const nativeTranscriptionSampleRate = 16000;
@@ -7,7 +8,7 @@ type Packet = Record<string, unknown>;
 type Wire = Packet | ArrayBuffer;
 type Send = (data: Wire) => void;
 type Callbacks = { update: (transcript: Transcript, partial: string) => void; turns?: TranscriptionTurns };
-type Protocol = {
+export type NativeTranscriptionProtocol = {
   name: string; url: string; subprotocols?: string[]; waitsForReady?: boolean;
   open?: (send: Send) => void;
   audio: (bytes: ArrayBuffer, send: Send) => void;
@@ -26,11 +27,12 @@ const append = (current: string, value: string) => {
 };
 const milliseconds = (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
 
-export function nativeTranscriptionProtocol(credential: NativeSocketTranscriptionCredential, model: string, language: string | undefined, callbacks: Callbacks): Protocol {
+export function nativeTranscriptionProtocol(credential: NativeSocketTranscriptionCredential, model: string, language: string | undefined, callbacks: Callbacks): NativeTranscriptionProtocol {
   const { url, secret, provider } = credential;
   const { update, turns } = callbacks;
   const localModel = model.slice(provider.length + 1);
   const lang = language?.trim().toLowerCase();
+  if (provider === 'deepl' || provider === 'palabraai') return translatedTranscriptionProtocol(credential, model, lang, callbacks);
   if (lang && !/^[a-z]{2}$/.test(lang)) throw new Error('Use a two-letter transcription language code.');
 
   if (provider === 'elevenlabs') {

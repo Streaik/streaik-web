@@ -871,6 +871,8 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   }, []);
   const [voiceNotice, setVoiceNotice] = useState('');
   const [voicePreview, setVoicePreview] = useState('');
+  const [voiceMuted, setVoiceMuted] = useState(false);
+  const [translationLanguages, setTranslationLanguages] = useState({ source: 'en', target: 'es' });
   const [, updateVoiceQueue] = useState(0);
   useEffect(() => () => {
     const run = voiceRun.current;
@@ -2005,7 +2007,8 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const hostedSelection = activeWorkflow ? workflowRequest?.selection
     : hostedRoute && agentChat.option ? hostedAgentSelection(agentChat.option, preferred) : undefined;
   const modelId = agentMode ? hostedSelection?.id ?? browserModel?.id : selected[0]?.id;
-  const socketVoice = voiceProtocol === 'google' || voiceProtocol === 'spacexsi';
+  const socketVoice = voiceProtocol === 'google' || voiceProtocol === 'spacexsi' || voiceProtocol === 'opperai' || voiceProtocol === 'palabraai';
+  const builtInVoiceSettings = voiceProtocol === 'live' || voiceProtocol === 'realtime' || voiceProtocol === 'google' || voiceProtocol === 'spacexsi' ? voiceProtocol : undefined;
   const canUseVoice = microphone && (socketVoice ? capture.socket : capture.peer);
   const voiceAgents = (agents?.entries ?? []).filter(({ definition }) => !!browserAgentModel(definition, textCatalog));
   const totalCost = useMemo(() => conversationCost(messages), [messages]);
@@ -2340,7 +2343,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
 
   async function startVoice() {
     if (!modelId || !voiceProtocol || !canSend || voiceRun.current) return;
-    setVoiceNotice(''); setToolNotice('');
+    setVoiceNotice(''); setToolNotice(''); setVoiceMuted(false);
     const preferencesVoice = preferences.realtimeSettings;
     const liveClient = voiceProtocol === 'live' && preferencesVoice?.live?.mode === 'client';
     const agent = voiceAgents.find(entry => entry.key === preferencesVoice?.live?.clientAgent)?.definition;
@@ -2413,7 +2416,15 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
           },
       };
       let voice: VoiceSession;
-      if (voiceProtocol === 'google' || voiceProtocol === 'spacexsi') {
+      if (voiceProtocol === 'fishaudio') {
+        const { startFishAudioVoice } = await import('./fishAudioVoice');
+        voice = await startFishAudioVoice(gateway, modelId, run.controller.signal, events, new Set(functions.map(tool => tool.name)));
+      } else if (voiceProtocol === 'opperai' || voiceProtocol === 'palabraai') {
+        const { startProviderVoiceSocket } = await import('./providerVoiceSocket');
+        voice = await startProviderVoiceSocket(gateway, modelId, voiceProtocol === 'opperai'
+          ? { provider: voiceProtocol, instructions, tools: functions }
+          : { provider: voiceProtocol, languages: { source: translationLanguages.source.trim(), target: translationLanguages.target.trim() } }, run.controller.signal, events);
+      } else if (voiceProtocol === 'google' || voiceProtocol === 'spacexsi') {
         const setup = socketVoiceSetup(voiceProtocol, modelId, preferencesVoice, history, instructions, functions, nativeTurn.toolChoice !== 'none');
         voice = await startSocketVoiceConversation(gateway, modelId, setup, run.controller.signal, events);
       } else {
@@ -2563,6 +2574,13 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
           {worldProtocol && !worldAvailable && <p className="chat-notice" role="status">{t('Realtime worlds require WebRTC in a secure browser context.')}</p>}
           {voiceProtocol && !canUseVoice && <p className="chat-notice" role="status">{t(socketVoice
             ? 'Voice requires microphone access, WebSocket, and Web Audio.' : 'Voice requires microphone access and WebRTC.')}</p>}
+          {voiceProtocol === 'palabraai' && <fieldset className="chat-provider-fields" disabled={!!voicePhase}>
+            <legend>{t('Live speech translation')}</legend>
+            <label>{t('Source language')} <input value={translationLanguages.source} maxLength={16} placeholder="en"
+              onChange={event => setTranslationLanguages(current => ({ ...current, source: event.target.value }))} /></label>
+            <label>{t('Target language')} <input value={translationLanguages.target} maxLength={16} placeholder="es"
+              onChange={event => setTranslationLanguages(current => ({ ...current, target: event.target.value }))} /></label>
+          </fieldset>}
           {!connectingMcp && connection.ready && mcpServers.available && manualMcp.length > 0 && <p className="chat-notice" role="status">
             {t('Configure credentials in Model Context for: {{servers}}', { servers: manualMcp.map(({ key }) => key).join(', ') })}
           </p>}
@@ -2581,7 +2599,10 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
             world={worldProtocol || worldPhase ? { phase: worldPhase, ready: worldReady && (!routesLocked || worldPhase === 'active'),
               submit: submitWorld, stop: stopTurn } : undefined}
             voice={voiceRun.current || (voiceProtocol && !chatVoiceRun.current) ? { phase: voicePhase, start: () => { void startVoice(); }, stop: stopTurn,
-              manualTurn: () => voiceRun.current?.session?.manualTurn() } : chatVoiceRun.current || (modelId && voiceTranscriber)
+              manualTurn: () => voiceRun.current?.session?.manualTurn(), sendText: voiceRun.current?.session?.sendText,
+              muted: voiceMuted, mute: voiceRun.current?.session?.setMuted ? () => {
+                voiceRun.current?.session?.setMuted?.(!voiceMuted); setVoiceMuted(!voiceMuted);
+              } : undefined, interrupt: voiceRun.current?.session?.interrupt } : chatVoiceRun.current || (modelId && voiceTranscriber)
               ? { emptyOnly: true, phase: voicePhase, preview: voicePreview, start: startChatVoice, stop: stopTurn } : undefined}
             convert={preferences.convertAttachmentsToText} attachmentPreferences={preferences.chatAttachments}
             badges={worldProtocol ? undefined : badges} usage={{ context: contextUsage, cost: totalCost }} dictation={!worldProtocol && dictateChat ? dictation : undefined}
@@ -2612,7 +2633,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
         modelContext={{ servers: contextMcp, registry: connection.mcp, route: mcpRoute, installed: mcpServers.records.length > 0,
           descriptions: new Map(declaredMcp.flatMap(({ endpoint, server }) => endpoint && typeof server.server_description === 'string'
             ? [[endpoint, server.server_description]] : [])) }}
-        voice={voiceProtocol ? { protocol: voiceProtocol, models: textCatalog, agents: voiceAgents.map(({ key, definition }) => ({ id: key, name: definition.name })) } : undefined}
+        voice={builtInVoiceSettings ? { protocol: builtInVoiceSettings, models: textCatalog, agents: voiceAgents.map(({ key, definition }) => ({ id: key, name: definition.name })) } : undefined}
         browserToolsSupported={!hostedRoute} localToolsSupported={localToolsSupported}
         localPluginCapabilities={localPluginCapabilities}
         hasHistory={hasHistory} locked={routesLocked} localSkills={localSkills} remoteSkills={remoteSkills}

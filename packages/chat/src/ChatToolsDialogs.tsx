@@ -40,7 +40,7 @@ import { ToolConfigurationEditor } from './ToolConfigurationEditor';
 import type { ToolConfigurationRow } from './ToolConfigurationEditor';
 import { OpenAIRealtimeConfigForm } from './OpenAIRealtimeConfigForm';
 import type { LiveClientAgent } from './OpenAIRealtimeConfigForm';
-import type { VoiceProtocol } from '@streaik/gateway';
+import type { ProviderVoice, VoiceProtocol } from '@streaik/gateway';
 import { GoogleRealtimeConfigForm, SpaceXSIRealtimeConfigForm } from './SocketRealtimeConfigForms';
 import { normalizeRealtimeSettings } from './realtimeSettings';
 import type { RealtimeSettings } from './realtimeSettings';
@@ -134,7 +134,7 @@ export function ChatSettingsDialog({ dialog, value, onChange, gateway, hostedSki
   providerModels: readonly ChatModel[];
   decisionModels: readonly CatalogModel[];
   searchAvailable: Readonly<Record<(typeof chatSearchKinds)[number], boolean>>;
-  voice?: { protocol: VoiceProtocol; models: readonly ChatModel[]; agents: readonly LiveClientAgent[] };
+  voice?: { protocol: Exclude<VoiceProtocol, ProviderVoice>; models: readonly ChatModel[]; agents: readonly LiveClientAgent[] };
   toolRows: readonly ToolConfigurationRow[]; hostedConfigTools: readonly HostedMcpTool[];
   namespaceSupported: boolean; toolOptionsSupported: boolean; toolUsageSupported?: boolean;
   modelContext: ChatModelContextServers;
