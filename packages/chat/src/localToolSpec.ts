@@ -1,4 +1,4 @@
-import type { CatalogModel } from '@streaik/gateway';
+import type { CatalogModel, Gateway } from '@streaik/gateway';
 import type { McpTool } from './mcp.ts';
 import type { Conversation } from './conversations.ts';
 import type { SearchConversationText } from './conversationSearch.ts';
@@ -8,6 +8,7 @@ import type { AgentDefinition } from './agentDefinition.ts';
 import type { EditableFileLibrary, FileToolLibrary } from './fileLibrary.ts';
 import type { EditorFiles } from './fileEditor.ts';
 import type { GeolocationResult } from './chatGeolocation.ts';
+import type { ContentStorage } from './contentStorage.ts';
 
 export type ToolDefinition = Pick<McpTool, 'name' | 'description' | 'inputSchema' | 'outputSchema'>;
 export type SkillEditorStore = {
@@ -28,6 +29,7 @@ export type PluginContext = {
     run: (definition: AgentDefinition, input: string) => Promise<Record<string, unknown>>;
   };
   transcriptFiles?: EditableFileLibrary;
+  transcriptSpeech?: { generate: Gateway['generateSpeech']; library: ContentStorage['speech']; catalog: readonly CatalogModel[] };
   fileLibrary?: FileToolLibrary;
   editorFiles?: EditorFiles;
   readLocation?: () => Promise<GeolocationResult | undefined>;

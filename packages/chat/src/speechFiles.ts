@@ -1,6 +1,11 @@
 import { attachmentByteLimit, attachmentCountLimit, fileMediaType, isTextAttachment } from './chatAttachments.ts';
+import { parseGoogleTranscript } from './googleSpeech.ts';
 
 export const speechFileAccept = 'text/*,.txt,.md,.markdown,.csv,.tsv,.json,.jsonl,.xml,.yaml,.yml,.srt,.vtt,.ssml';
+
+export function mergeSpeechText(draft: string, imported: string) {
+  return parseGoogleTranscript(imported) || parseGoogleTranscript(draft) ? imported : [draft.trimEnd(), imported].filter(Boolean).join('\n\n');
+}
 
 export function isSpeechTextFile(name: string, mediaType: string) {
   return isTextAttachment(mediaType) || /\.(srt|vtt|ssml)$/i.test(name);
@@ -19,5 +24,7 @@ export async function importSpeechText(files: readonly File[]) {
       return text.includes('\0') ? '' : text;
     } catch { return ''; }
   }));
+  if (parts.length > 1 && parts.some(part => parseGoogleTranscript(part)))
+    return { text: '', issue: 'Import one Google speaker transcript at a time.' };
   return { text: parts.filter(Boolean).join('\n\n'), issue: parts.some(part => !part) ? 'Some files could not be imported as text.' : '' };
 }

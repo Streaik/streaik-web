@@ -1,39 +1,15 @@
 import type { EditableFileLibrary, UploadedFile } from './fileLibrary.ts';
+import { googleSpeakerConfig, googleSpeechVoices, isGoogleSpeechVoice, parseGoogleTranscript, transcriptSpeakers } from './googleSpeech.ts';
+import type { TranscriptInput, Turn } from './googleSpeech.ts';
 import { define, string } from './localToolSpec.ts';
 import type { LocalToolSpec, Property } from './localToolSpec.ts';
-import { filename, record } from './toolResources.ts';
+import { filename } from './toolResources.ts';
 
-type SpeechMetadata = { type: 'speech_metadata'; speaker: string; style?: string };
-type Turn = { type: 'text'; text: string; annotations: [SpeechMetadata] };
-type TranscriptInput = [{ type: 'user_input'; content: Turn[] }];
 const maxBytes = 112 * 1024; // The full input must fit in a browser tool result.
-const isText = (value: unknown): value is string => typeof value === 'string' && !!value.trim();
-
-function isTranscriptInput(value: unknown): value is TranscriptInput {
-  if (!Array.isArray(value) || value.length !== 1) return false;
-  const item = record(value[0]);
-  if (item?.type !== 'user_input' || !Array.isArray(item.content) || Object.keys(item).length !== 2) return false;
-  const speakers = new Set<string>();
-  return item.content.every(value => {
-    const turn = record(value);
-    if (turn?.type !== 'text' || !isText(turn.text) || Object.keys(turn).length !== 3 ||
-        !Array.isArray(turn.annotations) || turn.annotations.length !== 1) return false;
-    const annotation = record(turn.annotations[0]);
-    if (annotation?.type !== 'speech_metadata' || !isText(annotation.speaker) ||
-        !Object.keys(annotation).every(key => key === 'type' || key === 'speaker' || key === 'style') ||
-        ('style' in annotation && typeof annotation.style !== 'string')) return false;
-    speakers.add(annotation.speaker);
-    return speakers.size <= 2;
-  });
-}
 
 async function readInput(file: UploadedFile): Promise<TranscriptInput | undefined> {
   if (!/\.json$/i.test(file.name) || file.blob.size > maxBytes) return;
-  const text = await file.blob.text();
-  try {
-    const input: unknown = JSON.parse(text);
-    return isTranscriptInput(input) ? input : undefined;
-  } catch { return; }
+  return parseGoogleTranscript(await file.blob.text());
 }
 
 async function requireInput(file: UploadedFile) {
@@ -51,7 +27,7 @@ function encode(content: Turn[]) {
 }
 
 const fileInfo = ({ id, name }: UploadedFile, content: readonly Turn[]) => ({ fileId: id, fileName: name,
-  turnCount: content.length, speakers: [...new Set(content.map(turn => turn.annotations[0].speaker))] });
+  turnCount: content.length, speakers: transcriptSpeakers(content) });
 
 function transcriptTool(name: string, description: string, properties: Record<string, Property>, required: string[],
   run: (input: Record<string, unknown>, files: EditableFileLibrary, signal?: AbortSignal) => ReturnType<LocalToolSpec['run']>) {
@@ -67,6 +43,9 @@ const speaker = string('Speaker name to use in the speech annotation.', { maxLen
 const style = string('Optional delivery style, e.g. calm or cheerful. Empty text removes it.', { minLength: 0 });
 const text = string('Verbatim text of this turn, optionally including inline vocal tags.', { maxLength: 16 * 1024 });
 const position: Property = { type: 'integer', minimum: 1, description: 'One-based turn position in the read result.' };
+const renderVoice = (order: string): Property => ({ type: 'string', enum: [...googleSpeechVoices],
+  description: `Google voice for the ${order} speaker in the read or list result.` });
+const speechModels = ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts', 'gemini-3.1-flash-tts-preview', 'gemini-2.5-pro-preview-tts'];
 
 function newTurn({ speaker, text, style }: Record<string, unknown>): Turn {
   return { type: 'text', text: text as string, annotations: [{ type: 'speech_metadata', speaker: (speaker as string).trim(),
@@ -118,6 +97,28 @@ export const googleMultiSpeakerTools = [
       const input = await requireInput(row);
       return { ...fileInfo(row, input[0].content), input };
     }),
+  define('local_google_multi_speaker_synthesize', 'Turn an existing two-speaker transcript from the browser Files library into playable speech via the gateway. Assign voices in the order listed by read or list. Saves the WAV clip in My speech.', {
+    fileId, firstVoice: renderVoice('first'), secondVoice: renderVoice('second'),
+  }, ['fileId', 'firstVoice', 'secondVoice'], async ({ fileId, firstVoice, secondVoice }, { transcriptFiles, transcriptSpeech, signal }) => {
+    if (!transcriptFiles || !transcriptSpeech) throw new Error('The gateway and a speech library are required to synthesize this transcript.');
+    if (!isGoogleSpeechVoice(firstVoice) || !isGoogleSpeechVoice(secondVoice)) throw new Error('Choose two Google prebuilt voices.');
+    const file = await transcriptFiles.read(fileId as string);
+    if (!file) throw new Error('Local library file not found.');
+    const input = await requireInput(file);
+    const [first, second] = transcriptSpeakers(input[0].content);
+    if (!first || !second) throw new Error('Add turns for two speakers before synthesizing the transcript.');
+    const model = speechModels.map(id => `google/${id}`).find(id => transcriptSpeech.catalog.some(model => model.id === id && model.type === 'speech'));
+    if (!model) throw new Error('No supported Gemini speech model is available through the gateway.');
+    const speakers = [{ speaker: first, voice: firstVoice }, { speaker: second, voice: secondVoice }];
+    signal?.throwIfAborted();
+    const { warnings, ...result } = await transcriptSpeech.generate('/api/speech', { model, text: JSON.stringify(input), outputFormat: 'wav',
+      providerOptions: { google: googleSpeakerConfig(speakers) } }, signal);
+    signal?.throwIfAborted();
+    const clipId = crypto.randomUUID();
+    const title = file.name.replace(/\.json$/i, '') || 'Google dialogue';
+    await transcriptSpeech.library.save({ ...result, id: clipId, title });
+    return { clipId, title, model: result.model, format: result.format, speakers, warnings, savedIn: 'My speech' };
+  }),
   editTool('append_turn', 'Append one speaker turn to the end of a transcript.', { speaker, text, style }, ['speaker', 'text'],
     (content, args) => { content.push(newTurn(args)); }),
   editTool('insert_turn', 'Insert a turn before the given position (use 1 to insert at the beginning).', { position, speaker, text, style }, ['position', 'speaker', 'text'],

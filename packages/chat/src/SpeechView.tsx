@@ -5,6 +5,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ChatComposer } from './ChatComposer';
 import type { ComposerDictation } from './composerDictation';
+import { parseGoogleTranscript, transcriptSpeakers } from './googleSpeech';
 import { useAppTranslation } from './i18n';
 import type { ModelRouter } from './modelDecisions';
 import { ModelPicker } from './ModelPicker';
@@ -138,7 +139,9 @@ export default function SpeechView({ gateway, scope, library, routeOverride, too
       signal.throwIfAborted();
       playback.current?.finish();
       const { warnings, ...audioResult } = result;
-      const item = { ...audioResult, id: crypto.randomUUID(), title: Array.from(text.replace(/\s+/g, ' ')).slice(0, 72).join('') };
+      const transcript = parseGoogleTranscript(text);
+      const title = transcript?.[0].content[0]?.text ?? text;
+      const item = { ...audioResult, id: crypto.randomUUID(), title: Array.from(title.trim().replace(/\s+/g, ' ')).slice(0, 72).join('') };
       setWarnings(warnings);
       setItems(current => [item, ...current]);
       setDraft('');
@@ -194,6 +197,7 @@ export default function SpeechView({ gateway, scope, library, routeOverride, too
       </section>
     </div>
     {showSettings && <SpeechSettingsDialog initial={settings} models={selected} route={route}
+      transcriptNames={transcriptSpeakers(parseGoogleTranscript(draft)?.[0].content ?? [])}
       onSave={next => { setSettings(next); writeSpeechPreferences(scope, next); }} onClose={() => setShowSettings(false)} />}
   </main>;
 }

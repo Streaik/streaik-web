@@ -20,7 +20,7 @@ import type { ConnectedMcpServer } from './mcpChatContext';
 import type { McpOutput, McpServer } from './mcp';
 import type { McpServerRecord } from './mcpConfiguration';
 import { useComposerDictation } from './useComposerDictation';
-import { importSpeechText, isSpeechTextFile, speechFileAccept } from './speechFiles';
+import { importSpeechText, isSpeechTextFile, mergeSpeechText, speechFileAccept } from './speechFiles';
 import { useFileLibrary, useLibraryFiles } from './FileLibraryProvider';
 import { FilePicker, isSelectableLibraryFile } from './FilePicker';
 import { isRemoteFile } from './fileLibrary';
@@ -170,7 +170,7 @@ export function ChatComposer(props: ComposerProps) {
         const { text, issue } = await importSpeechText([...files].filter(file => file instanceof File));
         const current = latest.current.speech;
         if (!mounted.current || !current) return;
-        if (text) current.onChange([current.text.trimEnd(), text].filter(Boolean).join('\n\n'));
+        if (text) current.onChange(mergeSpeechText(current.text, text));
         setNotice(issue);
       } finally { pending.current = false; if (mounted.current) setPreparing(false); }
       return;

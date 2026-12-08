@@ -5,11 +5,34 @@ import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { providerName } from './aiCatalog';
 import { ChatIcon } from './ChatIcon';
 import { DialogTabs } from './DialogTabs';
+import { googleSpeechVoices } from './googleSpeech';
+import type { GoogleSpeaker } from './googleSpeech';
 import { useAppTranslation } from './i18n';
 import { defaultSpeechPreferences, normalizeSpeechPreferences, speechProviderFields } from './speechPreferences';
 import type { NativeSpeechOptions, SpeechPreferences, SpeechRoute } from './speechPreferences';
 
 const voices = ['alloy', 'ash', 'ballad', 'coral', 'echo', 'fable', 'onyx', 'nova', 'sage', 'shimmer', 'verse', 'marin', 'cedar'];
+
+function GoogleSpeakerFields({ speakers, names, onChange }: {
+  speakers: GoogleSpeaker[]; names: readonly string[]; onChange: (speakers: GoogleSpeaker[]) => void;
+}) {
+  const { t } = useAppTranslation();
+  const update = (index: number, value: Partial<GoogleSpeaker>) => onChange(speakers.map((row, i) => i === index ? { ...row, ...value } : row));
+  return <div className="image-settings-fields">
+    <p className="speech-instructions">{t('Add up to two speakers. Use the exact names from the transcript and choose a Google voice for each.')}</p>
+    {speakers.map(({ speaker, voice }, index) => <fieldset key={index} className="speech-instructions image-settings-fields">
+      <legend>{t('Speaker {{number}}', { number: index + 1 })}</legend>
+      <label><span>{t('Speaker name')}</span><input required maxLength={128} value={speaker} onChange={event => update(index, { speaker: event.currentTarget.value })} /></label>
+      <label><span>{t('Voice')}</span><select required value={voice} onChange={event => update(index, { voice: event.currentTarget.value })}>
+        {googleSpeechVoices.map(option => <option key={option} value={option}>{option}</option>)}
+      </select></label>
+      <Button type="button" variant="subtle" onClick={() => onChange(speakers.filter((_, i) => i !== index))}>{t('Remove speaker')}</Button>
+    </fieldset>)}
+    {speakers.length < 2 && <Button type="button" variant="subtle" onClick={() => onChange([...speakers, {
+      speaker: names.find(name => !speakers.some(row => row.speaker === name)) ?? '', voice: speakers.length ? 'Kore' : 'Puck',
+    }])}>{t('Add speaker')}</Button>}
+  </div>;
+}
 
 function SpeechFields({ options, onChange, compatible, native, realtimeOnly }: {
   options: NativeSpeechOptions & { language?: string }; onChange: (value: typeof options) => void; compatible?: boolean; native?: boolean;
@@ -49,8 +72,9 @@ function SpeechFields({ options, onChange, compatible, native, realtimeOnly }: {
   </div>;
 }
 
-export function SpeechSettingsDialog({ route, models, initial, onSave, onClose }: {
+export function SpeechSettingsDialog({ route, models, initial, transcriptNames, onSave, onClose }: {
   route: SpeechRoute; models: readonly CatalogModel[]; initial: SpeechPreferences;
+  transcriptNames: readonly string[];
   onSave: (value: SpeechPreferences) => void; onClose: () => void;
 }) {
   const { t } = useAppTranslation();
@@ -60,14 +84,23 @@ export function SpeechSettingsDialog({ route, models, initial, onSave, onClose }
   const [value, setValue] = useState(initial);
   const [tab, setTab] = useState('general');
   const [reset, setReset] = useState(0);
+  const [issue, setIssue] = useState('');
   const native = route === '/v1/audio/speech';
   const realtimeOnly = route === 'websocket' && models.length > 0 && models.every(model => isRealtimeOnlySpeechModel(model.id));
   const providers = [...new Set(models.map(({ id }) => id.split('/', 1)[0]))].filter(provider =>
-    Object.hasOwn(speechProviderFields, provider) || provider === 'openai' && !native && !realtimeOnly);
+    Object.hasOwn(speechProviderFields, provider) || provider === 'google' && route !== 'websocket' || provider === 'openai' && !native && !realtimeOnly);
   const tabs = [['general', t('General')] as const, ...providers.map(provider => [provider, providerName(provider)] as const)];
   const active = tabs.some(([key]) => key === tab) ? tab : 'general';
   return <dialog ref={dialog} className="chat-settings chat-tools-dialog image-settings-dialog" aria-labelledby={`${id}-title`} onClose={onClose}>
-    <form onSubmit={event => { event.preventDefault(); onSave(normalizeSpeechPreferences(value)); dialog.current?.close(); }}>
+    <form onSubmit={event => {
+      event.preventDefault();
+      const next = normalizeSpeechPreferences(value);
+      const speakers = next.googleSpeakers ?? [];
+      if (speakers.length !== (value.googleSpeakers?.length ?? 0) || new Set(speakers.map(row => row.speaker)).size !== speakers.length) {
+        setTab('google'); setIssue('Enter a different name for each speaker.'); return;
+      }
+      onSave(next); dialog.current?.close();
+    }}>
       <header className="chat-settings-header">
         <h2 id={`${id}-title`}>{t('Speech settings')}</h2>
         <Button type="button" className="chat-close" variant="subtle" aria-label={t('Close')} onClick={() => dialog.current?.close()}><ChatIcon name="close" /></Button>
@@ -80,6 +113,8 @@ export function SpeechSettingsDialog({ route, models, initial, onSave, onClose }
             onChange={options => setValue(current => ({ ...current, [native ? 'native' : 'general']: options }))} />
           : key === 'openai' ? <SpeechFields key={reset} options={value.native} compatible
               onChange={native => setValue(current => ({ ...current, native }))} />
+          : key === 'google' ? <GoogleSpeakerFields speakers={value.googleSpeakers ?? []} names={transcriptNames}
+              onChange={googleSpeakers => { setIssue(''); setValue(current => ({ ...current, googleSpeakers })); }} />
           : <div className="image-settings-fields">{speechProviderFields[key].map(field => {
             const option = value.providers[key]?.[field.key];
             const change = (option: number | boolean | undefined) => setValue(current => ({ ...current, providers: { ...current.providers,
@@ -90,8 +125,9 @@ export function SpeechSettingsDialog({ route, models, initial, onSave, onClose }
           })}</div>}
         </section>
       </div>)}
+      {issue && <p className="chat-attachment-notice" role="alert">{t(issue)}</p>}
       <footer className="chat-tool-footer">
-        <Button type="button" variant="subtle" onClick={() => { setValue(defaultSpeechPreferences); setTab('general'); setReset(value => value + 1); }}>{t('Restore defaults')}</Button>
+        <Button type="button" variant="subtle" onClick={() => { setValue(defaultSpeechPreferences); setIssue(''); setTab('general'); setReset(value => value + 1); }}>{t('Restore defaults')}</Button>
         <Button type="button" variant="subtle" onClick={() => dialog.current?.close()}>{t('Cancel')}</Button>
         <Button type="submit" variant="primary">{t('Save')}</Button>
       </footer>

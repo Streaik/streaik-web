@@ -1647,6 +1647,9 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
               },
             } : undefined,
             transcriptFiles: pluginReady && pluginId === googleMultiSpeakerPluginId ? fileLibrary?.editable : undefined,
+            transcriptSpeech: pluginReady && pluginId === googleMultiSpeakerPluginId && hasGateway && contentStorage?.speech ? {
+              generate: (...args) => gateway.generateSpeech(...args), library: contentStorage.speech, catalog: agentModels?.catalog ?? turn.catalog,
+            } : undefined,
             fileLibrary: pluginReady && pluginId === filesPluginId ? fileLibrary?.tools : undefined,
             editorFiles: pluginReady && pluginId === canvasPluginId ? editorFiles : undefined,
             readLocation: pluginReady && pluginId === localLocationPluginId ? () => readChatGeolocation(controller.signal) : undefined,

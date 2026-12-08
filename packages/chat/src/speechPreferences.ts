@@ -1,6 +1,8 @@
 import { gatewaySpeechEndpoints, isRealtimeOnlySpeechModel, isSpeechEndpoint, speechFormats, supportsRealtimeSpeech } from '@streaik/gateway';
 import type { CatalogModel, GatewaySpeechEndpoint, SpeechOptions, SpeechProviderConfig, SpeechRequest } from '@streaik/gateway';
 import { useState } from 'react';
+import { isGoogleSpeechVoice } from './googleSpeech';
+import type { GoogleSpeaker } from './googleSpeech';
 
 export type SpeechRoute = GatewaySpeechEndpoint | 'websocket';
 export type SpeechRouteSetting = { selected?: SpeechRoute; onSelect: (value: SpeechRoute) => void };
@@ -12,6 +14,7 @@ type ProviderPreferences = Record<string, Option>;
 export type SpeechPreferences = {
   general: SpeechOptions; native: NativeSpeechOptions;
   providers: Record<string, ProviderPreferences>;
+  googleSpeakers?: GoogleSpeaker[];
 };
 export const defaultSpeechPreferences: SpeechPreferences = { general: {}, native: {}, providers: {} };
 
@@ -19,7 +22,6 @@ type ProviderField = { key: string; label: string } & (
   { kind: 'number'; min: number; max: number; step: number } | { kind: 'checkbox' }
 );
 export const speechProviderFields: Readonly<Record<string, readonly ProviderField[]>> = {
-  google: [{ key: 'temperature', label: 'Temperature', kind: 'number', min: 0, max: 2, step: 0.01 }],
   deepgram: [
     { key: 'sample_rate', label: 'Sample rate', kind: 'number', min: 8000, max: 48000, step: 1 },
     { key: 'bit_rate', label: 'Bit rate', kind: 'number', min: 8000, max: 320000, step: 1 },
@@ -62,13 +64,18 @@ function speechOptions(raw: unknown, min: number, max: number): SpeechOptions {
 }
 
 export function normalizeSpeechPreferences(raw: unknown): SpeechPreferences {
-  const { general, native, providers } = object(raw);
+  const { general, native, providers, googleSpeakers } = object(raw);
   const { streamFormat } = object(native);
   const nativeSettings = speechOptions(native, 0.25, 4);
   delete nativeSettings.language;
   return {
     general: speechOptions(general, 0.5, 2),
     native: { ...nativeSettings, streamFormat: streamFormat === 'audio' || streamFormat === 'sse' ? streamFormat : undefined },
+    googleSpeakers: Array.isArray(googleSpeakers) ? googleSpeakers.slice(0, 2).flatMap(row => {
+      const { speaker, voice } = object(row);
+      const name = text(speaker, 128);
+      return name && isGoogleSpeechVoice(voice) ? [{ speaker: name, voice }] : [];
+    }) : [],
     providers: Object.fromEntries(Object.entries(speechProviderFields).map(([provider, fields]) => {
       const values = object(object(providers)[provider]);
       const valid = fields.flatMap(({ key, ...field }): [string, Option][] => {
@@ -112,7 +119,6 @@ export function speechOptionsForModel(route: SpeechRoute, model: string, setting
 
   const preferences = Object.hasOwn(speechProviderFields, provider) ? settings.providers[provider] : undefined;
   if (!preferences || !Object.keys(preferences).length) return options;
-  const config: SpeechProviderConfig = provider === 'google' ? { generation_config: preferences }
-    : provider === 'elevenlabs' ? { voice_settings: preferences } : preferences;
+  const config: SpeechProviderConfig = provider === 'elevenlabs' ? { voice_settings: preferences } : preferences;
   return { ...options, providerOptions: { [provider]: config } };
 }
