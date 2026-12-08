@@ -76,7 +76,8 @@ export function ToolDetails({ input, result, preview, mode = 'activity', replyAt
   const documents = preview ? [preview] : result?.markdown ?? [];
   documents.forEach((document, index) => panels.push([`markdown-${index}`, document.name, <ToolMarkdown preview={document} />]));
 
-  const initial = result?.csv?.length ? 'csv' : mode === 'result' ? (hasOutput ? 'output' : panels.find(([key]) => key !== 'input')?.[0]) : undefined;
+  const initial = documents.length ? 'markdown-0' : result?.csv?.length ? 'csv'
+    : mode === 'result' ? (hasOutput ? 'output' : panels.find(([key]) => key !== 'input')?.[0]) : undefined;
   const active = panels.some(([key]) => key === selected) ? selected : initial ?? panels[0]?.[0];
   if (!active) return null;
   return <div className="chat-tool-details">

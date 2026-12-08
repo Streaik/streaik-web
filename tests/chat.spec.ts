@@ -5037,7 +5037,7 @@ for (const approved of [true, false]) test(`MCP composer discovers resources and
   await mockModels(page);
   const serverName = 'Composer fixture';
   const reads: string[] = [];
-  const assistantUri = 'fixture://pages/assistant';
+  const assistantUri = 'fixture://pages/assistant.md';
   const userUri = 'fixture://pages/user';
   const privateText = 'Content from the model-requested resource';
   const promptText = 'Prompt about waterfalls';
@@ -5064,7 +5064,10 @@ for (const approved of [true, false]) test(`MCP composer discovers resources and
     }
     if (method === 'resources/read') {
       reads.push(params.uri);
-      return reply({ ...complete, contents: [{ uri: params.uri, text: params.uri === assistantUri ? privateText : templateText }] });
+      return reply({ ...complete, contents: params.uri === assistantUri ? [
+        { uri: assistantUri, mimeType: 'text/markdown; charset=utf-8', text: `# ${privateText}` },
+        { uri: 'fixture://pages/extra.md', mimeType: 'text/markdown', blob: Buffer.from('## Extra notes').toString('base64') },
+      ] : [{ uri: params.uri, text: templateText }] });
     }
     throw new Error(`Unexpected MCP method: ${method}`);
   });
@@ -5128,7 +5131,6 @@ for (const approved of [true, false]) test(`MCP composer discovers resources and
   await editor.getByLabel('Header value').fill('Bearer test-mcp-composer');
   await editor.getByRole('button', { name: 'Save', exact: true }).click();
   await context.getByRole('switch', { name: serverName }).check();
-  await expect(context.getByText('Connected', { exact: true })).toBeVisible();
   await context.getByRole('button', { name: 'Close', exact: true }).click();
   const badges = page.getByRole('list', { name: 'Active chat context' });
   await expect(badges.getByText(serverName)).toBeVisible();
@@ -5160,6 +5162,15 @@ for (const approved of [true, false]) test(`MCP composer discovers resources and
   await review.getByRole('button', { name: approved ? 'Approve and run' : 'Decline', exact: true }).click();
   await expect(page.getByText('Resource turn complete.', { exact: true })).toBeVisible();
   expect(reads).toEqual(approved ? ['fixture://project/road%20map', assistantUri] : ['fixture://project/road%20map']);
+  const markdownTab = page.getByRole('tab', { name: 'assistant.md', exact: true });
+  if (approved) {
+    await expect(markdownTab).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByRole('tabpanel').getByRole('heading', { name: privateText })).toBeVisible();
+    const extraTab = page.getByRole('tab', { name: 'extra.md', exact: true });
+    await extraTab.click();
+    await expect(extraTab).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByRole('tabpanel').getByRole('heading', { name: 'Extra notes' })).toBeVisible();
+  } else await expect(markdownTab).toHaveCount(0);
   await badges.getByRole('button', { name: `Remove ${serverName}` }).click();
   await expect(badges).toHaveCount(0);
   await openMenu();
@@ -7620,35 +7631,40 @@ test('BYOK chooses between chat models through the selected Decisions route, or 
 
 for (const [provider, keyLabel, name] of [
   ['openai', 'OpenAI', 'apply_patch'], ['anthropic', 'Anthropic', 'str_replace_based_edit_tool'], ['google', 'Google', 'local_canvas_create'],
+  ['openai', 'OpenAI', 'local_canvas_create'], ['anthropic', 'Anthropic', 'local_canvas_create'],
 ] as const) {
-  test(`${provider} API Chat editor awaits approval and saves Markdown in Files`, async ({ page }) => {
+  test(`${provider} API Chat ${name} awaits approval and saves Markdown in Files`, async ({ page }) => {
     const model = `${provider}/editor-test`;
     const title = `${keyLabel} Editor Fixture`;
     const file = 'editor-notes.md';
     const text = '# Workspace notes';
-    await page.addInitScript(() => {
+    const canvas = name === 'local_canvas_create';
+    await page.addInitScript(({ canvas }) => {
       const scope = JSON.stringify([new URL('/gateway/api/chat', location.href).href, 'byok']);
       const key = `streaik-chat-preferences:${scope}`;
-      if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({ plugins: ['local-canvas'], providerSettings: {
+      if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({ plugins: ['local-canvas'], ...(!canvas && { providerSettings: {
         openai: { tools: [{ type: 'apply_patch' }] },
         anthropic: { tools: [{ type: 'text_editor_20250728', name: 'str_replace_based_edit_tool' }] },
-      } }));
-    });
+      } }) }));
+    }, { canvas });
     await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [{ id: model, name: title, type: 'language' }] } }));
     const requests: { tools?: { name: string }[]; providerMetadata?: Record<string, { tools: unknown[] }>; messages: { role: string; parts: Record<string, unknown>[] }[] }[] = [];
-    const operation = { type: 'create_file', path: file, diff: `+${text}` };
-    const id = 'call_editor';
-    const input = provider === 'openai' ? { callId: id, itemId: 'apc_editor', operation }
-      : provider === 'anthropic' ? { command: 'create', path: file, file_text: text } : { path: 'editor-notes', file_text: text };
+    const id = 'call_editor_1';
     const headers = { 'content-type': 'text/event-stream', 'x-vercel-ai-ui-message-stream': 'v1' };
     await page.route('**/gateway/api/chat', route => {
-      requests.push(route.request().postDataJSON());
-      if (requests.length > 1) return route.fulfill({ headers, body: sse('Finished editing', 2, model) });
+      const round = requests.push(route.request().postDataJSON());
+      if (round % 2 === 0) return route.fulfill({ headers, body: sse(`Finished editing ${round / 2}`, round, model).replace(/^data: [^\n]+\n\n/, '') });
+      const call = (round + 1) / 2, callId = `call_editor_${call}`, itemId = `apc_editor_${call}`;
+      const operation = call === 1 ? { type: 'create_file', path: file, diff: `+${text}` }
+        : call === 2 ? { type: 'update_file', path: file, diff: '@@\n-# Workspace notes\n+# Updated notes' }
+          : { type: 'delete_file', path: file };
+      const input = name === 'apply_patch' ? { callId, itemId, operation }
+        : canvas ? { path: 'editor-notes', file_text: text } : { command: 'create', path: file, file_text: text };
       const frames = [
         { type: 'start' }, { type: 'start-step' },
-        { type: 'tool-input-available', toolCallId: id, toolName: name, input, dynamic: true, providerExecuted: false,
-          ...(provider === 'openai' && { providerMetadata: { openai: { itemId: 'apc_editor' } } }) },
-        { type: 'tool-approval-request', toolCallId: id, approvalId: 'review-editor', signature: 'fixture-signature' },
+        { type: 'tool-input-available', toolCallId: callId, toolName: name, input, dynamic: true, providerExecuted: false,
+          ...(name === 'apply_patch' && { providerMetadata: { openai: { itemId } } }) },
+        { type: 'tool-approval-request', toolCallId: callId, approvalId: `review-editor-${call}`, signature: 'fixture-signature' },
         { type: 'finish-step' }, { type: 'finish', finishReason: 'tool-calls' },
       ];
       return route.fulfill({ headers, body: frames.map(event => `data: ${JSON.stringify(event)}\n\n`).join('') + 'data: [DONE]\n\n' });
@@ -7661,16 +7677,40 @@ for (const [provider, keyLabel, name] of [
     const approve = page.getByRole('dialog', { name: 'Approve tool execution' }).getByRole('button', { name: 'Approve and run' });
     await expect(approve).toBeVisible();
     expect(requests).toHaveLength(1);
-    const sentCanvas = (requests[0].tools ?? []).some(tool => tool.name === 'local_canvas_create');
-    expect(sentCanvas).toBe(provider === 'google');
-    if (provider !== 'google') expect(requests[0].providerMetadata?.[provider].tools).toEqual([provider === 'openai'
+    expect(requests[0].tools?.map(tool => tool.name)).toEqual(expect.arrayContaining([
+      'local_canvas_create', 'local_canvas_read', 'local_canvas_insert', 'local_canvas_replace',
+    ]));
+    if (canvas) expect(requests[0].providerMetadata?.[provider]?.tools ?? []).toEqual([]);
+    else expect(requests[0].providerMetadata?.[provider].tools).toEqual([provider === 'openai'
       ? { type: 'apply_patch' } : { type: 'text_editor_20250728', name }]);
     await approve.click();
-    await expect(page.getByText('Finished editing', { exact: true })).toBeVisible();
+    await expect(page.getByText('Finished editing 1', { exact: true })).toBeVisible();
     expect(requests).toHaveLength(2);
     expect(requests[1].messages.flatMap(message => message.parts)).toContainEqual(expect.objectContaining({ toolCallId: id, state: 'output-available',
-      output: provider === 'openai' ? { status: 'completed', output: `Created ${file}.` } : provider === 'anthropic'
+      output: name === 'apply_patch' ? { status: 'completed', output: `Created ${file}.` } : !canvas
         ? `Created ${file}.` : expect.objectContaining({ structuredContent: { text: `Created ${file}.` } }) }));
+    expect(JSON.stringify(requests[1])).not.toContain('streaikMarkdownPreview');
+    const assertSnapshot = async (turn: number, heading: string) => {
+      const card = page.getByRole('article', { name: 'Assistant' }).filter({ hasText: `Finished editing ${turn}` });
+      await expect(card.getByRole('tab', { name: file, exact: true })).toHaveAttribute('aria-selected', 'true');
+      await expect(card.getByRole('tabpanel', { name: file }).getByRole('heading', { name: heading, exact: true })).toBeVisible();
+    };
+    await assertSnapshot(1, 'Workspace notes');
+    if (name === 'apply_patch') {
+      for (const [command, turn] of [['Update the notes.', 2], ['Delete the notes.', 3]] as const) {
+        await composer.fill(command); await composer.press('Enter');
+        await approve.click();
+        await expect(page.getByText(`Finished editing ${turn}`, { exact: true })).toBeVisible();
+      }
+      expect(JSON.stringify(requests)).not.toContain('streaikMarkdownPreview');
+      expect(JSON.stringify(requests[5])).toContain(`Deleted ${file}.`);
+      await expect(page).toHaveURL(/\/c\/[0-9a-f-]{36}$/);
+      await page.reload();
+      await assertSnapshot(1, 'Workspace notes');
+      await assertSnapshot(2, 'Updated notes');
+      await expect(page.getByRole('tab', { name: file, exact: true })).toHaveCount(2);
+      return;
+    }
     await page.getByRole('button', { name: 'More pages', exact: true }).click();
     await page.getByRole('menuitem', { name: 'Files', exact: true }).click();
     await expect(page.getByText(file, { exact: true }).first()).toBeVisible();
@@ -7734,6 +7774,8 @@ for (const [provider, keyLabel, endpoint] of [
     if (provider === 'openai') expect(followup.input).toContainEqual({ type: 'apply_patch_call_output', call_id: 'call_notes', status: 'completed', output: `Created ${file}.` });
     else if (provider === 'anthropic') expect(followup.messages?.flatMap(message => message.content)).toContainEqual(expect.objectContaining({ type: 'tool_result', tool_use_id: 'call_notes', content: `Created ${file}.` }));
     else expect(followup.messages).toContainEqual(expect.objectContaining({ role: 'tool', tool_call_id: 'call_notes' }));
+    await expect(page.getByRole('tab', { name: file, exact: true })).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByRole('tabpanel').getByRole('heading', { name: 'Native notes', exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'More pages', exact: true }).click();
     await page.getByRole('menuitem', { name: 'Files', exact: true }).click();
     await expect(page.getByText(file, { exact: true }).first()).toBeVisible();

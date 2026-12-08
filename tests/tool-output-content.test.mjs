@@ -95,3 +95,22 @@ test('the model-facing projection omits paired bytes without modifying the downl
   assert.deepEqual(projected, { ...output, content: [text, other] });
   assert.deepEqual(messages[0].parts[0].output.content, [text, paired, other]);
 });
+test('Markdown resource previews use the declared MIME and prefer text over equivalent bytes', () => {
+  const uri = 'fixture://pages/Project%20notes.md';
+  const result = { nextCursor: 'next', contents: [
+    { uri, mimeType: 'TEXT/MARKDOWN; charset=utf-8', blob: Buffer.from('# Duplicate').toString('base64') },
+    { uri, mimeType: 'text/markdown', text: '# Project notes' },
+    { uri: 'urn:guide', name: 'guide.md', mimeType: 'text/x-markdown', blob: Buffer.from('## Café').toString('base64') },
+    { uri: 'fixture://pages/plain.md', mimeType: 'text/plain', text: 'Plain text' },
+    { uri: 'fixture://pages/bad.md', mimeType: 'text/markdown', blob: '/w==' },
+  ] };
+  const display = describeToolOutput(result);
+  assert.deepEqual(display.markdown, [
+    { name: 'Project notes.md', text: '# Project notes', truncated: false },
+    { name: 'guide.md', text: '## Café', truncated: false },
+  ]);
+  assert.equal(display.output.nextCursor, 'next');
+  assert.deepEqual(display.text, ['# Project notes', 'Plain text']);
+  assert.equal(describeToolOutput({ ...result, isError: true }).markdown, undefined);
+  assert.deepEqual(describeToolOutput({ type: 'mcp_call', output: JSON.stringify(result) }).markdown, display.markdown);
+});
