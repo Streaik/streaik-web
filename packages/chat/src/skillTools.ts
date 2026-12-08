@@ -5,6 +5,8 @@ import type { TurnSkillDiscovery } from './skillDiscovery.ts';
 
 export const activateSkill = 'activate_skill';
 export const readSkillResource = 'read_skill_resource';
+export const activateDiscoveredSkill = 'activate_discovered_skill';
+export const readDiscoveredSkillResource = 'read_discovered_skill_resource';
 
 export const skillTools: readonly ToolDefinition[] = [{
   name: activateSkill,
@@ -19,6 +21,12 @@ export const skillTools: readonly ToolDefinition[] = [{
     skill_id: { type: 'string', description: 'Exact enabled skill ID that owns the resource. Reuse the skill_id passed to activate_skill.' },
     path: { type: 'string', description: 'Relative path within the skill directory, for example references/REFERENCE.md or scripts/run.py.' },
   }, required: ['skill_id', 'path'] },
+}];
+
+export const discoveredSkillTools: readonly ToolDefinition[] = [{ ...skillTools[0], name: activateDiscoveredSkill,
+  description: 'Load instructions and the file listing for an authorized catalog skill. Pass an exact skill_id from discover_skills.',
+}, { ...skillTools[1], name: readDiscoveredSkillResource,
+  description: 'Read a bundled file by relative path after activate_discovered_skill. Files are not executed.',
 }];
 
 export type SkillSummary = { id: string; name: string; description: string };
@@ -75,23 +83,24 @@ export async function resolveSkillTool(name: string, input: unknown, skills: rea
     const args = input && typeof input === 'object' ? input as { skill_id?: unknown; path?: unknown } : {};
     if (typeof args.skill_id !== 'string' || !args.skill_id.trim()) throw new Error('Missing skill_id. Pass the exact enabled skill ID.');
     const id = args.skill_id;
-    const record = skills.find(skill => skill.enabled && skill.id === id);
-    const skill = record ? defaultSkillVersion(record) : await loadArchivedSkill(archives, id, name, signal) ??
-      (discovery && signal ? await discovery.resolve(id, name === activateSkill, signal) : undefined);
+    const fromCatalog = name === activateDiscoveredSkill || name === readDiscoveredSkillResource;
+    const record = fromCatalog ? undefined : skills.find(skill => skill.enabled && skill.id === id);
+    const skill = fromCatalog ? (discovery && signal && await discovery.resolve(id, name === activateDiscoveredSkill, signal)) :
+      record ? defaultSkillVersion(record) : await loadArchivedSkill(archives, id, name, signal);
     if (!skill) throw new Error(`Skill "${id.slice(0, 256)}" is not enabled.`);
     const { name: skillName, description } = skill.metadata;
-    if (name === activateSkill) {
+    if (name === activateSkill || name === activateDiscoveredSkill) {
       const resourcePaths = skill.files.map(({ path }) => path).sort((a, b) => a.localeCompare(b));
       const resourcesXml = resourcePaths.length ? ['<skill_resources>', ...resourcePaths.map(path => `  <file>${escapeXml(path)}</file>`), '</skill_resources>'].join('\n')
         : '<skill_resources />';
       return { isError: false, structuredContent: { skill: { id, skill_id: id, name: skillName, description, resourcePaths, instructions: skill.instructions } },
         content: [{ type: 'text', text: [
           `<skill_content skill_id="${escapeXml(id)}" name="${escapeXml(skillName)}">`, skill.instructions, '',
-          'Use read_skill_resource with this skill_id and a relative path from the resource list when you need bundled files referenced by the instructions.',
+          `Use ${fromCatalog ? readDiscoveredSkillResource : readSkillResource} with this skill_id and a relative path from the resource list when you need bundled files referenced by the instructions.`,
           resourcesXml, '</skill_content>',
         ].join('\n') }] };
     }
-    if (name !== readSkillResource) throw new Error('Unknown skill tool.');
+    if (name !== readSkillResource && name !== readDiscoveredSkillResource) throw new Error('Unknown skill tool.');
     if (typeof args.path !== 'string' || !args.path.trim()) throw new Error('Missing path. Provide a relative path inside the skill directory.');
     const path = skillRelativePath(args.path);
     const file = skill.files.find(file => file.path === path);

@@ -112,6 +112,7 @@ export const agentMessages = {
   'Date time': ['Datum en tijd', 'Fecha y hora'],
   'Resource search': ['Bronnen zoeken', 'Buscar recursos'],
   'Skill search': ['Skills zoeken', 'Buscar habilidades'],
+  'Skill Discovery': ['Skills ontdekken', 'Descubrir habilidades'],
   'Skill editor': ['Skillbewerker', 'Editor de habilidades'],
   'Blueprint': ['Blueprint', 'Plantilla'],
   'MCP URL': ['MCP-URL', 'URL de MCP'],

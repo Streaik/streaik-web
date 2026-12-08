@@ -10,7 +10,7 @@ export type HostedMcpTool = {
   require_approval?: 'always' | 'never' | { always?: McpToolFilter; never?: McpToolFilter };
   allowed_callers?: readonly ('direct' | 'programmatic')[]; defer_loading?: boolean;
   headers?: Readonly<Record<string, string>>; authorization?: string; execution?: 'client' | 'server';
-} | { type: 'tool_search' | 'resource_search'; model?: string } | { type: 'date_time' };
+} | { type: 'tool_search' | 'resource_search' | 'skill_discovery'; model?: string } | { type: 'date_time' };
 
 export function apiChatHostedMcp({ type, ...options }: HostedMcpTool) {
   return { name: type, inputSchema: { type: 'object', [type]: options } };
@@ -18,7 +18,7 @@ export function apiChatHostedMcp({ type, ...options }: HostedMcpTool) {
 
 export function hostedSearchProviders(tools: readonly HostedMcpTool[]) {
   return [...new Set(tools.flatMap(tool => {
-    const provider = (tool.type === 'tool_search' || tool.type === 'resource_search') && tool.model
+    const provider = (tool.type === 'tool_search' || tool.type === 'resource_search' || tool.type === 'skill_discovery') && tool.model
       ? /^([a-z0-9-]+)\/.+$/u.exec(tool.model)?.[1] : undefined;
     return provider ? [provider] : [];
   }))];
@@ -28,10 +28,17 @@ export function apiChatHostedSearchProviders(tools: unknown) {
   return hostedSearchProviders(Array.isArray(tools) ? tools.flatMap(entry => {
     const tool = asRecord(entry);
     const type = tool?.name;
-    if (type !== 'tool_search' && type !== 'resource_search') return [];
+    if (type !== 'tool_search' && type !== 'resource_search' && type !== 'skill_discovery') return [];
     const model = asRecord(asRecord(tool?.inputSchema)?.[type])?.model;
     return typeof model === 'string' ? [{ type, model }] : [];
   }) : []);
+}
+
+export function apiChatHasHostedSkillDiscovery(tools: unknown) {
+  return Array.isArray(tools) && tools.some(entry => {
+    const tool = asRecord(entry);
+    return tool?.name === 'skill_discovery' && !!asRecord(asRecord(tool.inputSchema)?.skill_discovery);
+  });
 }
 
 export function withResponsesHostedMcp(body: RequestInit['body'], hostedMcp: readonly HostedMcpTool[], toolChoice: unknown) {

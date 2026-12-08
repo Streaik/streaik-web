@@ -3,6 +3,9 @@ import { searchCatalog } from './catalogLookup.ts';
 import { tokenize } from './searchTokenizer.ts';
 import { defaultSkillVersion, importSkillZip } from './skillBundles.ts';
 import type { LocalSkill, SkillBundle } from './skillBundles.ts';
+import { decideMatches, searchText, takeMatches } from './searchSelection.ts';
+import type { SearchAgent } from './searchSelection.ts';
+import { skillDiscoveryRoleId } from './textAppAgents.ts';
 
 export async function readSkillCatalog(list: Gateway['listSkills'], initial: readonly RemoteSkill[], cursor: string | undefined,
   loaded: boolean, signal: AbortSignal) {
@@ -10,7 +13,7 @@ export async function readSkillCatalog(list: Gateway['listSkills'], initial: rea
   const seen = new Set<string | undefined>();
   let after = cursor;
   let incomplete = false;
-  while ((!loaded || after) && !seen.has(after)) {
+  while ((!loaded || after) && !seen.has(after) && seen.size < 12 && skills.size < 512) {
     seen.add(after);
     try {
       const page = await list({ limit: 50, after }, signal);
@@ -25,12 +28,12 @@ export async function readSkillCatalog(list: Gateway['listSkills'], initial: rea
     }
   }
   signal.throwIfAborted();
-  return { skills: [...skills.values()], incomplete: incomplete || !!after };
+  return { skills: [...skills.values()].slice(0, 512), incomplete: incomplete || !!after || skills.size > 512 };
 }
 
 type Source = {
   readCatalog: (signal: AbortSignal) => ReturnType<typeof readSkillCatalog>;
-  download: (id: string, signal: AbortSignal) => Promise<Blob>;
+  download: (id: string, signal: AbortSignal, version?: string) => Promise<Blob>;
 };
 type Entry = {
   id: string; name: string; description: string; origin: 'local' | 'remote'; version?: string;
@@ -53,7 +56,7 @@ async function rankSkills(entries: Entry[], keywords: string[], signal: AbortSig
   return [...ranked].sort(([, a], [, b]) => b.coverage - a.coverage || b.relevance - a.relevance).map(([entry]) => entry);
 }
 
-export function createSkillDiscovery(skills: readonly LocalSkill[], remote?: Source) {
+export function createSkillDiscovery(skills: readonly LocalSkill[], remote?: Source, agent?: SearchAgent) {
   const local: Entry[] = skills.map(skill => {
     const { metadata: { name, description }, version } = defaultSkillVersion(skill);
     return { id: skill.id, name, description, origin: 'local', version: String(version), defaultVersion: String(version),
@@ -62,14 +65,16 @@ export function createSkillDiscovery(skills: readonly LocalSkill[], remote?: Sou
   let catalog: Promise<{ entries: Entry[]; incomplete: boolean }> | undefined;
   const active = new Map<string, SkillBundle>();
   const calls = new Set<string>();
+  let activationAttempts = 0;
   const read = (signal: AbortSignal) => catalog ??= (async () => {
     const result = remote && await remote.readCatalog(signal);
     const entries = result?.skills.map((skill): Entry => ({
       id: skill.id, name: skill.name, description: skill.description, origin: 'remote', version: skill.default_version ?? undefined,
       defaultVersion: skill.default_version ?? undefined, latestVersion: skill.latest_version ?? undefined,
-      load: async signal => importSkillZip(await remote!.download(skill.id, signal)),
+      load: async signal => importSkillZip(await remote!.download(skill.id, signal, skill.default_version ?? undefined)),
     }));
-    return { entries: [...local, ...entries ?? []], incomplete: result?.incomplete ?? false };
+    const unique = [...new Map([...local, ...(entries ?? [])].map(entry => [entry.id, entry])).values()];
+    return { entries: unique.slice(0, 512), incomplete: result?.incomplete || unique.length > 512 };
   })();
 
   return {
@@ -77,17 +82,27 @@ export function createSkillDiscovery(skills: readonly LocalSkill[], remote?: Sou
     async search(query: string, limit: number, signal: AbortSignal) {
       const { entries, incomplete } = await read(signal);
       const keywords = [...new Set(tokenize(query))].slice(0, 16);
-      const matches = keywords.length ? await rankSkills(entries, keywords, signal) : entries;
+      let matches = entries;
+      if (query && entries.length && agent) {
+        const candidates = entries.map(({ id, name, description }) => ({ key: id, name: name.slice(0, 160), description: description.slice(0, 300), group: 'skill' }));
+        const selection = 'decision' in agent
+          ? (await decideMatches(agent.decision, query, candidates, signal)).map(item => item.key)
+          : (await searchText(skillDiscoveryRoleId, agent, { goal: query, catalog: candidates.slice(0, 128) }, signal))?.selectedSkillIds;
+        matches = takeMatches(entries, entry => entry.id, selection, limit);
+      } else if (keywords.length) matches = await rankSkills(entries, keywords, signal);
       signal.throwIfAborted();
-      const skills = matches.slice(0, limit).map(({ load: _load, ...entry }) => ({ ...entry, skill_id: entry.id, isDownloaded: entry.origin === 'local' }));
-      return { skillSearch: { query, keywords, totalMatches: matches.length, returned: skills.length, skills, ...(incomplete && { incomplete: true }) } };
+      const skills = matches.slice(0, limit).map(({ id, name, description, defaultVersion, origin }) =>
+        ({ skill_id: id, name: name.slice(0, 160), description: description.slice(0, 512), default_version: defaultVersion, origin }));
+      return { skills, incomplete };
     },
     async resolve(id: string, activate: boolean, signal: AbortSignal) {
       const existing = active.get(id);
       if (existing) return existing;
       const entry = local.find(skill => skill.id === id) ?? (await read(signal)).entries.find(skill => skill.id === id);
       if (!entry) return;
-      if (!activate) throw new Error(`Call activate_skill with skill_id "${id.slice(0, 256)}" in this turn before reading its resources.`);
+      if (!activate) throw new Error(`Call activate_discovered_skill with skill_id "${id.slice(0, 256)}" in this turn before reading its resources.`);
+      if (activationAttempts >= 16) throw new Error('The skill activation limit for this turn was reached.');
+      activationAttempts++;
       const bundle = await entry.load(signal);
       signal.throwIfAborted();
       active.set(id, bundle);

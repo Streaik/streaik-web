@@ -1,5 +1,5 @@
 import type { ChatReasoning } from '@streaik/gateway';
-import { localDateTimePluginId, localPlugins, localResourceSearchPluginId, localToolSearchPluginId } from './localPlugins.ts';
+import { localDateTimePluginId, localPlugins, localResourceSearchPluginId, localToolSearchPluginId, skillSearchPluginId } from './localPlugins.ts';
 import type { LocalPluginId } from './localPlugins.ts';
 import { defaultMcpPreferences, mcpTimeoutRange } from './mcpPreferences.ts';
 import type { McpPreferences } from './mcpPreferences.ts';
@@ -28,8 +28,8 @@ const toolOutputDefaults = { text: true, links: true, images: false, audio: fals
 export type ToolOutputPreferences = typeof toolOutputDefaults;
 export type SkillExecution = ChatExecution;
 
-export const chatSearchPlugins = { toolSearch: localToolSearchPluginId, resourceSearch: localResourceSearchPluginId } as const;
-export const chatSearchKinds = ['toolSearch', 'resourceSearch'] as const;
+export const chatSearchPlugins = { toolSearch: localToolSearchPluginId, resourceSearch: localResourceSearchPluginId, skillDiscovery: skillSearchPluginId } as const;
+export const chatSearchKinds = ['toolSearch', 'resourceSearch', 'skillDiscovery'] as const;
 export type ChatSearchKind = (typeof chatSearchKinds)[number];
 export type ChatToolExecutionSettings = { enabled: boolean; execution: 'client' | 'hosted' };
 export type ChatSearchSettings = ChatToolExecutionSettings & { model?: string };

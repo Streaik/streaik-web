@@ -4,7 +4,7 @@ import { mcpEndpoint } from './mcpConfiguration.ts';
 import { toolOptions } from './toolConfiguration.ts';
 import type { ToolOptions } from './toolConfiguration.ts';
 
-export const agentSearchTools = { tool_search: 'Tool search', resource_search: 'Resource search' } as const;
+export const agentSearchTools = { tool_search: 'Tool search', resource_search: 'Resource search', skill_discovery: 'Skill Discovery' } as const;
 export const agentBuiltInTools = { date_time: 'Date time', ...agentSearchTools } as const;
 export type AgentToolIdentity = { type: 'function'; name: string } | { type: keyof typeof agentBuiltInTools | 'read_resource' };
 export const agentToolKey = (id: AgentToolIdentity) => id.type === 'function' ? `function:${id.name}` : id.type;

@@ -10,7 +10,7 @@ import { csvInstructions } from './csvReply.ts';
 import { define, string } from './localToolSpec.ts';
 import type { LocalToolSpec, PluginContext, Property, ToolDefinition } from './localToolSpec.ts';
 import { skillEditorTools } from './skillEditorTools.ts';
-import { activateSkill, readSkillResource, skillTools } from './skillTools.ts';
+import { activateSkill, discoveredSkillTools, readSkillResource, skillTools } from './skillTools.ts';
 import { clientReadResourceName, readResourceTool } from './mcpChatContext.ts';
 import { agentEditorTools, agentRuntimeTools } from './localAgentTools.ts';
 import { googleMultiSpeakerTools } from './googleMultiSpeakerTools.ts';
@@ -144,7 +144,7 @@ export const agentEditorPluginId = 'local-agent-editor';
 export const googleMultiSpeakerPluginId = 'local-google-multi-speaker';
 export const filesPluginId = 'local-files';
 export const canvasPluginId = 'local-canvas';
-export const searchSkillsName = 'search_skills';
+export const searchSkillsName = 'discover_skills';
 
 export const localPlugins = [
   { id: 'local-artificial-intelligence', label: 'Artificial Intelligence', requiresHistory: false, tools: aiTools },
@@ -199,13 +199,13 @@ export const localPlugins = [
         return searchResources(serverId, query);
       }),
   ] },
-  { id: skillSearchPluginId, label: 'Skill search', requiresHistory: false, tools: [
-    define(searchSkillsName, 'Find available Agent Skills by keyword, or browse without a query. Use activate_skill with a returned skill_id before using its instructions.', {
-      query: string('Optional keywords for the needed capability, separated by spaces.', { minLength: 0 }),
-      limit: { type: 'number', description: 'Maximum number of skills to return (default 10, max 50).' },
+  { id: skillSearchPluginId, label: 'Skill Discovery', requiresHistory: false, tools: [
+    define(searchSkillsName, 'Find skills in the caller’s catalog or browse without a query. Use activate_discovered_skill with an exact returned skill_id.', {
+      query: string('Optional description of the needed capability.', { minLength: 0, maxLength: 512 }),
+      limit: { type: 'integer', description: 'Maximum number of skills to return (default 10, max 20).', minimum: 1 },
     }, undefined, ({ query, limit: max }, { searchSkills }) => {
       if (!searchSkills) throw new Error('The skill catalog is unavailable.');
-      return searchSkills((query as string | undefined)?.trim() ?? '', limit(max, 10, 50));
+      return searchSkills((query as string | undefined)?.trim() ?? '', limit(max, 10, 20));
     }),
   ] },
   { id: skillEditorPluginId, label: 'Skill editor', requiresHistory: false, tools: skillEditorTools },
@@ -234,6 +234,8 @@ if (registeredNames.size !== localPlugins.reduce((total, plugin) => total + plug
   throw new Error('Duplicate local tool name.');
 }
 for (const skill of skillTools) registeredNames.add(skill.name);
+for (const skill of discoveredSkillTools) registeredNames.add(skill.name);
+registeredNames.add('search_skills'); // legacy transcript
 registeredNames.add(readResourceTool.name);
 registeredNames.add(clientReadResourceName);
 
@@ -241,9 +243,10 @@ export function activeChatTools(route: ChatRoute, enabled: readonly LocalPluginI
   resourceTool?: ToolDefinition, skillSearchSupported = true, capabilities?: LocalPluginCapabilities): ChatTool[] {
   const tools: ChatTool[] = [];
   const hasSkillSearch = skillSearchSupported && enabled.includes(skillSearchPluginId);
-  if ((hasSkills || hasSkillSearch) && (route.mode === 'gateway' || route.mode === 'direct')) {
+  if (hasSkills && (route.mode === 'gateway' || route.mode === 'direct')) {
     for (const definition of skillTools) tools.push({ source: 'skill', definition });
   }
+  if (hasSkillSearch) for (const definition of discoveredSkillTools) tools.push({ source: 'skill', definition });
   for (const plugin of localPlugins) {
     if (enabled.includes(plugin.id) && localPluginAvailability(plugin.id, capabilities) === 'enabled' && (!plugin.requiresHistory || historyAvailable) &&
         (plugin.id !== localResourceSearchPluginId || resourceTool) && (plugin.id !== skillSearchPluginId || hasSkillSearch)) {
@@ -334,7 +337,8 @@ export function filterLocalToolReplay(messages: ChatMessage[], definitions: read
       const isResource = name === readResourceTool.name || name === clientReadResourceName || name === clientResourceSearchName;
       const sourceId = isResource && part.input && typeof part.input === 'object' && 'serverId' in part.input ? part.input.serverId : undefined;
       const disconnectedResource = isResource && typeof sourceId === 'string' && !enabledMcpResourceServers?.has(sourceId);
-      const outsideSkillScope = (name === searchSkillsName || sharesSkill && (typeof skillId !== 'string' || !enabledSkillIds?.has(skillId))) &&
+      const outsideSkillScope = (name === searchSkillsName || name === 'search_skills' || discoveredSkillTools.some(tool => tool.name === name) ||
+        sharesSkill && (typeof skillId !== 'string' || !enabledSkillIds?.has(skillId))) &&
         !skillDiscoveryCalls?.has(part.toolCallId);
       if (outsideSkillScope || disconnectedResource || unapproved || (!complete && !part.providerExecuted) || part.state === 'approval-requested' ||
         (part.providerExecuted && part.approval) || (registeredNames.has(name) && !allowed.has(name))) {

@@ -19,7 +19,7 @@ import type { ChatPreferences, ChatSearchSettings } from './chatPreferences';
 import { normalizeToolPolicy, toolPolicyForTurn } from './chatToolPolicy';
 import type { ChatToolPolicy } from './chatToolPolicy';
 import type { RequestContext } from './chatContext';
-import { localPluginAvailability, localPlugins, skillSearchPluginId } from './localPlugins';
+import { localPluginAvailability, localPlugins } from './localPlugins';
 import type { ChatTool, LocalPluginCapabilities } from './localPlugins';
 import { useAppTranslation, useSelectSearch } from './i18n';
 import { defaultSkillVersion } from './skillBundles';
@@ -116,9 +116,9 @@ function ChatToolExecutionCard({ title, value = defaultChatSearch, models, onCha
   </section>;
 }
 
-export function ChatSettingsDialog({ dialog, value, onChange, gateway, hostedSkillsSupported, hostedPluginsSupported, browserToolsSupported, localToolsSupported, localPluginCapabilities, skillSearchSupported, hasHistory, locked, localSkills, remoteSkills, agentPlugins, pluginMcp, pluginSettingsRequest, providerModels, decisionModels, searchAvailable, toolRows, namespaceSupported, toolOptionsSupported, toolUsageSupported, voice, modelContext, workflow }: {
+export function ChatSettingsDialog({ dialog, value, onChange, gateway, hostedSkillsSupported, hostedPluginsSupported, browserToolsSupported, localToolsSupported, localPluginCapabilities, hasHistory, locked, localSkills, remoteSkills, agentPlugins, pluginMcp, pluginSettingsRequest, providerModels, decisionModels, searchAvailable, toolRows, namespaceSupported, toolOptionsSupported, toolUsageSupported, voice, modelContext, workflow }: {
   dialog: DialogRef; value: ChatPreferences; onChange: (preferences: ChatPreferences) => void;
-  hostedSkillsSupported: boolean; hostedPluginsSupported: boolean; skillSearchSupported: boolean;
+  hostedSkillsSupported: boolean; hostedPluginsSupported: boolean;
   localPluginCapabilities: LocalPluginCapabilities;
   gateway: boolean; browserToolsSupported: boolean; localToolsSupported: boolean; hasHistory: boolean; locked: boolean; localSkills: LocalSkills; remoteSkills: RemoteSkills;
   agentPlugins: AgentPlugins; pluginMcp: ReturnType<typeof usePluginMcp>; pluginSettingsRequest: number;
@@ -208,7 +208,7 @@ export function ChatSettingsDialog({ dialog, value, onChange, gateway, hostedSki
       <div className="chat-tool-list">
         <ChatToolExecutionCard title={t('Date time')} value={value.dateTime} locked={locked}
           onChange={({ enabled, execution }) => onChange({ ...value, dateTime: { enabled, execution } })} />
-        {chatSearchKinds.map(kind => <ChatToolExecutionCard key={kind} title={t(agentSearchTools[kind === 'toolSearch' ? 'tool_search' : 'resource_search'])}
+        {chatSearchKinds.map(kind => <ChatToolExecutionCard key={kind} title={t(agentSearchTools[{ toolSearch: 'tool_search', resourceSearch: 'resource_search', skillDiscovery: 'skill_discovery' }[kind] as keyof typeof agentSearchTools])}
           value={value.search[kind]} models={decisionModels} locked={locked} available={searchAvailable[kind]}
           onChange={settings => onChange({ ...value, search: { ...value.search, [kind]: settings } })} />)}
         <section className="chat-tool-card">
@@ -216,8 +216,7 @@ export function ChatSettingsDialog({ dialog, value, onChange, gateway, hostedSki
           <div className="chat-tool-switches">
             {localPlugins.filter(plugin => !hasDedicatedToolSetting(plugin.id) && localPluginAvailability(plugin.id, localPluginCapabilities) !== 'hidden')
               .map(plugin => <Switch key={plugin.id} label={t(plugin.label)} checked={value.plugins.includes(plugin.id)}
-              disabled={locked || !localToolsSupported || localPluginAvailability(plugin.id, localPluginCapabilities) !== 'enabled' || (plugin.requiresHistory && !hasHistory) ||
-                (!skillSearchSupported && plugin.id === skillSearchPluginId)}
+              disabled={locked || !localToolsSupported || localPluginAvailability(plugin.id, localPluginCapabilities) !== 'enabled' || (plugin.requiresHistory && !hasHistory)}
               onCheckedChange={checked => onChange({ ...value, plugins: checked ? [...value.plugins, plugin.id]
                 : value.plugins.filter(id => id !== plugin.id) })} />)}
           </div>

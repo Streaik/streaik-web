@@ -72,7 +72,7 @@ import { filterToolOutputContent } from './toolOutputContent';
 import { buildRequestContext, requestContextText, withRequestContext } from './chatContext';
 import type { RequestContext, RequestUserIdentity } from './chatContext';
 import { readChatGeolocation } from './chatGeolocation';
-import { activeChatTools, agentEditorPluginId, agentRuntimePluginId, clientResourceSearchName, filesPluginId, filterLocalToolReplay, googleMultiSpeakerPluginId, localDateTimePluginId, localLocationPluginId, localPluginAvailability, localPlugins, localResourceSearchPluginId, localToolSearchPluginId, runLocalTool, searchSkillsName, skillEditorPluginId, toolPartName } from './localPlugins';
+import { activeChatTools, agentEditorPluginId, agentRuntimePluginId, clientResourceSearchName, filesPluginId, filterLocalToolReplay, googleMultiSpeakerPluginId, localDateTimePluginId, localLocationPluginId, localPluginAvailability, localPlugins, localResourceSearchPluginId, localToolSearchPluginId, runLocalTool, searchSkillsName, skillSearchPluginId, skillEditorPluginId, toolPartName } from './localPlugins';
 import type { ChatTool, LocalPluginCapabilities } from './localPlugins';
 import { canvasPluginId } from './localPlugins';
 import { canvasModelSupported, isCanvasTool } from './canvasTools';
@@ -87,7 +87,7 @@ import { searchModels } from './searchSelection';
 import type { SearchAgent } from './searchSelection';
 import { continueToolPolicy, toolComplete, toolPolicyForTurn } from './chatToolPolicy';
 import type { ChatToolPolicy, ToolProgress } from './chatToolPolicy';
-import { resolveSkillTool } from './skillTools';
+import { discoveredSkillTools, resolveSkillTool } from './skillTools';
 import type { TurnSkillArchives } from './skillTools';
 import { createSkillDiscovery } from './skillDiscovery';
 import type { TurnSkillDiscovery } from './skillDiscovery';
@@ -143,7 +143,7 @@ import type { DecisionAgentContext, ModelDecision, ModelRouter } from './modelDe
 import { decideGatewayChatRoute, selectRouteRoleId } from './routeDecisions';
 import type { HostedModelSelection } from '@streaik/gateway';
 import { decisionActivity, routeDecisionActivity, withDecisionActivity, withoutDecisionActivity } from './decisionActivity';
-import { conversationNameRoleId, resourceSearchRoleId, runTextAppAgent, toolSearchRoleId, welcomeRoleId } from './textAppAgents';
+import { conversationNameRoleId, resourceSearchRoleId, runTextAppAgent, skillDiscoveryRoleId, toolSearchRoleId, welcomeRoleId } from './textAppAgents';
 import type { SearchRole, TextAppRequest } from './textAppAgents';
 import { WelcomeHeading } from './WelcomeHeading';
 import { useAppTranslation } from './i18n';
@@ -1330,6 +1330,15 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const unavailableMcp = missingMcp.filter(entry => !manualMcp.includes(entry));
   const connectingMcp = embeddedBrowser.loading || pluginMcp.loading || agentMcp.loading || (!hostedRoute && !providerMcp && mcpSelection.loading);
   const { toolSearch, resourceSearch } = preferences.search;
+  const agentDiscovery = Array.isArray(chatAgent?.tools)
+    ? chatAgent.tools.find(tool => tool && typeof tool === 'object' && 'type' in tool && tool.type === 'skill_discovery') : undefined;
+  const skillDiscovery = agentMode
+    ? agentDiscovery && (!Array.isArray(agentDiscovery.allowed_callers) || agentDiscovery.allowed_callers.includes('direct'))
+      ? { enabled: true, execution: agentDiscovery.execution === 'server' ? 'hosted' : 'client',
+        model: typeof agentDiscovery.model === 'string' ? agentDiscovery.model : undefined } : undefined
+    : preferences.search.skillDiscovery;
+  const skillDiscoverySupported = !hostedRoute && view === 'chat' && !voiceProtocol;
+  const deviceSkillDiscovery = skillDiscoverySupported && skillDiscovery?.enabled && skillDiscovery.execution === 'client';
   const agentClock = agentMode ? agentDateTimeTool(chatAgent?.tools) : undefined;
   const clockExecution = view !== 'chat' ? undefined : agentMode
     ? agentClock && (!Array.isArray(agentClock.allowed_callers) || agentClock.allowed_callers.includes('direct'))
@@ -1351,13 +1360,14 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const searchAvailable = {
     toolSearch: searchable,
     resourceSearch: searchable && (resourceServers.length > 0 || hostedResourceCatalog),
+    skillDiscovery: skillDiscoverySupported,
   };
   useEffect(() => {
     // Wait for discovery to settle before turning off a saved search preference.
     if (!searchable || !connection.ready || connectingMcp) return;
     const search = { ...preferences.search };
     let changed = false;
-    for (const kind of chatSearchKinds) {
+    for (const kind of ['toolSearch', 'resourceSearch'] as const) {
       const settings = search[kind];
       const available = kind === 'toolSearch' ? searchAvailable.toolSearch : searchAvailable.resourceSearch;
       if (available || !settings?.enabled) continue;
@@ -1377,7 +1387,9 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const hostedSearch = chatHostedSearch({ toolSearch: searchable && mcpRoute ? toolSearch : undefined,
     resourceSearch: hostedResourceCatalog ? resourceSearch : undefined }, hasHostedServers);
   const hostedDateTime: HostedMcpTool[] = clockExecution === 'hosted' && gatewayRoute && !voiceProtocol ? [{ type: 'date_time' }] : [];
-  const hostedMcp = [...hostedDateTime, ...hostedServers, ...hostedSearch];
+  const hostedDiscovery: HostedMcpTool[] = skillDiscoverySupported && gatewayRoute && skillDiscovery?.enabled && skillDiscovery.execution === 'hosted'
+    ? [{ type: 'skill_discovery', ...(skillDiscovery.model && { model: skillDiscovery.model }) }] : [];
+  const hostedMcp = [...hostedDateTime, ...hostedServers, ...hostedSearch, ...hostedDiscovery];
   const appAgentContext = useMemo(() => buildRequestContext(appName, language, darkMode, [], [], undefined, sharedTheme),
     [appName, language, darkMode, sharedTheme]);
   const appAgentTransport = useMemo(() => route.mode === 'direct' ? direct?.chatTransport(route.endpoint)
@@ -1408,7 +1420,6 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const mcpCatalog = deferredResources ? undefined : mcpResourceCatalog(resourceServers, resourceReadName);
   const resourceSearchInstructions = deferredResources ?
     `Use ${clientResourceSearchName} to find resources and templates, and ${resourceReadName} to fetch selected content. Connected MCP servers (metadata only): ${JSON.stringify(resourceServers.map(({ record }) => ({ serverId: record.id, title: record.title })))}` : undefined;
-  const skillSearchSupported = !hostedRoute && !useHostedSkills;
   const localToolsSupported = !hostedRoute || !activeWorkflow;
   const editorFiles = fileLibrary?.editable && fileLibrary.tools
     ? { ...fileLibrary.editable, removeUpload: fileLibrary.tools.removeUpload } : undefined;
@@ -1419,7 +1430,8 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     transcriptFiles: !!fileLibrary?.editable,
     files: !!fileLibrary?.tools,
   };
-  const enabledPlugins = [...preferences.plugins];
+  const enabledPlugins: typeof preferences.plugins = preferences.plugins.filter(id => id !== skillSearchPluginId);
+  if (deviceSkillDiscovery) enabledPlugins.push(skillSearchPluginId);
   if (clockExecution === 'client') enabledPlugins.push(localDateTimePluginId);
   if (localToolSearch) enabledPlugins.push(localToolSearchPluginId);
   if (deferredResources) enabledPlugins.push(localResourceSearchPluginId);
@@ -1427,7 +1439,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const enabledTools = hostedRoute ? localToolsSupported
     ? activeChatTools({ mode: 'gateway', endpoint: hostedRoute.endpoint }, enabledPlugins, hasHistory, [], false, undefined, false, localPluginCapabilities) : []
     : activeChatTools(runRoute, enabledPlugins, hasHistory, mcpTools, hasSkills,
-      resourceRead && { ...resourceRead, name: resourceReadName }, skillSearchSupported, localPluginCapabilities);
+      resourceRead && { ...resourceRead, name: resourceReadName }, deviceSkillDiscovery === true, localPluginCapabilities);
   const configuredTools = configureChatTools(enabledTools, preferences.toolRequestConfig, preferences.useToolNamespaces, chatAgent);
   const baseContext = useMemo(() => gatewayRoute || hasSkills
     ? buildRequestContext(appName, language, darkMode, chatSkills.local, chatSkills.archives, connection.userIdentity, sharedTheme) : undefined,
@@ -1677,7 +1689,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
             } });
       } else if (tool.source === 'skill') {
         output = await resolveSkillTool(tool.definition.name, part.input, turn.skills, turn.skillArchives, controller.signal, turn.skillDiscovery);
-        turn.skillDiscovery?.calls.add(part.toolCallId);
+        if (discoveredSkillTools.some(definition => definition.name === tool.definition.name)) turn.skillDiscovery?.calls.add(part.toolCallId);
       } else if (tool.source === 'mcp-resource') {
         const target = resolveResourceRead(allBrowserMcp, part.input);
         const enabled = target && turn.resourceServers.get(target.record.id) === target.record.endpoint;
@@ -1785,7 +1797,8 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     })();
     return { model, route: apiProgram ? { mode: 'gateway', endpoint: '/api/chat' } : runRoute, tools: enabledTools, context, catalog: runCatalog, skills: chatSkills.local,
       skillDiscovery: enabledTools.some(tool => tool.definition.name === searchSkillsName)
-        ? createSkillDiscovery([...localSkills.read(), ...pluginSkills], skillMode === 'gateway' && skillsOnline ? remoteSkills : undefined) : undefined,
+        ? createSkillDiscovery([...localSkills.read(), ...pluginSkills], skillsOnline ? remoteSkills : undefined,
+          searchAgentFor(skillDiscoveryRoleId, skillDiscovery?.model ?? model)) : undefined,
       hostedSkills,
       hostedPlugins: selectedPlugins,
       agentMcpCredentials: Object.fromEntries(hostedDeclarations.flatMap(({ endpoint, server }) => endpoint
@@ -2526,7 +2539,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
           descriptions: new Map(declaredMcp.flatMap(({ endpoint, server }) => endpoint && typeof server.server_description === 'string'
             ? [[endpoint, server.server_description]] : [])) }}
         voice={voiceProtocol ? { protocol: voiceProtocol, models: textCatalog, agents: voiceAgents.map(({ key, definition }) => ({ id: key, name: definition.name })) } : undefined}
-        browserToolsSupported={!hostedRoute} localToolsSupported={localToolsSupported} skillSearchSupported={skillSearchSupported}
+        browserToolsSupported={!hostedRoute} localToolsSupported={localToolsSupported}
         localPluginCapabilities={localPluginCapabilities}
         hasHistory={hasHistory} locked={routesLocked} localSkills={localSkills} remoteSkills={remoteSkills}
         providerModels={providerModels} namespaceSupported={toolCapabilities.namespaces} toolOptionsSupported={toolCapabilities.options}

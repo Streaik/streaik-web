@@ -38,7 +38,7 @@ export function useRemoteSkills(gateway: Gateway, online: boolean, revision: num
     setCatalog(value => value.connection !== connection || value.request ? value
       : { ...value, request: { after }, error: undefined });
   }, [connection]);
-  const download = useCallback((id: string, signal?: AbortSignal) => connection.gateway.downloadSkill(id, undefined, signal), [connection]);
+  const download = useCallback((id: string, signal?: AbortSignal, version?: string) => connection.gateway.downloadSkill(id, version, signal), [connection]);
 
   function upsert(skill: RemoteSkill) {
     setCatalog(value => value.connection !== connection ? value : {

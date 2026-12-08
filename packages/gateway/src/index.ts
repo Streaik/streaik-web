@@ -14,7 +14,7 @@ export type { HostedSkill, HostedSkillReference, HostedInlineSkill } from './hos
 import { apiChatHostedPlugins } from './hostedPlugins.ts';
 import type { HostedPlugin } from './hostedPlugins.ts';
 export type { HostedPlugin } from './hostedPlugins.ts';
-import { apiChatHostedMcp, apiChatHostedSearchProviders, hostedSearchProviders } from './hostedMcp.ts';
+import { apiChatHasHostedSkillDiscovery, apiChatHostedMcp, apiChatHostedSearchProviders, hostedSearchProviders } from './hostedMcp.ts';
 import type { HostedMcpTool } from './hostedMcp.ts';
 export type { HostedMcpTool } from './hostedMcp.ts';
 import { anthropicChatProtocolHeaders } from './nativeToolOptions.ts';
@@ -310,7 +310,7 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
   const videosUrl = root && new URL('api/videos', root).href;
 
   async function request(destination: string | undefined, auth: CredentialRequest, init: RequestInit = {}, protocolHeaders?: HeadersInit,
-    skillProviders: readonly string[] = [], searchProviders: readonly string[] = [], candidateProviders: readonly string[] = []) {
+    skillProviders: readonly string[] = [], searchProviders: readonly string[] = [], candidateProviders: readonly string[] = [], discoverSkills = false) {
     if (!destination) throw new GatewayError('No gateway is configured. Choose Route → Direct to chat with a provider.');
     init.signal?.throwIfAborted();
     const selected = new Headers(await credentials(auth));
@@ -336,6 +336,12 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
       init.signal?.throwIfAborted();
       const key = new Headers(await credentials({ kind: 'decision', provider })).get(name);
       if (key !== null) selected.set(name, key);
+    }
+    if (discoverSkills) {
+      init.signal?.throwIfAborted();
+      new Headers(await credentials({ kind: 'models', resource: 'skills' })).forEach((key, name) => {
+        if (/^x-[a-z0-9_-]+-key$/u.test(name) && !selected.has(name)) selected.set(name, key);
+      });
     }
     if (protocolHeaders) new Headers(protocolHeaders).forEach((value, name) => {
       if (!selected.has(name) || (auth.kind === 'chat' && auth.provider === 'anthropic'
@@ -663,7 +669,7 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
           if ((endpoint === '/v1/responses' || endpoint === '/v1/messages') && headers.get(hostedActivityHeader) === '1') protocol.set(hostedActivityHeader, '1');
           const auth: CredentialRequest = selection ? { kind: 'decision', provider: qualifiedModelProvider(selection.model)! } : { kind: 'chat', provider };
           return expectEventStream(await request(url, auth, init, protocol, hostedSkillProviders(skills), hostedSearchProviders(hostedMcp),
-            selection && modelSelectionProviders(selection)));
+            selection && modelSelectionProviders(selection), hostedMcp.some(tool => tool.type === 'skill_discovery')));
         } };
       });
       return new GatewayChatTransport({
@@ -698,7 +704,7 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
           const protocol = provider === 'anthropic' || selection ? anthropicChatProtocolHeaders(headers) : new Headers();
           if (beta && (provider !== 'anthropic' || selection)) protocol.set('OpenAI-Beta', beta);
           return expectEventStream(await request(chatUrl, { kind: selection ? 'decision' : 'chat', provider }, init, protocol,
-            apiChatHostedSkillProviders(tools), apiChatHostedSearchProviders(tools), selection && modelSelectionProviders(selection)));
+            apiChatHostedSkillProviders(tools), apiChatHostedSearchProviders(tools), selection && modelSelectionProviders(selection), apiChatHasHostedSkillDiscovery(tools)));
         },
       });
     },
