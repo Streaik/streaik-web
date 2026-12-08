@@ -6,7 +6,7 @@ import { createDirectChat, createGateway, gatewayChatEndpoints, nativeChatEndpoi
 import { isClientToolSearch, searchClientTools, searchLocalToolCatalog } from '../packages/chat/src/clientToolSearch.ts';
 import { activeChatTools, runLocalTool } from '../packages/chat/src/localPlugins.ts';
 import { chatRequestTools, configureChatTools } from '../packages/chat/src/chatToolRequest.ts';
-import { chatProviderRequest } from '../packages/chat/src/providerChat/settings.ts';
+import { chatProviderRequest, persistentProviderChatSettings } from '../packages/chat/src/providerChat/settings.ts';
 import { agentProviderRequest, withAgentProviderOptions } from '../packages/chat/src/agentProviderSettings.ts';
 import { prepareOpenAIResponsesHistory } from '../packages/gateway/src/openAIResponsesHistory.ts';
 
@@ -146,6 +146,88 @@ function response(endpoint, model, bridged = false) {
 async function send(transport, model, extras = {}) {
   return Array.fromAsync(await transport.sendMessages({ chatId: 'conversation', messages, body: { model }, trigger: 'submit-message', ...extras }));
 }
+
+test('OpenAI include is native and independent of the generic reasoning effort', async () => {
+  const model = 'openai/gpt-test';
+  const encrypted = 'reasoning.encrypted_content';
+  const requests = [];
+  const gateway = createGateway(root, id => keys[id], async (url, init) => {
+    requests.push(JSON.parse(init.body));
+    return String(url).endsWith('/api/chat') ? sse([{ type: 'finish', finishReason: 'stop' }, '[DONE]']) : response(responses, model);
+  });
+  const migrated = persistentProviderChatSettings({ openai: { includeEncryptedReasoning: false,
+    include: [encrypted, 'file_search_call.results', 'future.output'] } });
+  assert.deepEqual(migrated, { openai: { include: ['file_search_call.results', 'future.output'] } });
+  for (const [settings, include, nativeReasoning] of [
+    [undefined, [encrypted], undefined],
+    [migrated, ['file_search_call.results', 'future.output'], undefined],
+    [{ openai: { include: [encrypted, 'message.output_text.logprobs'], reasoning: { summary: 'auto', effort: 'xhigh' } } },
+      [encrypted, 'message.output_text.logprobs'], { summary: 'auto', effort: 'xhigh' }],
+  ]) {
+    const body = { model, reasoning: 'low', ...chatProviderRequest(settings, model) };
+    await send(gateway.chatTransport('/api/chat'), model, { body });
+    await send(gateway.chatTransport(responses), model, { body });
+    assert.deepEqual(requests.at(-2).providerMetadata.openai, { include, ...(nativeReasoning && { reasoning: nativeReasoning }) });
+    assert.equal(requests.at(-2).reasoning, 'low');
+    assert.deepEqual(requests.at(-1).include, include);
+    assert.deepEqual(requests.at(-1).reasoning, nativeReasoning ?? { effort: 'low' });
+  }
+});
+
+test('ordinary Responses replay keeps opaque reasoning and assistant phases across saved UI history and routes', async () => {
+  const model = 'openai/gpt-test';
+  const thought = { type: 'reasoning', id: 'rs_history', summary: [], encrypted_content: 'opaque-history-token' };
+  const assistantItem = (phase, text) => ({ type: 'message', id: `msg_${phase}`, status: 'completed', role: 'assistant', phase,
+    content: [{ type: 'output_text', text, annotations: [] }] });
+  const first = assistantItem('commentary', 'An intermediate update');
+  const last = assistantItem('final_answer', 'The final reply');
+  const output = [first, thought, last];
+  const requests = [];
+  const makeGateway = () => createGateway(root, id => keys[id], async (url, init) => {
+    const body = JSON.parse(init.body);
+    requests.push(body);
+    if (String(url).endsWith('/api/chat')) return sse([{ type: 'finish', finishReason: 'stop' }, '[DONE]']);
+    const envelope = { id: 'resp_history', created_at: 1, model: body.model, usage: { input_tokens: 5, output_tokens: 2 } };
+    return sse([{ type: 'response.created', response: { ...envelope, output: [] } },
+      ...output.map((item, output_index) => ({ type: 'response.output_item.done', item, output_index })),
+      { type: 'response.completed', response: { ...envelope, output } }]);
+  });
+  const user = messages[0], followUp = messages[2];
+  const config = chatProviderRequest({ openai: { reasoning: { context: 'all_turns' } } }, model);
+  const read = async (history, body) => (await Array.fromAsync(readUIMessageStream({
+    stream: await makeGateway().chatTransport(responses).sendMessages({ chatId: 'stateless', messages: history, body, trigger: 'submit-message' }),
+  }))).at(-1);
+  const saved = JSON.parse(JSON.stringify(await read([user], { model, ...config })));
+  const replay = saved.parts.find(part => part.providerMetadata?.openai?.responsesReplay).providerMetadata.openai.responsesReplay;
+  assert.deepEqual(replay, { model, items: output });
+  await send(makeGateway().chatTransport('/api/chat'), model, { messages: [user, saved, followUp] });
+  assert.deepEqual(requests.at(-1).messages[1], saved);
+
+  // Old API Chat conversations store their native item on each Vercel part.
+  const legacy = { id: saved.id, role: 'assistant', metadata: { model }, parts: output.map(item => ({
+    type: item.type === 'message' ? 'text' : 'reasoning', text: item.content?.[0]?.text ?? '',
+    providerMetadata: { openai: { nativeItem: item } },
+  })) };
+  for (const history of [saved, legacy]) {
+    await read([user, history, followUp], { model, ...config });
+    const body = requests.at(-1);
+    assert.equal(body.store, false);
+    assert.equal(body.previous_response_id, undefined);
+    assert.equal(body.conversation, undefined);
+    assert.deepEqual(body.input.slice(1, -1), output);
+  }
+  const off = chatProviderRequest({ openai: { include: [] } }, model);
+  const optedOut = await read([user, saved, followUp], { model, ...off });
+  assert.deepEqual(requests.at(-1).input.slice(1, -1), [first, last]);
+  assert.doesNotMatch(JSON.stringify(optedOut), /opaque-history-token/);
+
+  const other = 'openai/another-family';
+  await read([user, saved, followUp], { model: other });
+  assert.doesNotMatch(JSON.stringify(requests.at(-1)), /opaque-history-token/);
+  assert.match(JSON.stringify(requests.at(-1)), /The final reply/);
+  await send(makeGateway().chatTransport('/api/chat'), other, { messages: [user, legacy, followUp] });
+  assert.doesNotMatch(JSON.stringify(requests.at(-1)), /opaque-history-token/);
+});
 
 test('stateless Responses replays native program IDs, hosted search and calls, and parallel client results', async () => {
   const model = 'openai/gpt-test';

@@ -361,7 +361,7 @@ test('OpenAI response options preserve native tool order, isolate session settin
   const multi_agent = { enabled: true, max_concurrent_subagents: 4 };
   const providerSettings = { openai: { tools: changed, agent: { model: 'agent-model' }, environment: { type: 'openai_hosted' }, multi_agent }, together: { reasoning_effort: 'high' } };
   const requested = chatProviderRequest(providerSettings, 'openai/gpt-5');
-  assert.deepEqual(requested.providerMetadata.openai, { tools: changed.slice(0, 4), multi_agent });
+  assert.deepEqual(requested.providerMetadata.openai, { include: [encryptedReasoningInclude], tools: changed.slice(0, 4), multi_agent });
   assert.deepEqual(requested.headers, { 'OpenAI-Beta': 'responses_multi_agent=v1' });
   assert.equal(chatProviderRequest(providerSettings, 'together/openai/gpt-oss-120b').headers, undefined);
   saveChatPreferences('alpha', { ...defaultChatPreferences, providerSettings });
@@ -383,13 +383,13 @@ test('encrypted reasoning defaults on and a saved opt-out becomes a native inclu
 
   const request = openai => chatProviderRequest({ openai }, 'openai/gpt-5')?.providerMetadata;
   const include = ['web_search_call.action.sources', 'file_search_call.results'];
-  assert.equal(request({}), undefined); // API Chat applies the default when include is absent.
-  assert.deepEqual(request({ include }), { openai: { include: [...include, encryptedReasoningInclude] } });
+  assert.deepEqual(request({}), { openai: { include: [encryptedReasoningInclude] } });
+  assert.deepEqual(request({ include }), { openai: { include } });
   assert.deepEqual(request({ include: [encryptedReasoningInclude, ...include] }), { openai: { include: [encryptedReasoningInclude, ...include] } });
 
   const openai = { includeEncryptedReasoning: false, include: [encryptedReasoningInclude, ...include] };
   saveChatPreferences('alpha', { ...defaultChatPreferences, providerSettings: { openai } });
-  assert.deepEqual(loadChatPreferences('alpha').providerSettings, { openai });
+  assert.deepEqual(loadChatPreferences('alpha').providerSettings, { openai: { include } });
   assert.deepEqual(request(loadChatPreferences('alpha').providerSettings.openai), { openai: { include } });
   assert.deepEqual(request({ includeEncryptedReasoning: false }), { openai: { include: [] } });
 });

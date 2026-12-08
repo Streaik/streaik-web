@@ -157,11 +157,12 @@ test('agent requests adapt the selected model and agent storage retains Shell sk
   ], network_policy: { type: 'allowlist', domain_secrets: [{ domain: 'example.test', name: 'TOKEN', value: 'session-token' }] } } };
   const model = { id: 'openai/gpt-6-luna', providerMetadata: { multi_agent: { enabled: true }, tools: [tool] } };
   const native = agentProviderRequest(model);
-  assert.deepEqual(native, { providerMetadata: { openai: model.providerMetadata }, headers: { 'OpenAI-Beta': 'responses_multi_agent=v1' } });
+  const include = ['reasoning.encrypted_content'];
+  assert.deepEqual(native, { providerMetadata: { openai: { ...model.providerMetadata, include } }, headers: { 'OpenAI-Beta': 'responses_multi_agent=v1' } });
   assert.deepEqual(agentProviderRequest({ id: 'cerebras/gpt-oss-120b', providerMetadata: { reasoning_effort: 'high', seed: 0 } })?.providerMetadata,
     { cerebras: { reasoning_effort: 'high', seed: 0 } });
   assert.equal(agentProviderRequest({ id: 'cerebras/llama-3.1-8b', providerMetadata: { reasoning_effort: 'high' } }), undefined);
-  assert.equal(agentProviderRequest({ id: 'openai/gpt-4.1-mini', providerMetadata: {} }), undefined);
+  assert.deepEqual(agentProviderRequest({ id: 'openai/gpt-4.1-mini', providerMetadata: {} })?.providerMetadata, { openai: { include } });
 
   const source = { ...fixture, model, models: [model] };
   const data = saveAgentDefinition(emptyAgentData(), [], source, undefined, 'session-opts');

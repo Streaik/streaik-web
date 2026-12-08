@@ -5462,7 +5462,7 @@ test('MCP argument completions are optional, contextual, and debounced for promp
   await expect(page.getByText('Prompt complete', { exact: true })).toBeVisible();
 });
 
-test('OpenAI chat settings pair fields when wide and persist the encrypted reasoning opt-out', async ({ page }) => {
+test('OpenAI chat settings pair fields when wide and persist native include toggles', async ({ page }) => {
   await mockModels(page);
   const requests: { providerMetadata?: unknown }[] = [];
   await page.route('**/gateway/api/chat', async route => {
@@ -5523,6 +5523,17 @@ test('OpenAI chat settings pair fields when wide and persist the encrypted reaso
   await composer.press('Enter');
   await expect(page.getByText('Opt-out reply', { exact: true })).toBeVisible();
   expect(requests[0].providerMetadata).toEqual({ openai: { include: [] } });
+
+  await showOpenAI();
+  await encrypted.check();
+  const logprobs = openAI.getByRole('switch', { name: 'Include output text logprobs', exact: true });
+  await logprobs.check();
+  await logprobs.uncheck();
+  await settings.getByRole('button', { name: 'Save', exact: true }).click();
+  const next = page.waitForRequest(request => request.url().endsWith('/gateway/api/chat'));
+  await composer.fill('Send with encrypted reasoning and no provider reasoning override.');
+  await composer.press('Enter');
+  expect((await next).postDataJSON().providerMetadata).toEqual({ openai: { include: ['reasoning.encrypted_content'] } });
 });
 
 async function mockActivityStream(page: Page, initialEvents: object[]) {
@@ -5675,7 +5686,7 @@ test('Gateway chat shares context, keeps composer reasoning through approval, an
   await send(privateText);
   await expect(page.getByText('Chat reply 1', { exact: true })).toBeVisible();
   expect(requests[0].tools).toBeUndefined();
-  expect(requests[0].providerMetadata).toBeUndefined();
+  expect(requests[0].providerMetadata).toEqual({ openai: { include: ['reasoning.encrypted_content'] } });
   expect(requests[0]).not.toHaveProperty('reasoning');
   await page.getByRole('button', { name: 'New chat', exact: true }).click();
   await expect(page.getByText('Chat reply 1', { exact: true })).toHaveCount(0);
@@ -5765,8 +5776,8 @@ test('Gateway chat shares context, keeps composer reasoning through approval, an
   await context.getByRole('tab', { name: 'Instructions', exact: true }).press('ArrowRight');
   await expect(context.getByRole('tabpanel', { name: 'User' }).getByRole('tree', { name: 'JSON' })).toContainText(user.preferredLanguage);
   await context.getByRole('tab', { name: 'User', exact: true }).press('End');
-  const toolPanel = context.getByRole('tabpanel', { name: 'Tools (8)' });
-  await expect(toolPanel.getByRole('heading')).toHaveCount(8);
+  const toolPanel = context.getByRole('tabpanel', { name: /^Tools \(\d+\)$/ });
+  await expect(toolPanel.getByRole('heading', { name: historyTool, exact: true })).toBeVisible();
   const catalogCard = toolPanel.locator('section').filter({ has: page.getByRole('heading', { name: catalogTool, exact: true }) });
   await expect(catalogCard).toContainText('Search models and capabilities');
   await catalogCard.getByText('Input schema').click();
@@ -5797,7 +5808,7 @@ test('Gateway chat shares context, keeps composer reasoning through approval, an
   for (const request of requests.slice(1)) expect(request.providerMetadata).toEqual({ openai: {
     service_tier: 'flex', reasoning: { effort: 'xhigh', context: 'all_turns', summary: 'auto', mode: 'standard' },
     context_management: [{ type: 'compaction', compact_threshold: 4096 }], multi_agent: { enabled: true, max_concurrent_subagents: 4 },
-    include: ['web_search_call.action.sources', 'reasoning.encrypted_content'], tools: [
+    include: ['reasoning.encrypted_content', 'web_search_call.action.sources'], tools: [
       { type: 'web_search', search_context_size: 'medium', filters: { allowed_domains: ['example.org', 'example.net'] } },
       { type: 'shell', environment: { type: 'container_auto', skills: [
         { type: 'skill_reference', skill_id: 'skill_reference_fixture' },

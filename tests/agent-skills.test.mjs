@@ -47,9 +47,10 @@ test('OpenAI chat preferences strip Shell archives only from storage and keep ve
   const reference = { type: 'skill_reference', skill_id: 'skill_notes', version: '3' };
   const options = (type, skills) => ({ tools: [{ type: 'shell', environment: { type, skills } }] });
   const config = options('container_auto', [inline, reference]);
-  assert.deepEqual(openAIChatOptions(config), config);
+  const include = ['reasoning.encrypted_content'];
+  assert.deepEqual(openAIChatOptions(config), { ...config, include });
   assert.deepEqual(persistOpenAIOptions(config), options('container_auto', [reference]));
-  for (const type of ['container_reference', 'local']) assert.deepEqual(openAIChatOptions(options(type, [reference])), {});
+  for (const type of ['container_reference', 'local']) assert.deepEqual(openAIChatOptions(options(type, [reference])), { include });
 });
 
 test('agent draft and storage round-trip both portable variants without altering unrelated entries', async () => {
