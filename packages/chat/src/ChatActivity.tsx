@@ -11,6 +11,8 @@ import { useAppTranslation } from './i18n';
 import type { OutputAttachment } from './outputAttachments';
 import { ToolDetails } from './ToolDetails';
 import { describeToolOutput } from './toolOutputContent';
+import { isWorldPart, readWorldOutput, worldMedia } from './worldActivity';
+import { WorldPlayer } from './WorldPlayer';
 
 type Part = ChatMessage['parts'][number];
 export type Invocation = Extract<Part, { toolCallId: string }>;
@@ -78,12 +80,17 @@ export function ChatActivity({ parts, renderMarkdown, replyAttachments }: {
   const input = reasoning ? undefined : part.input;
   const displayInput = useMemo(() => decision ? decisionActivityDisplayInput(input) : input, [decision, input]);
   const output = reasoning ? undefined : part.output;
-  const result = useMemo(() => describeToolOutput(output), [output]);
+  const world = !reasoning && isWorldPart(part) ? readWorldOutput(output) : undefined;
+  const result = useMemo(() => {
+    if (!world) return describeToolOutput(output);
+    const media = worldMedia(world);
+    return { output: { ...world.structuredContent.world, audio: media.audio?.mimeType, video: media.video?.mimeType } };
+  }, [world, output]);
   const preview = useMemo(() => editorMarkdown(part), [part]);
-  const title = reasoning ? t('Reasoning') : decision === 'route' ? t('Route decision')
+  const title = world ? t('Generated world') : reasoning ? t('Reasoning') : decision === 'route' ? t('Route decision')
     : decision ? t('Decision', { context: 'card' }) : invocationName(part);
   const fallback = decision && output && typeof output === 'object' && 'fallback' in output && output.fallback === true;
-  const state = reasoning ? undefined : part.approval?.approved === false ? 'Declined'
+  const state = world || reasoning ? undefined : part.approval?.approved === false ? 'Declined'
     : fallback ? 'Fallback used' : result.isError ? 'Tool failed' : toolStates[part.state];
   return <section className="chat-activity" aria-label={t('Assistant activity')}>
     <header className="chat-activity-header">
@@ -100,7 +107,8 @@ export function ChatActivity({ parts, renderMarkdown, replyAttachments }: {
     </header>
     {reasoning ? <div className="chat-activity-body">{renderMarkdown(part.text)}</div> : <div className="chat-activity-body" key={part.toolCallId}>
       {part.errorText && <p>{decision ? t(part.errorText) : part.errorText}</p>}
-      <ToolDetails input={displayInput} result={result} preview={preview} replyAttachments={replyAttachments} />
+      <ToolDetails input={displayInput} result={result} preview={preview} replyAttachments={replyAttachments}
+        world={world && <WorldPlayer id={part.toolCallId} output={world} />} />
     </div>}
   </section>;
 }

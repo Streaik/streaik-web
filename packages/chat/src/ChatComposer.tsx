@@ -47,6 +47,7 @@ type ComposerProps = { busy: boolean; canSend: boolean; dictation?: ComposerDict
     onStop: () => void; menuContainer: HTMLDivElement | null; active?: boolean; canSendWhileBusy?: boolean;
     voice?: { phase?: 'connecting' | 'active' | 'closing'; start: () => void; stop: () => void; manualTurn?: () => void;
       emptyOnly?: boolean; preview?: string };
+    world?: { phase?: 'connecting' | 'active' | 'closing'; ready: boolean; submit: (text: string) => string | undefined; stop: () => void };
     reasoning?: { value: ReasoningLevel; onChange: (value: ReasoningLevel) => void } } |
   { image: { draft: ImageDraft; onChange: (value: ImageDraft) => void; onSend: () => void; onSettings: () => void }; video?: undefined; speech?: undefined; onStop: () => void; menuContainer: HTMLDivElement | null } |
   { image?: undefined; video: { draft: VideoDraft; onChange: (value: VideoDraft) => void; onSend: () => void; onSettings: () => void }; speech?: undefined; onStop?: undefined; menuContainer: HTMLDivElement | null } |
@@ -63,7 +64,8 @@ export function ChatComposer(props: ComposerProps) {
   const convert = !image && !video && !speech && props.convert;
   const { t } = useAppTranslation();
   const chatPolicy = chatPolicyFor(props);
-  const allowFileUploads = chatPolicy?.uploadsEnabled ?? true;
+  const world = !image && !video && !speech ? props.world : undefined;
+  const allowFileUploads = !world && (chatPolicy?.uploadsEnabled ?? true);
   const reasoning = !image && !video && !speech ? props.reasoning : undefined;
   const library = useFileLibrary();
   const active = image || video || speech ? true : props.active !== false;
@@ -208,6 +210,13 @@ export function ChatComposer(props: ComposerProps) {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (world) {
+      if (!world.ready || !draft.trim() || pending.current || dictation.active()) return;
+      const issue = fileCount ? 'Remove attachments before sending a world prompt.' : world.submit(draft);
+      setNotice(issue ?? '');
+      if (!issue) setDraft('');
+      return;
+    }
     if (voiceAction) {
       if (voice.phase === 'active' && !draft.trim() && !fileCount) voice.manualTurn?.();
       return;
@@ -316,7 +325,8 @@ export function ChatComposer(props: ComposerProps) {
         </li>)}
       </ul>}
       <Textarea ref={textarea} aria-label={t(image ? 'Image prompt' : video ? 'Video prompt' : speech ? 'Speech text' : 'Message')}
-        placeholder={t(image ? 'Describe a new image' : video ? 'Describe a new video' : speech ? 'Enter text to generate speech' : 'Ask anything')} rows={media ? 3 : 2}
+        placeholder={t(image ? 'Describe a new image' : video ? 'Describe a new video' : speech ? 'Enter text to generate speech'
+          : world ? world.phase ? 'Send a message to steer the world' : 'Describe a world to generate' : 'Ask anything')} rows={media ? 3 : 2}
         value={composerText} readOnly={capture || dictating || preparing || media && busy}
         onScroll={event => {
           if (!realtimeDictation) return;
@@ -335,7 +345,7 @@ export function ChatComposer(props: ComposerProps) {
       {props.dictation?.mode === 'realtime' && <span className="chat-microphone-progress" role="status">{connectingDictation && t('Connecting microphone…')}</span>}
       {preparing && <p className="chat-attachment-notice" role="status">{t('Preparing attachments…')}</p>}
       <div className="chat-composer-actions">
-        {active && <ComposerAttachmentMenu label={plusLabel} container={props.menuContainer} side={visual ? 'bottom' : 'top'}
+        {active && !world && <ComposerAttachmentMenu label={plusLabel} container={props.menuContainer} side={visual ? 'bottom' : 'top'}
           disabled={capture || preparing || media && busy || !!speech && dictating} icon={speech ? 'attachment' : 'add'} direct={!!speech && !browseFiles}
            onSelectFile={allowFileUploads ? () => picker.current?.click() : undefined} onSearchFiles={canSearchFiles ? () => setFilePicker(true) : undefined}>
           {deferDialog => <>
@@ -380,7 +390,15 @@ export function ChatComposer(props: ComposerProps) {
             disabled={dictation.phase === 'finishing' || !props.dictation || busy || preparing || !!voice?.phase} onClick={() => { if (!pending.current) void dictation.toggle(); }}>
             {connectingDictation ? <span className="chat-spinner" aria-hidden="true" /> : <ChatIcon name={dictating ? 'stop' : 'mic'} />}
           </Button>}
-          {voiceAction ? <Button key="voice" className="chat-send" type="button" variant="primary" aria-label={voiceLabel} title={voiceLabel}
+          {world ? <>
+            {world.phase && <Button className="chat-send" type="button" aria-label={t('Stop realtime world')} title={t('Stop realtime world')}
+              aria-busy={world.phase === 'closing' || undefined} disabled={world.phase === 'closing'} onClick={world.stop}><ChatIcon name="stop" /></Button>}
+            <Button className="chat-send" type="submit" variant="primary" aria-label={t(world.phase ? 'Send' : 'Realtime')}
+              title={t(world.phase ? 'Send' : 'Realtime')} disabled={!world.ready || !draft.trim()}>
+              {world.phase ? <ChatIcon name="send" /> : <svg className="chat-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
+                strokeLinecap="round" aria-hidden="true" focusable="false"><path d="M4 10v4m4-7v10m4-14v18m4-14v10m4-7v4" /></svg>}
+            </Button>
+          </> : voiceAction ? <Button key="voice" className="chat-send" type="button" variant="primary" aria-label={voiceLabel} title={voiceLabel}
             aria-pressed={!!voice.phase} aria-busy={voice.phase === 'connecting' || voice.phase === 'closing' || undefined}
             disabled={voice.phase === 'closing' || !voice.phase && (busy || !canSend || preparing || dictating)}
             onClick={() => { if (voice.phase) voice.stop(); else if (!pending.current && !dictation.active()) voice.start(); }}>{voice.phase ? <ChatIcon name="stop" /> :

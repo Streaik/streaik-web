@@ -82,6 +82,7 @@ export function chatToolChoice(value: unknown): ChatToolChoice | undefined {
   return value === 'none' || value === 'required' ? value : undefined;
 }
 import { qualifiedSkill, readSkillZip, requireSkillVersion, skillListPath, skillUploadBody, skillVersionPath, validSkillProvider } from './skills.ts';
+import { connectGoogleWorld, genieWorldModel, readWorldCredential } from './world.ts';
 import type { DeletedSkill, DeletedSkillVersion, RemoteSkill, RemoteSkillVersion, SkillPage, SkillPageOptions, SkillUploadTargets } from './skills.ts';
 export type { DeletedSkill, DeletedSkillVersion, RemoteSkill, RemoteSkillVersion, SkillPage, SkillPageOptions, SkillUploadTargets } from './skills.ts';
 export { maxSkillZipBytes } from './skills.ts';
@@ -198,7 +199,7 @@ export function pickChatCatalogModels(models: readonly CatalogModel[]): CatalogM
     // Trust explicit gateway classifications. Only infer text support for legacy records.
     const legacyText = (type == null || type === 'model') && !tags.includes('realtime') &&
       isTextModel(provider, id.slice(provider.length + 1), type);
-    if (type === 'language' || legacyText) result.set(id, model);
+    if ((type === 'language' || legacyText) && id !== genieWorldModel) result.set(id, model);
   }
   return [...result.values()];
 }
@@ -227,6 +228,12 @@ export const voiceProtocolForModel = (id: string): VoiceProtocol | undefined => 
 
 export function isVoiceCatalogModel(model: CatalogModel) {
   return model.type === 'audio' && model.tags.includes('realtime') && !!voiceProtocolForModel(model.id);
+}
+
+export function realtimeProtocolForModel(model: CatalogModel): VoiceProtocol | 'world' | undefined {
+  if (!model.tags.includes('realtime')) return;
+  if (model.id === genieWorldModel && model.type === 'language') return 'world';
+  if (model.type === 'audio') return voiceProtocolForModel(model.id);
 }
 
 function voiceSocketCredential(provider: SocketVoiceProvider, payload: unknown, model: string) {
@@ -578,6 +585,18 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
         if (answer.trim()) return answer;
       }
       throw new GatewayError('The gateway did not return a voice session SDP answer.');
+    },
+    async connectWorld(model: string, signal: AbortSignal) {
+      if (model !== genieWorldModel) throw new GatewayError('Choose a compatible world model.');
+      const path = 'api/realtime/token/google/genie-4';
+      const response = await request(root && new URL(path, root).href, { kind: 'realtime', provider: 'google' }, {
+        method: 'POST', headers: { accept: 'application/json', 'content-type': 'application/json' },
+        body: '{}', cache: 'no-store', signal,
+      });
+      const credential = readWorldCredential(await response.json().catch(() => undefined));
+      signal.throwIfAborted();
+      if (!credential) throw new GatewayError('The gateway returned an invalid world credential.');
+      return connectGoogleWorld(credential, signal);
     },
     async realtimeVoiceCredential(model: string, tokenOptions: object, signal: AbortSignal) {
       const provider = socketVoiceProvider(model);

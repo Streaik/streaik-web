@@ -17,6 +17,7 @@ The chat client supports:
 - **Agents and workflows** with multi-agent orchestration and execution activity
 - **Decisions** with intelligent model and agent routing
 - **Realtime voice** with bidirectional audio and streaming playback
+- **Realtime worlds** with keyboard and text steering and inline recordings in the conversation
 - **Agent Plugins** combining Skills, MCP servers and supporting resources
 - **MCP** tools, resources, prompts, elicitation, completions and tasks
 - **Tool execution** with parallel calls, approvals and execution activity
@@ -41,6 +42,14 @@ The chat client supports:
 
 Documentation: https://ai.streaik.net/scalar  
 App: https://chat.streaik.com
+
+## Genie 4 realtime worlds
+
+On a Gateway chat route, select **Genie 4**, describe a scene, and press **Realtime**. The model is listed when Google advertises it for the configured key. It requires paid Google API access and WebRTC in a secure browser context, but no microphone or camera permission.
+
+The generated result opens on **World**. Focus the player to move with WASD and look with the arrow keys, or use the buttons below it. Send a chat message to steer the scene. Press **Stop** to end generation; Streaik also requests completion after 60 seconds. A lost connection may prevent Google from confirming completion.
+
+The existing conversation export includes the seed, steering log, and any recording captured by the browser. Audio is an embedded MCP audio block, and synchronized video is an embedded MCP resource. Streaik caps the total inline world media at 8 MiB of encoded data per conversation and keeps the log even when recording is unavailable. Replay is playback, not interactive resumption.
 
 ## Local mode
 

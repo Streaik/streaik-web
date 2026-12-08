@@ -302,6 +302,12 @@ body { margin: 0; }
 .chat-tool-value { max-height: 20rem; margin: 0; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 .chat-tool-details { display: grid; min-width: 0; gap: .45rem; }
 .chat-tool-panel { min-width: 0; border-radius: var(--radius); }
+.chat-world { display: grid; gap: .75rem; }
+.chat-world p { margin: 0; }
+.chat-world-surface, .chat-world-replay { width: 100%; aspect-ratio: 16 / 9; background: #000; border-radius: var(--radius); }
+.chat-world-surface video { display: block; width: 100%; height: 100%; border-radius: inherit; }
+.chat-world audio { max-width: 100%; }
+.chat-world-controls { display: flex; gap: .25rem; flex-wrap: wrap; }
 .chat-tool-markdown { padding: .65rem; overflow-x: auto; overflow-wrap: anywhere; border: 1px solid var(--border); border-radius: var(--radius); }
 .chat-tool-markdown > :first-child { margin-block-start: 0; }
 .chat-tool-markdown > :last-child { margin-block-end: 0; }

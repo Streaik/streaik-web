@@ -1,0 +1,68 @@
+import { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import { Button } from '@streaik/themes';
+import { useAppTranslation } from './i18n';
+import { maxWorldInlineBytes, worldKeys, worldMedia } from './worldActivity';
+import type { WorldOutput } from './worldActivity';
+import type { WorldRun } from './worldRun';
+
+export const WorldRunContext = createContext<{ run: WorldRun; phase: 'connecting' | 'active' | 'closing' } | undefined>(undefined);
+
+const status = {
+  connecting: 'Connecting to the world…', generating: 'Generating the world…', completed: 'World finished.',
+  interrupted: 'The world was interrupted.', failed: 'Could not generate the world. Check your Google model access and try again.',
+  unconfirmed: 'Google did not confirm that the world stopped. Generation may continue until the provider limit.',
+} as const;
+
+const controls = [
+  ['↑', 'Look up', 'ArrowUp'], ['←', 'Look left', 'ArrowLeft'], ['↓', 'Look down', 'ArrowDown'], ['→', 'Look right', 'ArrowRight'],
+  ['W', 'Move forward', 'KeyW'], ['A', 'Move left', 'KeyA'], ['S', 'Move backward', 'KeyS'], ['D', 'Move right', 'KeyD'],
+] as const;
+
+function mediaSource(media: { mimeType: string; data: string } | undefined) {
+  if (typeof media?.data === 'string' && media.data.length <= maxWorldInlineBytes && /^[A-Za-z0-9+/]+={0,2}$/.test(media.data))
+    return `data:${media.mimeType};base64,${media.data}`;
+}
+
+export function WorldPlayer({ id, output }: { id: string; output: WorldOutput }) {
+  const { t } = useAppTranslation();
+  const current = useContext(WorldRunContext);
+  const live = current?.run.id === id ? current : undefined;
+  const run = live?.run;
+  const [ready, setReady] = useState(false);
+  useEffect(() => () => run?.release(), [run]);
+  const { audio, video } = useMemo(() => worldMedia(output), [output]);
+  const audioSrc = useMemo(() => mediaSource(audio), [audio]);
+  const videoSrc = useMemo(() => mediaSource(video), [video]);
+  const outcome = output.structuredContent.world.outcome;
+  const playing = live?.phase === 'active';
+
+  return <div className="chat-world">
+    {live ? <>
+      <div className="chat-world-surface" role="group" tabIndex={0} aria-label={t('World keyboard controls')}
+        onKeyDown={event => {
+          if (!playing || event.target !== event.currentTarget || event.altKey || event.metaKey || event.ctrlKey ||
+            !Object.hasOwn(worldKeys, event.code)) return;
+          event.preventDefault();
+          if (!event.repeat) run?.key('key_down', worldKeys[event.code as keyof typeof worldKeys]);
+        }} onKeyUp={event => {
+          if (event.target !== event.currentTarget || !Object.hasOwn(worldKeys, event.code)) return;
+          event.preventDefault();
+          run?.key('key_up', worldKeys[event.code as keyof typeof worldKeys]);
+        }} onBlur={() => run?.release()}>
+        <video ref={run?.setVideo} autoPlay playsInline muted controls aria-label={t('Live generated world')}
+          onLoadedData={() => setReady(true)} />
+      </div>
+      {(live.phase !== 'active' || !ready) && <p role="status">{t(live.phase === 'closing' ? 'Stopping the world…' : status[outcome])}</p>}
+      <p>{t('Focus the world to move with WASD and look with the arrows. Send a message to steer the scene.')}</p>
+      <div className="chat-world-controls" role="group" aria-label={t('World movement and camera controls')}>
+        {controls.map(([symbol, label, code]) => <Button key={code} type="button" variant="subtle" disabled={!playing}
+          aria-label={t(label)} title={t(label)} onClick={() => run?.key('key_click', worldKeys[code])}>{symbol}</Button>)}
+      </div>
+    </> : <>
+      {videoSrc ? <video className="chat-world-replay" controls playsInline preload="metadata" src={videoSrc} aria-label={t('World recording')} />
+        : audioSrc ? <audio controls preload="metadata" src={audioSrc} aria-label={t('World audio recording')} /> : null}
+      <p role="status">{t(outcome === 'connecting' || outcome === 'generating' ? status.interrupted : status[outcome])}</p>
+      {!videoSrc && <p>{t(audioSrc ? 'Only audio was saved for this world.' : 'No recording was saved for this world.')}</p>}
+    </>}
+  </div>;
+}

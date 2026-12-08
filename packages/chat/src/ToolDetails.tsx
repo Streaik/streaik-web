@@ -15,7 +15,7 @@ export function ToolValue({ value }: { value: unknown }) {
     : <pre className="chat-tool-value">{value === undefined ? t('No data.') : String(value)}</pre>;
 }
 
-type Tab = 'input' | 'structured' | 'csv' | 'text' | 'images' | 'output' | `markdown-${number}`;
+type Tab = 'world' | 'input' | 'structured' | 'csv' | 'text' | 'images' | 'output' | `markdown-${number}`;
 const AssistantMarkdown = lazy(() => import('./AssistantMarkdown'));
 
 function ToolMarkdown({ preview }: { preview: MarkdownPreview }) {
@@ -55,14 +55,15 @@ function ToolCsv({ files, replyAttachments }: { files: readonly CsvResource[]; r
   </>;
 }
 
-export function ToolDetails({ input, result, preview, mode = 'activity', replyAttachments }: {
+export function ToolDetails({ input, result, preview, mode = 'activity', replyAttachments, world }: {
   input: unknown; result?: ReturnType<typeof describeToolOutput>; preview?: MarkdownPreview;
-  mode?: 'activity' | 'result' | 'execution'; replyAttachments?: readonly OutputAttachment[];
+  mode?: 'activity' | 'result' | 'execution'; replyAttachments?: readonly OutputAttachment[]; world?: ReactNode;
 }) {
   const { t } = useAppTranslation();
   const id = useId();
   const [selected, select] = useState<Tab>();
   const panels: [Tab, string, ReactNode][] = [];
+  if (world) panels.push(['world', t('World'), world]);
   if (input !== undefined || mode !== 'activity') panels.push(['input', t('Input'), <ToolValue value={input} />]);
   if (result?.structured) panels.push(['structured', t('Structured'), <ToolValue value={result.structured} />]);
   if (result?.csv?.length) panels.push(['csv', t('CSV'), <ToolCsv files={result.csv} replyAttachments={replyAttachments} />]);
@@ -76,7 +77,7 @@ export function ToolDetails({ input, result, preview, mode = 'activity', replyAt
   const documents = preview ? [preview] : result?.markdown ?? [];
   documents.forEach((document, index) => panels.push([`markdown-${index}`, document.name, <ToolMarkdown preview={document} />]));
 
-  const initial = documents.length ? 'markdown-0' : result?.csv?.length ? 'csv'
+  const initial = world ? 'world' : documents.length ? 'markdown-0' : result?.csv?.length ? 'csv'
     : mode === 'result' ? (hasOutput ? 'output' : panels.find(([key]) => key !== 'input')?.[0]) : undefined;
   const active = panels.some(([key]) => key === selected) ? selected : initial ?? panels[0]?.[0];
   if (!active) return null;

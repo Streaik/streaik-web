@@ -1,6 +1,6 @@
 import { useChat } from '@ai-sdk/react';
 import { openAIProgramContinuation } from '@streaik/gateway';
-import { GatewayError, gatewayChatEndpoints, isSpeechCatalogModel, isVoiceCatalogModel, nativeChatEndpoints, voiceProtocolForModel, pickChatCatalogModels,
+import { GatewayError, gatewayChatEndpoints, isSpeechCatalogModel, nativeChatEndpoints, realtimeProtocolForModel, pickChatCatalogModels,
   managedAgentProvider, managedSessionReference, scopeManagedHistory } from '@streaik/gateway';
 import type { AgentBackend, ChatRoute, DirectChat, GatewayChatEndpoint, HostedAgentSelection, HostedMcpTool } from '@streaik/gateway';
 import type { CatalogModel, ChatMessage, ChatReasoning, ChatToolChoice, DecisionChoiceResult, Gateway, SkillUploadTargets } from '@streaik/gateway';
@@ -70,6 +70,11 @@ import { chatProviderForModel, chatProviderRequest, chatProviders } from './prov
 import type { ProviderChatSettings } from './providerChat/settings';
 import { chatProviderTools, removeNativeTool } from './providerChat/tools';
 import { filterToolOutputContent } from './toolOutputContent';
+import { isWorldPart, remainingWorldInlineBytes, withoutWorldActivities, worldOutput, worldTool } from './worldActivity';
+import type { WorldOutput } from './worldActivity';
+import { startWorldRun, validWorldText } from './worldRun';
+import type { WorldRun } from './worldRun';
+import { WorldRunContext } from './WorldPlayer';
 import { buildRequestContext, requestContextText, withRequestContext } from './chatContext';
 import type { RequestContext, RequestUserIdentity } from './chatContext';
 import { readChatGeolocation } from './chatGeolocation';
@@ -854,6 +859,15 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const voiceRun = useRef<VoiceRun | undefined>(undefined);
   const chatVoiceRun = useRef<ChatVoiceRun | undefined>(undefined);
   const [voicePhase, setVoicePhase] = useState<'connecting' | 'active' | 'closing'>();
+  const worldRun = useRef<WorldRun | undefined>(undefined);
+  const [worldPhase, setWorldPhase] = useState<'connecting' | 'active' | 'closing'>();
+  useEffect(() => {
+    const hide = () => { void worldRun.current?.stop('interrupted'); };
+    const blur = () => worldRun.current?.release();
+    window.addEventListener('pagehide', hide);
+    window.addEventListener('blur', blur);
+    return () => { window.removeEventListener('pagehide', hide); window.removeEventListener('blur', blur); hide(); };
+  }, []);
   const [voiceNotice, setVoiceNotice] = useState('');
   const [voicePreview, setVoicePreview] = useState('');
   const [, updateVoiceQueue] = useState(0);
@@ -926,6 +940,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     const apiChat = gateway.chatTransport();
     return {
       async sendMessages(request) {
+        request = { ...request, messages: withoutWorldActivities(request.messages) };
         const last = request.messages.at(-1);
         const previous = request.trigger === 'submit-message' && last?.role === 'assistant' ? last : undefined;
         const usedIds = new Set(request.messages.map(message => message.id));
@@ -1275,13 +1290,14 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const catalog = result?.catalog ?? [];
   const textCatalog = pickChatCatalogModels(catalog);
   const compatible = route.mode === 'direct' ? catalog.filter(item => direct?.supports(item.provider, route.endpoint))
-    : [...textCatalog, ...catalog.filter(isVoiceCatalogModel)];
+    : [...textCatalog, ...catalog.filter(model => !!realtimeProtocolForModel(model))];
   const router = !agentMode && gatewayRoute ? modelDecisionRouter(agents, catalog, decisions.selected) : undefined;
   const { models: pickerModels, selected, setSelectedIds } = useModelPickerSelection(compatible, !!router, preferences.showVoiceModels,
     defaultAgentModelIds(defaultChatAgent), chatLaunch, conversation.metadata?.model ? [conversation.metadata.model] : undefined);
-  const voiceProtocol = !agentMode && route.mode === 'gateway' && selected[0] && isVoiceCatalogModel(selected[0])
-    ? voiceProtocolForModel(selected[0].id) : undefined;
-  const hostedSkillsSupported = gatewayRoute && !agentMode && !voiceProtocol;
+  const realtimeProtocol = !agentMode && route.mode === 'gateway' && selected[0] ? realtimeProtocolForModel(selected[0]) : undefined;
+  const worldProtocol = realtimeProtocol === 'world';
+  const voiceProtocol = worldProtocol ? undefined : realtimeProtocol;
+  const hostedSkillsSupported = gatewayRoute && !agentMode && !realtimeProtocol;
   const useHostedSkills = view === 'chat' && hostedSkillsSupported && preferences.skillExecution === 'hosted';
   const mcpRoute = hostedSkillsSupported ? hostedMcpRoute(runRoute) : undefined;
   const providerMcp = view === 'chat' && supportsProviderMcp(mcpRoute) && preferences.modelContext?.execution === 'provider';
@@ -1289,7 +1305,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     [agentPlugins.items, preferences.enabledAgentPluginIds]);
   const activeAgentPlugins = useMemo(() => view === 'chat' && !hostedRoute ? enabledAgentPlugins : [], [view, hostedRoute, enabledAgentPlugins]);
   const agentTools = view === 'chat' && !hostedRoute ? chatAgent?.tools : undefined;
-  const gatewayPlugins = gatewayRoute && !voiceProtocol;
+  const gatewayPlugins = gatewayRoute && !realtimeProtocol;
   const pluginExecution = pluginExecutionForRoute(preferences.agentPluginExecution, gatewayPlugins ? 'gateway' : 'direct');
   const embeddedPlugins = useMemo(() => agentPluginArchives(agentTools, gatewayPlugins, pluginExecution), [agentTools, gatewayPlugins, pluginExecution]);
   const embeddedBrowser = useEmbeddedAgentPlugins(embeddedPlugins.client);
@@ -1308,7 +1324,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     const declaredMcp = declarations.filter(({ server, endpoint }) => server.execution !== 'server' && (!endpoint || !hostedEndpoints.has(endpoint)));
     return { hostedDeclarations, hostedEndpoints, declaredMcp };
   }, [agentTools]);
-  const agentHostedMcpRoute = gatewayRoute && !voiceProtocol ? hostedMcpRoute(runRoute) : undefined;
+  const agentHostedMcpRoute = gatewayRoute && !realtimeProtocol ? hostedMcpRoute(runRoute) : undefined;
   const invalidHostedMcp = agentHostedMcpRoute && hostedDeclarations.some(({ endpoint }) => !endpoint);
   const mcpSelection = useMcpSelection(mcpServers, undefined, providerMcp, hostedEndpoints);
   const agentMcp = useAgentMcp(mcpServers, declaredMcp, connection.mcp, {
@@ -1341,14 +1357,14 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
         allowed_tools: { read_only: !!(agentDiscovery.allowed_tools && typeof agentDiscovery.allowed_tools === 'object'
           && 'read_only' in agentDiscovery.allowed_tools && agentDiscovery.allowed_tools.read_only === true) } } : undefined
     : preferences.search.skillDiscovery;
-  const skillDiscoverySupported = !hostedRoute && view === 'chat' && !voiceProtocol;
+  const skillDiscoverySupported = !hostedRoute && view === 'chat' && !realtimeProtocol;
   const deviceSkillDiscovery = skillDiscoverySupported && skillDiscovery?.enabled && skillDiscovery.execution === 'client';
   const agentClock = agentMode ? agentDateTimeTool(chatAgent?.tools) : undefined;
   const clockExecution = view !== 'chat' ? undefined : agentMode
     ? agentClock && (agentClock.execution === 'server' || !Array.isArray(agentClock.allowed_callers) || agentClock.allowed_callers.includes('direct'))
       ? agentClock.execution === 'server' ? 'hosted' : 'client' : undefined
     : preferences.dateTime?.enabled ? preferences.dateTime.execution : undefined;
-  const searchable = view === 'chat' && !hostedRoute && !voiceProtocol;
+  const searchable = view === 'chat' && !hostedRoute && !realtimeProtocol;
   const hostedMcpDiscovery = searchable && mcpRoute && preferences.modelContext?.execution === 'hosted' ? connectedMcp : [];
   const localMcp = hostedMcpDiscovery.length ? pluginMcp.connected : allBrowserMcp;
   const hasResources = ({ discovery }: (typeof allBrowserMcp)[number]) =>
@@ -1471,7 +1487,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const textEditor = anthropicEditor(editorOptions?.anthropic);
   const openAIPatch = hasApplyPatch(editorOptions?.openai);
   const toolParts = parts.flatMap<{ part: Invocation; tool?: ChatTool; editor?: 'patch' | 'anthropic' }>(part => {
-    if (!('toolCallId' in part) || !turn || turn.toolProgress.seen.has(part.toolCallId)) return [];
+    if (!('toolCallId' in part) || isWorldPart(part) || !turn || turn.toolProgress.seen.has(part.toolCallId)) return [];
     if (isResponsesTurn(turn) && isNativeMcpApproval(part)) return [{ part, tool: undefined }];
     if (turn.hosted && !isApiChatTurn(turn)) {
       const scope = hostedNativeToolScope(turn.hosted);
@@ -1871,6 +1887,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   }
 
   function stopTurn() {
+    if (worldRun.current) { void worldRun.current.stop(); return; }
     if (!voiceRun.current && !chatVoiceRun.current) {
       if (queue.length) setQueuePaused(true);
       const target = status === 'streaming' || toolParts.length > 0 ? activeSteeringTarget() : undefined;
@@ -1931,7 +1948,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     peer: typeof RTCPeerConnection !== 'undefined' };
   const dictationTarget = dictateView && transcriptionModelIds.length > 0 && mediaModels && !mediaModels.error && microphone &&
     selectDictationTarget(mediaModels.catalog, transcriptionModelIds, { ...capture, recorder: !!dictationFormat() });
-  const voiceTranscriber = !voiceProtocol && view === 'chat' && !locationIssue && microphone && mediaModels && !mediaModels.error
+  const voiceTranscriber = !realtimeProtocol && view === 'chat' && !locationIssue && microphone && mediaModels && !mediaModels.error
     ? chatVoiceTranscription(mediaModels.catalog, capture, chatAgent, agentMode ? undefined : transcriptionAgent) : undefined;
   const dictation: ComposerDictation = dictateView ? dictationTarget ? { ...dictationTarget, gateway } : null : undefined;
   const mediaRouter = (view === 'images' || view === 'speech') && mediaModels ? modelDecisionRouter(agents, mediaModels.catalog, decisions.selected) : undefined;
@@ -1946,8 +1963,8 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const providerMenu = ((): ProviderMenuOptions | undefined => {
     if (!connection.ready) return;
     if (view === 'chat') return {
-      language: { ids: compatible.filter(model => !isVoiceCatalogModel(model)).map(model => model.provider), loading: !result },
-      realtime: { ids: compatible.filter(isVoiceCatalogModel).map(model => model.provider), loading: !result },
+      language: { ids: compatible.filter(model => !realtimeProtocolForModel(model)).map(model => model.provider), loading: !result },
+      realtime: { ids: compatible.filter(realtimeProtocolForModel).map(model => model.provider), loading: !result },
       agents: connection.agentBackend || agentChat.providers.length ? { ids: agentChat.providers, loading: agentChat.directoryStatus === 'loading' } : undefined,
       skills: remoteSkills,
     };
@@ -1976,7 +1993,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const runCatalog = runResult?.catalog ?? [];
   const runCompatible = runRoute.mode === 'direct' ? runCatalog.filter(item => direct?.supports(item.provider, runRoute.endpoint))
     : pickChatCatalogModels(runCatalog);
-  const preferred = selected.find(model => !isVoiceCatalogModel(model));
+  const preferred = selected.find(model => !realtimeProtocolForModel(model));
   const gatewayAgent = agentMode && agentRoute?.mode === 'gateway'
     ? browserGatewayAgentModels(chatAgent, runCatalog, runCompatible, preferred) : undefined;
   const browserModel = gatewayAgent ? gatewayAgent.answers[0]?.model
@@ -2031,7 +2048,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const agentChoice = gatewayAgent && agentRouter && decisions.selected !== 'off'
     ? chatModelDecision({ endpoint: decisions.selected, model: agentRouter.id, instructions: agentModelDecisionInstructions },
       gatewayAgent.answers.map(({ model }) => model)) : undefined;
-  const modelChoice = voiceProtocol ? undefined : chatModelDecision(router, selected);
+  const modelChoice = realtimeProtocol ? undefined : chatModelDecision(router, selected);
   const decision: TurnDecision | undefined = agentChoice && gatewayAgent && chatAgent ? { choice: agentChoice, agent: { context: chatAgent,
     settings: new Map(gatewayAgent.answers.map(({ model, configuration }) => [model.id, agentChatProviderSettings(configuration)])) } }
     : modelChoice && { choice: modelChoice };
@@ -2041,12 +2058,12 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     runRoute.mode === 'gateway' && (runRoute.endpoint === '/api/chat' || runRoute.endpoint === '/v1/responses') &&
     selected.every(({ id }) => !managedAgentProvider(id) && id !== echoInputModel)
     ? { model: modelChoice.model, models: modelChoice.choices.map(({ value }) => value) } : undefined;
-  const routesLocked = busy || !!voicePhase || toolBusy || cancelPending || (status === 'ready' && toolParts.length > 0);
+  const routesLocked = busy || !!voicePhase || !!worldPhase || toolBusy || cancelPending || (status === 'ready' && toolParts.length > 0);
   useLayoutEffect(() => {
     onRouteLock(routesLocked);
   }, [onRouteLock, routesLocked]);
   const toolCapabilities = hostedRoute ? { namespaces: false, options: false } : chatToolCapabilities(runRoute, modelId);
-  const providerModels = agentMode ? [] : selected.filter(model => !isVoiceCatalogModel(model) &&
+  const providerModels = agentMode ? [] : selected.filter(model => !realtimeProtocolForModel(model) &&
     (isApiChat(route) || route.endpoint === '/v1/responses' && model.provider === 'openai' ||
       route.endpoint === '/v1/messages' && model.provider === 'anthropic'));
   const providerTools = voiceProtocol ? [] : chatProviderTools(preferences.providerSettings, providerModels, !!toolSearchAgent);
@@ -2093,8 +2110,35 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     (!agentMode || (!!agentRoute && !agentChat.checking && !agentChat.loadingDefinition)) &&
     (!voiceProtocol || canUseVoice);
   const canSend = chatReady && !routesLocked && !resolvingLaunch;
-  const textChatActive = connection.ready && !voiceProtocol && !voicePhase && !cancelPending && view === 'chat' && !locationIssue;
+  const textChatActive = connection.ready && !realtimeProtocol && !voicePhase && !worldPhase && !cancelPending && view === 'chat' && !locationIssue;
   const canSendWhileBusy = textChatActive && routesLocked;
+  const worldAvailable = typeof RTCPeerConnection !== 'undefined' && globalThis.isSecureContext === true;
+  const worldReady = worldProtocol && worldAvailable && connection.ready && view === 'chat' && !locationIssue;
+  useEffect(() => { if (!worldReady) void worldRun.current?.stop('interrupted'); }, [worldReady, gateway]);
+
+  function submitWorld(text: string): string | undefined {
+    const prompt = text.trim();
+    if (!validWorldText(prompt)) return 'Enter a world prompt of up to 16 KiB.';
+    if (!worldReady || !modelId) return 'The realtime world is unavailable.';
+    const user: ChatMessage = { id: crypto.randomUUID(), role: 'user', parts: [{ type: 'text', text: prompt }],
+      metadata: { timestamp: new Date().toISOString() } };
+    if (worldRun.current) {
+      if (!worldRun.current.steer(prompt)) return 'Wait for the world to start or for the last steering message to take effect.';
+      setMessages(current => [...current, user]);
+      return;
+    }
+    if (routesLocked) return 'Wait for the current response to finish.';
+    setPendingModel(modelId);
+    const id = crypto.randomUUID();
+    const activity = (output: WorldOutput): ChatMessage => ({ id, role: 'assistant', metadata: user.metadata && { ...user.metadata, model: modelId },
+      parts: [{ type: 'dynamic-tool', toolCallId: id, toolName: worldTool, state: 'output-available', input: { prompt }, output }] });
+    const update = (output: WorldOutput) => setMessages(current => current.map(message => message.id === id ? activity(output) : message));
+    setMessages(current => [...current, user, activity(worldOutput('connecting'))]);
+    setWorldPhase('connecting');
+    worldRun.current = startWorldRun({ id, prompt, budget: remainingWorldInlineBytes(latestMessages.current),
+      connect: signal => gateway.connectWorld(modelId, signal), update, phase: setWorldPhase,
+      finish: output => { update(output); worldRun.current = undefined; setWorldPhase(undefined); } });
+  }
 
   // Route-dependent hooks (including MCP discovery and skills) must observe the
   // winning definition before taking the same snapshot as a single-agent turn.
@@ -2110,7 +2154,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   });
 
   function submitChat(parts: ChatMessage['parts'], id?: string) {
-    if ((!modelId && !agentSelectionDecision) || voiceProtocol) return;
+    if ((!modelId && !agentSelectionDecision) || realtimeProtocol) return;
     if (!latestMessages.current.length && !agentMode) prepareName();
     return sendMessage({ id, role: 'user', parts, metadata: { timestamp: new Date().toISOString() } }, { body: beginTurn(modelId) });
   }
@@ -2185,6 +2229,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const linkedModelUnavailable = !!chatLaunch?.modelId && !pickerModels.some(model => model.id === chatLaunch.modelId);
   const launchBlocked = chatLaunch?.modelId && (agentMode || selected.length !== 1 || modelId !== chatLaunch.modelId) ? unavailableLinkedModel
     : voiceProtocol ? linkedPromptNeedsInput
+    : worldProtocol ? 'The linked prompt is ready. Start Realtime to generate the world.'
     : !modelId ? noLinkedPromptModel
     : agentMode || messages.length || !chatReady ? 'The linked prompt was not sent automatically. Send it manually when ready.' : undefined;
   const launchNotice = useLaunchPrompt(chatLaunch,
@@ -2400,7 +2445,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   }, [status, turn]);
   const routeMenu = pageRouteMenu(view, {
     chat: connection.account ? { selected: route, gateway: hasGateway, direct: direct && directEndpoints &&
-      (selected.some(isVoiceCatalogModel) ? [] : directModelRoutes(directEndpoints, selected, direct.supports)), disabled: routesLocked, onSelect: onRoute } : undefined,
+      (selected.some(realtimeProtocolForModel) ? [] : directModelRoutes(directEndpoints, selected, direct.supports)), disabled: routesLocked, onSelect: onRoute } : undefined,
     agents: agentMode ? { selected: agentRoute, agents: !!connection.agentExecution, hosted: agentChat.hosted, gateway: hasGateway, direct: direct && directEndpoints &&
       directAgentRoutes(directEndpoints, chatAgent, direct.supports, preferred),
       disabled: routesLocked, onSelect: next => { setWinnerKey(undefined); agentChat.setRoute(next); } } : undefined,
@@ -2461,8 +2506,8 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
                 loading={modelsLoading} disabled={routesLocked} onChange={ids => {
                   setVoiceNotice('');
                   const added = ids.find(id => !selected.some(model => model.id === id));
-                  if (added && pickerModels.some(model => model.id === added && isVoiceCatalogModel(model))) setSelectedIds([added]);
-                  else if (voiceProtocol && added) setSelectedIds([added]);
+                  if (added && pickerModels.some(model => model.id === added && realtimeProtocolForModel(model))) setSelectedIds([added]);
+                  else if (realtimeProtocol && added) setSelectedIds([added]);
                   else setSelectedIds(ids);
                 }} />}
           </div>}
@@ -2482,11 +2527,13 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
       </div>
       </main>}
       <main className="chat-main" data-empty={!messages.length} hidden={view !== 'chat' || !!locationIssue}>
+        <WorldRunContext.Provider value={worldRun.current && worldPhase ? { run: worldRun.current, phase: worldPhase } : undefined}>
         {displayedMessages.length ? <Transcript messages={displayedMessages} queued={queuedIds} showMessageTokens={preferences.showMessageTokens}
           showProviderLogo={preferences.showProviderLogo} showMetrics={preferences.showMetrics} showDecisions={preferences.showDecisions}
           gateway={gateway} speechModel={chatVoiceRun.current ? undefined : speechModel} speechRoute={resolveSpeechRoute(speechOverride, speechModel)} scope={scope} menuContainer={menuContainer}
            latestReplySettled={latestReplySettled}
            pendingReply={(busy || toolBusy || pending || voicePhase && turn?.voiceMessage) && last?.role === 'assistant' ? last.id : undefined} /> : null}
+        </WorldRunContext.Provider>
         <div className="chat-column chat-dock">
            {!messages.length && !locationIssue && <WelcomeHeading request={welcomeRequest} discovering={!agentMode && modelsLoading && welcomeModels.length > 0} />}
            {storageIssue && !locationIssue && <div className="chat-notice" role="status">{t(storageIssue)}</div>}
@@ -2497,7 +2544,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
               <Button onClick={agentMode && fallbackSource ? fallbackModels.reload : reload}>{t('Refresh models')}</Button>}
           </div>}
           {agentMode && agentChat.hostedUnavailable && agentRoute && <p className="chat-notice" role="status">{t('Agent backend unavailable. Using a browser route.')}</p>}
-          {error && !voiceProtocol && <div className="chat-notice chat-error" role="alert">
+          {error && !realtimeProtocol && <div className="chat-notice chat-error" role="alert">
             {t(errorMessage(error, 'The reply was interrupted. You can retry or send another message.'))}
             <Button disabled={!canSend} onClick={() => { if (canSend) void regenerate({ body: beginTurn(modelId, true) }); }}>{t('Retry')}</Button>
           </div>}
@@ -2511,6 +2558,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
              <span role="status">{t('A plugin MCP server needs credentials.')}</span>{' '}
              <Button type="button" variant="subtle" onClick={() => { chatSettings.current?.showModal(); requestPluginSettings(value => value + 1); }}>{t('Plugin settings')}</Button>
            </div>}
+          {worldProtocol && !worldAvailable && <p className="chat-notice" role="status">{t('Realtime worlds require WebRTC in a secure browser context.')}</p>}
           {voiceProtocol && !canUseVoice && <p className="chat-notice" role="status">{t(socketVoice
             ? 'Voice requires microphone access, WebSocket, and Web Audio.' : 'Voice requires microphone access and WebRTC.')}</p>}
           {!connectingMcp && connection.ready && mcpServers.available && manualMcp.length > 0 && <p className="chat-notice" role="status">
@@ -2528,15 +2576,17 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
              {progress || (restoringSkills ? t('Loading provider skills…') : t('Connecting to MCP servers…'))}</>}</div>
           <ChatComposer busy={busy || (status === 'ready' && toolParts.length > 0)} canSend={canSend} canSendWhileBusy={canSendWhileBusy} onStop={stopTurn} linkedDraft={linkedDraft}
             menuContainer={menuContainer} active={view === 'chat' && !locationIssue}
+            world={worldProtocol || worldPhase ? { phase: worldPhase, ready: worldReady && (!routesLocked || worldPhase === 'active'),
+              submit: submitWorld, stop: stopTurn } : undefined}
             voice={voiceRun.current || (voiceProtocol && !chatVoiceRun.current) ? { phase: voicePhase, start: () => { void startVoice(); }, stop: stopTurn,
               manualTurn: () => voiceRun.current?.session?.manualTurn() } : chatVoiceRun.current || (modelId && voiceTranscriber)
               ? { emptyOnly: true, phase: voicePhase, preview: voicePreview, start: startChatVoice, stop: stopTurn } : undefined}
             convert={preferences.convertAttachmentsToText} attachmentPreferences={preferences.chatAttachments}
-            badges={badges} usage={{ context: contextUsage, cost: totalCost }} dictation={dictateChat ? dictation : undefined}
-             mcp={view === 'chat' && !hostedRoute && mcpServers.available ? { count: new Set([...mcpSelection.entries, ...agentMcp.entries, ...pluginMcp.connected].map(entry => entry.record.id)).size,
+            badges={worldProtocol ? undefined : badges} usage={{ context: contextUsage, cost: totalCost }} dictation={!worldProtocol && dictateChat ? dictation : undefined}
+             mcp={!worldProtocol && view === 'chat' && !hostedRoute && mcpServers.available ? { count: new Set([...mcpSelection.entries, ...agentMcp.entries, ...pluginMcp.connected].map(entry => entry.record.id)).size,
                disabled: routesLocked, open: () => setModelContextOpen(true), servers: allBrowserMcp, connect: browserConnection } : undefined}
             onChatSettings={() => chatSettings.current?.showModal()} onViewContext={() => setContextOpen(true)}
-            reasoning={!voiceProtocol && !hostedRoute ? { value: preferences.reasoning,
+            reasoning={!realtimeProtocol && !hostedRoute ? { value: preferences.reasoning,
               onChange: reasoning => onPreferences({ ...preferences, reasoning }) } : undefined}
             onSend={(parts) => {
               if (!textChatActive || (!canSend && !canSendWhileBusy)) return;
