@@ -1,7 +1,7 @@
 import * as Menu from '@radix-ui/react-dropdown-menu';
 import { Button, Tooltip } from '@streaik/themes';
 import type { IconName } from '@streaik/themes';
-import type { Gateway, RemoteSkill, SkillUploadTargets } from '@streaik/gateway';
+import type { Gateway, RemoteSkill } from '@streaik/gateway';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { CatalogMark } from './CatalogMark';
@@ -15,6 +15,7 @@ import { defaultSkillVersion, importSkillZip, saveSkillVersion } from './skillBu
 import type { SkillBundle, SkillVersion } from './skillBundles';
 import { SkillCardDownload } from './SkillCardDownload';
 import { LocalSkillDetails, SkillDialog, SkillEditor, SkillUploadDialog, skillError } from './SkillDialogs';
+import type { SkillProviderModels } from './SkillDialogs';
 import { localSkillSearchDocument, remoteSkillSearchDocument } from './skillSearch';
 import { useCatalogSearch } from './useCatalogSearch';
 import type { LocalSkills } from './useLocalSkills';
@@ -72,8 +73,9 @@ function SkillCardMenu({ name, container, actions, onAction }: {
   </Menu.Root>;
 }
 
-export function SkillsView({ store, gateway, remote, uploadTargets, toolbar, menuContainer }: {
-  store: LocalSkills; gateway: Gateway; remote: RemoteSkills; uploadTargets?: SkillUploadTargets;
+export function SkillsView({ store, gateway, remote, providerKeyIds, models, toolbar, menuContainer }: {
+  store: LocalSkills; gateway: Gateway; remote: RemoteSkills; providerKeyIds?: readonly string[];
+  models: SkillProviderModels;
   toolbar: HTMLDivElement | null; menuContainer: HTMLDivElement | null;
 }) {
   const { t } = useAppTranslation();
@@ -243,7 +245,7 @@ export function SkillsView({ store, gateway, remote, uploadTargets, toolbar, men
     {action?.kind === 'remote-delete' && online && <DeleteRemoteSkill skill={action.skill} gateway={gateway} onClose={close} onDelete={() => {
       remote.remove(action.skill.id); setMessage(t('Deleted {{name}}.', { name: action.skill.name })); close();
     }} />}
-    {action?.kind === 'upload' && online && <SkillUploadDialog source={action.source} gateway={gateway} targets={uploadTargets} onClose={close} onUploaded={skill => {
+    {action?.kind === 'upload' && online && <SkillUploadDialog source={action.source} gateway={gateway} providerKeyIds={providerKeyIds} models={models} onClose={close} onUploaded={skill => {
       setMessage(t('Uploaded {{name}} as {{id}}.', { name: skill.name, id: skill.id }));
       remote.upsert(skill); close();
     }} />}

@@ -3,7 +3,7 @@ import { openAIProgramContinuation } from '@streaik/gateway';
 import { GatewayError, gatewayChatEndpoints, isSpeechCatalogModel, nativeChatEndpoints, realtimeProtocolForModel, pickChatCatalogModels,
   managedAgentProvider, managedSessionReference, scopeManagedHistory } from '@streaik/gateway';
 import type { AgentBackend, ChatRoute, DirectChat, GatewayChatEndpoint, HostedAgentSelection, HostedMcpTool } from '@streaik/gateway';
-import type { CatalogModel, ChatMessage, ChatReasoning, ChatToolChoice, DecisionChoiceResult, Gateway, SkillUploadTargets } from '@streaik/gateway';
+import type { CatalogModel, ChatMessage, ChatReasoning, ChatToolChoice, DecisionChoiceResult, Gateway } from '@streaik/gateway';
 import { anthropicEditor, applyPatchName, hasApplyPatch, isAnthropicEditorName } from '@streaik/gateway';
 import { Button, ThemeRoot, useColorScheme, useThemeName } from '@streaik/themes';
 import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -184,7 +184,7 @@ type Connection = {
   /** Host-selected stable account/profile ID, never an auth token or key. Omit to disable persistence. */
   historyProfile?: string;
   modelRevision?: number;
-  /** BYOK provider IDs with configured keys. Otherwise discover upload destinations from the gateway. */
+  /** BYOK provider IDs with configured keys. Otherwise use providers from the gateway model catalog. */
   skillUploadProviderIds?: string[];
   emptyMessage?: string;
   /** Show the API-key settings shortcut when the BYOK connection needs a key. */
@@ -893,7 +893,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const hasGateway = gateway.historyScope !== 'direct';
   const directEndpoints = direct?.endpoints(!connection.ready);
   const revision = connection.modelRevision ?? 0;
-  // Agents and media use the gateway catalog even when chat is routed directly.
+  // Agents, media, and the signed-in skill picker use the gateway catalog even when chat is routed directly.
   const mediaView = view === 'images' || view === 'videos' || view === 'transcriptions' || view === 'speech';
   const dictateChat = preferences.dictate && view === 'chat' && !locationIssue;
   const dictateView = dictateChat || preferences.dictate && (view === 'images' || view === 'videos' || view === 'speech');
@@ -902,7 +902,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const transcriptionModelIds = dictateView ? defaultAgentModelIds(transcriptionAgent) : [];
   const speechModelIds = defaultAgentModelIds(speechAgent);
   const fetchGatewayModels = route.mode === 'direct' && hasGateway && (view === 'agents' ||
-    mediaView || transcriptionModelIds.length > 0 || view === 'chat' && !locationIssue &&
+    view === 'skills' && !connection.skillUploadProviderIds || mediaView || transcriptionModelIds.length > 0 || view === 'chat' && !locationIssue &&
       (agentMode || speechModelIds.length > 0 || !!defaultChatAgent?.transcription || !!transcriptionAgent));
   const gatewayModels = useModels(gateway, connection.ready && fetchGatewayModels, connection.modelRevision ?? 0, scope);
   const selectorAgent = assignedAgent(agents, selectAgentRoleId);
@@ -1940,9 +1940,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     : deciding === 'model' ? t('Choosing a model…') : t('Assistant is responding…')
     : toolBusy && turn ? t('Running tool…') : undefined;
   const agentModels = route.mode === 'direct' ? gatewayModels.result : result;
-  const skillUploadTargets: SkillUploadTargets | undefined = connection.skillUploadProviderIds
-    ? { auth: 'provider-key', providers: connection.skillUploadProviderIds }
-    : undefined;
+  const skillModels = route.mode === 'direct' ? gatewayModels : models;
   const mediaModels = hasGateway ? agentModels : undefined;
   const microphone = typeof globalThis.navigator?.mediaDevices?.getUserMedia === 'function';
   const capture = { socket: typeof WebSocket !== 'undefined' && typeof AudioContext !== 'undefined' && typeof AudioWorkletNode !== 'undefined',
@@ -2664,7 +2662,8 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
            status={!connection.ready ? notReadyMessage : !result ? t('Loading models…') : result.error}
            supportsDirect={route.mode === 'direct' ? model => !!direct?.supports(model.provider, route.endpoint) : undefined}
            refresh={connection.ready && result ? reload : undefined} /> : view === 'skills'
-          ? <SkillsView store={localSkills} gateway={gateway} remote={remoteSkills} uploadTargets={skillUploadTargets} toolbar={catalogToolbar} menuContainer={menuContainer} />
+          ? <SkillsView store={localSkills} gateway={gateway} remote={remoteSkills} providerKeyIds={connection.skillUploadProviderIds}
+            models={skillModels} toolbar={catalogToolbar} menuContainer={menuContainer} />
           : view === 'plugins' ? <PluginsView store={agentPlugins} skills={localSkills.skills} installedMcp={mcpServers.records}
             toolbar={catalogToolbar} menuContainer={menuContainer} onChanged={disableAgentPlugin} />
           : <ProvidersView models={catalog} status={connection.ready && (route.mode === 'direct' ? !!direct : hasGateway)

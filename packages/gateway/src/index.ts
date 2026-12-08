@@ -9,7 +9,6 @@ import { apiChatModelSelectionTool, modelSelection, modelSelectionProviders, qua
 export type { HostedModelSelection } from './hostedModelSelection.ts';
 import { apiChatHostedSkillProviders, apiChatHostedSkills, hostedSkillProviders } from './hostedSkills.ts';
 import type { HostedSkill } from './hostedSkills.ts';
-import { asRecord } from './directMetrics.ts';
 export type { HostedSkill, HostedSkillReference, HostedInlineSkill } from './hostedSkills.ts';
 import { apiChatHostedPlugins } from './hostedPlugins.ts';
 import type { HostedPlugin } from './hostedPlugins.ts';
@@ -83,8 +82,8 @@ export function chatToolChoice(value: unknown): ChatToolChoice | undefined {
 }
 import { qualifiedSkill, readSkillZip, requireSkillVersion, skillListPath, skillUploadBody, skillVersionPath, validSkillProvider } from './skills.ts';
 import { connectGoogleWorld, genieWorldModel, readWorldCredential } from './world.ts';
-import type { DeletedSkill, DeletedSkillVersion, RemoteSkill, RemoteSkillVersion, SkillPage, SkillPageOptions, SkillUploadTargets } from './skills.ts';
-export type { DeletedSkill, DeletedSkillVersion, RemoteSkill, RemoteSkillVersion, SkillPage, SkillPageOptions, SkillUploadTargets } from './skills.ts';
+import type { DeletedSkill, DeletedSkillVersion, RemoteSkill, RemoteSkillVersion, SkillPage, SkillPageOptions, SkillUploadAuth } from './skills.ts';
+export type { DeletedSkill, DeletedSkillVersion, RemoteSkill, RemoteSkillVersion, SkillPage, SkillPageOptions, SkillUploadAuth } from './skills.ts';
 export { maxSkillZipBytes } from './skills.ts';
 
 export type CredentialRequest = { kind: 'models'; resource?: 'skills' } | { kind: 'chat' | 'decision' | 'image' | 'video' | 'skill' | 'transcription' | 'speech' | 'realtime'; provider: string };
@@ -415,21 +414,6 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
     async listSkills(options?: SkillPageOptions, signal?: AbortSignal): Promise<SkillPage<RemoteSkill>> {
       return (await skillRequest(skillListPath('v1/skills', options), { kind: 'models', resource: 'skills' }, { signal })).json();
     },
-    async listSkillUploadTargets(signal?: AbortSignal): Promise<SkillUploadTargets> {
-      let response: Response;
-      try {
-        response = await skillRequest('api/skills/upload-targets', { kind: 'models', resource: 'skills' }, { signal });
-      } catch (error) {
-        if (!(error instanceof GatewayError) || (error.httpStatus !== 404 && error.httpStatus !== 405)) throw error;
-        const catalog = await listModelCatalog(signal); // Compatibility with older gateways only.
-        return { auth: 'provider-header', providers: [...new Set(catalog.map(model => model.provider).filter(validSkillProvider))].sort() };
-      }
-      const { providers } = asRecord(await response.json()) ?? {};
-      if (!Array.isArray(providers) || !providers.every(id => typeof id === 'string' && validSkillProvider(id))) {
-        throw new GatewayError('The gateway returned unreadable skill upload destinations.');
-      }
-      return { auth: 'provider-header', providers: [...new Set<string>(providers)].sort() };
-    },
     async listSkillVersions(id: string, options?: SkillPageOptions, signal?: AbortSignal): Promise<SkillPage<RemoteSkillVersion>> {
       const { provider, path } = qualifiedSkill(id);
       return (await skillRequest(skillListPath(`${path}/versions`, options), { kind: 'skill', provider }, { signal })).json();
@@ -464,12 +448,12 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
       const base = version === undefined ? path : skillVersionPath(path, version);
       return readSkillZip(await skillRequest(`${base}/content`, { kind: 'skill', provider }, { headers: { accept: 'application/zip' }, signal }));
     },
-    async uploadSkill(provider: string, archive: Blob, targets: SkillUploadTargets, signal?: AbortSignal): Promise<RemoteSkill> {
-      if (!validSkillProvider(provider) || !targets.providers.includes(provider)) throw new GatewayError('Choose an available skill destination.');
+    async uploadSkill(provider: string, archive: Blob, auth: SkillUploadAuth, signal?: AbortSignal): Promise<RemoteSkill> {
+      if (!validSkillProvider(provider)) throw new GatewayError('Choose an available skill destination.');
       const body = skillUploadBody(archive);
       if (!root) throw new GatewayError('No gateway is configured.');
       const headers = new Headers(await credentials({ kind: 'skill', provider }));
-      if (targets.auth === 'provider-header' || provider === 'echo' && !headers.has('X-Echo-Key')) headers.set('X-Streaik-Provider', provider);
+      if (auth === 'provider-header' || provider === 'echo' && !headers.has('X-Echo-Key')) headers.set('X-Streaik-Provider', provider);
       const response = await requestHttp(new URL('v1/skills', root).href, headers, { method: 'POST', body, signal }, fetcher);
       return response.json();
     },

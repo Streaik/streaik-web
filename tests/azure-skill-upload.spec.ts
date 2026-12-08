@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-test('Entra offers Azure skill uploads even with empty model and skill catalogs', async ({ page }) => {
+test('Entra offers providers from all model types and leaves skill upload support to the gateway', async ({ page }) => {
   const site = 'http://localhost:15174';
   await page.route(url => url.origin === site && url.pathname === '/src/auth.ts', route => route.fulfill({
     contentType: 'application/javascript',
@@ -11,18 +11,25 @@ test('Entra offers Azure skill uploads even with empty model and skill catalogs'
           signIn: async () => account, signOut: async () => {} };
       }`,
   }));
-  await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [] } }));
-  await page.route('**/gateway/api/skills/upload-targets', async route => {
+  await page.route('**/gateway/v1/models', async route => {
     expect(await route.request().headerValue('authorization')).toBe('Bearer fixture-entra');
-    expect(await route.request().headerValue('x-azure-key')).toBeNull();
-    await route.fulfill({ json: { providers: ['azure'] } });
+    expect(await route.request().headerValue('x-streaik-provider')).toBeNull();
+    await route.fulfill({ json: { data: [
+      { id: 'azure/speech-fixture', type: 'audio' }, { id: 'azure/other-speech-fixture', type: 'audio' },
+      { id: 'anthropic/chat-fixture', type: 'chat' },
+    ] } });
   });
+  const attemptedProviders: string[] = [];
   await page.route(/\/gateway\/v1\/skills(?:\?.*)?$/, async route => {
     if (route.request().method() === 'GET') return route.fulfill({ json: { data: [], has_more: false } });
     expect(await route.request().headerValue('authorization')).toBe('Bearer fixture-entra');
-    expect(await route.request().headerValue('x-streaik-provider')).toBe('azure');
+    const destination = await route.request().headerValue('x-streaik-provider');
+    expect(destination).not.toBeNull();
+    attemptedProviders.push(destination!);
     expect(await route.request().headerValue('x-azure-key')).toBeNull();
     expect(await route.request().headerValue('content-type')).toMatch(/^multipart\/form-data; boundary=/);
+    if (destination === 'anthropic') return route.fulfill({ status: 404,
+      json: { error: { message: 'The selected provider does not accept skill uploads.' } } });
     await route.fulfill({ json: { id: 'azure/skill_fixture', name: 'azure-notes', description: 'Take notes.' } });
   });
 
@@ -40,7 +47,13 @@ test('Entra offers Azure skill uploads even with empty model and skill catalogs'
   await local.getByRole('button', { name: 'More actions for azure-notes' }).click();
   await page.getByRole('menuitem', { name: 'Upload to…' }).click();
   const upload = page.getByRole('dialog', { name: 'Upload skill' });
-  await upload.getByRole('combobox', { name: 'Destination provider' }).selectOption('azure');
+  const destination = upload.getByRole('combobox', { name: 'Destination provider' });
+  await expect(destination.getByRole('option')).toHaveText(['Select provider', 'anthropic', 'azure']);
+  await destination.selectOption('anthropic');
+  await upload.getByRole('button', { name: 'Upload', exact: true }).click();
+  await expect(upload.getByRole('alert')).toHaveText('The selected provider does not accept skill uploads.');
+  await destination.selectOption('azure');
   await upload.getByRole('button', { name: 'Upload', exact: true }).click();
   await expect(page.getByText('Uploaded azure-notes as azure/skill_fixture.')).toBeVisible();
+  expect(attemptedProviders).toEqual(['anthropic', 'azure']);
 });

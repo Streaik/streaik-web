@@ -9,7 +9,7 @@ export type DeletedSkill = { id: string; deleted: boolean };
 export type DeletedSkillVersion = DeletedSkill & { version: string };
 export type SkillPage<T> = { data: T[]; first_id: string; last_id: string; has_more: boolean };
 export type SkillPageOptions = { after?: string; limit?: number; order?: 'asc' | 'desc' };
-export type SkillUploadTargets = { auth: 'provider-key' | 'provider-header'; providers: string[] };
+export type SkillUploadAuth = 'provider-key' | 'provider-header';
 
 export const maxSkillZipBytes = 16 * 1024 * 1024;
 export const validSkillProvider = (id: string) => /^[a-z0-9_-]+$/.test(id);

@@ -1,6 +1,6 @@
 import { Button, TabList, Tooltip } from '@streaik/themes';
 import type { IconName } from '@streaik/themes';
-import type { Gateway, RemoteSkill, SkillUploadTargets } from '@streaik/gateway';
+import type { CatalogModel, Gateway, RemoteSkill } from '@streaik/gateway';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { ChatIcon } from './ChatIcon';
@@ -151,50 +151,41 @@ export function useSkillAction() {
 }
 
 type TransferSource = { local: SkillVersion } | { remote: RemoteSkill; version?: string };
-export function SkillUploadDialog({ source, gateway, targets: configuredTargets, onClose, onUploaded }: {
-  source: TransferSource; gateway: Gateway; targets?: SkillUploadTargets; onClose: () => void; onUploaded: (skill: RemoteSkill) => void;
+export type SkillProviderModels = { result?: { catalog: CatalogModel[]; error?: string }; reload: () => void };
+
+export function SkillUploadDialog({ source, gateway, providerKeyIds, models, onClose, onUploaded }: {
+  source: TransferSource; gateway: Gateway; providerKeyIds?: readonly string[]; models: SkillProviderModels;
+  onClose: () => void; onUploaded: (skill: RemoteSkill) => void;
 }) {
   const { t } = useAppTranslation();
   const [selection, setSelection] = useState('');
-  const [discovery, setDiscovery] = useState<{ gateway: Gateway; targets?: SkillUploadTargets; error?: string }>();
-  const [retry, setRetry] = useState(0);
-  useEffect(() => {
-    if (configuredTargets) return;
-    const controller = new AbortController();
-    void gateway.listSkillUploadTargets(controller.signal).then(targets => {
-      if (!controller.signal.aborted) setDiscovery({ gateway, targets });
-    }, error => {
-      if (!controller.signal.aborted) setDiscovery({ gateway, error: skillError(error) });
-    });
-    return () => controller.abort();
-  }, [configuredTargets, gateway, retry]);
-  const current = discovery?.gateway === gateway ? discovery : undefined;
-  const targets = configuredTargets ?? current?.targets;
-  const discoveryError = !configuredTargets && current?.error;
-  const provider = targets?.providers.includes(selection) ? selection : '';
+  const catalog = providerKeyIds ? undefined : models.result;
+  const providers = providerKeyIds ?? (catalog && !catalog.error
+    ? [...new Set(catalog.catalog.map(model => model.provider))].sort() : undefined);
+  const provider = providers?.includes(selection) ? selection : '';
   const { busy, writing, error, run } = useSkillAction();
   return <SkillDialog title={t('Upload skill')} onClose={onClose} pending={writing}>
     <form onSubmit={event => {
       event.preventDefault();
-      if (!provider || !targets) return;
+      if (!provider) return;
       void run(async signal => {
         const snapshot = 'local' in source ? source.local : await importSkillZip(await gateway.downloadSkill(source.remote.id, source.version, signal));
         signal.throwIfAborted();
         const zip = await exportSkillZip(snapshot);
         signal.throwIfAborted();
-        const item = await gateway.uploadSkill(provider, zip, targets, signal);
+        const item = await gateway.uploadSkill(provider, zip, providerKeyIds ? 'provider-key' : 'provider-header', signal);
         signal.throwIfAborted(); onUploaded(item);
       }, true);
     }}>
       <div className="skill-panel skill-fields">
-        {!targets && (discoveryError ? <><p className="chat-error" role="alert">{t(discoveryError)}</p>
-          <Button type="button" onClick={() => { setDiscovery(undefined); setRetry(retry + 1); }}>{t('Retry')}</Button></>
+        {!providers && (catalog?.error ? <><p className="chat-error" role="alert">{catalog.error}</p>
+          <Button type="button" onClick={models.reload}>{t('Retry')}</Button></>
           : <p role="status">{t('Loading upload destinations…')}</p>)}
-        {targets?.providers.length === 0 && <p role="status">{t('No providers are available.')}</p>}
-        {!!targets?.providers.length && <label>{t('Destination provider')}<select value={provider} disabled={busy}
+        {providers?.length === 0 && <p role="status">{t('No providers are available.')}</p>}
+        {!!providers?.length && <label>{t('Destination provider')}<select value={provider} disabled={busy}
           onChange={event => setSelection(event.currentTarget.value)}>
           <option value="">{t('Select provider')}</option>
-          {targets.providers.map(id => <option key={id} value={id}>{id}</option>)}
+          {providers.map(id => <option key={id} value={id}>{id}</option>)}
         </select></label>}
         {error && <p className="chat-error" role="alert">{t(error)}</p>}
         {busy && <p role="status">{t('Uploading…')}</p>}

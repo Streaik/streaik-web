@@ -6,28 +6,6 @@ import { buildSkillMarkdown, exportSkillZip, importSkillZip, parseSkillMarkdown,
 import { resolveSkillTool, skillSystemBlock, skillTools } from '../packages/chat/src/skillTools.ts';
 import { activeChatTools, filterLocalToolReplay } from '../packages/chat/src/localPlugins.ts';
 
-test('authenticated upload destinations come from the gateway and only older routes fall back to models', async () => {
-  const base = new URL('https://gateway.example/gateway/');
-  for (const [status, payload, expected] of [
-    [200, { providers: ['azure'] }, ['azure']],
-    [200, { providers: [] }, []],
-    [404, {}, ['openai']],
-    [401, {}, undefined],
-  ]) {
-    const calls = [];
-    const gateway = createGateway(base, () => ({ Authorization: 'Bearer fixture-entra' }), async (url, init) => {
-      assert.equal(init.headers.get('authorization'), 'Bearer fixture-entra');
-      assert.equal(init.headers.get('x-streaik-provider'), null);
-      const path = new URL(url).pathname;
-      calls.push(path);
-      return path.endsWith('/v1/models') ? Response.json({ data: [{ id: 'openai/chat' }] }) : Response.json(payload, { status });
-    });
-    if (expected) assert.deepEqual(await gateway.listSkillUploadTargets(), { auth: 'provider-header', providers: expected });
-    else await assert.rejects(() => gateway.listSkillUploadTargets(), { httpStatus: 401 });
-    assert.deepEqual(calls, ['/gateway/api/skills/upload-targets', ...(status === 404 ? ['/gateway/v1/models'] : [])]);
-  }
-});
-
 const bundle = {
   metadata: { name: 'daily-notes', description: 'Summarize meeting notes: tailor the examples.', compatibility: 'Streaik', license: 'MIT',
     metadata: { version: '1.0' }, 'allowed-tools': 'Read' },
@@ -136,8 +114,7 @@ test('uploads use the selected provider and gateway paths remain under the confi
   await gateway.listSkills({ after: 'openai/skill_1', order: 'asc', limit: 10 });
   await gateway.listSkillVersions('openai/with space');
   assert.equal(await (await gateway.downloadSkill('openai/with space', '1')).text(), 'ZIP');
-  const targets = { auth: 'provider-header', providers: ['openai'] };
-  assert.equal((await gateway.uploadSkill('openai', new Blob(['ZIP']), targets)).id, 'openai/skill_2');
+  assert.equal((await gateway.uploadSkill('openai', new Blob(['ZIP']), 'provider-header')).id, 'openai/skill_2');
   assert.deepEqual(calls.map(({ url }) => url), [
     'https://gateway.example/base/v1/skills?after=openai%2Fskill_1&limit=10&order=asc',
     'https://gateway.example/base/v1/skills/openai/with%20space/versions',
@@ -149,7 +126,7 @@ test('uploads use the selected provider and gateway paths remain under the confi
   assert.equal(await calls.at(-1).init.body.get('files').text(), 'ZIP');
   assert.deepEqual(selected.at(-1), { kind: 'skill', provider: 'openai' });
   await assert.rejects(gateway.downloadSkill('openai/..'), /invalid provider skill/i);
-  await assert.rejects(gateway.uploadSkill('unknown', new Blob(['ZIP']), targets), /available/);
+  await assert.rejects(gateway.uploadSkill('../invalid', new Blob(['ZIP']), 'provider-header'), /available/);
   assert.equal(calls.length, 4);
 });
 
@@ -166,7 +143,7 @@ test('a configured BYOK destination can be tried without discovery and surfaces 
     assert.equal(init.headers.get('x-openai-key'), null);
     return Response.json({ error: { message: 'The selected provider does not accept skill uploads.' } }, { status: 404 });
   });
-  await assert.rejects(gateway.uploadSkill('anthropic', new Blob(['ZIP']), { auth: 'provider-key', providers: ['anthropic', 'openai'] }),
+  await assert.rejects(gateway.uploadSkill('anthropic', new Blob(['ZIP']), 'provider-key'),
     /does not accept skill uploads/);
   assert.deepEqual(calls, ['https://gateway.example/v1/skills']);
 });
