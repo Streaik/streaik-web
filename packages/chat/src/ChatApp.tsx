@@ -105,6 +105,8 @@ import { SkillsView } from './SkillsView';
 import { PluginsView } from './PluginsView';
 import { embeddedPluginSkills } from './agentPlugins';
 import { agentPluginArchives, hostedPluginSelection, pluginExecutionForRoute } from './chatHostedPlugins';
+import { agentFromChat, hasChatConfiguration, pluginFromChat } from './chatConfigurationSave';
+import type { ChatConfiguration, ChatSaveKind, ChatSaveResult } from './chatConfigurationSave';
 import { useEmbeddedAgentPlugins } from './useEmbeddedAgentPlugins';
 import { useAgentPlugins } from './useAgentPlugins';
 import type { AgentPlugins } from './useAgentPlugins';
@@ -1800,7 +1802,9 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   }
 
   function selectedHostedSkills() {
-    return useHostedSkills ? hostedChatSkills(localSkills.skills, chatSkills.preferenceSkills) : undefined;
+    if (!agentHostedMcpRoute || view !== 'chat' || hostedRoute) return;
+    return hostedChatSkills(useHostedSkills ? localSkills.skills : [], useHostedSkills ? chatSkills.preferenceSkills : [],
+      skillsTool?.execution === 'server' ? skillsTool.skills : undefined);
   }
 
   function searchAgentFor(role: SearchRole, override?: string): SearchAgent | undefined {
@@ -2002,6 +2006,49 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const agentModelOptions = gatewayAgent ? gatewayAgent.answers[0]?.configuration
     : browserModel && configuredAgentModels(chatAgent).find(({ id }) => id === browserModel.id);
   const turnProviderSettings = agentMode ? agentChatProviderSettings(agentModelOptions) : preferences.providerSettings;
+  const baseAgent = agentMode ? chatAgent : undefined;
+  const savedArchives = hostedRoute ? agentPluginArchives(baseAgent?.tools, true, 'hosted') : embeddedPlugins;
+  const chatConfiguration: ChatConfiguration = {
+    baseAgent, tools: chatAgent?.tools,
+    models: baseAgent ? configuredAgentModels(baseAgent) : selected.map(({ id, type }) => ({ id, ...(type !== undefined && { type }) })),
+    providerSettings: agentMode ? undefined : preferences.providerSettings,
+    instructions: chatAgent?.instructions?.trim() ? chatAgent.instructions : 'You are a helpful assistant.',
+    description: 'Saved chat configuration.',
+    transport: hostedRoute ? undefined : agentTransportEndpoint(runRoute.endpoint)?.slice(1),
+    localSkills: hostedRoute ? [] : localSkills.skills,
+    remoteSkillIds: hostedRoute ? [] : preferences.remoteSkillIds,
+    skillCatalog: providerSkills, gateway: hasGateway ? gateway : undefined,
+    skillExecution: hostedRoute ? undefined : preferences.skillExecution,
+    modelContext: hostedRoute ? undefined : preferences.modelContext,
+    mcpRecords: hostedRoute ? [] : mcpSelection.selectedRecords,
+    hostedTools: hostedRoute ? [] : [...hostedSearch, ...hostedDateTime, ...hostedDiscovery],
+    plugins: activeAgentPlugins,
+    pluginArchives: [...savedArchives.client, ...savedArchives.hosted],
+    hasHostedPluginArchives: savedArchives.hosted.length > 0,
+    pluginExecution,
+  };
+  const canSaveChatConfiguration = (!agentMode || !!baseAgent) &&
+    (hostedRoute || localSkills.ready && agentPlugins.ready) && hasChatConfiguration(chatConfiguration);
+  async function saveChatConfiguration(kind: ChatSaveKind, name: string): Promise<ChatSaveResult> {
+    if (!canSaveChatConfiguration) throw new Error('There is no chat configuration to save.');
+    if (kind === 'plugin' && agentPlugins.items.some(item => item.manifest.name === name)) {
+      throw new Error('A plugin with this name is already installed.');
+    }
+    if (kind === 'agent') {
+      if (!agents) throw new Error('The agent library is not available.');
+      if (agents.local.read().some(({ definition }) => definition.name.trim().toLowerCase() === name.toLowerCase())) {
+        throw new Error('An agent with this name already exists.');
+      }
+    }
+    if (kind === 'plugin') {
+      const { plugin, omitted } = await pluginFromChat(name, chatConfiguration);
+      await agentPlugins.save(plugin);
+      return { omitted, sessionOnly: !scope };
+    }
+    const definition = await agentFromChat(name, chatConfiguration);
+    agents!.local.create(definition);
+    return { sessionOnly: !scope || !!agents!.notice };
+  }
   const workflowRequest = activeWorkflow && !agentChat.loadingDefinition
     ? hostedWorkflowSelection(activeWorkflow, agentChat.selection, workflowLead, agentSelectionModel, preferred) : undefined;
   const hostedSelection = activeWorkflow ? workflowRequest?.selection
@@ -2626,6 +2673,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
         </div>
       </main>
       <ChatSettingsDialog dialog={chatSettings} value={preferences} onChange={onPreferences} gateway={gatewayRoute} hostedSkillsSupported={hostedSkillsSupported}
+        onSaveConfiguration={canSaveChatConfiguration ? saveChatConfiguration : undefined}
         agentPlugins={agentPlugins} pluginMcp={pluginMcp} pluginSettingsRequest={pluginSettingsRequest} hostedPluginsSupported={gatewayPlugins}
         workflow={hostedRoute ? { value: workflow, onChange: value => { setWinnerKey(undefined); setWorkflow(value); },
           agents: agentChat.selection, lead: workflowLead, onLead: setWorkflowLead, issue: workflowRequest?.issue } : undefined}

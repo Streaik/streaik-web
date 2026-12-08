@@ -268,7 +268,8 @@ export function useMcpSelection(store: McpServers, automatic?: readonly McpServe
   }
 
   const connected = current.filter(entry => entry.state === 'ready');
-  return { entries: current, connected, provider, loading: current.some(entry => entry.state === 'loading') ||
+  const selectedRecords = [...selected.values()].map(({ record }) => record).filter(record => store.records.includes(record));
+  return { entries: current, connected, selectedRecords, provider, loading: current.some(entry => entry.state === 'loading') ||
       (!!automatic && readyRecords.some(record => !current.some(entry => entry.record === record))),
     tools: connected.flatMap(entry => entry.discovery.tools).filter((tool, index, tools) => tools.findIndex(other => other.name === tool.name) === index), set,
     retry() { for (const entry of current) if (entry.state === 'error') set(entry.record, true); },

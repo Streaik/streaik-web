@@ -3,6 +3,8 @@ import type { CatalogModel, ChatModel, HostedMcpTool, RemoteSkill } from '@strea
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 import { ChatIcon } from './ChatIcon';
+import { ChatConfigurationSaveCard } from './ChatConfigurationSaveCard';
+import type { ChatSaveKind, ChatSaveResult } from './chatConfigurationSave';
 import { AgentWorkflowCard } from './AgentWorkflowCard';
 import type { AgentWorkflowSettings } from './AgentWorkflowCard';
 import { AgentSelectField, AgentSwitch } from './AgentToolControls';
@@ -125,8 +127,9 @@ function ChatToolExecutionCard({ title, value = defaultChatSearch, models, onCha
   </section>;
 }
 
-export function ChatSettingsDialog({ dialog, value, onChange, gateway, hostedSkillsSupported, hostedPluginsSupported, browserToolsSupported, localToolsSupported, localPluginCapabilities, hasHistory, locked, localSkills, remoteSkills, agentPlugins, pluginMcp, pluginSettingsRequest, providerModels, decisionModels, searchAvailable, toolRows, hostedConfigTools, namespaceSupported, toolOptionsSupported, toolUsageSupported, voice, modelContext, workflow }: {
+export function ChatSettingsDialog({ dialog, value, onChange, onSaveConfiguration, gateway, hostedSkillsSupported, hostedPluginsSupported, browserToolsSupported, localToolsSupported, localPluginCapabilities, hasHistory, locked, localSkills, remoteSkills, agentPlugins, pluginMcp, pluginSettingsRequest, providerModels, decisionModels, searchAvailable, toolRows, hostedConfigTools, namespaceSupported, toolOptionsSupported, toolUsageSupported, voice, modelContext, workflow }: {
   dialog: DialogRef; value: ChatPreferences; onChange: (preferences: ChatPreferences) => void;
+  onSaveConfiguration?: (kind: ChatSaveKind, name: string) => Promise<ChatSaveResult>;
   hostedSkillsSupported: boolean; hostedPluginsSupported: boolean;
   localPluginCapabilities: LocalPluginCapabilities;
   gateway: boolean; browserToolsSupported: boolean; localToolsSupported: boolean; hasHistory: boolean; locked: boolean; localSkills: LocalSkills; remoteSkills: RemoteSkills;
@@ -221,6 +224,7 @@ export function ChatSettingsDialog({ dialog, value, onChange, gateway, hostedSki
         {workflow && <AgentWorkflowCard {...workflow} disabled={locked} />}
         {browserToolsSupported && <ToolPolicyFields value={value.toolPolicy} rows={toolRows} disabled={locked}
           onChange={toolPolicy => onChange({ ...value, toolPolicy })} />}
+        {open && <ChatConfigurationSaveCard onSave={onSaveConfiguration} />}
       </div>
     </div>
     {hasModelContext && <div id={`${id}-model-context-panel`} role="tabpanel" aria-labelledby={`${id}-model-context-tab`} hidden={tab !== 'model-context'}>

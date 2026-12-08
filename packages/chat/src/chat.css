@@ -337,6 +337,8 @@ body { margin: 0; }
 .chat-tool-policy-field input[type=number] { width: 100%; min-width: 0; box-sizing: border-box; padding: .5rem; border: 1px solid var(--border); border-radius: var(--radius); color: inherit; background: var(--surface); font: inherit; }
 .chat-tool-switches { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: .5rem; }
 .chat-preference-cards { display: grid; gap: .9rem; }
+.chat-configuration-save-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: .5rem; }
+.chat-configuration-save-row > input { width: 100%; min-width: 0; }
 .chat-preference-cards .chat-tool-switches { grid-template-columns: minmax(0, 1fr); gap: .1rem; }
 .chat-tool-switches > .ui-switch { min-height: 2.25rem; }
 .chat-tool-footer { display: flex; justify-content: flex-end; gap: .45rem; padding-top: .65rem; border-top: 1px solid var(--border); }
