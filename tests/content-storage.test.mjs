@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createCloudContentStorage } from '../packages/chat/src/cloudContentStorage.ts';
+import { worldOutput, worldTool } from '../packages/chat/src/worldActivity.ts';
 
 const config = { base: new URL('https://content.example.test/prefix'), headers: async () => ({ Authorization: 'Bearer content-test' }) };
 
@@ -92,6 +93,20 @@ test('cloud history follows advancing cursors through empty and overlapping page
   assert.deepEqual((await conversations.list()).map(({ id }) => id), ['a', 'b']);
   assert.deepEqual(details, ['a', 'b']);
   assert.equal(pages.size, 0);
+});
+
+test('cloud world replay uses only the existing conversation document', async () => {
+  const { send, documents } = contentApi();
+  const conversation = { id: 'world-chat', messages: [{ id: 'world-message', role: 'assistant', parts: [
+    { type: 'dynamic-tool', toolName: worldTool, toolCallId: 'world-call', state: 'output-available', input: { prompt: 'A garden.' },
+      output: worldOutput('completed', [], [
+        { type: 'audio', mimeType: 'audio/webm', data: 'dGVzdA==' },
+        { type: 'resource', resource: { uri: 'streaik://world/world-call/recording', mimeType: 'video/webm', blob: 'dGVzdA==' } },
+      ], 1234) },
+  ] }] };
+  await createCloudContentStorage(config, send).conversations.save(conversation);
+  assert.deepEqual(await createCloudContentStorage(config, send).conversations.list(), [conversation]);
+  assert.deepEqual([...documents.keys()], ['conversations']);
 });
 
 test('cloud listing rejects a cursor cycle before requesting the same page again', async () => {

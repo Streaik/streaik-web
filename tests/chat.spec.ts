@@ -590,6 +590,100 @@ async function mockModels(page: Page, extra: { id: string; type: string }[] = []
   });
 }
 
+test('Genie uses the existing realtime token route and replays inline media after reload', async ({ page }) => {
+  const id = 'google/genie-4';
+  const permanent = 'test-google-world-key';
+  const ephemeral = 'auth_tokens/world-fixture';
+  const origin = 'https://generativelanguage.googleapis.com';
+  const interaction = `${origin}/v1beta/interactions/world_1`;
+  const events: { event_type: string; action?: string; input?: string }[] = [];
+  let tokenRequests = 0;
+  let ordinaryChat = 0;
+  await page.exposeFunction('receiveWorldFixtureEvent', (event: typeof events[number]) => events.push(event));
+  await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [{ id, name: 'Genie 4', type: 'language', tags: ['realtime'] }] } }));
+  await page.route(`**/gateway/api/realtime/token/${id}`, async route => {
+    tokenRequests++;
+    expect(await route.request().headerValue('x-google-key')).toBe(permanent);
+    await route.fulfill({ json: { token: ephemeral, url: interaction } });
+  });
+  await page.route('**/gateway/api/chat', route => { ordinaryChat++; return route.abort(); });
+  await page.route(`${interaction}:webrtc*`, async route => {
+    const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
+    if (route.request().method() === 'OPTIONS') { await route.fulfill({ status: 204, headers }); return; }
+    const requestHeaders = Object.values(await route.request().allHeaders()).join(' ');
+    expect(`${route.request().url()} ${requestHeaders}`).toContain(ephemeral);
+    expect(requestHeaders).not.toContain(permanent);
+    const answer = await page.evaluate(async (offer: string) => {
+      const peer = new RTCPeerConnection();
+      const canvas = document.createElement('canvas');
+      canvas.width = 320; canvas.height = 180;
+      const context = canvas.getContext('2d')!;
+      let hue = 0;
+      const paint = setInterval(() => { context.fillStyle = `hsl(${hue++} 80% 50%)`; context.fillRect(0, 0, 320, 180); }, 40);
+      const video = canvas.captureStream(25);
+      const sound = new AudioContext();
+      const audio = sound.createMediaStreamDestination();
+      const tone = sound.createOscillator();
+      tone.connect(audio); tone.start();
+      void sound.resume();
+      peer.addTrack(video.getVideoTracks()[0], video);
+      peer.addTrack(audio.stream.getAudioTracks()[0], audio.stream);
+      peer.ondatachannel = ({ channel }) => {
+        channel.onmessage = ({ data }) => {
+          const event = JSON.parse(data);
+          void (window as unknown as { receiveWorldFixtureEvent: (event: unknown) => Promise<void> }).receiveWorldFixtureEvent(event);
+          if (event.event_type === 'interaction.complete') channel.send(JSON.stringify({ event_type: 'interaction.completed', interaction: { id: 'world_1' } }));
+        };
+        channel.onclose = () => { clearInterval(paint); tone.stop(); void sound.close(); peer.close(); };
+      };
+      await peer.setRemoteDescription({ type: 'offer', sdp: offer });
+      await peer.setLocalDescription(await peer.createAnswer());
+      if (peer.iceGatheringState !== 'complete') await new Promise<void>(resolve => {
+        const timeout = setTimeout(resolve, 2500);
+        peer.onicegatheringstatechange = () => { if (peer.iceGatheringState === 'complete') { clearTimeout(timeout); resolve(); } };
+      });
+      return peer.localDescription!.sdp;
+    }, route.request().postDataJSON().offer_sdp);
+    await route.fulfill({ headers, json: { answer_sdp: answer } });
+  });
+
+  await page.goto('/');
+  await showSettings(page); await addKey(page, 'Google', permanent); await closeSettings(page);
+  await chooseModel(page, 'Genie 4');
+  const composer = page.getByRole('textbox', { name: 'Message', exact: true });
+  await composer.fill('A garden with a fountain.');
+  await page.getByRole('button', { name: 'Realtime', exact: true }).click();
+  await expect(page.getByRole('tab', { name: 'World', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect.poll(() => page.locator('video[aria-label="Live generated world"]').evaluate(video => (video as HTMLVideoElement).readyState)).toBeGreaterThan(1);
+  await page.getByRole('group', { name: 'World keyboard controls' }).focus();
+  await page.keyboard.down('ArrowLeft');
+  await composer.focus(); // Blur releases the held key.
+  await page.keyboard.up('ArrowLeft');
+  await page.getByRole('button', { name: 'Look up', exact: true }).click();
+  await composer.fill('Make the fountain glow.');
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect.poll(() => events.map(event => [event.event_type, event.action])).toEqual(expect.arrayContaining([
+    ['world_setup', undefined], ['user_action', 'key_down'], ['user_action', 'key_up'], ['user_action', 'key_click'], ['input', undefined],
+  ]));
+  await page.getByRole('button', { name: 'Stop realtime world' }).click();
+  await expect(page.getByText('World finished.', { exact: true })).toBeVisible();
+  await expect(page.locator('video[aria-label="World recording"]')).toBeVisible();
+  await expect.poll(() => page.evaluate(async () => {
+    const open = indexedDB.open('streaik-conversations');
+    const db = await new Promise<IDBDatabase>((resolve, reject) => { open.onsuccess = () => resolve(open.result); open.onerror = () => reject(open.error); });
+    try {
+      const request = db.transaction('conversations').objectStore('conversations').getAll();
+      const values = await new Promise<unknown[]>((resolve, reject) => { request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error); });
+      const json = JSON.stringify(values);
+      return json.includes('"type":"audio","mimeType":"audio/') && json.includes('"outcome":"completed"') && !json.includes('auth_tokens/');
+    } finally { db.close(); }
+  })).toBe(true);
+  await page.reload();
+  await expect(page.locator('video[aria-label="World recording"]')).toBeVisible();
+  expect(tokenRequests).toBe(1);
+  expect(ordinaryChat).toBe(0);
+});
+
 test('new chat shows a skeleton instead of the model picker while models load', async ({ page }) => {
   const modelsResponse = Promise.withResolvers<void>();
   await page.route('**/gateway/v1/models', async route => {
