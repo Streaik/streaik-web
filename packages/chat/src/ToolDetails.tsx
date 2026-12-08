@@ -1,8 +1,9 @@
 import { CsvViewer, JsonViewer, Select } from '@streaik/themes';
-import { useId, useMemo, useState } from 'react';
+import { lazy, Suspense, useId, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { DialogTabs } from './DialogTabs';
 import { useAppTranslation } from './i18n';
+import type { MarkdownPreview } from './markdownPreview';
 import type { OutputAttachment } from './outputAttachments';
 import type { describeToolOutput } from './toolOutputContent';
 import { csvResourceDataUrl } from './toolResources';
@@ -14,7 +15,16 @@ export function ToolValue({ value }: { value: unknown }) {
     : <pre className="chat-tool-value">{value === undefined ? t('No data.') : String(value)}</pre>;
 }
 
-type Tab = 'input' | 'structured' | 'csv' | 'text' | 'images' | 'output';
+type Tab = 'input' | 'structured' | 'csv' | 'text' | 'images' | 'output' | `markdown-${number}`;
+const AssistantMarkdown = lazy(() => import('./AssistantMarkdown'));
+
+function ToolMarkdown({ preview }: { preview: MarkdownPreview }) {
+  const { t } = useAppTranslation();
+  return <div className="chat-tool-markdown">
+    <Suspense fallback={<ToolValue value={preview.text} />}><AssistantMarkdown text={preview.text} /></Suspense>
+    {preview.truncated && <p className="chat-tool-badge">{t('Preview truncated.')}</p>}
+  </div>;
+}
 
 function csvSource(resource?: CsvResource) {
   if (!resource || resource.blob === undefined) return resource?.text;
@@ -45,8 +55,9 @@ function ToolCsv({ files, replyAttachments }: { files: readonly CsvResource[]; r
   </>;
 }
 
-export function ToolDetails({ input, result, mode = 'activity', replyAttachments }: {
-  input: unknown; result?: ReturnType<typeof describeToolOutput>; mode?: 'activity' | 'result' | 'execution'; replyAttachments?: readonly OutputAttachment[];
+export function ToolDetails({ input, result, preview, mode = 'activity', replyAttachments }: {
+  input: unknown; result?: ReturnType<typeof describeToolOutput>; preview?: MarkdownPreview;
+  mode?: 'activity' | 'result' | 'execution'; replyAttachments?: readonly OutputAttachment[];
 }) {
   const { t } = useAppTranslation();
   const id = useId();
@@ -62,6 +73,8 @@ export function ToolDetails({ input, result, mode = 'activity', replyAttachments
   </div>]);
   const hasOutput = result?.output !== undefined;
   if (hasOutput) panels.push(['output', t('Output'), <ToolValue value={result.output} />]);
+  const documents = preview ? [preview] : result?.markdown ?? [];
+  documents.forEach((document, index) => panels.push([`markdown-${index}`, document.name, <ToolMarkdown preview={document} />]));
 
   const initial = result?.csv?.length ? 'csv' : mode === 'result' ? (hasOutput ? 'output' : panels.find(([key]) => key !== 'input')?.[0]) : undefined;
   const active = panels.some(([key]) => key === selected) ? selected : initial ?? panels[0]?.[0];

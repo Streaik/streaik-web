@@ -6,6 +6,7 @@ import { ChatIcon } from './ChatIcon';
 import { convertedAttachmentName } from './chatAttachments';
 import type { AttachmentPart } from './chatAttachments';
 import { decisionActivityDisplayInput, decisionActivityKind, isDecisionActivity } from './decisionActivity';
+import { editorMarkdown } from './editorMarkdown';
 import { useAppTranslation } from './i18n';
 import type { OutputAttachment } from './outputAttachments';
 import { ToolDetails } from './ToolDetails';
@@ -78,6 +79,7 @@ export function ChatActivity({ parts, renderMarkdown, replyAttachments }: {
   const displayInput = useMemo(() => decision ? decisionActivityDisplayInput(input) : input, [decision, input]);
   const output = reasoning ? undefined : part.output;
   const result = useMemo(() => describeToolOutput(output), [output]);
+  const preview = useMemo(() => editorMarkdown(part), [part]);
   const title = reasoning ? t('Reasoning') : decision === 'route' ? t('Route decision')
     : decision ? t('Decision', { context: 'card' }) : invocationName(part);
   const fallback = decision && output && typeof output === 'object' && 'fallback' in output && output.fallback === true;
@@ -98,7 +100,7 @@ export function ChatActivity({ parts, renderMarkdown, replyAttachments }: {
     </header>
     {reasoning ? <div className="chat-activity-body">{renderMarkdown(part.text)}</div> : <div className="chat-activity-body" key={part.toolCallId}>
       {part.errorText && <p>{decision ? t(part.errorText) : part.errorText}</p>}
-      <ToolDetails input={displayInput} result={result} replyAttachments={replyAttachments} />
+      <ToolDetails input={displayInput} result={result} preview={preview} replyAttachments={replyAttachments} />
     </div>}
   </section>;
 }

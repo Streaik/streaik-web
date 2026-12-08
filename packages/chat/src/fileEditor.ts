@@ -1,10 +1,14 @@
 import { applyDiff } from './applyDiff.ts';
 import { inferMediaType, isTextAttachment } from './chatAttachments.ts';
 import type { EditableFileLibrary, FileToolLibrary, UploadedFile } from './fileLibrary.ts';
+import { isMarkdownMime, markdownPreview } from './markdownPreview.ts';
+import type { MarkdownPreview } from './markdownPreview.ts';
+import { mime } from './toolResources.ts';
 
 export type EditorFiles = EditableFileLibrary & Pick<FileToolLibrary, 'removeUpload'>;
 type PatchResult = { status: 'completed' | 'failed'; output: string };
 export type EditorResult = { text: string; isError?: true };
+export type CaptureMarkdown = (preview: MarkdownPreview) => void;
 
 const maxFileBytes = 2_000_000;
 const maxView = 64_000;
@@ -61,37 +65,49 @@ async function findFile(files: EditorFiles, name: string) {
   return matches[0];
 }
 
-async function create(files: EditorFiles, name: string, text: string, signal?: AbortSignal) {
+function captureMarkdown(capture: CaptureMarkdown | undefined, name: string, type: string, text: string) {
+  if (capture && isMarkdownMime(mime(type))) capture(markdownPreview(name, text));
+}
+
+async function create(files: EditorFiles, name: string, text: string, signal?: AbortSignal, capture?: CaptureMarkdown) {
   const type = textType(name);
   await files.create(new File([blob(text, type)], name, { type }), { uniqueName: true, signal });
+  captureMarkdown(capture, name, type, text);
   return `Created ${name}.`;
 }
 
-async function change(files: EditorFiles, name: string, apply: (text: string) => string, signal?: AbortSignal) {
+async function change(files: EditorFiles, name: string, apply: (text: string) => string, signal?: AbortSignal, capture?: CaptureMarkdown) {
   const { id } = await findFile(files, name);
+  let preview: MarkdownPreview | undefined;
   await files.edit(id, async file => {
     const { text, type, hasBom } = await content(file);
-    return blob(textValue(apply(text), 'edited text'), type, hasBom);
+    const edited = textValue(apply(text), 'edited text');
+    const result = blob(edited, type, hasBom);
+    if (capture) captureMarkdown(value => { preview = value; }, name, type, edited);
+    return result;
   }, signal);
+  if (preview) capture?.(preview);
   return `Updated ${name}.`;
 }
 
-function view(text: string, range: unknown, maxCharacters: number) {
+function view(text: string, range: unknown, maxCharacters: number, capture?: (text: string) => void) {
   let start = 1, end = -1;
   if (range !== undefined) {
     if (!Array.isArray(range) || range.length !== 2 || !range.every(Number.isSafeInteger) || range[0] < 1 || (range[1] !== -1 && range[1] < range[0]))
       throw new Error('Use view_range: [startLine, endLine], or -1 for the end of the file.');
     [start, end] = range;
   }
-  const lines = text.split(/\r?\n/);
-  return truncate(lines.slice(start - 1, end === -1 ? undefined : end).map((line, i) => `${start + i}: ${line}`).join('\n'), maxCharacters);
+  const lines = text.split(/\r?\n/).slice(start - 1, end === -1 ? undefined : end);
+  capture?.(range === undefined ? text : lines.join('\n'));
+  return truncate(lines.map((line, i) => `${start + i}: ${line}`).join('\n'), maxCharacters);
 }
 
 function truncate(text: string, limit: number) {
   return text.length <= limit ? text : limit <= 3 ? text.slice(0, limit) : `${text.slice(0, limit - 3)}...`;
 }
 
-export async function editTextFile(files: EditorFiles, input: unknown, kind: 'canvas' | 'anthropic', signal?: AbortSignal, maxCharacters = maxView): Promise<string> {
+export async function editTextFile(files: EditorFiles, input: unknown, kind: 'canvas' | 'anthropic', signal?: AbortSignal,
+  maxCharacters = maxView, capture?: CaptureMarkdown): Promise<string> {
   signal?.throwIfAborted();
   const { command, path, file_text, view_range, old_str, new_str, insert_line, insert_text } = record(input);
   const limit = Number.isSafeInteger(maxCharacters) && maxCharacters > 0 ? Math.min(maxCharacters, maxView) : maxView;
@@ -103,8 +119,11 @@ export async function editTextFile(files: EditorFiles, input: unknown, kind: 'ca
   }
   const name = filename(path, kind);
   switch (command) {
-    case 'view': return view((await content(await findFile(files, name))).text, view_range, limit);
-    case 'create': return create(files, name, textValue(file_text, 'file_text'), signal);
+    case 'view': {
+      const { text, type } = await content(await findFile(files, name));
+      return view(text, view_range, limit, capture && (value => captureMarkdown(capture, name, type, value)));
+    }
+    case 'create': return create(files, name, textValue(file_text, 'file_text'), signal, capture);
     case 'str_replace': {
       const old = textValue(old_str, 'old_str'), replacement = textValue(new_str ?? '', 'new_str');
       if (!old) throw new Error('old_str must not be empty.');
@@ -113,7 +132,7 @@ export async function editTextFile(files: EditorFiles, input: unknown, kind: 'ca
         if (at === -1) throw new Error('old_str was not found.');
         if (text.indexOf(old, at + 1) !== -1) throw new Error('old_str must match exactly once.');
         return text.slice(0, at) + replacement + text.slice(at + old.length);
-      }, signal);
+      }, signal, capture);
     }
     case 'insert': {
       const line = insert_line, insertion = textValue(insert_text ?? new_str, 'insert_text');
@@ -126,27 +145,28 @@ export async function editTextFile(files: EditorFiles, input: unknown, kind: 'ca
         if (line > lines.length) throw new Error('insert_line is past the end of the file.');
         lines.splice(line, 0, insertion.replace(/\r?\n/g, newline));
         return lines.join(newline) + (finalNewline ? newline : '');
-      }, signal);
+      }, signal, capture);
     }
     default: throw new Error('Supported commands are view, create, str_replace, and insert.');
   }
 }
 
-export async function runAnthropicEditor(files: EditorFiles | undefined, input: unknown, signal?: AbortSignal, maxCharacters?: number): Promise<EditorResult> {
+export async function runAnthropicEditor(files: EditorFiles | undefined, input: unknown, signal?: AbortSignal, maxCharacters?: number,
+  capture?: CaptureMarkdown): Promise<EditorResult> {
   try {
     if (!files) throw new Error('The editable Files library is unavailable.');
-    return { text: await editTextFile(files, input, 'anthropic', signal, maxCharacters) };
+    return { text: await editTextFile(files, input, 'anthropic', signal, maxCharacters, capture) };
   } catch (error) { return { isError: true, text: editorError(error) }; }
 }
 
-export async function runApplyPatch(files: EditorFiles | undefined, input: unknown, signal?: AbortSignal): Promise<PatchResult> {
+export async function runApplyPatch(files: EditorFiles | undefined, input: unknown, signal?: AbortSignal, capture?: CaptureMarkdown): Promise<PatchResult> {
   try {
     if (!files) throw new Error('The editable Files library is unavailable.');
     signal?.throwIfAborted();
     const { type, path, diff } = record(record(input).operation);
     const name = filename(path, 'patch');
-    if (type === 'create_file') return { status: 'completed', output: await create(files, name, applyDiff('', textValue(diff, 'diff'), 'create'), signal) };
-    if (type === 'update_file') return { status: 'completed', output: await change(files, name, text => applyDiff(text, textValue(diff, 'diff')), signal) };
+    if (type === 'create_file') return { status: 'completed', output: await create(files, name, applyDiff('', textValue(diff, 'diff'), 'create'), signal, capture) };
+    if (type === 'update_file') return { status: 'completed', output: await change(files, name, text => applyDiff(text, textValue(diff, 'diff')), signal, capture) };
     if (type === 'delete_file') {
       const file = await findFile(files, name);
       await content(file);
@@ -159,4 +179,23 @@ export async function runApplyPatch(files: EditorFiles | undefined, input: unkno
 
 function editorError(error: unknown) {
   return truncate(error instanceof Error ? error.message : 'Could not edit the file.', 2048);
+}
+
+/** Older successful creates contain the entire document; other historical edits lack a reliable snapshot. */
+export function createdMarkdownPreview(kind: 'canvas' | 'anthropic' | 'patch', input: unknown, output: unknown) {
+  try {
+    const args = record(input);
+    const operation = kind === 'patch' ? record(args.operation) : args;
+    if (kind === 'patch' ? operation.type !== 'create_file' : kind === 'anthropic' && operation.command !== 'create') return;
+    const name = filename(operation.path, kind);
+    if (!isMarkdownMime(mime(textType(name)))) return;
+    const expected = `Created ${name}.`;
+    if (kind === 'patch') {
+      const result = record(output);
+      if (result.status === 'completed' && result.output === expected)
+        return markdownPreview(name, applyDiff('', textValue(operation.diff, 'diff'), 'create'));
+    } else if (kind === 'canvas' ? record(record(output).structuredContent).text === expected : output === expected) {
+      return markdownPreview(name, textValue(operation.file_text, 'file_text'));
+    }
+  } catch { /* Invalid or incomplete historical call. */ }
 }

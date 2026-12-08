@@ -5,10 +5,10 @@ import type { LocalToolSpec, Property } from './localToolSpec.ts';
 const path = string('Exact Markdown file name in Files. The .md extension is optional. Use / to list Markdown files when reading.', { maxLength: 160 });
 const text = (description: string) => string(description, { minLength: 0, maxLength: 64_000 });
 const canvas = (action: string, command: string, description: string, fields: Record<string, Property>, required: string[]): LocalToolSpec =>
-  define(`local_canvas_${action}`, description, { path, ...fields }, ['path', ...required], async (input, { editorFiles, signal }) => {
+  define(`local_canvas_${action}`, description, { path, ...fields }, ['path', ...required], async (input, { editorFiles, signal, captureMarkdown }) => {
     if (!editorFiles) throw new Error('The editable Files library is unavailable.');
     const view_range = input.start_line === undefined && input.end_line === undefined ? undefined : [input.start_line ?? 1, input.end_line ?? -1];
-    return { text: await editTextFile(editorFiles, { ...input, command, view_range }, 'canvas', signal) };
+    return { text: await editTextFile(editorFiles, { ...input, command, view_range }, 'canvas', signal, undefined, captureMarkdown) };
   });
 
 export const canvasTools = [
@@ -31,4 +31,3 @@ export const canvasTools = [
 
 const canvasNames = new Set(canvasTools.map(spec => spec.definition.name));
 export const isCanvasTool = (name: string) => canvasNames.has(name);
-export const canvasModelSupported = (model: string | undefined) => !!model && !/^(openai|anthropic)\//i.test(model);

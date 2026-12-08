@@ -76,8 +76,10 @@ import { readChatGeolocation } from './chatGeolocation';
 import { activeChatTools, agentEditorPluginId, agentRuntimePluginId, clientResourceSearchName, filesPluginId, filterLocalToolReplay, googleMultiSpeakerPluginId, localDateTimePluginId, localLocationPluginId, localPluginAvailability, localPlugins, localResourceSearchPluginId, localToolSearchPluginId, runLocalTool, searchSkillsName, skillSearchPluginId, skillEditorPluginId, toolPartName } from './localPlugins';
 import type { ChatTool, LocalPluginCapabilities } from './localPlugins';
 import { canvasPluginId } from './localPlugins';
-import { canvasModelSupported, isCanvasTool } from './canvasTools';
+import { isCanvasTool } from './canvasTools';
+import { withEditorMarkdown, withoutEditorMarkdown } from './editorMarkdown';
 import { runAnthropicEditor, runApplyPatch } from './fileEditor';
+import type { MarkdownPreview } from './markdownPreview';
 import { agentDateTimeTool, agentMcpAllowsDiscoveredTool, agentMcpServers, agentSkillsTool } from './agentTools';
 import { apiChatTools, chatRequestTools, chatToolCapabilities, configureChatTools, toolConfigurationKey } from './chatToolRequest';
 import type { ChatRequestTool } from './chatToolRequest';
@@ -927,7 +929,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
         const last = request.messages.at(-1);
         const previous = request.trigger === 'submit-message' && last?.role === 'assistant' ? last : undefined;
         const usedIds = new Set(request.messages.map(message => message.id));
-        request = { ...request, messages: withoutDecisionActivity(request.messages) };
+        request = { ...request, messages: withoutEditorMarkdown(withoutDecisionActivity(request.messages)) };
         const agentSelection = (request.body as { agentSelection?: AgentSelectionDecision } | undefined)?.agentSelection;
         let activity: ReturnType<typeof decisionActivity> | undefined;
         if (agentSelection) {
@@ -1150,8 +1152,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
           (patch && route?.endpoint !== '/v1/responses' || editor && route?.endpoint !== '/v1/messages')) {
           throw new GatewayError(patch ? 'Apply Patch requires API Chat or V1 Responses.' : 'Text Editor requires API Chat or V1 Messages.');
         }
-        const canvasSupported = !hosted && (hostedModelSelection?.models.every(canvasModelSupported) ?? canvasModelSupported(model));
-        const tools = (body.tools ?? []).filter(tool => canvasSupported || !isCanvasTool(tool.name));
+        const tools = body.tools ?? [];
         const editorHistory = history.map(message => ({ ...message, parts: message.parts.filter(part => {
           if (!('toolCallId' in part)) return true;
           const name = toolPartName(part);
@@ -1162,8 +1163,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
         }) }));
         const replay = filterLocalToolReplay(editorHistory, tools, isApiChat(route), enabledSkillIds, resourceServers,
           route?.endpoint === '/v1/responses', skillDiscoveryCalls);
-        const toolChoice = body.toolChoice && isCanvasTool(body.toolChoice) && !canvasSupported ? undefined : body.toolChoice;
-        request = { ...request, body: { ...body, model, tools, toolChoice }, messages: filterToolOutputContent(replay, preferences.toolOutput) };
+        request = { ...request, body: { ...body, model, tools }, messages: filterToolOutputContent(replay, preferences.toolOutput) };
         // A provider form is a continuation, not a historical tool result that can go to another model.
         request = { ...request, messages: request.messages.flatMap((message, index, history) => {
           if (isApiChat(route) && model === echoInputModel && index === history.length - 1 && message.role === 'assistant') return [message];
@@ -1225,7 +1225,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
           const metadata = namespaces.length ? { ...providerMetadata, openai: { ...openai, tools: [...existing, ...namespaces] } } : providerMetadata;
           const hasTools = functionTools.length || body.hostedMcp?.length || hostedSkills?.length || pluginPayload?.plugins.length ||
             Object.values(metadata ?? {}).some(options => Array.isArray(options?.tools) && options.tools.length > 0);
-          const apiToolChoice = toolChoice === 'required' && !hasTools ? undefined : toolChoice;
+          const apiToolChoice = body.toolChoice === 'required' && !hasTools ? undefined : body.toolChoice;
           const sent = apiChat.sendMessages({ ...request, headers, body: { ...request.body,
             tools: functionTools, toolChoice: apiToolChoice, ...hostedOptions, ...await resolvedMcp(), ...(metadata && { providerMetadata: metadata }) },
             messages: withRequestContext(scopeManagedHistory(request.messages, model, !!managedAgentProvider(model)), context) });
@@ -1440,7 +1440,8 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   if (deferredResources) enabledPlugins.push(localResourceSearchPluginId);
   const resourceRead = deferredResources ? deferredReadResourceTool : mcpCatalog ? readResourceTool : undefined;
   const enabledTools = hostedRoute ? localToolsSupported
-    ? activeChatTools({ mode: 'gateway', endpoint: hostedRoute.endpoint }, enabledPlugins, hasHistory, [], false, undefined, false, localPluginCapabilities) : []
+    ? activeChatTools({ mode: 'gateway', endpoint: hostedRoute.endpoint }, enabledPlugins.filter(id => id !== canvasPluginId),
+      hasHistory, [], false, undefined, false, localPluginCapabilities) : []
     : activeChatTools(runRoute, enabledPlugins, hasHistory, mcpTools, hasSkills,
       resourceRead && { ...resourceRead, name: resourceReadName }, deviceSkillDiscovery === true, localPluginCapabilities);
   const configuredTools = configureChatTools(enabledTools, preferences.toolRequestConfig, preferences.useToolNamespaces, chatAgent);
@@ -1477,8 +1478,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
       typeof part.callProviderMetadata?.openai?.itemId === 'string' && part.callProviderMetadata.openai.itemId &&
       part.input && typeof part.input === 'object' && 'callId' in part.input && part.input.callId === part.toolCallId) return [{ part, editor: 'patch' }];
     if (textEditor && name === textEditor.name && (isApiChatTurn(turn) || turn.route.endpoint === '/v1/messages')) return [{ part, editor: 'anthropic' }];
-    const tool = turn.tools.find(tool => tool.definition.name === name && (!isCanvasTool(tool.definition.name) ||
-      !turn.hosted && canvasModelSupported(turn.model)));
+    const tool = turn.tools.find(tool => tool.definition.name === name && (!turn.hosted || !isCanvasTool(tool.definition.name)));
     return tool || isSearch(part) || (isApiChatTurn(turn) && part.state === 'approval-requested') ? [{ part, tool }] : [];
   });
   const waitingForBrowserOutput = (part: Invocation) => !part.providerExecuted && part.state === 'approval-responded' && part.approval.approved;
@@ -1569,21 +1569,27 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   });
 
   async function completeEditor(part: Invocation, editor: 'patch' | 'anthropic') {
-    if (!turn || turn.resolved.has(part.toolCallId) || operation.current || status !== 'ready') return;
+    if (!turn || !last || turn.resolved.has(part.toolCallId) || operation.current || status !== 'ready') return;
     const controller = new AbortController();
     turn.resolved.add(part.toolCallId);
     operation.current = controller;
     setToolBusy(true);
     const id = part.toolCallId;
+    let preview: MarkdownPreview | undefined;
+    const capture = (snapshot: MarkdownPreview) => { preview = snapshot; };
     try {
       if (editor === 'patch') {
-        const output = await runApplyPatch(editorFiles, part.input, controller.signal);
+        const output = await runApplyPatch(editorFiles, part.input, controller.signal, capture);
         if (!controller.signal.aborted) await addToolOutput({ tool: applyPatchName, toolCallId: id, output });
       } else {
         const cap = textEditor?.max_characters;
-        const output = await runAnthropicEditor(editorFiles, part.input, controller.signal, typeof cap === 'number' ? cap : undefined);
+        const output = await runAnthropicEditor(editorFiles, part.input, controller.signal, typeof cap === 'number' ? cap : undefined, capture);
         if (!controller.signal.aborted) await addToolOutput({ tool: toolPartName(part)!, toolCallId: id,
           ...(output.isError ? { state: 'output-error' as const, errorText: output.text } : { output: output.text }) });
+      }
+      if (preview && !controller.signal.aborted) {
+        const snapshot = preview;
+        setMessages(messages => withEditorMarkdown(messages, last.id, id, snapshot));
       }
     } catch {
       if (!controller.signal.aborted) { setToolNotice('Could not apply the editor result.'); setTurn(undefined); }
@@ -1636,13 +1642,14 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   }
 
   async function completeTool(part: Invocation, tool: ChatTool) {
-    if (!turn || turn.resolved.has(part.toolCallId) || operation.current || status !== 'ready') return;
+    if (!turn || !last || turn.resolved.has(part.toolCallId) || operation.current || status !== 'ready') return;
     const controller = new AbortController();
     // The render snapshot can lag behind addToolOutput when message updates are throttled.
     turn.resolved.add(part.toolCallId);
     operation.current = controller; setToolBusy(true);
     try {
       let output: unknown;
+      let preview: MarkdownPreview | undefined;
       if (tool.source === 'local') {
         const discovery = turn.skillDiscovery;
         if (discovery && tool.definition.name === searchSkillsName) discovery.calls.add(part.toolCallId);
@@ -1667,6 +1674,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
             } : undefined,
             fileLibrary: pluginReady && pluginId === filesPluginId ? fileLibrary?.tools : undefined,
             editorFiles: pluginReady && pluginId === canvasPluginId ? editorFiles : undefined,
+            captureMarkdown: pluginId === canvasPluginId ? snapshot => { preview = snapshot; } : undefined,
             readLocation: pluginReady && pluginId === localLocationPluginId ? () => readChatGeolocation(controller.signal) : undefined,
             searchConversationText: tool.plugin.requiresHistory ? searchConversationText : undefined,
             deleteConversation: tool.plugin.requiresHistory ? deleteLocalConversation : undefined,
@@ -1714,6 +1722,10 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
       }
       if (controller.signal.aborted) return;
       await applyToolOutput(turn, part.toolCallId, tool, output);
+      if (preview && !controller.signal.aborted) {
+        const snapshot = preview;
+        setMessages(messages => withEditorMarkdown(messages, last.id, part.toolCallId, snapshot));
+      }
     } catch {
       if (!controller.signal.aborted) { setToolNotice('Could not apply the tool result.'); setTurn(undefined); }
     } finally {

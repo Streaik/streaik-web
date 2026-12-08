@@ -1,6 +1,7 @@
 import type { ChatMessage } from '@streaik/gateway';
 import type { ToolOutputPreferences } from './chatPreferences.ts';
-import { csvResources, record, resourceBlock, toolResult } from './toolResources.ts';
+import type { MarkdownPreview } from './markdownPreview.ts';
+import { csvResources, markdownResources, record, resourceBlock, toolResult } from './toolResources.ts';
 import type { CsvResource } from './toolResources.ts';
 
 type Category = keyof ToolOutputPreferences;
@@ -33,6 +34,7 @@ type ToolResultDisplay = {
   text?: string[];
   images?: string[];
   csv?: CsvResource[];
+  markdown?: MarkdownPreview[];
   output?: unknown;
   isError?: boolean;
 };
@@ -48,6 +50,7 @@ export function describeToolOutput(value: unknown): ToolResultDisplay {
   const isError = result.isError === true || result.is_error === true;
   const structured = key === 'content' ? record(result.structuredContent) : undefined;
   const csv = csvResources(result);
+  const markdown = markdownResources(result, key);
   const csvIndexes = new Set(csv.flatMap(file => file.indices));
   const text: string[] = [], images: string[] = [], unhandled: unknown[] = [];
   for (const [index, value] of (result[key] as unknown[]).entries()) {
@@ -75,11 +78,12 @@ export function describeToolOutput(value: unknown): ToolResultDisplay {
     }
   }
 
-  if (!structured && !text.length && !images.length && !csv.length) return { output: value, isError };
+  if (!structured && !text.length && !images.length && !csv.length && !markdown.length) return { output: value, isError };
   const remainder = Object.fromEntries(Object.entries(result).filter(([field, value]) => field !== key &&
     !(field === 'structuredContent' && structured) && !(field === 'isError' && typeof value === 'boolean')));
   if (unhandled.length) remainder[key] = unhandled;
-  return { structured, text, images, isError, ...(csv.length > 0 && { csv }), ...(Object.keys(remainder).length && { output: remainder }) };
+  return { structured, text, images, isError, ...(csv.length > 0 && { csv }), ...(markdown.length > 0 && { markdown }),
+    ...(Object.keys(remainder).length && { output: remainder }) };
 }
 
 function textResourceKey(resource: Record<string, unknown> | undefined) {

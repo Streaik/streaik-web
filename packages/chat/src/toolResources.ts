@@ -1,3 +1,6 @@
+import { isMarkdownMime, markdownPreview } from './markdownPreview.ts';
+import type { MarkdownPreview } from './markdownPreview.ts';
+
 export function record(value: unknown) {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
 }
@@ -79,6 +82,40 @@ export type CsvResource = {
 
 export function csvResourceDataUrl(file: CsvResource) {
   return `data:${file.mediaType};base64,${file.blob ?? utf8Base64(file.text ?? '')}`;
+}
+
+function markdownBlob(blob: string | undefined) {
+  if (blob === '') return '';
+  if (!blob || blob.length > 2_800_000 || !base64(blob)) return;
+  try {
+    const bytes = Uint8Array.from(atob(blob), char => char.charCodeAt(0));
+    const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    if (!text.includes('\0')) return text;
+  } catch { /* Leave undecodable or unsupported data in Output. */ }
+}
+
+export function markdownResources(result: Record<string, unknown>, key: 'content' | 'contents'): MarkdownPreview[] {
+  if (result.isError === true || result.is_error === true) return [];
+  const blocks = result[key];
+  if (!Array.isArray(blocks)) return [];
+  const structured = record(result.structuredContent);
+  const entries = new Map<string, { name?: string; text?: string; blob?: string }>();
+  for (const block of blocks) {
+    const item = resourceBlock(block, key === 'contents');
+    if (!item || typeof item.uri !== 'string' || !item.uri || !isMarkdownMime(mime(item.mimeType))) continue;
+    if (typeof item.text !== 'string' && typeof item.blob !== 'string') continue;
+    const entry = entries.get(item.uri) ?? {};
+    entry.name ??= resourceName(item, block, structured);
+    if (typeof item.text === 'string') entry.text ??= item.text;
+    if (typeof item.blob === 'string') entry.blob ??= item.blob;
+    entries.set(item.uri, entry);
+  }
+  const previews: MarkdownPreview[] = [];
+  for (const { name, text, blob } of entries.values()) {
+    const body = text ?? markdownBlob(blob);
+    if (body !== undefined) previews.push(markdownPreview(name ?? `resource-${previews.length + 1}.md`, body));
+  }
+  return previews;
 }
 
 /** Pair text and bytes by resource identity, never by a shared filename. */

@@ -6,7 +6,7 @@ import type { LocalSkill } from './skillBundles.ts';
 import type { AgentEntry, LocalAgentStore } from './agentCatalog.ts';
 import type { AgentDefinition } from './agentDefinition.ts';
 import type { EditableFileLibrary, FileToolLibrary } from './fileLibrary.ts';
-import type { EditorFiles } from './fileEditor.ts';
+import type { CaptureMarkdown, EditorFiles } from './fileEditor.ts';
 import type { GeolocationResult } from './chatGeolocation.ts';
 import type { ContentStorage } from './contentStorage.ts';
 
@@ -32,6 +32,7 @@ export type PluginContext = {
   transcriptSpeech?: { generate: Gateway['generateSpeech']; library: ContentStorage['speech']; catalog: readonly CatalogModel[] };
   fileLibrary?: FileToolLibrary;
   editorFiles?: EditorFiles;
+  captureMarkdown?: CaptureMarkdown;
   readLocation?: () => Promise<GeolocationResult | undefined>;
   searchTools?: (goal: unknown) => Promise<ToolDefinition[]>;
   searchResources?: (serverId: unknown, query: unknown) => Promise<Record<string, unknown>>;
