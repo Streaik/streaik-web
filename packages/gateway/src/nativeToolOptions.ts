@@ -1,6 +1,7 @@
 import type { NativeChatEndpoint } from './index.ts';
 import { asRecord } from './directMetrics.ts';
 import { anthropicToolSearchBeta } from './toolSearch.ts';
+import { anthropicEditor, applyPatchName } from './nativeEditors.ts';
 
 const anthropicHeaders = ['anthropic-version', 'anthropic-beta'] as const;
 
@@ -31,13 +32,17 @@ export function mergeAnthropicMessagesOptions(body: BodyInit | null | undefined,
   for (const [key, value] of Object.entries(options)) {
     if (!ownedMessagesFields.has(key.toLowerCase())) Object.defineProperty(request, key, { value, enumerable: true, configurable: true, writable: true });
   }
+  const editor = anthropicEditor(options);
+  const generated = Array.isArray(request.tools) ? request.tools.filter(tool => !editor || asRecord(tool)?.name !== editor.name) : [];
   if (choice !== 'none' && Array.isArray(options.tools) && options.tools.length) {
-    const generated = Array.isArray(request.tools) ? request.tools : [];
     const names = new Set(generated.map(tool => asRecord(tool)?.name).filter(name => typeof name === 'string'));
     request.tools = [...generated, ...options.tools.filter(tool => !names.has(asRecord(tool)?.name as string))];
     if (!request.tool_choice && typeof choice === 'string') {
       request.tool_choice = choice === 'auto' ? { type: 'auto' } : choice === 'required' ? { type: 'any' } : { type: 'tool', name: choice };
     }
+  } else if (choice === 'none' && editor && Array.isArray(request.tools)) {
+    if (generated.length) request.tools = generated;
+    else { delete request.tools; delete request.tool_choice; }
   }
   return JSON.stringify(request);
 }
@@ -54,7 +59,10 @@ export function mergeOpenAIResponsesOptions(body: BodyInit | null | undefined, o
   if (!request) return body;
   // The SDK needs the search definition to decode/replay search parts. The saved native
   // definition is authoritative on the wire (and may be absent on a replay-only turn).
-  const generated = (Array.isArray(request.tools) ? request.tools : []).filter(tool => asRecord(tool)?.type !== 'tool_search');
+  const generated = (Array.isArray(request.tools) ? request.tools : []).filter(tool => {
+    const type = asRecord(tool)?.type;
+    return type !== 'tool_search' && type !== applyPatchName;
+  });
   const saved = Array.isArray(options?.tools) ? options.tools : [];
   const clientSearch = saved.map(asRecord).some(tool => tool?.type === 'tool_search' && tool.execution === 'client');
   const deferredFunction = (raw: unknown) => { const tool = asRecord(raw); return tool?.type === 'function' && tool.defer_loading === true; };

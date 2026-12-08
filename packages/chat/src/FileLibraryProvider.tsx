@@ -24,8 +24,8 @@ export function FileLibraryProvider({ scope, history, children }: { scope?: stri
   const editable = useMemo<EditableFileLibrary | undefined>(() => scope && !loading && !issue ? {
     list: () => listUploadedFiles(scope),
     read: id => readUploadedFile(scope, id),
-    async create(file) {
-      const [added] = await saveUploadedFiles(scope, [file]);
+    async create(file, options) {
+      const [added] = await saveUploadedFiles(scope, [file], options);
       setUploads(rows => [added, ...rows]);
       return added;
     },

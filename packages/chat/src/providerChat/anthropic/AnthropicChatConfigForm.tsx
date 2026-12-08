@@ -115,19 +115,15 @@ function Headers(editor: OptionsEditor) {
       editor.onChange({ ...value, 'anthropic-beta': next, compaction: { type: 'summarize' } });
     } else edit(editor, 'anthropic-beta')(next);
   };
-  return <>
-    <Card title="Provider headers">
-      <Choice label="Anthropic API version" choices={['2026-10-21', '2023-06-01']}
+  return <Card title="Headers">
+      <Choice label="API version" choices={['2026-10-21', '2023-06-01']}
         value={value['anthropic-version'] ?? anthropicDefaults['anthropic-version']} onChange={edit(editor, 'anthropic-version')} />
-    </Card>
-    <Card title="Anthropic beta headers">
       <div className="chat-tool-switches">
         {[...managed].map(beta => <Toggle key={beta} label={beta} checked={required.includes(beta) || selected.includes(beta)}
           disabled={required.includes(beta) || (beta === anthropicBetas.compaction && array(object(value.context_management).edits).length > 0)}
           onChange={enabled => toggleBeta(beta, enabled)} />)}
       </div>
-    </Card>
-  </>;
+    </Card>;
 }
 
 export function AnthropicChatConfigForm({ value, onChange }: ProviderFormProps) {

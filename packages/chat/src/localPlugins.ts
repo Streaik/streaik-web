@@ -15,6 +15,8 @@ import { clientReadResourceName, readResourceTool } from './mcpChatContext.ts';
 import { agentEditorTools, agentRuntimeTools } from './localAgentTools.ts';
 import { googleMultiSpeakerTools } from './googleMultiSpeakerTools.ts';
 import { fileTools } from './fileTools.ts';
+import { canvasTools } from './canvasTools.ts';
+import { applyPatchName, isAnthropicEditorName } from '@streaik/gateway';
 
 export type { ToolDefinition } from './localToolSpec.ts';
 type LocalResult = { content: { type: 'text'; text: string }[]; structuredContent?: Record<string, unknown>; isError?: boolean };
@@ -141,12 +143,14 @@ export const agentRuntimePluginId = 'local-agent-runtime';
 export const agentEditorPluginId = 'local-agent-editor';
 export const googleMultiSpeakerPluginId = 'local-google-multi-speaker';
 export const filesPluginId = 'local-files';
+export const canvasPluginId = 'local-canvas';
 export const searchSkillsName = 'search_skills';
 
 export const localPlugins = [
   { id: 'local-artificial-intelligence', label: 'Artificial Intelligence', requiresHistory: false, tools: aiTools },
   { id: 'local-conversations', label: 'Chat History', requiresHistory: true, tools: historyTools },
   { id: filesPluginId, label: 'Files', requiresHistory: true, tools: fileTools },
+  { id: canvasPluginId, label: 'Canvas', requiresHistory: false, tools: canvasTools },
   { id: 'local-charts', label: 'Charts', requiresHistory: false, tools: [
     define('local_chart_instructions', 'Get the format and an example for displaying a bar, line, or doughnut chart in your reply. Call when a chart would help.',
       {}, [], () => chartInstructions),
@@ -216,7 +220,7 @@ export function localPluginAvailability(id: LocalPluginId, capabilities?: LocalP
   if (id === agentRuntimePluginId) return !capabilities?.runtimeConfigured ? 'hidden' : capabilities.runtimeEnabled ? 'enabled' : 'disabled';
   if (id === agentEditorPluginId && !capabilities?.agentEditor) return 'disabled';
   if (id === googleMultiSpeakerPluginId && !capabilities?.transcriptFiles) return 'disabled';
-  if (id === filesPluginId && !capabilities?.files) return 'disabled';
+  if ((id === filesPluginId || id === canvasPluginId) && !capabilities?.files) return 'disabled';
   return 'enabled';
 }
 
@@ -247,7 +251,8 @@ export function activeChatTools(route: ChatRoute, enabled: readonly LocalPluginI
     }
   }
   for (const tool of mcpTools) {
-    if (!registeredNames.has(tool.name)) tools.push({ source: 'mcp', tool, definition: tool });
+    if (!registeredNames.has(tool.name) && tool.name !== applyPatchName && !isAnthropicEditorName(tool.name))
+      tools.push({ source: 'mcp', tool, definition: tool });
   }
   if (resourceTool) tools.push({ source: 'mcp-resource', definition: resourceTool });
   return tools;

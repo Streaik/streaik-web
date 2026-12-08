@@ -1,5 +1,6 @@
 import { APICallError, convertToModelMessages, jsonSchema, streamText, StreamProviderError, tool, wrapLanguageModel } from 'ai';
 import type { ChatTransport, InferUIMessageChunk, JSONSchema7, ToolSet } from 'ai';
+import { anthropicEditor, applyPatchName, hasApplyPatch } from './nativeEditors.ts';
 import { asRecord, createDirectMetrics } from './directMetrics.ts';
 import type { DirectMetricsOptions } from './directMetrics.ts';
 import { chatToolChoice, GatewayError } from './index.ts';
@@ -287,6 +288,11 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
           })],
       ));
       if (registerSearch && openai) tools.tool_search = openai.tools.toolSearch({ execution: search?.execution === 'client' ? 'client' : 'server' });
+      if (openAIResponses && openai && hasApplyPatch(nativeOptions)) tools[applyPatchName] = openai.tools.applyPatch({});
+      const textEditor = anthropicMessages && anthropicEditor(anthropicOptions);
+      // Messages uses ordinary tool_use blocks for its native editor. Register its name for
+      // SDK validation; the request merger replaces the SDK definition with the native one.
+      if (textEditor && typeof textEditor.name === 'string') tools[textEditor.name] = tool({ inputSchema: jsonSchema({ type: 'object' }) });
       let gateway: ChatMessageMetadata['gateway'];
       let diagnostic: string | undefined;
       let selectedModel: string | undefined;

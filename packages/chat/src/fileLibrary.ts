@@ -10,7 +10,7 @@ export type UploadedFile = FileDetails & { source: 'upload'; blob: Blob; addedAt
 export type EditableFileLibrary = {
   list: () => Promise<readonly UploadedFile[]>;
   read: (id: string) => Promise<UploadedFile | undefined>;
-  create: (file: File) => Promise<UploadedFile>;
+  create: (file: File, options?: { uniqueName?: boolean; signal?: AbortSignal }) => Promise<UploadedFile>;
   edit: (id: string, change: (file: UploadedFile) => Promise<Blob>, signal?: AbortSignal) => Promise<UploadedFile>;
 };
 type ChatFile = FileDetails & { source: 'input' | 'output' } & (
@@ -147,12 +147,28 @@ export async function deleteUploadedFile(scope: string, id: string, signal?: Abo
   return deleted;
 }
 
-export function saveUploadedFiles(scope: string, files: readonly File[]) {
+export function saveUploadedFiles(scope: string, files: readonly File[], { uniqueName, signal }: { uniqueName?: boolean; signal?: AbortSignal } = {}) {
+  signal?.throwIfAborted();
   const addedAt = Date.now();
   const rows = files.map((file): UploadedFile => ({ id: crypto.randomUUID(), name: filename(file.name) ?? 'file',
     mediaType: fileMediaType(file), blob: file, source: 'upload', addedAt }));
   return filesTransaction('readwrite', store => {
-    for (const row of rows) store.add(row, [scope, row.id]);
-    return () => rows;
+    let conflict = false;
+    const add = () => { if (!signal?.aborted) for (const row of rows) store.add(row, [scope, row.id]); };
+    if (uniqueName) {
+      const existing = store.getAll(IDBKeyRange.bound([scope], [scope, []], false, true));
+      existing.onsuccess = () => {
+        conflict = (existing.result as UploadedFile[]).some(file => rows.some(row => row.name === file.name));
+        if (!conflict) add();
+      };
+    } else add();
+    return () => {
+      // This callback runs after the transaction completes; report errors in the returned promise.
+      return { conflict, rows };
+    };
+  }).then(result => {
+    signal?.throwIfAborted();
+    if (result.conflict) throw new Error('A file with this name already exists.');
+    return result.rows;
   });
 }
