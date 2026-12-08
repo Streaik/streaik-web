@@ -2864,14 +2864,13 @@ test('composer attaches picked files, dropped files and links, with opt-in local
 
   const settings = await showSettings(page, 'Attachments');
   const attachments = settings.getByRole('tabpanel', { name: 'Attachments' });
-  const convert = attachments.getByRole('switch', { name: 'Convert files to text' });
-  await expect(attachments).toHaveText('Convert files to text');
+  const convert = attachments.getByRole('switch', { name: 'Convert to text' });
   await expect(convert).not.toBeChecked();
   await convert.check();
   await closeSettings(page);
   await composer.getByRole('button', { name: 'Chat settings' }).click();
   const chatSettings = page.getByRole('dialog', { name: 'Settings', exact: true });
-  await expect(chatSettings.getByRole('switch', { name: 'Convert files to text' })).toHaveCount(0);
+  await expect(chatSettings.getByRole('switch', { name: 'Convert to text' })).toHaveCount(0);
   await chatSettings.getByRole('button', { name: 'Defaults' }).click();
   await chatSettings.getByRole('button', { name: 'Close chat settings' }).click();
 
@@ -2905,6 +2904,65 @@ test('composer attaches picked files, dropped files and links, with opt-in local
   await expect(copy.locator('svg')).toBeVisible();
   await copy.click();
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('Summarize these documents.');
+});
+
+test('chat file preferences persist and keep an invalid queued file removable', async ({ page }) => {
+  await mockModels(page);
+  await page.goto('/');
+  await showSettings(page); await addKey(page); await closeSettings(page);
+  await chooseChatModel(page);
+  const composer = page.getByRole('form', { name: 'Message composer' });
+  const send = composer.getByRole('button', { name: 'Send', exact: true });
+  const remove = composer.getByRole('button', { name: 'Remove queued.pdf' });
+  await composer.getByRole('textbox', { name: 'Message', exact: true }).fill('Keep this draft');
+  const transfer = await page.evaluateHandle(() => {
+    const data = new DataTransfer();
+    data.items.add(new File([new Uint8Array(2 * 1024 * 1024)], 'queued.pdf', { type: 'application/pdf' }));
+    return data;
+  });
+  await composer.dispatchEvent('drop', { dataTransfer: transfer });
+  await expect(remove).toBeVisible();
+  await expect(send).toBeEnabled();
+
+  const settings = await showSettings(page, 'Attachments');
+  const slider = settings.getByRole('slider', { name: 'Maximum file size' });
+  const uploads = settings.getByRole('switch', { name: 'File uploads' });
+  await expect(uploads).toBeChecked();
+  await expect(slider).toHaveValue('25');
+  await slider.press('Home');
+  await expect(slider).toHaveValue('1');
+  await closeSettings(page);
+  await expect(composer.getByRole('alert')).toHaveText('Choose files up to 1 MB each.');
+  await expect(send).toBeDisabled();
+  await expect(remove).toBeEnabled();
+
+  await showSettings(page, 'Attachments');
+  await slider.press('End');
+  await expect(slider).toHaveValue('100');
+  await uploads.uncheck();
+  await expect(slider).toBeDisabled();
+  await closeSettings(page);
+  await expect(composer.getByRole('alert')).toHaveText('Chat file uploads are turned off.');
+  await expect(send).toBeDisabled();
+  await remove.click();
+  await composer.dispatchEvent('drop', { dataTransfer: transfer });
+  await expect(remove).toHaveCount(0);
+  await expect(send).toBeEnabled();
+  await expect(composer.getByRole('textbox', { name: 'Message', exact: true })).toHaveValue('Keep this draft');
+  await composer.getByRole('button', { name: /^(Add to message|Add attachments)$/ }).click();
+  await expect(page.getByRole('menuitem', { name: 'Files', exact: true })).toBeDisabled();
+  await expect(page.getByRole('menuitem', { name: 'Link', exact: true })).toBeEnabled();
+  await page.keyboard.press('Escape');
+  await transfer.dispose();
+
+  await page.reload();
+  await showSettings(page, 'Attachments');
+  await expect(uploads).not.toBeChecked();
+  await expect(slider).toHaveValue('100');
+  await expect(slider).toBeDisabled();
+  await uploads.check();
+  await expect(slider).toBeEnabled();
+  await expect(slider).toHaveValue('100');
 });
 
 test('PDF text and image OCR are browser-only and opt-in for chat attachments', async ({ page }) => {
@@ -2953,7 +3011,7 @@ test('PDF text and image OCR are browser-only and opt-in for chat attachments', 
   expect(latestParts()).toEqual([expect.objectContaining({ type: 'file', filename: 'report.pdf' }), expect.objectContaining({ type: 'file', filename: 'note.png' })]);
   expect(engineUrls).toHaveLength(0);
   const settings = await showSettings(page, 'Attachments');
-  await settings.getByRole('switch', { name: 'Convert files to text' }).check();
+  await settings.getByRole('switch', { name: 'Convert to text' }).check();
   await closeSettings(page);
   await addInputs();
   await expect(page.getByText('Read reply 2', { exact: true })).toBeVisible({ timeout: 65_000 });
@@ -2998,7 +3056,7 @@ test('Office, Outlook and ZIP attachments convert only when requested and fall b
   expect(parts()).toEqual(files.map(({ name }) => expect.objectContaining({ type: 'file', filename: name })));
 
   const settings = await showSettings(page, 'Attachments');
-  await settings.getByRole('switch', { name: 'Convert files to text' }).check();
+  await settings.getByRole('switch', { name: 'Convert to text' }).check();
   await closeSettings(page);
   await attachAndSend();
   await expect(page.getByText('Document reply 2', { exact: true })).toBeVisible();
@@ -9112,7 +9170,7 @@ test('settings uses an accessible vertical tab rail with an icon-only mobile lay
   await expect(dialog.getByRole('tabpanel', { name: 'API keys' })).toBeFocused();
   await apiKeys.press('End');
   await expect(attachments).toBeFocused();
-  await expect(dialog.getByRole('tabpanel', { name: 'Attachments' }).getByRole('switch')).not.toBeChecked();
+  await expect(dialog.getByRole('tabpanel', { name: 'Attachments' }).getByRole('switch', { name: 'Convert to text' })).not.toBeChecked();
   await attachments.press('ArrowUp');
   await expect(agents).toBeFocused();
   await expect(dialog.getByRole('tabpanel', { name: 'Agents' }).getByLabel('Welcome message', { exact: true })).toBeVisible();

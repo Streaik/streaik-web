@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { defaultChatPreferences, loadChatPreferences, normalizeChatPreferences, saveChatPreferences } from '../packages/chat/src/chatPreferences.ts';
+import { chatAttachmentIssue, defaultChatAttachmentPreferences } from '../packages/chat/src/chatAttachmentPolicy.ts';
 import { modelFavoriteKey, toggleFavorite } from '../packages/chat/src/favorites.ts';
 import { chatHostedMcp, chatHostedSearch, withMcpHeaders } from '../packages/chat/src/chatModelContext.ts';
 import { apiChatHostedMcp, withResponsesHostedMcp } from '../packages/gateway/src/hostedMcp.ts';
@@ -30,6 +31,45 @@ test('plugin execution omits Default and preserves saved Client and Hosted prefe
     const saved = JSON.stringify(normalizeChatPreferences({ agentPluginExecution }));
     assert.equal(normalizeChatPreferences(JSON.parse(saved)).agentPluginExecution, agentPluginExecution);
   }
+});
+
+test('chat file settings default, clamp to whole MB, and persist per profile', (t) => {
+  const storage = new Map();
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  t.after(() => { if (original) Object.defineProperty(globalThis, 'localStorage', original); else delete globalThis.localStorage; });
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
+    getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value),
+  } });
+  assert.deepEqual(normalizeChatPreferences({ convertAttachmentsToText: true }).chatAttachments, { uploadsEnabled: true, maxFileMb: 25 });
+  assert.deepEqual(normalizeChatPreferences({ chatAttachments: { uploadsEnabled: 'false', maxFileMb: Infinity } }).chatAttachments,
+    defaultChatAttachmentPreferences);
+  for (const [input, expected] of [[-1, 1], [25.5, 26], [101, 100]]) {
+    assert.equal(normalizeChatPreferences({ chatAttachments: { maxFileMb: input } }).chatAttachments.maxFileMb, expected);
+  }
+  const chatAttachments = { uploadsEnabled: false, maxFileMb: 100 };
+  saveChatPreferences('alpha', { ...defaultChatPreferences, chatAttachments });
+  assert.deepEqual(loadChatPreferences('alpha').chatAttachments, chatAttachments);
+  assert.deepEqual(loadChatPreferences('beta').chatAttachments, defaultChatAttachmentPreferences);
+});
+
+test('chat drafts have independent file, total, and count limits', () => {
+  const mb = 1024 * 1024;
+  const defaults = defaultChatAttachmentPreferences;
+  const maximum = { ...defaults, maxFileMb: 100 };
+  const fourFiles = Array(4).fill(25 * mb);
+  assert.equal(chatAttachmentIssue(defaults, 1, [25 * mb]), undefined);
+  assert.equal(chatAttachmentIssue(defaults, 1, [25 * mb + 1]), 'file');
+  assert.equal(chatAttachmentIssue(defaults, 4, fourFiles), undefined);
+  assert.equal(chatAttachmentIssue(defaults, 5, [...fourFiles, 1]), 'total');
+  assert.equal(chatAttachmentIssue(maximum, 1, [100 * mb]), undefined);
+  assert.equal(chatAttachmentIssue(maximum, 1, [100 * mb + 1]), 'file');
+  assert.equal(chatAttachmentIssue(maximum, 2, [100 * mb - 1], 1), undefined);
+  assert.equal(chatAttachmentIssue(maximum, 2, [100 * mb], 1), 'total');
+  assert.equal(chatAttachmentIssue({ ...defaults, maxFileMb: 10 }, 1, [25 * mb]), 'file');
+  const disabled = { ...defaults, uploadsEnabled: false };
+  assert.equal(chatAttachmentIssue(disabled, 1, [1]), 'disabled');
+  assert.equal(chatAttachmentIssue(disabled, 10, [], 1), undefined); // Links and MCP resources aren't local uploads.
+  assert.equal(chatAttachmentIssue(disabled, 11, []), 'count');
 });
 
 test('search preferences migrate the two legacy sources and round-trip independently', () => {
