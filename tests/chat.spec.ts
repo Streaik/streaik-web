@@ -7538,6 +7538,128 @@ test('BYOK chooses between chat models through the selected Decisions route, or 
   await expect(page.getByText('Beslissing', { exact: true })).toHaveCount(2);
 });
 
+for (const [provider, keyLabel, name] of [
+  ['openai', 'OpenAI', 'apply_patch'], ['anthropic', 'Anthropic', 'str_replace_based_edit_tool'], ['google', 'Google', 'local_canvas_create'],
+] as const) {
+  test(`${provider} API Chat editor awaits approval and saves Markdown in Files`, async ({ page }) => {
+    const model = `${provider}/editor-test`;
+    const title = `${keyLabel} Editor Fixture`;
+    const file = 'editor-notes.md';
+    const text = '# Workspace notes';
+    await page.addInitScript(() => {
+      const scope = JSON.stringify([new URL('/gateway/api/chat', location.href).href, 'byok']);
+      const key = `streaik-chat-preferences:${scope}`;
+      if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({ plugins: ['local-canvas'], providerSettings: {
+        openai: { tools: [{ type: 'apply_patch' }] },
+        anthropic: { tools: [{ type: 'text_editor_20250728', name: 'str_replace_based_edit_tool' }] },
+      } }));
+    });
+    await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [{ id: model, name: title, type: 'language' }] } }));
+    const requests: { tools?: { name: string }[]; providerMetadata?: Record<string, { tools: unknown[] }>; messages: { role: string; parts: Record<string, unknown>[] }[] }[] = [];
+    const operation = { type: 'create_file', path: file, diff: `+${text}` };
+    const id = 'call_editor';
+    const input = provider === 'openai' ? { callId: id, itemId: 'apc_editor', operation }
+      : provider === 'anthropic' ? { command: 'create', path: file, file_text: text } : { path: 'editor-notes', file_text: text };
+    const headers = { 'content-type': 'text/event-stream', 'x-vercel-ai-ui-message-stream': 'v1' };
+    await page.route('**/gateway/api/chat', route => {
+      requests.push(route.request().postDataJSON());
+      if (requests.length > 1) return route.fulfill({ headers, body: sse('Finished editing', 2, model) });
+      const frames = [
+        { type: 'start' }, { type: 'start-step' },
+        { type: 'tool-input-available', toolCallId: id, toolName: name, input, dynamic: true, providerExecuted: false,
+          ...(provider === 'openai' && { providerMetadata: { openai: { itemId: 'apc_editor' } } }) },
+        { type: 'tool-approval-request', toolCallId: id, approvalId: 'review-editor', signature: 'fixture-signature' },
+        { type: 'finish-step' }, { type: 'finish', finishReason: 'tool-calls' },
+      ];
+      return route.fulfill({ headers, body: frames.map(event => `data: ${JSON.stringify(event)}\n\n`).join('') + 'data: [DONE]\n\n' });
+    });
+    await page.goto('/');
+    await showSettings(page); await addKey(page, keyLabel, `fixture-${provider}`); await closeSettings(page);
+    await chooseModel(page, title);
+    const composer = page.getByRole('textbox', { name: 'Message', exact: true });
+    await composer.fill('Save notes in Files.'); await composer.press('Enter');
+    const approve = page.getByRole('dialog', { name: 'Approve tool execution' }).getByRole('button', { name: 'Approve and run' });
+    await expect(approve).toBeVisible();
+    expect(requests).toHaveLength(1);
+    const sentCanvas = (requests[0].tools ?? []).some(tool => tool.name === 'local_canvas_create');
+    expect(sentCanvas).toBe(provider === 'google');
+    if (provider !== 'google') expect(requests[0].providerMetadata?.[provider].tools).toEqual([provider === 'openai'
+      ? { type: 'apply_patch' } : { type: 'text_editor_20250728', name }]);
+    await approve.click();
+    await expect(page.getByText('Finished editing', { exact: true })).toBeVisible();
+    expect(requests).toHaveLength(2);
+    expect(requests[1].messages.flatMap(message => message.parts)).toContainEqual(expect.objectContaining({ toolCallId: id, state: 'output-available',
+      output: provider === 'openai' ? { status: 'completed', output: `Created ${file}.` } : provider === 'anthropic'
+        ? `Created ${file}.` : expect.objectContaining({ structuredContent: { text: `Created ${file}.` } }) }));
+    await page.getByRole('button', { name: 'More pages', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Files', exact: true }).click();
+    await expect(page.getByText(file, { exact: true }).first()).toBeVisible();
+  });
+}
+
+for (const [provider, keyLabel, endpoint] of [
+  ['openai', 'OpenAI', '/v1/responses'], ['anthropic', 'Anthropic', '/v1/messages'], ['google', 'Google', '/v1/chat/completions'],
+] as const) {
+  test(`${endpoint} editor continues in the browser with its native tool result`, async ({ page }) => {
+    const model = `${provider}/editor-test`, title = `${keyLabel} Editor Fixture`;
+    const file = 'native-notes.md', text = '# Native notes', done = 'Finished native editing';
+    const name = provider === 'anthropic' ? 'str_replace_based_edit_tool' : 'local_canvas_create';
+    const input = { ...(provider === 'anthropic' && { command: 'create' }), path: file, file_text: text };
+    const operation = { type: 'create_file', path: file, diff: `+${text}` };
+    await page.addInitScript(() => {
+      const scope = JSON.stringify([new URL('/gateway/api/chat', location.href).href, 'byok']);
+      const key = `streaik-chat-preferences:${scope}`;
+      if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({ plugins: ['local-canvas'], providerSettings: {
+        openai: { tools: [{ type: 'apply_patch' }] },
+        anthropic: { tools: [{ type: 'text_editor_20250728', name: 'str_replace_based_edit_tool' }] },
+      } }));
+    });
+    await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [{ id: model, name: title, type: 'language' }] } }));
+    const requests: { input?: unknown[]; messages?: { content: unknown; role: string; tool_call_id?: string }[] }[] = [];
+    await page.route(`**/gateway${endpoint}`, route => {
+      const first = requests.push(route.request().postDataJSON()) === 1;
+      const id = first ? 'initial' : 'final';
+      let frames: object[];
+      if (provider === 'openai') {
+        const envelope = { id: `resp_${id}`, created_at: 1, model, usage: { input_tokens: 3, output_tokens: 3 } };
+        const item = first ? { type: 'apply_patch_call', id: 'apc_notes', call_id: 'call_notes', status: 'completed', operation }
+          : { type: 'message', id: 'msg_final', role: 'assistant', status: 'completed', content: [{ type: 'output_text', text: done, annotations: [] }] };
+        frames = [{ type: 'response.created', response: envelope },
+          { type: 'response.output_item.added', output_index: 0, item: first ? { ...item, status: 'in_progress', operation: { ...operation, diff: '' } } : { ...item, status: 'in_progress', content: [] } },
+          ...(!first ? [{ type: 'response.output_text.delta', output_index: 0, content_index: 0, item_id: item.id, delta: done }] : []),
+          { type: 'response.output_item.done', output_index: 0, item }, { type: 'response.completed', response: { ...envelope, output: [item] } }];
+      } else if (provider === 'anthropic') {
+        frames = [{ type: 'message_start', message: { type: 'message', id, role: 'assistant', model, content: [], usage: { input_tokens: 3, output_tokens: 0 } } },
+          { type: 'content_block_start', index: 0, content_block: first ? { type: 'tool_use', id: 'call_notes', name, input: {} } : { type: 'text', text: '' } },
+          { type: 'content_block_delta', index: 0, delta: first ? { type: 'input_json_delta', partial_json: JSON.stringify(input) } : { type: 'text_delta', text: done } },
+          { type: 'content_block_stop', index: 0 },
+          { type: 'message_delta', delta: { stop_reason: first ? 'tool_use' : 'end_turn' }, usage: { output_tokens: 3 } }, { type: 'message_stop' }];
+      } else {
+        frames = [{ id, object: 'chat.completion.chunk', model, created: 1, choices: [{ index: 0,
+          delta: { role: 'assistant', ...(first ? { tool_calls: [{ index: 0, id: 'call_notes', type: 'function', function: { name, arguments: JSON.stringify(input) } }] } : { content: done }) },
+          finish_reason: first ? 'tool_calls' : 'stop' }] }];
+      }
+      return route.fulfill({ contentType: 'text/event-stream', body: frames.map(frame => `data: ${JSON.stringify(frame)}\n\n`).join('') + 'data: [DONE]\n\n' });
+    });
+    await page.goto('/');
+    await showSettings(page); await addKey(page, keyLabel, `fixture-${provider}`); await closeSettings(page);
+    await chooseModel(page, title);
+    await openRoute(page, 'Gateway');
+    await page.getByRole('menuitemradio', { name: endpoint, exact: true }).click();
+    const composer = page.getByRole('textbox', { name: 'Message', exact: true });
+    await composer.fill('Write a Markdown file.'); await composer.press('Enter');
+    await expect(page.getByText(done, { exact: true })).toBeVisible();
+    expect(requests).toHaveLength(2);
+    const followup = requests[1];
+    if (provider === 'openai') expect(followup.input).toContainEqual({ type: 'apply_patch_call_output', call_id: 'call_notes', status: 'completed', output: `Created ${file}.` });
+    else if (provider === 'anthropic') expect(followup.messages?.flatMap(message => message.content)).toContainEqual(expect.objectContaining({ type: 'tool_result', tool_use_id: 'call_notes', content: `Created ${file}.` }));
+    else expect(followup.messages).toContainEqual(expect.objectContaining({ role: 'tool', tool_call_id: 'call_notes' }));
+    await page.getByRole('button', { name: 'More pages', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Files', exact: true }).click();
+    await expect(page.getByText(file, { exact: true }).first()).toBeVisible();
+  });
+}
+
 test('Anthropic chat settings send native fields and headers, persist edits, and restore explicit defaults', async ({ page }) => {
   const claude = 'anthropic/claude-example';
   await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [{ id: claude, name: 'Claude Example', type: 'language' }] } }));
@@ -7572,11 +7694,13 @@ test('Anthropic chat settings send native fields and headers, persist edits, and
     await settings.getByRole('tab', { name: 'Anthropic', exact: true }).click();
   };
   const limit = settings.getByRole('spinbutton', { name: 'Maximum output tokens', exact: true });
-  const version = settings.getByLabel('Anthropic API version', { exact: true });
+  const version = settings.getByLabel('API version', { exact: true });
   const beta = 'cache-diagnosis-2026-04-07';
   const betaSwitch = settings.getByRole('switch', { name: beta, exact: true });
   const save = settings.getByRole('button', { name: 'Save', exact: true });
   await open();
+  await expect(settings.getByRole('heading', { name: 'Headers', exact: true })).toHaveCount(1);
+  await expect(settings.getByRole('heading', { name: 'Anthropic beta headers', exact: true })).toHaveCount(0);
   await expect(settings.getByRole('heading', { name: 'Other', exact: true })).toBeVisible();
   for (const name of ['Speed', 'Service tier', 'Inference geography']) {
     await expect(settings.getByRole('combobox', { name, exact: true })).toBeVisible();

@@ -21,6 +21,94 @@ const messages = [
 const chat = '/v1/chat/completions', responses = '/v1/responses', messagesApi = '/v1/messages';
 const metrics = { gateway: { ttft: 0.2, tps: 9, cost: 0 } };
 
+test('Responses runs completed Apply Patch calls and replays each patch with its native result and distinct IDs', async () => {
+  const { runApplyPatch } = await import('../packages/chat/src/fileEditor.ts');
+  const { testEditorFiles } = await import('./fixtures/editor-files.mjs');
+  const model = 'openai/gpt-test';
+  const patch = { type: 'apply_patch' };
+  const operations = [{ type: 'create_file', path: 'notes.md', diff: '+hello' },
+    { type: 'update_file', path: 'notes.md', diff: '@@\n-hello\n+world' },
+    { type: 'update_file', path: 'notes.md', diff: '@@\n-missing\n+not applied' }];
+  const calls = operations.map((operation, index) => ({ type: 'apply_patch_call', id: `apc_${index}`, call_id: `call_${index}`, status: 'completed', operation }));
+  const requests = [];
+  const transport = createGateway(root, id => keys[id], async (_url, init) => {
+    const index = requests.push(JSON.parse(init.body)) - 1;
+    const item = calls[index];
+    if (!item) return response(responses, model);
+    const envelope = { id: `resp_${index}`, created_at: 1, model };
+    return sse([{ type: 'response.created', response: envelope },
+      { type: 'response.output_item.added', output_index: 0, item: { ...item, status: 'in_progress', operation: { ...item.operation, diff: '' } } },
+      { type: 'response.output_item.done', output_index: 0, item },
+      { type: 'response.completed', response: { ...envelope, output: [item], usage: { input_tokens: 5, output_tokens: 2 } } }]);
+  }).chatTransport(responses);
+  const files = testEditorFiles();
+  const user = messages.slice(0, 1);
+  let reply;
+  const body = { model, providerMetadata: { openai: { tools: [patch] } } };
+  const exchange = async () => (await Array.fromAsync(readUIMessageStream({
+    message: reply, stream: await transport.sendMessages({ chatId: 'editor', messages: reply ? [...user, reply] : user, body, trigger: 'submit-message' }),
+  }))).at(-1);
+  for (const item of calls) {
+    reply = await exchange();
+    const part = reply.parts.find(part => part.toolCallId === item.call_id);
+    assert.equal(part.state, 'input-available');
+    assert.equal(part.callProviderMetadata.openai.itemId, item.id);
+    assert.deepEqual(part.input, { callId: item.call_id, operation: item.operation });
+    part.state = 'output-available';
+    part.output = await runApplyPatch(files, part.input);
+  }
+  await exchange();
+  assert.deepEqual(requests[0].tools, [patch]);
+  assert.deepEqual(requests[3].input.filter(item => item.type === 'apply_patch_call'), calls);
+  assert.deepEqual(requests[3].input.filter(item => item.type === 'apply_patch_call_output').map(item => [item.call_id, item.status]),
+    [['call_0', 'completed'], ['call_1', 'completed'], ['call_2', 'failed']]);
+  assert.equal(await (await files.list())[0].blob.text(), 'world');
+});
+
+for (const [type, name] of [['text_editor_20250124', 'str_replace_editor'], ['text_editor_20250728', 'str_replace_based_edit_tool']]) {
+  test(`Messages replays ${type} as native tool_use and text/error tool_result`, async () => {
+    const model = 'anthropic/claude-test';
+    const tool = { type, name };
+    const calls = [{ command: 'create', path: '/notes.md', file_text: 'hello' }, { command: 'view', path: 'missing.md' }];
+    const requests = [];
+    const transport = createGateway(root, id => keys[id], async (_url, init) => {
+      const index = requests.push(JSON.parse(init.body)) - 1;
+      if (index >= calls.length) return response(messagesApi, model);
+      return sse([
+        { type: 'message_start', message: { type: 'message', id: `msg_${index}`, model, role: 'assistant', content: [], usage: { input_tokens: 5, output_tokens: 0 } } },
+        { type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: `toolu_${index}`, name, input: {} } },
+        { type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: JSON.stringify(calls[index]) } },
+        { type: 'content_block_stop', index: 0 },
+        { type: 'message_delta', delta: { stop_reason: 'tool_use' }, usage: { output_tokens: 2 } },
+        { type: 'message_stop' },
+      ]);
+    }).chatTransport(messagesApi);
+    const { runAnthropicEditor } = await import('../packages/chat/src/fileEditor.ts');
+    const { testEditorFiles } = await import('./fixtures/editor-files.mjs');
+    const files = testEditorFiles();
+    const user = messages.slice(0, 1);
+    let reply;
+    const body = { model, providerMetadata: { anthropic: { tools: [tool] } } };
+    const exchange = async () => (await Array.fromAsync(readUIMessageStream({
+      message: reply, stream: await transport.sendMessages({ chatId: 'editor', messages: reply ? [...user, reply] : user, body, trigger: 'submit-message' }),
+    }))).at(-1);
+    for (const [index, input] of calls.entries()) {
+      reply = await exchange();
+      const part = reply.parts.find(part => part.toolCallId === `toolu_${index}`);
+      assert.equal(part.state, 'input-available');
+      assert.deepEqual(part.input, input);
+      const result = await runAnthropicEditor(files, input);
+      Object.assign(part, result.isError ? { state: 'output-error', errorText: result.text } : { state: 'output-available', output: result.text });
+    }
+    await exchange();
+    assert.deepEqual(requests[0].tools, [tool]);
+    const blocks = requests[2].messages.flatMap(message => message.content);
+    assert.deepEqual(blocks.filter(block => block.type === 'tool_use').map(block => [block.name, block.input]), calls.map(input => [name, input]));
+    assert.deepEqual(blocks.filter(block => block.type === 'tool_result').map(block => [block.tool_use_id, !!block.is_error]), [['toolu_0', false], ['toolu_1', true]]);
+    assert.equal((await files.list())[0].mediaType, 'text/markdown');
+  });
+}
+
 function sse(frames) {
   const data = frames.map(value => `${value.type ? `event: ${value.type}\n` : ''}data: ${typeof value === 'string' ? value : JSON.stringify(value)}\n\n`).join('');
   return new Response(data, { headers: { 'content-type': 'text/event-stream' } });
