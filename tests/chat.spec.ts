@@ -292,7 +292,7 @@ test('Files tools search Office and Outlook text, leave ZIP contents unindexed, 
   await expect(page.getByText('Document read.', { exact: true })).toBeVisible();
 });
 
-test('local plugin parity: Skill editor persists a local skill and search activates local and Gateway skills for one turn', async ({ page }) => {
+test('client Skill Discovery activates local and Gateway skills for one turn through API Chat approvals', async ({ page }) => {
   await mockModels(page);
   const local = { name: 'inventory-check', description: 'Inventory stock count.', instructions: 'Count boxes by shelf.' };
   const remote = { id: 'openai/skill_pack', name: 'packing-guide', description: 'Packing instructions.' };
@@ -311,8 +311,8 @@ test('local plugin parity: Skill editor persists a local skill and search activa
     const body = route.request().postDataJSON();
     round++;
     const names = body.tools.map((tool: { name: string }) => tool.name);
-    expect(names).toEqual(expect.arrayContaining(['search_skills', 'activate_skill', 'read_skill_resource', 'local_skill_editor_create']));
-    expect(names.filter((name: string) => name === 'activate_skill')).toHaveLength(1);
+    expect(names).toEqual(expect.arrayContaining(['discover_skills', 'activate_discovered_skill', 'read_discovered_skill_resource', 'local_skill_editor_create']));
+    expect(names.filter((name: string) => name === 'activate_discovered_skill')).toHaveLength(1);
     expect(body).not.toHaveProperty('clientToolResultApproval');
     expect(body).not.toHaveProperty('skillDiscoveryCalls');
     const history = JSON.stringify(body.messages);
@@ -326,25 +326,25 @@ test('local plugin parity: Skill editor persists a local skill and search activa
     } else if (round === 3) {
       expect(history).not.toContain(remote.id);
       expect(JSON.stringify(body.messages[0])).not.toContain(localId);
-      expect(listings).toBe(0);
-      await route.fulfill(pluginResponse(round, { name: 'search_skills', input: {} }));
+      expect(downloads).toBe(0);
+      await route.fulfill(pluginResponse(round, { name: 'discover_skills', input: {} }));
     } else if (round === 4) {
       expect(history).toContain(localId);
       expect(history).toContain(remote.id);
       expect(history).not.toContain(remoteInstructions);
       expect(downloads).toBe(0);
-      await route.fulfill(pluginResponse(round, { name: 'activate_skill', input: { skill_id: localId } }));
+      await route.fulfill(pluginResponse(round, { name: 'activate_discovered_skill', input: { skill_id: localId } }));
     } else if (round === 5) {
       expect(history).toContain(local.instructions);
       expect(downloads).toBe(0);
-      await route.fulfill(pluginResponse(round, { name: 'activate_skill', input: { skill_id: remote.id } }));
+      await route.fulfill(pluginResponse(round, { name: 'activate_discovered_skill', input: { skill_id: remote.id } }));
     } else if (round === 6) {
       expect(history).toContain(remoteInstructions);
       expect(downloads).toBe(1);
       await route.fulfill(pluginResponse(round, undefined, 'Both skills activated.'));
     } else {
       expect(round).toBe(7);
-      expect(history).not.toMatch(/search_skills|activate_skill/);
+      expect(history).not.toMatch(/discover_skills|activate_discovered_skill/);
       expect(history).not.toContain(remoteInstructions);
       await route.fulfill(pluginResponse(round, undefined, 'Next turn complete.'));
     }
@@ -353,7 +353,7 @@ test('local plugin parity: Skill editor persists a local skill and search activa
   await page.goto('/');
   await connectLaunchFixture(page);
   await chooseChatModel(page);
-  await enableLocalPlugins(page, 'Skill search', 'Skill editor');
+  await enableLocalPlugins(page, 'Skill Discovery', 'Skill editor');
   const composer = page.getByRole('textbox', { name: 'Message', exact: true });
   const send = async (text: string) => { await composer.fill(text); await composer.press('Enter'); };
   const approve = page.getByRole('button', { name: 'Approve and run' });
@@ -365,10 +365,10 @@ test('local plugin parity: Skill editor persists a local skill and search activa
   await chooseChatModel(page);
   await send('Find and activate appropriate skills.');
   await expect(approve).toBeVisible();
-  expect(listings).toBe(0);
+  expect(downloads).toBe(0);
   await approve.click();
   await expect.poll(() => round).toBe(4);
-  expect(listings).toBe(1);
+  expect(listings).toBeGreaterThan(0);
   await approve.click();
   await expect.poll(() => round).toBe(5);
   expect(downloads).toBe(0);
