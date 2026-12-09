@@ -618,6 +618,89 @@ test('SelectAgent routing runs in the browser and sends only the hosted winner, 
   expect(sequence).toEqual(['single', 'browser decision', 'winner', 'winner continuation']);
 });
 
+test('Agents API Chat replays successive local approvals once alongside hosted skills', async ({ page }) => {
+  const name = 'Planning Specialist';
+  const inline = await inlineSkillBundle({ metadata: { name: 'planning', description: 'A planning checklist.' }, instructions: 'Make a plan.', files: [] });
+  await page.route('**/test-agents/v1/models', route => route.fulfill({ json: { data: [{ id: 'planning', name, providers: ['openai'] }] } }));
+  await page.route('**/test-agents/v1/models/planning', route => route.fulfill({ json: { agent: {
+    name, description: 'Uses an embedded skill.', instructions: 'Read the planning skill.', model: { id: model },
+    tools: [{ type: 'skills', skills: [inline] }],
+  } } }));
+  await page.route('**/gateway/v1/skills?*', route => route.fulfill({ json: { data: [], has_more: false } }));
+  await page.route('**/gateway/api/chat', route => route.fulfill(stream('Welcome')));
+
+  const replyId = 'msg_planning';
+  const skillId = 'call_hosted_planning';
+  const calls = [
+    { type: 'tool-input-available', toolCallId: 'call_list', toolName: 'local_conversations_list_all', input: {}, providerExecuted: false, dynamic: true },
+    { type: 'tool-input-available', toolCallId: 'call_search', toolName: 'local_conversations_search_text', input: { query: 'planning' }, providerExecuted: false, dynamic: true },
+  ];
+  let round = 0;
+  await page.route('**/test-agents/api/chat', route => {
+    const body = route.request().postDataJSON();
+    expect(body.model).toBe('planning');
+    expect(body.tools).toEqual(expect.arrayContaining(calls.map(({ toolName }) => expect.objectContaining({ name: toolName }))));
+    const assistants = body.messages.filter((message: { role: string }) => message.role === 'assistant');
+    expect(assistants).toHaveLength(round ? 1 : 0);
+    if (round) {
+      const { id, metadata, parts } = assistants[0];
+      expect(id).toBe(replyId);
+      expect(parts.map(({ type }: { type: string }) => type)).toEqual(
+        [...Array.from({ length: Math.min(round, 2) }, () => ['step-start', 'dynamic-tool']).flat(), ...(round === 3 ? ['step-start', 'text'] : [])]);
+      expect(parts.filter((part: { toolCallId?: string }) => part.toolCallId)).toEqual(calls.slice(0, round).map(({ toolCallId, toolName, input }) =>
+        expect.objectContaining({ toolCallId, toolName, input, providerExecuted: false, state: 'output-available',
+          output: expect.objectContaining({ structuredContent: expect.any(Object) }),
+          approval: { id: `approval_${toolCallId}`, approved: true, signature: `signature_${toolCallId}` } })));
+      expect(metadata.providerMetadata.gateway.cost).toBeCloseTo([0, 0.001, 0.003, 0.007][round], 8);
+      expect(metadata.usage.totalTokens).toBe([0, 11, 22, 33][round]);
+    }
+    if (round === 3) expect(body.messages.at(-1)).toMatchObject({ role: 'user', parts: [{ type: 'text', text: 'One follow-up' }] });
+
+    const call = calls[round];
+    const text = round === 2 ? 'Finished using both local results.' : 'A fresh reply.';
+    const chunks = [{ type: 'start', messageId: round === 3 ? 'msg_followup' : replyId }, { type: 'start-step' },
+      ...(round === 0 ? [
+        { type: 'tool-input-available', toolCallId: skillId, toolName: 'activate_skill', input: { skill_id: 'planning' },
+          providerExecuted: true, dynamic: true, toolMetadata: { streaikHosted: true } },
+        { type: 'tool-output-available', toolCallId: skillId, output: 'Planning checklist', providerExecuted: true, dynamic: true },
+      ] : []), ...(call ? [call,
+        { type: 'tool-approval-request', toolCallId: call.toolCallId, approvalId: `approval_${call.toolCallId}`, signature: `signature_${call.toolCallId}` },
+      ] : [{ type: 'text-start', id: 'text' }, { type: 'text-delta', id: 'text', delta: text }, { type: 'text-end', id: 'text' }]),
+      { type: 'finish-step' }, { type: 'finish', finishReason: call ? 'tool-calls' : 'stop', messageMetadata: {
+        model: 'planning', usage: { totalTokens: (round + 1) * 11 }, providerMetadata: { gateway: { cost: [0.001, 0.002, 0.004, 0.001][round] } },
+      } }];
+    round++;
+    return route.fulfill({ ...stream(''), body: chunks.map(chunk => `data: ${JSON.stringify(chunk)}\n\n`).join('') + 'data: [DONE]\n\n' });
+  });
+
+  await start(page);
+  await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+  await settings.getByRole('tab', { name: 'Tools', exact: true }).click();
+  await settings.getByRole('switch', { name: 'Chat History', exact: true }).check();
+  await settings.getByRole('button', { name: 'Close', exact: true }).click();
+  await routeGroup(page, 'Agents');
+  await page.getByRole('menuitemradio', { name: '/api/chat', exact: true }).click();
+  await pickAgents(page, name);
+  await send(page, 'Use the planning skill and check two things in local history.');
+  const review = page.getByRole('dialog', { name: 'Approve tool execution' });
+  await review.getByRole('button', { name: 'Approve and run', exact: true }).click();
+  await expect(review.getByRole('tabpanel', { name: 'Input' })).toContainText('planning');
+  await review.getByRole('button', { name: 'Approve and run', exact: true }).click();
+  const reply = page.getByRole('article', { name: 'Assistant', exact: true });
+  await expect(reply.getByText('Finished using both local results.', { exact: true })).toBeVisible();
+  await expect(reply).toHaveCount(1);
+  const activity = reply.getByRole('region', { name: 'Assistant activity' });
+  await expect(activity.getByText('3 of 3', { exact: true })).toBeVisible();
+  const previous = activity.getByRole('button', { name: 'Previous activity' });
+  await previous.click();
+  await previous.click();
+  await expect(activity.getByText('activate_skill', { exact: true })).toBeVisible();
+  await send(page, 'One follow-up');
+  await expect(page.getByText('A fresh reply.', { exact: true })).toBeVisible();
+  expect(round).toBe(4);
+});
+
 for (const endpoint of ['/api/chat', ...directToolRoutes] as const) test(`single-agent local tools round-trip on ${endpoint}`, async ({ page }) => {
   const toolName = 'local_chart_instructions';
   const toolCallId = 'call_agent_chart';

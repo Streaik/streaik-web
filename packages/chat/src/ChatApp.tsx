@@ -1064,7 +1064,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
           const messages = request.messages.flatMap(message => {
             const parts = message.parts.flatMap((part): ChatMessage['parts'] => {
               if (part.type === 'text' || (message.role === 'user' && part.type === 'file')) return [part];
-              if (!api && part.type === 'step-start') return [part];
+              if (part.type === 'step-start') return [part];
               if (endpoint === '/v1/responses' && 'toolCallId' in part && isNativeMcpApproval(part)) return [part];
               if (hosted.selection.workflow || message.role !== 'assistant' || !('toolCallId' in part) || !toolComplete(part)) return [];
               if (!api) {
@@ -1107,7 +1107,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
                 }
               }
               controller.enqueue(chunk);
-            } })), body.model, previous, usedIds);
+            } })), body.model, previous, usedIds, api);
             return activity ? withDecisionActivity({ stream: reply }, activity, body.model) : reply;
           } catch (error) {
             request.abortSignal?.throwIfAborted();

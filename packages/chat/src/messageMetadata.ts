@@ -65,9 +65,11 @@ export function messageTime(timestamp: unknown): number | undefined {
   return Number.isFinite(time) ? time : undefined;
 }
 
-export function withReplyMetadata(stream: ReplyStream, model: string | undefined, previous?: ChatMessage, usedIds?: ReadonlySet<string>): ReplyStream {
+export function withReplyMetadata(stream: ReplyStream, model: string | undefined, previous?: ChatMessage, usedIds?: ReadonlySet<string>,
+  accumulateCost = false): ReplyStream {
   let timestamp: string | undefined;
   let fallback: ChatMessageMetadata | undefined;
+  let continuation: ChatMessageMetadata | undefined;
   return stream.pipeThrough(new TransformStream<ReplyChunk, ReplyChunk>({
     transform(chunk, controller) {
       if (chunk.type === 'start') {
@@ -75,7 +77,7 @@ export function withReplyMetadata(stream: ReplyStream, model: string | undefined
           // Some providers reuse their reply ID across separate user turns.
           chunk = { ...chunk, messageId: previous?.id ?? crypto.randomUUID() };
         }
-        const continuation = previous && (chunk.messageId === undefined || chunk.messageId === previous.id) ? previous.metadata : undefined;
+        continuation = previous && (chunk.messageId === undefined || chunk.messageId === previous.id) ? previous.metadata : undefined;
         const supplied = chunk.messageMetadata as ChatMessageMetadata | undefined;
         timestamp = messageTime(continuation?.timestamp) !== undefined ? continuation?.timestamp
           : messageTime(supplied?.timestamp) !== undefined ? supplied?.timestamp : undefined;
@@ -85,15 +87,26 @@ export function withReplyMetadata(stream: ReplyStream, model: string | undefined
       }
       // Accept a stream without a start frame, but don't create a reply for an error or abort alone.
       if (!fallback && !['error', 'abort', 'finish'].includes(chunk.type)) {
-        timestamp = messageTime(previous?.metadata?.timestamp) !== undefined ? previous?.metadata?.timestamp : undefined;
-        fallback = { model: previous?.metadata?.model || model, timestamp: timestamp ?? new Date().toISOString() };
+        continuation = previous?.metadata;
+        timestamp = messageTime(continuation?.timestamp) !== undefined ? continuation?.timestamp : undefined;
+        fallback = { model: continuation?.model || model, timestamp: timestamp ?? new Date().toISOString() };
         controller.enqueue({ type: 'start', messageMetadata: fallback });
       }
       if ((chunk.type === 'finish' || chunk.type === 'message-metadata') && chunk.messageMetadata && fallback) {
         const supplied = chunk.messageMetadata as ChatMessageMetadata;
         if (!timestamp && messageTime(supplied.timestamp) !== undefined) timestamp = supplied.timestamp;
         fallback = { ...fallback, model: supplied.model || fallback.model };
-        controller.enqueue({ ...chunk, messageMetadata: { ...supplied, model: fallback.model, timestamp: timestamp ?? fallback.timestamp } });
+        const metadata = { ...supplied, model: fallback.model, timestamp: timestamp ?? fallback.timestamp };
+        // Agents API Chat reports cost per HTTP round. Keep the reply's running cost,
+        // but keep the latest usage snapshot for the context meter (inputs include prior history).
+        if (accumulateCost && chunk.type === 'finish') {
+          const previousCost = messageCost(continuation).cost;
+          const cost = messageCost(supplied).cost;
+          if (previousCost !== undefined && cost !== undefined) {
+            metadata.providerMetadata = { ...supplied.providerMetadata, gateway: { ...supplied.providerMetadata?.gateway, cost: previousCost + cost } };
+          }
+        }
+        controller.enqueue({ ...chunk, messageMetadata: metadata });
         return;
       }
       controller.enqueue(chunk);
