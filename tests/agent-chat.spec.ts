@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
+import { inlineSkillBundle } from '../packages/chat/src/agentSkills';
 import { exportSkillZip } from '../packages/chat/src/skillBundles';
 import { faviconEndpoint, iconResponse } from './icon-fixtures';
 import { directToolRoutes, nativeToolSse } from './native-tool-fixtures';
@@ -1548,4 +1549,132 @@ for (const mode of ['Gateway', 'Direct', 'Agents'] as const) test(`saved agent s
   await expect(page.getByText(`${mode === 'Agents' ? 'Hosted' : 'Browser'} agenda reply`, { exact: true })).toBeVisible();
   expect(downloads).toBe(mode === 'Agents' ? 0 : 1);
   expect(requests).toBe(mode === 'Agents' ? 0 : 3);
+});
+
+for (const { mode, endpoint, missingApproval } of [
+  { mode: 'Gateway', endpoint: '/api/chat', missingApproval: false },
+  { mode: 'Gateway', endpoint: '/v1/responses', missingApproval: false },
+  { mode: 'Direct', endpoint: '/v1/responses', missingApproval: false },
+  { mode: 'Gateway', endpoint: '/api/chat', missingApproval: true },
+] as const) test(`embedded skill replay after switching agents in one chat: ${mode} ${endpoint}${missingApproval ? ' (unreplayable result)' : ''}`, async ({ page }) => {
+  const name = 'Embedded Skill Agent';
+  const instructions = 'Follow the special embedded agenda instructions.';
+  const resource = 'Private embedded agenda template';
+  const path = 'references/agenda.md';
+  const inline = await inlineSkillBundle({ metadata: { name: 'embedded-agenda', description: 'Reviews an agenda.' }, instructions,
+    files: [{ path, data: new Blob([resource]) }] });
+  await page.route('**/test-agents/v1/models', route => route.fulfill({ json: { data: [{ id: 'embedded-skill', name, providers: ['openai'] }] } }));
+  await page.route('**/test-agents/v1/models/embedded-skill', route => route.fulfill({ json: { agent: { name, description: 'Test embedded skills.', model: { id: model },
+    instructions: 'Answer using the embedded skill.', tools: [{ type: 'skills', execution: 'client', skills: [inline] }] } } }));
+  const headers = { 'access-control-allow-origin': app, 'access-control-allow-headers': 'authorization, content-type',
+    'access-control-allow-methods': 'GET, POST, OPTIONS' };
+  await page.route('https://api.openai.com/v1/models', route => route.fulfill({ headers, json: { data: [{ id: model.split('/')[1] }] } }));
+  const api = endpoint === '/api/chat';
+  if (!api) await page.route('**/gateway/api/chat', route => route.fulfill(stream('Welcome')));
+  const warmup = 'Previous reply without a skill.';
+  const prompt = 'Read the embedded skill and reference.';
+  const nextPrompt = 'Continue without the embedded skill.';
+  const done = 'Embedded agenda complete.';
+  const followup = 'Reply after switching away.';
+  const activate = 'call_embedded_activate';
+  const read = 'call_embedded_read';
+  const hostedCall = 'call_hosted_clock';
+  let requests = 0;
+  let skillId: string;
+  const url = mode === 'Direct' ? `https://api.openai.com${endpoint}` : `**/gateway${endpoint}`;
+  await page.route(url, route => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ headers });
+    const body = route.request().postDataJSON();
+    const history = api ? body.messages.flatMap((message: { parts: unknown[] }) => message.parts) : body.input;
+    expect(body).not.toHaveProperty('skillContinuation');
+    if (!api) {
+      expect(body.store).toBe(false);
+      expect(body).not.toHaveProperty('previous_response_id');
+    }
+    const completed = (id: string, toolName: string, arguments_: object, result: string) => {
+      if (api) {
+        const [part] = history.filter((part: { toolCallId?: string }) => part.toolCallId === id);
+        expect(part).toMatchObject({ type: 'dynamic-tool', toolCallId: id, toolName, input: arguments_, state: 'output-available',
+          approval: { id: `approval_${id}`, signature: `signature_${id}`, approved: true } });
+        expect(JSON.stringify(part.output)).toContain(result);
+      } else {
+        const pair = history.filter((item: { call_id?: string }) => item.call_id === id);
+        expect(pair).toEqual([expect.objectContaining({ type: 'function_call', name: toolName }),
+          expect.objectContaining({ type: 'function_call_output', output: expect.stringContaining(result) })]);
+        expect(JSON.parse(pair[0].arguments)).toEqual(arguments_);
+      }
+    };
+    const text = (reply: string) => api ? stream(reply) : { headers, contentType: 'text/event-stream',
+      body: nativeToolSse('/v1/responses', model, [], reply) };
+    const call = (id: string, toolName: string, input: object) => api ? { ...stream(''),
+      body: [{ type: 'start' }, { type: 'start-step' }, ...(id === activate && !missingApproval ? [
+        { type: 'tool-input-available', toolCallId: hostedCall, toolName: 'streaik_date_time', input: {},
+          providerExecuted: true, dynamic: true, toolMetadata: { streaikHosted: true } },
+        { type: 'tool-output-available', toolCallId: hostedCall, output: 'Hosted clock result', providerExecuted: true, dynamic: true },
+      ] : []), { type: 'tool-input-available', toolCallId: id, toolName, input, dynamic: true },
+        { type: 'tool-approval-request', toolCallId: id, approvalId: missingApproval ? ' ' : `approval_${id}`, signature: `signature_${id}` },
+        { type: 'finish-step' }, { type: 'finish', finishReason: 'tool-calls' }].map(event => `data: ${JSON.stringify(event)}\n\n`).join('') + 'data: [DONE]\n\n',
+    } : { headers, contentType: 'text/event-stream', body: nativeToolSse('/v1/responses', model, [{ id, name: toolName, input }], '') };
+    const serialize = JSON.stringify(history);
+    expect(serialize).not.toContain(hostedCall);
+    if (!serialize.includes(prompt)) {
+      expect(serialize).not.toContain(inline.name);
+      return route.fulfill(text(warmup));
+    }
+    if (serialize.includes(nextPrompt)) {
+      expect(serialize).toContain(done);
+      expect(serialize).not.toContain(activate);
+      expect(serialize).not.toContain(read);
+      expect(serialize).not.toContain(instructions);
+      expect(serialize).not.toContain(resource);
+      return route.fulfill(text(followup));
+    }
+    requests++;
+    expect(missingApproval && requests > 1).toBe(false);
+    expect(serialize).toContain(warmup);
+    const catalogText = history.map((item: { text?: string; content?: string }) => api ? item.text : item.content)
+      .find((value: unknown) => typeof value === 'string' && value.startsWith('{"skills":'));
+    const [skill] = JSON.parse(catalogText).skills;
+    expect(skill).toMatchObject({ name: inline.name, skill_id: expect.stringMatching(/^agent-skill:/) });
+    if (requests === 1) {
+      skillId = skill.skill_id;
+      expect(serialize).not.toContain(instructions);
+      expect(serialize).not.toContain(resource);
+      return route.fulfill(call(activate, 'activate_skill', { skill_id: skillId }));
+    }
+    expect(skill.skill_id).toBe(skillId);
+    completed(activate, 'activate_skill', { skill_id: skillId }, instructions);
+    if (requests === 2) {
+      expect(serialize).not.toContain(resource);
+      return route.fulfill(call(read, 'read_skill_resource', { skill_id: skillId, path }));
+    }
+    expect(requests).toBe(3);
+    completed(read, 'read_skill_resource', { skill_id: skillId, path }, resource);
+    return route.fulfill(text(done));
+  });
+
+  await start(page);
+  await pickChatAgent(page);
+  await routeGroup(page, mode);
+  await page.getByRole('menuitemradio', { name: endpoint, exact: true }).click();
+  await send(page, 'Start without the embedded skill.');
+  await expect(page.getByText(warmup, { exact: true })).toBeVisible();
+  await pickAgents(page, name);
+  await send(page, prompt);
+  const approve = page.getByRole('button', { name: 'Approve and run', exact: true });
+  if (api) await approve.click();
+  if (missingApproval) {
+    await expect(page.getByRole('alert')).toContainText('Could not continue: a browser skill result could not be replayed.');
+    expect(requests).toBe(1);
+    return;
+  }
+  if (api) {
+    await expect.poll(() => requests).toBe(2);
+    await approve.click();
+  }
+  await expect(page.getByText(done, { exact: true })).toBeVisible();
+  expect(requests).toBe(3);
+  await pickChatAgent(page);
+  await send(page, nextPrompt);
+  await expect(page.getByText(followup, { exact: true })).toBeVisible();
 });

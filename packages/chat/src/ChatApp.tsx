@@ -969,14 +969,14 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
             return withDecisionActivity({ error }, activity ?? decisionActivity(agentSelection.choice, undefined, undefined, 'agent'));
           } finally { setDeciding(undefined); }
         }
-        const { route: initialRoute, decision, routeDecision, hostedModelSelection, context, resourceServerIds, skillDiscoveryCalls, providerSettings: initialSettings, clientToolSearch, hosted, loadHostedSkills, loadHostedPlugins, ...body } = (request.body ?? {}) as {
+        const { route: initialRoute, decision, routeDecision, hostedModelSelection, context, resourceServerIds, skillDiscoveryCalls, skillContinuation, providerSettings: initialSettings, clientToolSearch, hosted, loadHostedSkills, loadHostedPlugins, ...body } = (request.body ?? {}) as {
           model?: string; route?: ChatRoute; decision?: TurnDecision; routeDecision?: ModelRouter; context?: RequestContext; tools?: ChatRequestTool[];
           hostedModelSelection?: HostedModelSelection;
           providerSettings?: ProviderChatSettings; hosted?: HostedTurn; reasoning?: ChatReasoning; toolChoice?: ChatToolChoice;
           clientToolSearch?: boolean; loadHostedSkills?: HostedChatSkills['load']; hostedMcp?: HostedMcpTool[];
           loadHostedPlugins?: HostedChatPlugins['load'];
           agentMcpCredentials?: Turn['agentMcpCredentials'];
-          resourceServerIds?: string[]; skillDiscoveryCalls?: ReadonlySet<string>;
+          resourceServerIds?: string[]; skillDiscoveryCalls?: ReadonlySet<string>; skillContinuation?: { messageId: string; callIds: string[] };
         };
         let route = initialRoute;
         let model = body.model;
@@ -1140,7 +1140,9 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
             return withDecisionActivity({ error }, activity, model);
           }
         };
-        const enabledSkillIds = new Set(baseContext?.skills?.skills.map(({ skill_id }) => skill_id));
+        // Use the same turn snapshot that advertises skills to the model, not the
+        // render that created this memoized transport.
+        const enabledSkillIds = new Set(context?.skills?.skills.map(({ skill_id }) => skill_id));
         const resourceServers = new Set(resourceServerIds);
         const pluginPayload = route?.mode === 'gateway' && loadHostedPlugins ? await loadHostedPlugins() : undefined;
         request.abortSignal?.throwIfAborted();
@@ -1183,6 +1185,14 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
         }) }));
         const replay = filterLocalToolReplay(editorHistory, tools, isApiChat(route), enabledSkillIds, resourceServers,
           route?.endpoint === '/v1/responses', skillDiscoveryCalls);
+        // Older results can intentionally fall out of scope. Only a result from
+        // the batch we are continuing must survive this filter.
+        if (skillContinuation) {
+          const parts = replay.find(message => message.id === skillContinuation.messageId)?.parts;
+          if (skillContinuation.callIds.some(id => !parts?.some(part => 'toolCallId' in part && part.toolCallId === id && toolComplete(part)))) {
+            throw new GatewayError('Could not continue: a browser skill result could not be replayed.');
+          }
+        }
         request = { ...request, body: { ...body, model, tools }, messages: filterToolOutputContent(replay, preferences.toolOutput) };
         // A provider form is a continuation, not a historical tool result that can go to another model.
         request = { ...request, messages: request.messages.flatMap((message, index, history) => {
@@ -1583,6 +1593,8 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
         setTurn(undefined);
       } else {
         turn.nativeApprovalSubmitting = toolParts.some(({ part }) => (isNativeMcpApproval(part) || isHostedMcpApproval(part)) && part.approval?.approved === true);
+        const callIds = toolParts.flatMap(({ part, tool }) => tool?.source === 'skill' ? [part.toolCallId] : []);
+        const body = { ...requestBody(turn), ...(!turn.hosted && last && callIds.length && { skillContinuation: { messageId: last.id, callIds } }) };
         // A trailing user message is safe only when this continuation carries
         // ordinary results. Provider approvals and managed-session results have
         // their own frontier and must be submitted separately.
@@ -1590,8 +1602,8 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
         if (queued && !programPending && !queuePaused && !chatVoiceRun.current && !turn.hosted && !turn.hostedMcp.length &&
             !managedAgentProvider(turn.model) && !last?.metadata?.responsesMcp &&
             toolParts.every(({ part }) => !part.providerExecuted && !isEchoInputCall(part))) {
-          sendQueued(queued, requestBody(turn));
-        } else void sendMessage(undefined, { body: requestBody(turn) });
+          sendQueued(queued, body);
+        } else void sendMessage(undefined, { body });
       }
     }
   });
