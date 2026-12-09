@@ -6,7 +6,8 @@ const guid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const delegatedScope = (value: string) => /^(api:\/\/|https:\/\/)[^\s]+\/[\w.-]+$/.test(value) && !value.endsWith('/.default');
 const profileName = /^[a-z0-9][a-z0-9-]{0,39}$/;
 
-type MsalClient = Pick<PublicClientApplication, 'initialize' | 'getAllAccounts' | 'getActiveAccount' | 'setActiveAccount' | 'loginPopup' | 'logoutPopup' | 'clearCache' | 'acquireTokenSilent'>;
+type MsalClient = Pick<PublicClientApplication, 'initialize' | 'handleRedirectPromise' | 'getAllAccounts' | 'getActiveAccount' | 'setActiveAccount' | 'loginRedirect' | 'logoutRedirect' | 'clearCache' | 'acquireTokenSilent'>;
+export const signInIncomplete = 'Microsoft sign-in did not complete. Reload the app to try again.';
 
 export function readMcpScopes(value?: string): Record<string, string> | undefined {
   if (!value?.trim()) return;
@@ -17,7 +18,8 @@ export function readMcpScopes(value?: string): Record<string, string> | undefine
 }
 
 export async function createEntraAuth(config: { tenantId: string; clientId: string; scope: string; agentScope?: string; mcpScope?: string; mcpScopes?: Record<string, string>; contentScopes?: string[] }, site: URL,
-  createClient: (config: Configuration) => MsalClient = (options) => new PublicClientApplication(options)) {
+  createClient: (config: Configuration) => MsalClient = (options) => new PublicClientApplication(options),
+  storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> = globalThis.sessionStorage) {
   const { tenantId, clientId, scope, mcpScope } = config;
   if (!guid.test(tenantId) || !guid.test(clientId) || !delegatedScope(scope) || (mcpScope !== undefined && !delegatedScope(mcpScope))) {
     throw new Error('Configure the tenant ID, SPA client ID, and a delegated gateway API scope.');
@@ -35,16 +37,43 @@ export async function createEntraAuth(config: { tenantId: string; clientId: stri
     auth: { clientId, authority: `https://login.microsoftonline.com/${tenantId}`, redirectUri: new URL('auth-redirect.html', site).href },
     cache: { cacheLocation: 'sessionStorage' },
   });
+  const redirectKey = `streaik.entra.redirect:${clientId}:${tenantId}:${site.pathname}`;
   await msal.initialize();
-  const known = msal.getAllAccounts().filter((account) => account.tenantId.toLowerCase() === tenantId.toLowerCase());
+  const transition = storage.getItem(redirectKey);
+  const signedOut = transition === 'signed-out';
+  let redirected;
+  try {
+    // The MSAL bridge returns to the page that started sign-in, including deep links.
+    redirected = await msal.handleRedirectPromise();
+  } catch {
+    if (!signedOut) throw new GatewayError(signInIncomplete);
+  } finally {
+    if (transition) storage.removeItem(redirectKey);
+  }
+  const inTenant = (account: AccountInfo) => account.tenantId.toLowerCase() === tenantId.toLowerCase();
+  if (redirected && !inTenant(redirected.account)) {
+    throw new GatewayError('Sign in with an account in the configured Microsoft Entra tenant. Reload the app to try again.');
+  }
+  const known = msal.getAllAccounts().filter(inTenant);
   const previous = msal.getActiveAccount();
-  const isKnown = (account: AccountInfo) => known.some((item) => item.homeAccountId === account.homeAccountId);
-  let current = previous && isKnown(previous) ? previous : known.length === 1 ? known[0] : null;
+  const cached = known.find((item) => item.homeAccountId === previous?.homeAccountId) ?? (known.length === 1 ? known[0] : null);
+  let current = signedOut ? null : redirected?.account ?? cached;
+  if (current && !redirected) {
+    try {
+      const { accessToken } = await msal.acquireTokenSilent({ account: current, scopes });
+      if (!accessToken) current = null;
+    } catch (error) {
+      if (!(error instanceof InteractionRequiredAuthError)) throw new GatewayError(signInIncomplete);
+      current = null;
+    }
+  }
   let revision = 0;
   msal.setActiveAccount(current);
+  if (!current && transition === 'sign-in') throw new GatewayError(signInIncomplete);
 
   return {
     clientId,
+    signedOut,
     getAccount: () => current,
     sessionVersion: () => revision,
     hasAgentScope: !!agentScope,
@@ -52,15 +81,16 @@ export async function createEntraAuth(config: { tenantId: string; clientId: stri
     hasContentScopes: contentScopes.length > 0,
     mcpScopeFor: (profile: string) => mcpScopes.get(profile),
     async signIn() {
-      // Optional APIs use their own silent token requests when called, not consent during gateway sign-in.
-      const result = await msal.loginPopup({ scopes, prompt: 'select_account' });
-      if (result.account.tenantId.toLowerCase() !== tenantId.toLowerCase()) {
-        throw new GatewayError('Sign in with an account in the configured Microsoft Entra tenant.');
+      storage.setItem(redirectKey, 'sign-in');
+      try {
+        // Optional APIs keep their separate silent token requests. Let Microsoft reuse an existing SSO session.
+        await msal.loginRedirect({ scopes });
+      } catch {
+        throw new GatewayError(signInIncomplete);
+      } finally {
+        // If the browser stayed on this page, allow a retry on reload.
+        storage.removeItem(redirectKey);
       }
-      current = result.account;
-      revision++;
-      msal.setActiveAccount(current);
-      return current;
     },
     async signOut() {
       const account = current;
@@ -69,9 +99,14 @@ export async function createEntraAuth(config: { tenantId: string; clientId: stri
       msal.setActiveAccount(null);
       if (!account) return;
       try {
-        await msal.logoutPopup({ account, postLogoutRedirectUri: site.href });
+        // Suppress automatic sign-in on the logout landing, even if another account is cached.
+        storage.setItem(redirectKey, 'signed-out');
+        await msal.logoutRedirect({ account, postLogoutRedirectUri: site.href });
       } catch {
-        await msal.clearCache({ account });
+        try {
+          await msal.clearCache({ account });
+          storage.removeItem(redirectKey);
+        } catch { /* The current session has already been disarmed. */ }
         throw new GatewayError('Signed out of Streaik, but Microsoft sign-out could not be confirmed.');
       }
     },
@@ -81,12 +116,12 @@ export async function createEntraAuth(config: { tenantId: string; clientId: stri
       if (!account) throw new GatewayError('Sign in with Microsoft to use the gateway.');
       try {
         const { accessToken } = await msal.acquireTokenSilent({ account, scopes });
-        if (started !== revision || !accessToken) throw new GatewayError('Sign in again to use the gateway.');
+        if (started !== revision || !accessToken) throw new GatewayError('Reload the app to sign in again.');
         return { Authorization: `Bearer ${accessToken}` };
       } catch (error) {
         if (error instanceof GatewayError) throw error;
-        if (error instanceof InteractionRequiredAuthError) throw new GatewayError('Your Microsoft session needs attention. Use Sign in again.');
-        throw new GatewayError('Could not obtain a gateway access token. Try signing in again.');
+        if (error instanceof InteractionRequiredAuthError) throw new GatewayError('Your Microsoft session needs attention. Reload the app to sign in again.');
+        throw new GatewayError('Could not obtain a gateway access token. Reload the app to try again.');
       }
     },
     async agentHeaders(): Promise<HeadersInit> {

@@ -5,6 +5,27 @@ import { createVault, unlockVault } from '../packages/chat/src/credentialVault.t
 import { createEntraAuth } from '../samples/entra/src/auth.ts';
 import { createGateway } from '../packages/gateway/src/index.ts';
 
+const tenantId = '11111111-1111-1111-1111-111111111111';
+const clientId = '22222222-2222-2222-2222-222222222222';
+const scope = 'api://33333333-3333-3333-3333-333333333333/access_as_user';
+const account = { tenantId, homeAccountId: 'mock-account', username: 'test@example.invalid' };
+const site = new URL('https://streaik.example.invalid/chat/');
+const config = { tenantId, clientId, scope };
+
+function tabStorage() {
+  const values = new Map();
+  return { getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value), removeItem: key => values.delete(key) };
+}
+
+function mockMsal(overrides = {}) {
+  return {
+    initialize: async () => {}, handleRedirectPromise: async () => null,
+    getAllAccounts: () => [], getActiveAccount: () => null, setActiveAccount: () => {},
+    loginRedirect: async () => assert.fail('Unexpected Microsoft login redirect'), logoutRedirect: async () => {},
+    clearCache: async () => {}, acquireTokenSilent: async () => assert.fail('Unexpected silent token request'), ...overrides,
+  };
+}
+
 test('vault authenticates its gateway scope and ciphertext, and uses a fresh IV for each save', async () => {
   const passphrase = 'a test-only passphrase';
   const scope = 'https://example.invalid/gateway/';
@@ -50,32 +71,43 @@ test('a version 1 provider-only vault opens without rewriting its data and can b
 });
 
 test('Entra uses a delegated gateway scope, sends only the access token, and disarms on sign-out', async () => {
-  const tenantId = '11111111-1111-1111-1111-111111111111';
-  const clientId = '22222222-2222-2222-2222-222222222222';
-  const scope = 'api://33333333-3333-3333-3333-333333333333/access_as_user';
-  const account = { tenantId, homeAccountId: 'mock-account', username: 'test@example.invalid' };
-  const site = new URL('https://streaik.example.invalid/chat/');
   let active = null;
   let completeRefresh;
-  const auth = await createEntraAuth({ tenantId, clientId, scope }, site, (config) => {
-    assert.equal(config.auth.authority, `https://login.microsoftonline.com/${tenantId}`);
-    assert.equal(config.auth.redirectUri, `${site.href}auth-redirect.html`);
-    assert.equal(config.cache.cacheLocation, 'sessionStorage');
-    return {
-      initialize: async () => {}, getAllAccounts: () => [], getActiveAccount: () => active,
+  let leavePage;
+  const storage = tabStorage();
+  const signedOut = await createEntraAuth(config, site, options => {
+    assert.equal(options.auth.authority, `https://login.microsoftonline.com/${tenantId}`);
+    assert.equal(options.auth.redirectUri, `${site.href}auth-redirect.html`);
+    assert.equal(options.cache.cacheLocation, 'sessionStorage');
+    return mockMsal({ loginRedirect: request => {
+      assert.deepEqual(request, { scopes: [scope] });
+      return new Promise(resolve => { leavePage = resolve; });
+    } });
+  }, storage);
+  await assert.rejects(signedOut.headers(), /Sign in with Microsoft/);
+  const navigation = signedOut.signIn();
+
+  const auth = await createEntraAuth(config, site, () => {
+    let initialized = false;
+    return mockMsal({
+      initialize: async () => { initialized = true; },
+      handleRedirectPromise: async () => { assert.ok(initialized); return { account }; },
+      getAllAccounts: () => [account, { tenantId, homeAccountId: 'old-account' }],
+      getActiveAccount: () => ({ tenantId, homeAccountId: 'old-account' }),
       setActiveAccount: (item) => { active = item; },
-      loginPopup: async (request) => { assert.deepEqual(request.scopes, [scope]); return { account }; },
-      logoutPopup: async (request) => { assert.equal(request.account, account); },
+      logoutRedirect: async (request) => { assert.deepEqual(request, { account, postLogoutRedirectUri: site.href }); },
       acquireTokenSilent: async (request) => {
         assert.equal(request.account, account);
         assert.deepEqual(request.scopes, [scope]);
         if (completeRefresh === null) await new Promise((resolve) => { completeRefresh = resolve; });
         return { accessToken: 'test-access-token', idToken: 'test-id-token' };
       },
-    };
-  });
-  await assert.rejects(auth.headers(), /Sign in with Microsoft/);
-  assert.equal(await auth.signIn(), account);
+    });
+  }, storage);
+  leavePage();
+  await navigation;
+  assert.equal(auth.getAccount(), account);
+  assert.equal(active, account);
   const gateway = createGateway(new URL('https://streaik.example.invalid/gateway/'), auth.headers, async (url, init) => {
     assert.equal(url, 'https://streaik.example.invalid/gateway/v1/models');
     assert.deepEqual([...init.headers], [['authorization', 'Bearer test-access-token']]);
@@ -86,29 +118,60 @@ test('Entra uses a delegated gateway scope, sends only the access token, and dis
   const pending = auth.headers();
   await auth.signOut();
   completeRefresh();
-  await assert.rejects(pending, /Sign in again/);
+  await assert.rejects(pending, /Reload the app to sign in again/);
   assert.equal(active, null);
   await assert.rejects(auth.headers(), /Sign in with Microsoft/);
+  const logoutLanding = await createEntraAuth(config, site, () => mockMsal({ getAllAccounts: () => [account] }), storage);
+  assert.ok(logoutLanding.signedOut);
+  assert.equal(logoutLanding.getAccount(), null);
+  const newVisit = await createEntraAuth(config, site, () => mockMsal(), storage);
+  assert.equal(newVisit.signedOut, false);
 });
 
-test('Entra signs in with only the gateway scope and acquires separate tokens on demand', async () => {
-  const tenantId = '11111111-1111-1111-1111-111111111111';
-  const clientId = '22222222-2222-2222-2222-222222222222';
-  const scope = 'api://33333333-3333-3333-3333-333333333333/access_as_user';
+test('Entra quietly reuses a cached gateway session, but not an expired or out-of-tenant session', async () => {
+  const foreign = { ...account, tenantId: 'other-tenant' };
+  for (const expired of [false, true]) {
+    const auth = await createEntraAuth(config, site, () => mockMsal({
+      getAllAccounts: () => [account, foreign], getActiveAccount: () => foreign,
+      acquireTokenSilent: async request => {
+        assert.deepEqual(request, { account, scopes: [scope] });
+        if (expired) throw new InteractionRequiredAuthError('login_required');
+        return { accessToken: 'cached-token' };
+      },
+    }), tabStorage());
+    assert.equal(auth.getAccount(), expired ? null : account);
+  }
+});
+
+test('Entra does not loop after missing, rejected or out-of-tenant redirect responses', async () => {
+  for (const [handleRedirectPromise, message] of [
+    [async () => null, /sign-in did not complete/],
+    [async () => { throw new Error('access_denied'); }, /sign-in did not complete/],
+    [async () => ({ account: { ...account, tenantId: 'other-tenant' } }), /configured Microsoft Entra tenant/],
+  ]) {
+    const storage = tabStorage();
+    let leavePage;
+    const auth = await createEntraAuth(config, site, () => mockMsal({
+      loginRedirect: () => new Promise(resolve => { leavePage = resolve; }),
+    }), storage);
+    const navigation = auth.signIn();
+    await assert.rejects(createEntraAuth(config, site, () => mockMsal({ handleRedirectPromise }), storage), message);
+    assert.equal((await createEntraAuth(config, site, () => mockMsal(), storage)).getAccount(), null);
+    leavePage();
+    await navigation;
+  }
+});
+
+test('Entra acquires separate optional API tokens on demand', async () => {
   const mcpScope = 'api://44444444-4444-4444-4444-444444444444/mcp_access';
   const agentScope = 'api://55555555-5555-5555-5555-555555555555/agent_access';
   const contentScopes = ['api://66666666-6666-6666-6666-666666666666/content_read', 'api://66666666-6666-6666-6666-666666666666/content_write'];
   const imagesScope = 'api://77777777-7777-7777-7777-777777777777/mcp_access';
-  const account = { tenantId, homeAccountId: 'mock-account' };
   const silentRequests = [];
   const tokens = new Map([[scope, 'chat-token'], [mcpScope, 'mcp-token'], [agentScope, 'agent-token'], [imagesScope, 'images-token']]);
-  let active = null;
   let releaseContent;
-  const auth = await createEntraAuth({ tenantId, clientId, scope, mcpScope, agentScope, contentScopes, mcpScopes: { images: imagesScope } }, new URL('https://example.invalid/'), () => ({
-    initialize: async () => {}, getAllAccounts: () => [], getActiveAccount: () => active,
-    setActiveAccount: (item) => { active = item; },
-    loginPopup: async (request) => { assert.deepEqual(request, { scopes: [scope], prompt: 'select_account' }); return { account }; },
-    logoutPopup: async () => {},
+  const auth = await createEntraAuth({ ...config, mcpScope, agentScope, contentScopes, mcpScopes: { images: imagesScope } }, site, () => mockMsal({
+    handleRedirectPromise: async () => ({ account }),
     acquireTokenSilent: async (request) => {
       assert.equal(request.account, account);
       silentRequests.push(request.scopes);
@@ -120,12 +183,8 @@ test('Entra signs in with only the gateway scope and acquires separate tokens on
       assert.equal(request.scopes.length, 1);
       return { accessToken: tokens.get(request.scopes[0]) };
     },
-  }));
-  await assert.rejects(auth.mcpHeaders(), /Sign in/);
-  await assert.rejects(auth.agentHeaders(), /Sign in/);
-  await assert.rejects(auth.contentHeaders(auth.sessionVersion()), /Sign in/);
+  }), tabStorage());
   assert.ok(auth.hasContentScopes);
-  await auth.signIn();
   assert.deepEqual(silentRequests, []);
   const session = auth.sessionVersion();
   assert.deepEqual(await auth.contentHeaders(session), { Authorization: 'Bearer content-token' });
@@ -137,40 +196,31 @@ test('Entra signs in with only the gateway scope and acquires separate tokens on
   releaseContent = null;
   const pending = auth.contentHeaders(session);
   await auth.signOut();
-  await auth.signIn();
   releaseContent();
   await assert.rejects(pending, /Could not obtain a content access token/);
   await assert.rejects(auth.contentHeaders(session), /Sign in/);
-  await auth.signOut();
   await assert.rejects(auth.mcpHeaders(), /Sign in/);
   await assert.rejects(auth.agentHeaders(), /Sign in/);
 });
 
 test('missing consent for optional Entra APIs does not prompt or invalidate gateway sign-in', async () => {
-  const tenantId = '11111111-1111-1111-1111-111111111111';
-  const clientId = '22222222-2222-2222-2222-222222222222';
-  const scope = 'api://gateway/gateway_access';
   const agentScope = 'api://agents/agent_access';
   const mcpScope = 'api://mcp/mcp_access';
   const contentScopes = ['api://content/content_read'];
-  const account = { tenantId, homeAccountId: 'mock-account' };
-  let popups = 0;
-  const auth = await createEntraAuth({ tenantId, clientId, scope, agentScope, mcpScope, contentScopes }, new URL('https://example.invalid/'), () => ({
-    initialize: async () => {}, getAllAccounts: () => [], getActiveAccount: () => null, setActiveAccount: () => {},
-    loginPopup: async () => { popups++; return { account }; },
+  const auth = await createEntraAuth({ ...config, agentScope, mcpScope, contentScopes }, site, () => mockMsal({
+    handleRedirectPromise: async () => ({ account }),
     acquireTokenSilent: async ({ scopes }) => {
       if (scopes.length === 1 && scopes[0] === scope) return { accessToken: 'chat-token' };
       throw new InteractionRequiredAuthError('consent_required');
     },
-    acquireTokenPopup: async () => { popups++; assert.fail('Optional APIs must not open a popup'); },
-  }));
+    acquireTokenPopup: async () => assert.fail('Optional APIs must not open a popup'),
+    acquireTokenRedirect: async () => assert.fail('Optional APIs must not redirect'),
+  }), tabStorage());
 
-  assert.equal(await auth.signIn(), account);
   const session = auth.sessionVersion();
   await assert.rejects(auth.agentHeaders(), /agent API permissions/);
   await assert.rejects(auth.mcpHeaders(), /MCP API permissions/);
   await assert.rejects(auth.contentHeaders(session), /cloud storage permissions/);
-  assert.equal(popups, 1);
   assert.equal(auth.getAccount(), account);
   assert.equal(auth.sessionVersion(), session);
   assert.deepEqual(await auth.headers(), { Authorization: 'Bearer chat-token' });

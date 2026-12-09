@@ -10205,30 +10205,96 @@ test('Routes preferences require Direct or Gateway even with Agents on, and send
   expect(gatewayRequests).toEqual([]);
 });
 
-test('Entra sample starts signed out, without a provider-key surface or model requests', async ({ page }) => {
+test('Entra redirects to Microsoft in the same tab, preserves deep links, and handles cancellation and logout', async ({ page }) => {
+  const site = 'http://localhost:15174';
+  const target = `${site}/models?source=deep-link#catalog`;
+  const tenant = '11111111-1111-1111-1111-111111111111';
+  const authority = `https://login.microsoftonline.com/${tenant}`;
+  const client = '22222222-2222-2222-2222-222222222222';
+  const scope = 'api://33333333-3333-3333-3333-333333333333/access_as_user';
+  let redirects = 0;
+  let logouts = 0;
+  let nonce: string | null = null;
   const requests: string[] = [];
+  await page.route('https://login.microsoftonline.com/**', async route => {
+    const url = new URL(route.request().url());
+    if (url.pathname.endsWith('/.well-known/openid-configuration')) return route.fulfill({ json: {
+      issuer: `${authority}/v2.0`, authorization_endpoint: `${authority}/oauth2/v2.0/authorize`,
+      token_endpoint: `${authority}/oauth2/v2.0/token`, end_session_endpoint: `${authority}/oauth2/v2.0/logout`,
+    } });
+    if (url.pathname.endsWith('/token')) {
+      expect(new URLSearchParams(route.request().postData() ?? '').get('code')).toBe('fixture-code');
+      const base64url = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
+      const claims = base64url({ aud: client, iss: `${authority}/v2.0`, tid: tenant, oid: 'fixture-user', sub: 'fixture-user',
+        nonce, name: 'Test User', preferred_username: 'test@example.invalid' });
+      return route.fulfill({ json: { token_type: 'Bearer', scope, expires_in: 3600, access_token: 'fixture-access-token',
+        id_token: `${base64url({ alg: 'RS256' })}.${claims}.fixture`, client_info: base64url({ uid: 'fixture-user', utid: tenant }) } });
+    }
+    if (url.pathname.endsWith('/logout')) {
+      expect(route.request().frame()).toBe(page.mainFrame());
+      expect(url.searchParams.get('post_logout_redirect_uri')).toBe(`${site}/`);
+      logouts++;
+      return route.fulfill({ status: 302, headers: { location: `${site}/` } });
+    }
+    expect(url.pathname).toBe(`/${tenant}/oauth2/v2.0/authorize`);
+    const callback = new URL('/auth-redirect.html', site);
+    const response = (params: Record<string, string>) => {
+      callback.hash = new URLSearchParams({ ...params, state: url.searchParams.get('state')! }).toString();
+      return callback.href;
+    };
+    if (url.searchParams.get('prompt') === 'none') {
+      // Optional cloud storage has its own scope and may attempt a silent token request.
+      expect(route.request().frame()).not.toBe(page.mainFrame());
+      return route.fulfill({ status: 302, headers: { location: response({ error: 'interaction_required' }) } });
+    }
+    expect(route.request().frame()).toBe(page.mainFrame());
+    expect(url.searchParams.get('redirect_uri')).toBe(`${site}/auth-redirect.html`);
+    expect(url.searchParams.get('scope')?.split(' ')).toContain(scope);
+    nonce = url.searchParams.get('nonce');
+    redirects++;
+    const link = (label: string, params: Record<string, string>) => `<a href="${response(params).replaceAll('&', '&amp;')}">${label}</a>`;
+    return route.fulfill({ contentType: 'text/html', body: link('Cancel Microsoft sign-in', { error: 'access_denied' })
+      + link('Complete Microsoft sign-in', { code: 'fixture-code' }) });
+  });
+  await page.route(`${site}/gateway/**`, async route => {
+    expect(await route.request().headerValue('authorization')).toBe('Bearer fixture-access-token');
+    return route.fulfill({ json: { data: [], servers: [] } });
+  });
   page.on('request', (request) => {
     const path = new URL(request.url()).pathname;
     if (path.startsWith('/gateway/')) requests.push(path);
   });
-  await page.goto('http://localhost:15174');
-  await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
-  await expect(modelPicker(page)).toBeDisabled();
-  await expect(page.getByText('Sign in with Microsoft to start chatting.', { exact: true })).toBeVisible();
+  await page.goto(target);
+  const cancel = page.getByRole('link', { name: 'Cancel Microsoft sign-in' });
+  await expect(cancel).toBeVisible();
+  expect(page.context().pages()).toHaveLength(1);
+  await cancel.click();
+  await expect(page).toHaveURL(target);
+  await expect(page.getByRole('alert')).toHaveText('Microsoft sign-in did not complete. Reload the app to try again.');
+  await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Add provider key', exact: true })).toHaveCount(0);
-  const dialog = await showSettings(page);
-  await expect(dialog.getByRole('tab', { name: 'API keys', exact: true })).toHaveCount(0);
-  await expect(dialog.getByRole('tab', { name: 'Agents', exact: true })).toHaveCount(0);
-  await expect(dialog.getByLabel('Storage', { exact: true })).toHaveCount(0);
-  await dialog.getByRole('tab', { name: 'Routes', exact: true }).click();
-  await expect(dialog.getByRole('switch', { name: 'Direct', exact: true })).toHaveCount(0);
-  const gateway = dialog.getByRole('switch', { name: 'Gateway', exact: true });
-  await expect(gateway).toBeChecked();
-  await expect(gateway).toBeDisabled();
-  await dialog.getByRole('tab', { name: 'Account', exact: true }).click();
-  await expect(page.getByText('Provider credentials are managed by the gateway.')).toBeVisible();
-  await expect(page.getByLabel(/API key$/)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Account menu' })).toHaveCount(0);
   expect(requests).toEqual([]);
+  expect(redirects).toBe(1);
+  await page.reload();
+  await page.getByRole('link', { name: 'Complete Microsoft sign-in' }).click();
+  await expect(page).toHaveURL(target);
+  const menu = page.getByRole('button', { name: 'Account menu' });
+  await expect(menu).toHaveText('TU');
+  await expect.poll(() => requests).toContain('/gateway/v1/models');
+  await page.reload();
+  await expect(menu).toHaveText('TU');
+  expect(redirects).toBe(2);
+
+  await menu.click();
+  await page.getByRole('menuitem', { name: 'Log out', exact: true }).click();
+  await expect(page).toHaveURL(`${site}/`);
+  await expect(page.getByRole('status')).toHaveText('You’re signed out. Reload the app to sign in again.');
+  expect(logouts).toBe(1);
+  expect(redirects).toBe(2);
+  await page.reload();
+  await expect(cancel).toBeVisible();
+  expect(redirects).toBe(3);
 });
 
 test('signed-in Entra can chat with Mistral on a gateway route, browse live models, and clear them on logout', async ({ page }) => {
@@ -10243,7 +10309,6 @@ test('signed-in Entra can chat with Mistral on a gateway route, browse live mode
       return {
         getAccount: () => account,
         headers: () => new Headers({ Authorization: 'Bearer test-entra-token' }),
-        signIn: async () => account,
         signOut: async () => { document.documentElement.dataset.loggedOut = 'true'; },
       };
     }`,
@@ -10264,7 +10329,11 @@ test('signed-in Entra can chat with Mistral on a gateway route, browse live mode
     await route.fulfill({ contentType: 'text/event-stream', body: nativeChatSse('Entra native reply') });
   });
   await page.goto('http://localhost:15174');
-  await expect((await showSettings(page)).getByLabel('Storage', { exact: true })).toHaveCount(0);
+  const settings = await showSettings(page);
+  await expect(settings.getByLabel('Storage', { exact: true })).toHaveCount(0);
+  await settings.getByRole('tab', { name: 'Account', exact: true }).click();
+  await expect(settings.getByText('Provider credentials are managed by the gateway.')).toBeVisible();
+  await expect(settings.getByRole('button', { name: 'Sign in again' })).toHaveCount(0);
   await closeSettings(page);
   await chooseModel(page, 'mistral-small-latest');
   await expect(page.getByRole('button', { name: 'Add provider key', exact: true })).toHaveCount(0);
@@ -10304,7 +10373,6 @@ test('signed-in Entra can chat with Mistral on a gateway route, browse live mode
   await expect(user).toContainText('test-object-id');
   await context.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(page).toHaveURL(/\/c\/[0-9a-f-]{36}$/);
-  const conversation = page.url();
   await openCatalog(page, 'Models');
   await page.getByRole('tab', { name: 'Realtime (1)' }).click();
   await expect(page.getByRole('heading', { name: 'gpt-realtime-mini', exact: true })).toBeVisible();
@@ -10315,18 +10383,10 @@ test('signed-in Entra can chat with Mistral on a gateway route, browse live mode
   await expect(page.getByRole('menuitem', { name: 'Settings' })).toBeVisible();
   await page.getByRole('menuitem', { name: 'Log out' }).click();
   await expect(page.locator('html')).toHaveAttribute('data-logged-out', 'true');
-  const signIn = page.getByRole('button', { name: 'Sign in', exact: true });
-  await expect(signIn).toBeVisible();
-  await expect(page).toHaveURL(/\/models$/);
-  await expect(page.getByRole('heading', { name: 'Models', exact: true })).toBeVisible();
-  await expect(page.getByRole('tablist', { name: 'Model capabilities' })).toHaveCount(0);
-  await page.goBack();
-  await expect(page).toHaveURL(conversation);
-  await expect(page.getByText('This conversation is not available in this browser or profile.')).toBeVisible();
+  await expect(page.getByRole('status')).toHaveText('You’re signed out. Reload the app to sign in again.');
+  await expect(page.getByRole('heading', { name: 'Models', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toHaveCount(0);
   await expect(page.getByText('Entra native question', { exact: true })).toHaveCount(0);
-  await signIn.click();
-  await expect(page).toHaveURL(conversation);
-  await expect(page.getByText('Entra native reply', { exact: true })).toBeVisible();
 });
 
 test('theme settings apply independently, are remembered on reload, and can be reset', async ({ page }) => {
