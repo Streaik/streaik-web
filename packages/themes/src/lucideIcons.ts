@@ -1,5 +1,5 @@
 import {
-  Activity, ArrowLeft, ArrowUp, ArrowUpToLine, BookOpen, Bot, Boxes, Brackets, Brain, Check, ChevronDown, ChevronRight, CircleDollarSign, Code, Copy, Download, Ellipsis, EllipsisVertical,
+  Activity, ArrowLeft, ArrowUp, ArrowUpToLine, BookOpen, Bot, Boxes, Brackets, Brain, Check, ChevronDown, ChevronRight, CircleDollarSign, Code, Copy, Download, Ellipsis, EllipsisVertical, Eye,
   FileText, Gauge, GitFork, Globe, Grid3x3, Images, Info, KeyRound, LayoutGrid, Link, ListOrdered, Lock, LockOpen, LogIn, LogOut, MessageSquareText, Mic, MicOff, Palette, PanelLeft, Paperclip, Pencil,
   Pin, PinOff, Plug, Plus, Puzzle, RefreshCw, Route, Scale, Search, Settings, Shapes, Shield, ShieldCheck, Square, SquarePen, Tag, Terminal, Timer, Trash2, Upload, UserRound, Video, Volume2, Wrench, X,
 } from 'lucide-react';
@@ -49,6 +49,7 @@ export const lucideIcons: IconSet = {
   copy: Copy,
   download: Download,
   upload: Upload,
+  preview: Eye,
   refresh: RefreshCw,
   tag: Tag,
   check: Check,

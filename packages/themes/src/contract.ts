@@ -52,7 +52,7 @@ export type MultiSelectProps = Omit<SelectProps, 'multiple' | 'value' | 'onValue
 export type TextareaProps = Omit<ComponentPropsWithRef<'textarea'>, 'value' | 'defaultValue'> & { value?: string; defaultValue?: string };
 export type ThemeSettingsProps = ThemeEnv & { onChange: (value: Preferences) => void; translate: (key: string) => string };
 export type IconName = 'images' | 'videos' | 'models' | 'providers' | 'route' | 'agents' | 'plugins' | 'sidebar' | 'compose' | 'user' | 'settings' | 'logout' | 'more' | 'moreVertical' | 'pin' | 'unpin' | 'trash' |
-  'copy' | 'download' | 'upload' | 'check' | 'tokens' | 'cost' | 'timer' | 'speed' | 'stop' | 'send' | 'search' | 'chevronDown' | 'chevronRight' | 'key' | 'lock' | 'lockOpen' | 'add' | 'edit' | 'palette' | 'refresh' | 'tag' |
+  'copy' | 'download' | 'upload' | 'preview' | 'check' | 'tokens' | 'cost' | 'timer' | 'speed' | 'stop' | 'send' | 'search' | 'chevronDown' | 'chevronRight' | 'key' | 'lock' | 'lockOpen' | 'add' | 'edit' | 'palette' | 'refresh' | 'tag' |
   'back' | 'close' | 'website' | 'docs' | 'pricing' | 'terms' | 'privacy' | 'console' | 'info' | 'brain' | 'tool' | 'attachment' | 'link' | 'mic' | 'micOff' | 'input' | 'output' |
   'grid' | 'language' | 'decision' | 'ranking' | 'realtime' | 'transcription' | 'embedding' | 'audio' | 'moderation' | 'shapes' | 'contextWindow' | 'outputLimit';
 type IconGlyphProps = Pick<ComponentPropsWithoutRef<'svg'>, 'className' | 'width' | 'height' | 'aria-hidden' | 'focusable'>;

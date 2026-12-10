@@ -110,6 +110,47 @@ test('Files accepts uploads and drops, downloads original bytes, and reuses file
   await expect(transcription.form.getByRole('button', { name: 'Remove dropped.wav' })).toBeVisible();
 });
 
+test('Files previews supported uploads with a single MIME tab and no filename', async ({ page }) => {
+  await page.goto('/files');
+  const formats = [
+    { name: 'notes.md', mimeType: 'text/markdown', buffer: Buffer.from('## Preview heading\n\nA **bold preview**.') },
+    { name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('A plain line\n  An indented line') },
+    { name: 'data.json', mimeType: 'application/json', buffer: Buffer.from('{"previewValue":123}') },
+    { name: 'seed.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') },
+  ];
+  const adding = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: 'Add files', exact: true }).click();
+  await (await adding).setFiles([...formats, { name: 'archive.zip', mimeType: 'application/zip', buffer: Buffer.from('archive') }]);
+  const unsupported = card(page, 'archive.zip');
+  await expect(unsupported.getByRole('button', { name: 'Download archive.zip' })).toBeVisible();
+  await expect(unsupported.locator('[aria-haspopup="dialog"]')).toHaveCount(0);
+
+  const dialog = page.getByRole('dialog', { name: 'File preview', exact: true });
+  for (const { name, mimeType } of formats) {
+    const trigger = card(page, name).getByRole('button', { name: `Preview ${name}`, exact: true });
+    await trigger.click();
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole('tab')).toHaveText([mimeType]);
+    await expect(dialog.getByRole('tab', { name: mimeType })).toHaveAttribute('aria-selected', 'true');
+    await expect(dialog.getByText(name, { exact: true })).toHaveCount(0);
+    const panel = dialog.getByRole('tabpanel', { name: mimeType });
+    if (mimeType === 'text/markdown') {
+      await expect(dialog.getByRole('heading')).toHaveText(['Preview heading']);
+      await expect(panel.locator('strong')).toHaveText('bold preview');
+    } else {
+      await expect(dialog.getByRole('heading')).toHaveCount(0);
+      if (mimeType === 'text/plain') await expect(panel.locator('pre')).toHaveText('A plain line\n  An indented line', { useInnerText: true });
+      if (mimeType === 'application/json') await expect(panel.getByLabel('JSON', { exact: true })).toContainText('previewValue');
+      if (mimeType === 'image/png') await expect(panel.getByRole('img', { name: 'Image preview' })).toHaveJSProperty('naturalWidth', 1);
+    }
+
+    if (mimeType === 'text/markdown') await page.keyboard.press('Escape');
+    else await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(trigger).toBeFocused();
+  }
+});
+
 test('Files shows scoped chat attachments and MCP resources and follows chat deletion', async ({ page }) => {
   await page.goto('/files');
   await expect(page.getByRole('button', { name: 'Add files', exact: true })).toBeEnabled();
@@ -129,7 +170,7 @@ test('Files shows scoped chat attachments and MCP resources and follows chat del
     const file = (filename: string) => ({ type: 'file', mediaType: 'text/plain', filename, url: 'data:text/plain,hello' });
     await write('streaik-conversations', 'conversations', [
       [[JSON.stringify([gateway, 'byok']), 'files-chat'], { id: 'files-chat', metadata: { name: 'Files chat' }, messages: [
-        { id: 'user', role: 'user', parts: [file('input.txt')] },
+        { id: 'user', role: 'user', parts: [file('input.txt'), { ...file('link.txt'), url: 'https://example.invalid/link.txt' }] },
         { id: 'assistant', role: 'assistant', parts: [file('output.txt'), { type: 'dynamic-tool', toolCallId: 'read-1', toolName: 'read',
           state: 'output-available', output: { content: [{ type: 'resource', resource: { uri: 'file:///result.md', mimeType: 'text/markdown', text: 'MCP result' } }] } }] },
       ] }],
@@ -143,7 +184,7 @@ test('Files shows scoped chat attachments and MCP resources and follows chat del
   await expect(tabs.getByRole('tab')).toHaveText(['All', 'Input', 'Output']);
   const allTab = tabs.getByRole('tab', { name: 'All', exact: true });
   await expect(allTab).toHaveAttribute('aria-selected', 'true');
-  await expect(page.getByRole('tabpanel', { name: 'All', exact: true }).getByRole('article')).toHaveCount(3);
+  await expect(page.getByRole('tabpanel', { name: 'All', exact: true }).getByRole('article')).toHaveCount(4);
   for (const [name, source] of [['input.txt', 'Input'], ['output.txt', 'Output']] as const) {
     const badges = card(page, name).locator('header .catalog-badges > span');
     await expect(badges).toHaveText([source, 'Files chat']);
@@ -153,6 +194,16 @@ test('Files shows scoped chat attachments and MCP resources and follows chat del
   await expect(card(page, 'result.md')).toBeVisible();
   await expect(card(page, 'private.txt')).toHaveCount(0);
   await expect(card(page, 'foreign.txt')).toHaveCount(0);
+  const link = card(page, 'link.txt');
+  await expect(link.getByRole('link', { name: 'Open file: link.txt' })).toBeVisible();
+  await expect(link.locator('[aria-haspopup="dialog"]')).toHaveCount(0);
+  const dialog = page.getByRole('dialog', { name: 'File preview' });
+  for (const [name, mimeType, text] of [['input.txt', 'text/plain', 'hello'], ['output.txt', 'text/plain', 'hello'], ['result.md', 'text/markdown', 'MCP result']]) {
+    await card(page, name).getByRole('button', { name: `Preview ${name}`, exact: true }).click();
+    await expect(dialog.getByRole('tabpanel', { name: mimeType }).getByText(text, { exact: true })).toBeVisible();
+    await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+  }
   const downloading = page.waitForEvent('download');
   await card(page, 'result.md').getByRole('link', { name: 'Download result.md' }).click();
   expect(await readFile((await (await downloading).path())!, 'utf8')).toBe('MCP result');
@@ -162,7 +213,7 @@ test('Files shows scoped chat attachments and MCP resources and follows chat del
   await expect(inputTab).toBeFocused();
   await inputTab.press('Enter');
   const input = page.getByRole('tabpanel', { name: 'Input', exact: true });
-  await expect(input.getByRole('article')).toHaveCount(1);
+  await expect(input.getByRole('article')).toHaveCount(2);
   await expect(card(page, 'input.txt')).toBeVisible();
 
   const search = page.getByRole('searchbox', { name: 'Search files', exact: true });
@@ -248,6 +299,12 @@ test.describe('touch composer', () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 640 } });
 
   test('Files submenu fits the screen and opens Search by touch', async ({ page }) => {
+    // Search is disabled when the library is empty.
+    await page.goto('/files');
+    await expect(page.getByRole('button', { name: 'Add files', exact: true })).toBeEnabled();
+    await page.getByRole('main', { name: 'Files', exact: true }).locator('input[type=file]')
+      .setInputFiles({ name: 'touch.txt', mimeType: 'text/plain', buffer: Buffer.from('Test file') });
+    await expect(card(page, 'touch.txt')).toBeVisible();
     await page.goto('/');
     const add = page.getByRole('button', { name: /^(Add attachments|Add to message)$/ });
     await add.tap();

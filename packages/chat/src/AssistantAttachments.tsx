@@ -6,10 +6,15 @@ import { useAppTranslation } from './i18n';
 import type { OutputAttachment } from './outputAttachments';
 
 export function AssistantImages({ files }: { files: readonly OutputAttachment[] }) {
-  const images = files.filter(file => file.preview === 'image');
+  return <AttachmentImages images={files.filter(file => file.preview === 'image')} />;
+}
+
+export function AttachmentImages({ images, onError }: {
+  images: readonly Pick<OutputAttachment, 'id' | 'url' | 'name'>[]; onError?: () => void;
+}) {
   if (!images.length) return null;
   return <div className="chat-output-images" data-single={images.length === 1}>
-    {images.map(file => <img key={file.id} src={file.url} alt={file.name} decoding="async" referrerPolicy="no-referrer" />)}
+    {images.map(file => <img key={file.id} src={file.url} alt={file.name} decoding="async" referrerPolicy="no-referrer" onError={onError} />)}
   </div>;
 }
 

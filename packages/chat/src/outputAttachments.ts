@@ -1,5 +1,6 @@
 import type { ChatMessage } from '@streaik/gateway';
 import { httpLink } from './chatAttachments.ts';
+import { isRasterImage } from './fileMediaTypes.ts';
 import { base64, csvResourceDataUrl, csvResources, filename, mime, record, resourceBlock, resourceName, toolResult, urlFilename, utf8Base64 } from './toolResources.ts';
 
 type Preview = 'image' | 'video';
@@ -15,7 +16,6 @@ type FileCandidate = {
 };
 export type OutputAttachment = Omit<FileCandidate, 'resource'> & { name: string };
 
-const rasterImages = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/avif', 'image/bmp', 'image/x-icon']);
 const extensions: Readonly<Record<string, string>> = {
   'image/jpeg': 'jpg', 'image/svg+xml': 'svg', 'image/x-icon': 'ico', 'audio/mpeg': 'mp3', 'video/quicktime': 'mov',
   'application/msword': 'doc', 'application/vnd.ms-excel': 'xls', 'application/vnd.ms-powerpoint': 'ppt',
@@ -26,7 +26,7 @@ const extensions: Readonly<Record<string, string>> = {
 };
 
 function previewKind(type: string): Preview | undefined {
-  return rasterImages.has(type) ? 'image' : type.startsWith('video/') ? 'video' : undefined;
+  return isRasterImage(type) ? 'image' : type.startsWith('video/') ? 'video' : undefined;
 }
 
 function urlFile(id: string, value: unknown, type: unknown, name?: unknown, reference = false): FileCandidate | undefined {

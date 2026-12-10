@@ -3,6 +3,7 @@ import { useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ChatIcon } from './ChatIcon';
 import { conversationTitle } from './conversations';
+import { FilePreviewDialog, filePreviewKind } from './FilePreviewDialog';
 import { useFileLibrary, useLibraryFiles } from './FileLibraryProvider';
 import type { LibraryFile } from './fileLibrary';
 import { useAppTranslation } from './i18n';
@@ -21,8 +22,11 @@ function downloadBlob(blob: Blob, name: string) {
 
 function FileCard({ file }: { file: LibraryFile }) {
   const { t } = useAppTranslation();
+  const [preview, setPreview] = useState<{ file: LibraryFile; kind: NonNullable<ReturnType<typeof filePreviewKind>> }>();
+  const kind = filePreviewKind(file);
   const external = 'url' in file && !!file.origin && (file.reference || file.origin !== window.location.origin);
   const label = t(external ? 'Open file: {{filename}}' : 'Download {{filename}}', { filename: file.name });
+  const previewLabel = t('Preview {{filename}}', { filename: file.name });
   return <article className="catalog-card" aria-label={file.name}>
     <header className="catalog-card-title">
       <span className="catalog-mark"><ChatIcon name="attachment" /></span>
@@ -44,7 +48,12 @@ function FileCard({ file }: { file: LibraryFile }) {
         target={external ? '_blank' : undefined} rel={external ? 'noopener noreferrer' : undefined}>
         <ChatIcon name={external ? 'link' : 'download'} />
       </a>}
+      {kind && <Button type="button" variant="subtle" aria-label={previewLabel} title={previewLabel} aria-haspopup="dialog"
+        onClick={event => { event.currentTarget.focus(); setPreview({ file, kind }); }}>
+        <ChatIcon name="preview" />
+      </Button>}
     </div>
+    {preview && <FilePreviewDialog {...preview} onClose={() => setPreview(undefined)} />}
   </article>;
 }
 

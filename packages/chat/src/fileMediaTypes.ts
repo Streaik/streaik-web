@@ -8,6 +8,7 @@ export const documentMediaTypes = {
 
 export const zipMediaType = 'application/zip';
 const documents = new Set<string>(Object.values(documentMediaTypes));
+const rasterImages = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/avif', 'image/bmp', 'image/x-icon']);
 
 const mediaTypes: Readonly<Record<string, string>> = {
   txt: 'text/plain', md: 'text/markdown', markdown: 'text/markdown', log: 'text/plain', csv: 'text/csv',
@@ -41,6 +42,10 @@ export function mediaTypeForFile(mediaType: string, name?: string) {
 
 export function isDocumentMediaType(mediaType: string) {
   return documents.has(mediaType);
+}
+
+export function isRasterImage(mediaType: string) {
+  return rasterImages.has(mediaType);
 }
 
 export function isTextAttachment(mediaType: string) {

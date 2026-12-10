@@ -6,6 +6,7 @@ import {
   Info24Regular, Key24Regular, Link24Regular, LockClosed24Regular, LockOpen24Regular, Mic24Regular, MicOff24Regular, Money24Regular, MoreHorizontal24Regular, MoreVertical24Regular, PanelLeft24Regular, Person24Regular,
   Pin24Regular, PinOff24Regular, PlugConnected24Regular, Pulse24Regular, Search24Regular, Settings24Regular, Shapes24Regular, Shield24Regular, ShieldCheckmark24Regular,
   PuzzlePiece24Regular, SignOut24Regular, Speaker224Regular, Stop24Regular, Tag24Regular, TextSortAscending24Regular, TextWordCount24Regular, Timer24Regular, Toolbox24Regular, TopSpeed24Regular, Video24Regular, WindowConsoleRegular,
+  Eye24Regular,
 } from '@fluentui/react-icons';
 import { FluentProvider } from '@fluentui/react-provider';
 import { Select } from '@fluentui/react-select';
@@ -114,6 +115,7 @@ export const fluent: ThemeAdapter = {
     copy: Copy24Regular,
     download: ArrowDownload24Regular,
     upload: ArrowUpload24Regular,
+    preview: Eye24Regular,
     refresh: ArrowSync24Regular,
     tag: Tag24Regular,
     check: Checkmark24Regular,

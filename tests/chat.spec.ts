@@ -3618,6 +3618,29 @@ function attachmentStream(events: object[]) {
   ].map(event => `data: ${JSON.stringify(event)}\n\n`).join('') + 'data: [DONE]\n\n' };
 }
 
+test('Nano Banana image-only provider activity renders an image without another chat request', async ({ page }) => {
+  await mockModels(page);
+  let requests = 0;
+  const call = { toolCallId: 'chatcmpl-banana/0/image', dynamic: true, providerExecuted: true };
+  await page.route('**/gateway/api/chat', route => {
+    ++requests;
+    return route.fulfill(attachmentStream([
+      { type: 'tool-input-available', toolName: 'image_generation', title: 'Generate image', input: {}, ...call },
+      { type: 'tool-output-available', ...call, output: { content: [{ type: 'image', mimeType: 'image/png', data: attachmentPixel }] } },
+    ]));
+  });
+  await page.goto('/');
+  await showSettings(page); await addKey(page); await closeSettings(page);
+  await chooseChatModel(page);
+  const composer = page.getByRole('textbox', { name: 'Message', exact: true });
+  await composer.fill('Draw a house and a tree'); await composer.press('Enter');
+  const reply = page.getByRole('article', { name: 'Assistant', exact: true });
+  const image = reply.locator('.chat-output-images img');
+  await expect(image).toBeVisible();
+  await expect.poll(() => image.evaluate((element: HTMLImageElement) => element.naturalWidth)).toBe(1);
+  expect(requests).toBe(1);
+});
+
 test('chat output attachments show an image-only reply and download the image with the keyboard', async ({ page }) => {
   await mockModels(page);
   await page.route('**/gateway/api/chat', route => route.fulfill(attachmentStream([
