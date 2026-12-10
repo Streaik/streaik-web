@@ -127,7 +127,7 @@ function ChatToolExecutionCard({ title, value = defaultChatSearch, models, onCha
   </section>;
 }
 
-export function ChatSettingsDialog({ dialog, value, onChange, onSaveConfiguration, gateway, hostedSkillsSupported, hostedPluginsSupported, browserToolsSupported, localToolsSupported, localPluginCapabilities, hasHistory, locked, localSkills, remoteSkills, agentPlugins, pluginMcp, pluginSettingsRequest, providerModels, decisionModels, searchAvailable, toolRows, hostedConfigTools, namespaceSupported, toolOptionsSupported, toolUsageSupported, voice, modelContext, workflow }: {
+export function ChatSettingsDialog({ dialog, value, onChange, onSaveConfiguration, gateway, hostedSkillsSupported, hostedPluginsSupported, browserToolsSupported, localToolsSupported, localPluginCapabilities, hasHistory, locked, localSkills, remoteSkills, agentPlugins, pluginMcp, pluginSettingsRequest, providerModels, decisionModels, searchAvailable, toolRows, hostedConfigTools, namespaceSupported, toolOptionsSupported, toolUsageSupported, voice, modelContext, workflow, activeCounts }: {
   dialog: DialogRef; value: ChatPreferences; onChange: (preferences: ChatPreferences) => void;
   onSaveConfiguration?: (kind: ChatSaveKind, name: string) => Promise<ChatSaveResult>;
   hostedSkillsSupported: boolean; hostedPluginsSupported: boolean;
@@ -141,6 +141,7 @@ export function ChatSettingsDialog({ dialog, value, onChange, onSaveConfiguratio
   toolRows: readonly ToolConfigurationRow[]; hostedConfigTools: readonly HostedMcpTool[];
   namespaceSupported: boolean; toolOptionsSupported: boolean; toolUsageSupported?: boolean;
   modelContext: ChatModelContextServers;
+  activeCounts: { modelContext: number; tools: number; skills: number; plugins: number };
   workflow?: AgentWorkflowSettings;
 }) {
   const { t } = useAppTranslation();
@@ -193,10 +194,11 @@ export function ChatSettingsDialog({ dialog, value, onChange, onSaveConfiguratio
   // A failed listing is not an empty catalog. Keep the retry action available.
   const showSkills = hasSkills || (canBrowseRemote && error !== undefined) || (requestedTab === 'skills' && remoteLoading);
   const tabs: DialogTab<ChatSettingsTab>[] = [['general', t('General'), 'settings']];
-  if (hasModelContext) tabs.push(['model-context', t('Model Context'), 'link']);
-  tabs.push(['tools', t('Tools'), 'tool'], ['tool-configuration', t('Configuration'), 'configuration', !toolRows.length && !hostedRows.length]);
-  if (showSkills) tabs.push(['skills', t('Skills'), 'docs']);
-  if (hasPlugins) tabs.push(['plugins', t('Plugins'), 'plugins']);
+  const counted = (label: string, count: number) => count > 0 ? `${label} (${count.toLocaleString()})` : label;
+  if (hasModelContext) tabs.push(['model-context', counted(t('Model Context'), activeCounts.modelContext), 'mcp']);
+  tabs.push(['tools', counted(t('Tools'), activeCounts.tools), 'tool'], ['tool-configuration', t('Configuration'), 'configuration', !toolRows.length && !hostedRows.length]);
+  if (showSkills) tabs.push(['skills', counted(t('Skills'), activeCounts.skills), 'docs']);
+  if (hasPlugins) tabs.push(['plugins', counted(t('Plugins'), activeCounts.plugins), 'plugins']);
   if (voice) tabs.push(['realtime', voiceLabel, 'realtime']);
   for (const provider of providers.keys()) tabs.push([provider, chatProviders[provider].label]);
   const tab = tabs.some(([key, , , disabled]) => key === requestedTab && !disabled) ? requestedTab : 'general';

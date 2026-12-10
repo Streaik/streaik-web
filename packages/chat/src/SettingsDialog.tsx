@@ -134,7 +134,7 @@ export function SettingsDialog({ dialog, selected, onSelect, apiKeySettings, acc
       {url && <input aria-label={t('{{route}} URL', { route: t(routeLabels[id]) })} type="text" value={url} readOnly />}
     </div>)}</div>,
   });
-  tabs.push({ id: 'model-context', label: t('Model Context'), icon: 'tool', content:
+  tabs.push({ id: 'model-context', label: t('Model Context'), icon: 'mcp', content:
     <ModelContextSettings value={preferences.mcp} onChange={mcp => onPreferences({ ...preferences, mcp })} /> });
   function preference(key: 'shareSystemContext' | 'shareUserContext' | 'dictate' | 'showContextSize' | 'showMessageTokens' | 'showProviderLogo' | 'showMetrics' | 'showDecisions' | 'convertAttachmentsToText' | 'showVoiceModels', label: string) {
     return <SettingSwitch label={t(label)} checked={preferences[key]} onChange={value => onPreferences({ ...preferences, [key]: value })} />;

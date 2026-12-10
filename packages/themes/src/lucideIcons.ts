@@ -1,3 +1,4 @@
+import { Connector24Regular } from '@fluentui/react-icons';
 import {
   Activity, ArrowLeft, ArrowUp, ArrowUpToLine, BookOpen, Bot, Boxes, Brackets, Brain, Check, ChevronDown, ChevronRight, CircleDollarSign, CircleDot, Cloud, Code, Copy, Download, Ellipsis, EllipsisVertical, Eye,
   FileText, Gauge, GitFork, Globe, Grid3x3, Images, Info, KeyRound, LayoutGrid, Link, ListOrdered, Lock, LockOpen, LogIn, LogOut, MessageSquareText, Mic, MicOff, Monitor, Palette, PanelLeft, Paperclip, Pencil,
@@ -18,6 +19,7 @@ export const lucideIcons: IconSet = {
   images: Images,
   videos: Video,
   providers: Plug,
+  mcp: Connector24Regular,
   route: Route,
   agents: Bot,
   plugins: Puzzle,

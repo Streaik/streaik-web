@@ -37,6 +37,18 @@ async function expectSelected(dialog: Locator, tab: Locator, label: string) {
   await expect(tab).toHaveAttribute('aria-controls', (await panel.getAttribute('id'))!);
 }
 
+test('an enabled skill updates the selected tab count and disabling it removes the suffix', async ({ page }) => {
+  const { dialog, list } = await openChatSettings(page, 'shadcn', 800);
+  const skills = list.getByRole('tab', { name: 'Skills', exact: true });
+  await skills.click();
+  const toggle = dialog.getByRole('switch', { name: 'test-notes', exact: true });
+  await expect(toggle).not.toBeChecked();
+  await toggle.check();
+  await expect(list.getByRole('tab', { name: 'Skills (1)', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await toggle.uncheck();
+  await expect(skills).toHaveAttribute('aria-selected', 'true');
+});
+
 test('shadcn chat tabs scroll in one row and skip disabled tabs', async ({ page }) => {
   const { dialog, list, general, tools } = await openChatSettings(page, 'shadcn');
   await expect(general).toHaveAttribute('data-state', 'active');

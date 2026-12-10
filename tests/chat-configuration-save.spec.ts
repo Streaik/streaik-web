@@ -31,7 +31,7 @@ test('saves a portable plugin, warns about omitted execution settings, and keeps
   await expect(kind).toBeDisabled();
   await expect(name).toBeDisabled();
   await expect(save).toBeDisabled();
-  await dialog.getByRole('tab', { name: 'Plugins', exact: true }).click();
+  await dialog.getByRole('tab', { name: /^Plugins(?: \(\d+\))?$/ }).click();
   await dialog.getByRole('switch', { name: 'source', exact: true }).check();
   await dialog.getByRole('tab', { name: 'General', exact: true }).click();
   await expect(kind).toBeEnabled();
@@ -40,7 +40,7 @@ test('saves a portable plugin, warns about omitted execution settings, and keeps
   await name.fill('plain');
   await save.click();
   await expect(card.getByRole('status')).toHaveText('Saved plain.');
-  await dialog.getByRole('tab', { name: 'Plugins', exact: true }).click();
+  await dialog.getByRole('tab', { name: /^Plugins(?: \(\d+\))?$/ }).click();
   await dialog.getByRole('combobox', { name: 'Execution' }).click();
   await page.getByRole('option', { name: 'Hosted', exact: true }).click();
   await dialog.getByRole('tab', { name: 'General', exact: true }).click();
@@ -53,7 +53,7 @@ test('saves a portable plugin, warns about omitted execution settings, and keeps
   await save.click();
   await expect(card.getByRole('status')).toContainText('Saved saved-notes.');
   await expect(card.getByRole('status')).toContainText('could not be included in the plugin');
-  await dialog.getByRole('tab', { name: 'Plugins', exact: true }).click();
+  await dialog.getByRole('tab', { name: /^Plugins(?: \(\d+\))?$/ }).click();
   await expect(dialog.getByRole('switch', { name: 'saved-notes', exact: true })).not.toBeChecked();
 
   await page.goto('/plugins');
@@ -71,7 +71,7 @@ test('saves a local agent and rejects a duplicate name case-insensitively', asyn
   await page.goto('/');
   const { dialog, card, kind, name, save } = await openSave(page);
   await expect(kind).toBeDisabled();
-  await dialog.getByRole('tab', { name: 'Tools', exact: true }).click();
+  await dialog.getByRole('tab', { name: /^Tools(?: \(\d+\))?$/ }).click();
   const clock = dialog.getByRole('region', { name: 'Date time', exact: true });
   await clock.getByRole('switch').check();
   await clock.getByRole('combobox', { name: 'Execution' }).click();

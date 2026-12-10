@@ -777,6 +777,9 @@ test('Finished searches transcript text, models, and filenames, including when n
     await expect(send).toBeVisible();
   };
   const finished = page.getByRole('tabpanel', { name: 'Finished', exact: true });
+  const tabs = page.getByRole('tablist', { name: 'Transcription results', exact: true });
+  await expect(tabs.getByRole('tab', { name: 'Finished', exact: true }).locator('svg[aria-hidden="true"]')).toHaveCount(1);
+  await expect(tabs.getByRole('tab', { name: 'Streaming', exact: true }).locator('svg[aria-hidden="true"]')).toHaveCount(1);
   const search = finished.getByRole('searchbox', { name: 'Search transcriptions', exact: true });
   const cards = finished.getByRole('article');
   const transcripts = cards.locator('.transcription-copy');

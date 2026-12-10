@@ -15,7 +15,7 @@ import type { LocalSkill, SkillBundle, SkillFile } from './skillBundles';
 
 const sections = [
   ['general', 'General', 'settings'], ['author', 'Author', 'user'], ['keywords', 'Keywords', 'tag'],
-  ['skills', 'Skills', 'docs'], ['model-context', 'Model Context', 'link'], ['files', 'Files', 'transcription'],
+  ['skills', 'Skills', 'docs'], ['model-context', 'Model Context', 'mcp'], ['files', 'Files', 'transcription'],
 ] as const;
 type Tab = typeof sections[number][0];
 type ServerEntry = AgentPlugin['servers'][number];

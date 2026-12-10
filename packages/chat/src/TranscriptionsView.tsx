@@ -418,7 +418,8 @@ export default function TranscriptionsView({ gateway, scope, library, storageMod
       {libraryError && <p className="chat-attachment-notice" role="alert">{t(libraryError)}</p>}
       <section className="images-library" aria-label={t('Transcription results')}>
         <TabList className="catalog-tabs" label={t('Transcription results')} moreLabel={t('More tabs')} value={tab} onValueChange={setTab}
-          items={options.map(key => ({ value: key, id: `${id}-${key}`, panelId: `${id}-${key}-panel`, label: t(key === 'finished' ? 'Finished' : 'Streaming') }))} />
+          items={options.map(key => ({ value: key, id: `${id}-${key}`, panelId: `${id}-${key}-panel`,
+            label: t(key === 'finished' ? 'Finished' : 'Streaming'), icon: <ChatIcon name={key === 'finished' ? 'check' : 'realtime'} /> }))} />
         <section role="tabpanel" id={`${id}-finished-panel`} aria-labelledby={`${id}-finished`} hidden={tab !== 'finished'}>
           {items.length > 0 && <>
             <input type="search" className="ui-input transcription-search" aria-label={t('Search transcriptions')}

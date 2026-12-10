@@ -360,6 +360,8 @@ test('approved REST Countries structured data reaches the next chat request', as
 });
 
 test('the registry controls which servers appear in chat and receives no credentials', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'light' });
+  const artwork = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><circle cx="8" cy="8" r="7"/></svg>');
   await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [{ id: model }] } }));
   let listings = 0;
   const discovery: string[] = [];
@@ -374,6 +376,7 @@ test('the registry controls which servers appear in chat and receives no credent
     const result = await response.json();
     const entry = result.servers.find(({ server }: { server: { name: string } }) => server.name.endsWith('/OpenAI-Images'));
     entry.server.title = 'Images from the configured registry';
+    entry.server.icons = [{ src: artwork, theme: 'light' }, { src: 'data:image/png;base64,AA==', theme: 'dark' }];
     await route.fulfill({ response, json: { servers: [entry], metadata: { count: 1 } } });
   });
   await page.goto('/');
@@ -393,6 +396,22 @@ test('the registry controls which servers appear in chat and receives no credent
   await expect(page).toHaveURL(new URL('/', page.url()).href);
   await selectServer(page, 'Images from the configured registry');
   expect([...new Set(discovery)]).toEqual([`${mcp}/openai-images`]);
+  const badge = page.getByRole('list', { name: 'Active chat context' }).getByRole('listitem')
+    .filter({ hasText: 'Images from the configured registry' });
+  const mark = badge.locator('.catalog-mark');
+  await expect(mark.locator('img')).toHaveAttribute('src', artwork);
+  await expect.poll(() => mark.locator('img').evaluate(image => (image as HTMLImageElement).naturalWidth)).toBe(16);
+  const mcpIcon = page.getByRole('button', { name: 'Model Context', exact: true }).locator('svg');
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect(mark.locator('svg')).toBeVisible();
+  expect(await mark.locator('svg').innerHTML()).toBe(await mcpIcon.innerHTML());
+  await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+  await expect(settings.getByRole('tab', { name: 'Model Context (1)', exact: true })).toBeVisible();
+  await settings.getByRole('button', { name: 'Close chat settings', exact: true }).click();
+  await badge.getByRole('button', { name: 'Remove Images from the configured registry', exact: true }).click();
+  await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
+  await expect(settings.getByRole('tab', { name: /^Model Context \(\d+\)$/ })).toHaveCount(0);
 });
 
 test('manual headers are encrypted and become available again without re-entry after unlock', async ({ page }) => {

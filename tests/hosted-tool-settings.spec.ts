@@ -26,7 +26,9 @@ test('hosted Skill Discovery fields share a desktop row and fit on mobile', asyn
   await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
   await expect(settings.getByRole('tabpanel', { name: 'General', exact: true })
     .getByRole('spinbutton', { name: 'Maximum tool calls' })).toHaveCount(0);
-  const tools = settings.getByRole('tab', { name: 'Tools', exact: true });
+  const tools = settings.getByRole('tab', { name: /^Tools(?: \(\d+\))?$/ });
+  const initialLabel = (await tools.textContent())!.trim();
+  const initialCount = Number(initialLabel.match(/\((\d+)\)$/)?.[1] ?? 0);
   await tools.click();
   const sections = settings.getByRole('tablist', { name: 'Tool sections', exact: true });
   const hosted = sections.getByRole('tab', { name: 'Hosted', exact: true });
@@ -58,6 +60,8 @@ test('hosted Skill Discovery fields share a desktop row and fit on mobile', asyn
   await expect(waitExecution).toHaveValue('client');
   for (const mode of ['client', 'hosted']) {
     await waitExecution.selectOption(mode);
+    if (mode === 'hosted')
+      await expect(settings.getByRole('tab', { name: `Tools (${initialCount + 1})`, exact: true })).toHaveAttribute('aria-selected', 'true');
     await settings.getByRole('button', { name: 'Close', exact: true }).click();
     const badge = page.getByRole('button', { name: 'Remove Wait', exact: true });
     await expect(badge).toBeVisible();
@@ -70,6 +74,7 @@ test('hosted Skill Discovery fields share a desktop row and fit on mobile', asyn
     await expect(waitExecution).toHaveValue(mode);
   }
   await toggleWait.uncheck();
+  await expect(settings.getByRole('tab', { name: initialLabel, exact: true })).toHaveAttribute('aria-selected', 'true');
   const discovery = hostedPanel.getByRole('region', { name: 'Skill Discovery', exact: true });
   await discovery.getByLabel('Skill Discovery', { exact: true }).check();
   const execution = discovery.getByRole('combobox', { name: 'Execution', exact: true });

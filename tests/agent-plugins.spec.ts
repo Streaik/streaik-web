@@ -8,7 +8,7 @@ import { selectKeyProvider } from './provider-key-picker';
 async function openPluginSettings(page: Page) {
   await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
-  await dialog.getByRole('tab', { name: 'Plugins', exact: true }).click();
+  await dialog.getByRole('tab', { name: /^Plugins(?: \(\d+\))?$/ }).click();
   return dialog;
 }
 
@@ -28,13 +28,16 @@ test('gateway Hosted plugin execution in Chat Settings keeps archives out of bro
   await expect(general.getByRole('tab', { name: 'Plugins', exact: true })).toHaveCount(0);
   await general.getByRole('button', { name: 'Close', exact: true }).click();
   const chatSettings = await openPluginSettings(page);
-  const execution = chatSettings.getByRole('tabpanel', { name: 'Plugins', exact: true }).getByRole('combobox', { name: 'Execution', exact: true });
+  const pluginsTab = chatSettings.getByRole('tab', { name: 'Plugins', exact: true });
+  await expect(pluginsTab).toHaveAttribute('aria-selected', 'true');
+  const execution = chatSettings.getByRole('tabpanel', { name: /^Plugins(?: \(\d+\))?$/ }).getByRole('combobox', { name: 'Execution', exact: true });
   await expect(execution).toHaveText('Default');
   await execution.click();
   await expect(page.getByRole('option')).toHaveText(['Default', 'Client', 'Hosted']);
   await page.getByRole('option', { name: 'Hosted', exact: true }).click();
   await expect(execution).toHaveText('Hosted');
   await chatSettings.getByRole('switch', { name: 'hosted-digest', exact: true }).check();
+  await expect(chatSettings.getByRole('tab', { name: 'Plugins (1)', exact: true })).toHaveAttribute('aria-selected', 'true');
   await chatSettings.getByRole('button', { name: 'Close chat settings' }).click();
   await page.getByRole('button', { name: 'View context', exact: true }).click();
   const context = page.getByRole('dialog', { name: 'Context', exact: true });
@@ -51,6 +54,7 @@ test('gateway Hosted plugin execution in Chat Settings keeps archives out of bro
   await chatSettings.getByRole('button', { name: 'Defaults', exact: true }).click();
   await expect(execution).toHaveText('Default');
   await expect(chatSettings.getByRole('switch', { name: 'hosted-digest', exact: true })).not.toBeChecked();
+  await expect(pluginsTab).toHaveAttribute('aria-selected', 'true');
 });
 
 test('chat Skills and Plugins search placeholders use the common translation', async ({ page }) => {

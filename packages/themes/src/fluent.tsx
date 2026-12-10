@@ -1,7 +1,7 @@
 import { Button } from '@fluentui/react-button';
 import {
   Add24Regular, Apps24Regular, ArrowDownload24Regular, ArrowExit24Regular, ArrowExport24Regular, ArrowImport24Regular, ArrowLeft24Regular, ArrowRouting24Regular, ArrowSync24Regular, ArrowUp24Regular, ArrowUpload24Regular, Attach24Regular, BookOpen24Regular, Bot24Regular,
-  BrainCircuit24Regular, BranchFork24Regular, Chat24Regular, Checkmark24Regular, ChevronDown24Regular, ChevronRight24Regular, Code24Regular, Color24Regular, Compose24Regular, Copy24Regular,
+  BrainCircuit24Regular, BranchFork24Regular, Chat24Regular, Checkmark24Regular, ChevronDown24Regular, ChevronRight24Regular, Code24Regular, Color24Regular, Compose24Regular, Connector24Regular, Copy24Regular,
   Cube24Regular, Delete24Regular, Dismiss24Regular, Document24Regular, DocumentText24Regular, Edit24Regular, Globe24Regular, GridDots24Regular, ImageMultiple24Regular,
   Info24Regular, Key24Regular, Link24Regular, LockClosed24Regular, LockOpen24Regular, Mic24Regular, MicOff24Regular, Money24Regular, MoreHorizontal24Regular, MoreVertical24Regular, PanelLeft24Regular, Person24Regular,
   Pin24Regular, PinOff24Regular, PlugConnected24Regular, Pulse24Regular, Search24Regular, Settings24Regular, Shapes24Regular, Shield24Regular, ShieldCheckmark24Regular,
@@ -84,6 +84,7 @@ export const fluent: ThemeAdapter = {
     images: ImageMultiple24Regular,
     videos: Video24Regular,
     providers: PlugConnected24Regular,
+    mcp: Connector24Regular,
     route: ArrowRouting24Regular,
     agents: Bot24Regular,
     plugins: PuzzlePiece24Regular,

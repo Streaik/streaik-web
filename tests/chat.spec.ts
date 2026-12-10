@@ -52,7 +52,7 @@ async function openCatalog(page: Page, name: 'Models' | 'Providers') {
 async function showChatSkills(page: Page) {
   await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
-  await dialog.getByRole('tab', { name: 'Skills', exact: true }).click();
+  await dialog.getByRole('tab', { name: /^Skills(?: \(\d+\))?$/ }).click();
   return dialog;
 }
 
@@ -113,7 +113,7 @@ function pluginResponse(round: number, call?: { name: string; input: object; ans
 async function enableLocalPlugins(page: Page, ...names: string[]) {
   await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
-  await settings.getByRole('tab', { name: 'Tools', exact: true }).click();
+  await settings.getByRole('tab', { name: /^Tools(?: \(\d+\))?$/ }).click();
   await settings.getByRole('tab', { name: 'Local', exact: true }).click();
   for (const name of names) {
     const toggle = settings.getByRole('switch', { name, exact: true });
@@ -356,7 +356,7 @@ test('client Skill Discovery activates local and Gateway skills for one turn thr
   await chooseChatModel(page);
   await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
-  await settings.getByRole('tab', { name: 'Tools', exact: true }).click();
+  await settings.getByRole('tab', { name: /^Tools(?: \(\d+\))?$/ }).click();
   await settings.getByRole('switch', { name: 'Skill Discovery', exact: true }).check();
   await settings.getByRole('tab', { name: 'Local', exact: true }).click();
   await settings.getByRole('switch', { name: 'Skill editor', exact: true }).check();
@@ -437,7 +437,7 @@ test('Google Multi Speaker edits one downloadable transcript and saves its rende
   await chooseChatModel(page);
   await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
-  await settings.getByRole('tab', { name: 'Tools', exact: true }).click();
+  await settings.getByRole('tab', { name: /^Tools(?: \(\d+\))?$/ }).click();
   await settings.getByRole('tab', { name: 'Local', exact: true }).click();
   await expect(settings.getByRole('switch', { name: 'Agent Editor', exact: true })).not.toBeChecked();
   await settings.getByRole('switch', { name: 'Google Multi Speaker', exact: true }).check();
@@ -819,7 +819,7 @@ const firstFix = { latitude: 52.25, longitude: 5.125, accuracy: 30 };
 async function openLocationTools(page: Page) {
   await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
-  await settings.getByRole('tab', { name: 'Tools', exact: true }).click();
+  await settings.getByRole('tab', { name: /^Tools(?: \(\d+\))?$/ }).click();
   await settings.getByRole('tab', { name: 'Local', exact: true }).click();
   return { settings, location: settings.getByRole('switch', { name: 'Location', exact: true }) };
 }
@@ -1609,7 +1609,7 @@ test('chat tool configuration sends namespaced options and defaults leave the to
   const open = () => page.getByRole('button', { name: 'Chat settings', exact: true }).click();
   const tab = () => settings.getByRole('tab', { name: 'Configuration', exact: true }).click();
   await open();
-  await settings.getByRole('tab', { name: 'Tools', exact: true }).click();
+  await settings.getByRole('tab', { name: /^Tools(?: \(\d+\))?$/ }).click();
   await settings.getByRole('tab', { name: 'Local', exact: true }).click();
   await settings.getByLabel('Artificial Intelligence', { exact: true }).check();
   await tab();
@@ -1689,7 +1689,7 @@ for (const policy of ['unlimited', 'maximum', 'stop tool'] as const) {
     const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
     const open = () => page.getByRole('button', { name: 'Chat settings', exact: true }).click();
     await open();
-    await settings.getByRole('tab', { name: 'Tools', exact: true }).click();
+    await settings.getByRole('tab', { name: /^Tools(?: \(\d+\))?$/ }).click();
     await settings.getByRole('tab', { name: 'Local', exact: true }).click();
     await settings.getByRole('switch', { name: 'Artificial Intelligence', exact: true }).check();
     await settings.getByRole('tab', { name: 'Choice', exact: true }).click();
@@ -1734,7 +1734,7 @@ for (const policy of ['unlimited', 'maximum', 'stop tool'] as const) {
     if (policy !== 'unlimited') {
       await open();
       await settings.getByRole('button', { name: 'Defaults', exact: true }).click();
-      await settings.getByRole('tab', { name: 'Tools', exact: true }).click();
+      await settings.getByRole('tab', { name: /^Tools(?: \(\d+\))?$/ }).click();
       await settings.getByRole('tab', { name: 'Choice', exact: true }).click();
       await expect(automatic).toBeChecked();
       await expect(required).toHaveCount(0);
@@ -1780,7 +1780,7 @@ test('Gemini API Chat round-trips browser history tool results and native replay
   await chooseModel(page, 'gemini-3.8-flash');
   await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
-  await settings.getByRole('tab', { name: 'Tools', exact: true }).click();
+  await settings.getByRole('tab', { name: /^Tools(?: \(\d+\))?$/ }).click();
   await settings.getByRole('tab', { name: 'Local', exact: true }).click();
   await settings.getByRole('switch', { name: 'Chat History', exact: true }).check();
   await settings.getByRole('button', { name: 'Close', exact: true }).click();
@@ -1830,7 +1830,7 @@ test('Google Client tool search approves retrieval and then the discovered brows
   await chooseModel(page, 'gemini-3.8-flash');
   await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
-  await settings.getByRole('tab', { name: 'Tools', exact: true }).click();
+  await settings.getByRole('tab', { name: /^Tools(?: \(\d+\))?$/ }).click();
   await settings.getByRole('tab', { name: 'Local', exact: true }).click();
   await settings.getByRole('switch', { name: 'Chat History', exact: true }).check();
   await settings.getByRole('tab', { name: 'Configuration', exact: true }).click();
@@ -2243,10 +2243,10 @@ test.describe('System context timestamps', () => {
     const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
     async function openTools() {
       await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
-      await settings.getByRole('tab', { name: 'Tools', exact: true }).click();
+      await settings.getByRole('tab', { name: /^Tools(?: \(\d+\))?$/ }).click();
     }
     await openTools();
-    const panel = settings.getByRole('tabpanel', { name: 'Tools', exact: true });
+    const panel = settings.getByRole('tabpanel', { name: /^Tools(?: \(\d+\))?$/ });
     await expect(panel.getByRole('heading', { level: 3 }).first()).toHaveText('Date time');
     const clock = panel.getByRole('region', { name: 'Date time', exact: true });
     const toggle = clock.getByRole('switch');
@@ -2366,7 +2366,7 @@ test('local Skills tabs persist versions and chat progressively discloses approv
   await chooseChatModel(page);
 
   const settings = await showChatSkills(page);
-  const panel = settings.getByRole('tabpanel', { name: 'Skills', exact: true });
+  const panel = settings.getByRole('tabpanel', { name: /^Skills(?: \(\d+\))?$/ });
   const list = panel.getByRole('region', { name: 'Skills', exact: true });
   const toggle = list.getByRole('switch', { name: 'weekly-digest', exact: true });
   const centralToggle = list.getByRole('switch', { name: centralSkill.name, exact: true });
@@ -4018,14 +4018,14 @@ test('Provider Model Context sends authenticated MCP upstream without browser di
   await context.getByRole('button', { name: 'Close', exact: true }).click();
   await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
-  await settings.getByRole('tab', { name: 'Model Context', exact: true }).click();
+  await settings.getByRole('tab', { name: /^Model Context(?: \(\d+\))?$/ }).click();
   await selectOptionByName(page, settings.getByRole('combobox', { name: 'Execution', exact: true }), 'Provider');
   await settings.getByRole('button', { name: 'Close', exact: true }).click();
   await openMcp();
   await context.getByRole('switch', { name: 'Provider fixture', exact: true }).check();
   await context.getByRole('button', { name: 'Close', exact: true }).click();
   await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
-  await settings.getByRole('tab', { name: 'Model Context', exact: true }).click();
+  await settings.getByRole('tab', { name: /^Model Context(?: \(\d+\))?$/ }).click();
   const readOnly = settings.getByRole('switch', { name: 'Read-only', exact: true });
   await expect(readOnly).not.toBeChecked();
   await readOnly.check();
@@ -4118,7 +4118,7 @@ test('BYOK dedicated vault credentials and public MCP reach both Gateway transpo
   const setExecution = async (execution: string) => {
     await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
     const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
-    await settings.getByRole('tab', { name: 'Model Context', exact: true }).click();
+    await settings.getByRole('tab', { name: /^Model Context(?: \(\d+\))?$/ }).click();
     await selectOptionByName(page, settings.getByRole('combobox', { name: 'Execution', exact: true }), execution);
     await settings.getByRole('button', { name: 'Close', exact: true }).click();
   };
@@ -4342,7 +4342,7 @@ test('Entra app-managed MCP keeps RESTCountries anonymous in Hosted chat and sen
   const setExecution = async (mode: string) => {
     await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
     const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
-    await settings.getByRole('tab', { name: 'Model Context', exact: true }).click();
+    await settings.getByRole('tab', { name: /^Model Context(?: \(\d+\))?$/ }).click();
     await selectOptionByName(page, settings.getByRole('combobox', { name: 'Execution', exact: true }), mode);
     await settings.getByRole('button', { name: 'Close', exact: true }).click();
   };
@@ -4414,7 +4414,7 @@ for (const path of ['/v1/messages', '/v1/chat/completions'] as const) test(`Chat
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
   const openModelContext = async () => {
     await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
-    await settings.getByRole('tab', { name: 'Model Context', exact: true }).click();
+    await settings.getByRole('tab', { name: /^Model Context(?: \(\d+\))?$/ }).click();
   };
   const execution = settings.getByRole('combobox', { name: 'Execution', exact: true });
   const approval = settings.getByRole('combobox', { name: 'Require approval', exact: true });
@@ -4431,7 +4431,7 @@ for (const path of ['/v1/messages', '/v1/chat/completions'] as const) test(`Chat
   await expect(approval).toBeDisabled();
   await expect(approval).toHaveText('Never');
   await expect(settings.getByText('This route cannot resume hosted MCP approvals.', { exact: false })).toHaveCount(0);
-  await settings.getByRole('tab', { name: 'Tools', exact: true }).click();
+  await settings.getByRole('tab', { name: /^Tools(?: \(\d+\))?$/ }).click();
   const resourceSearch = settings.getByRole('region', { name: 'Resource search', exact: true });
   await resourceSearch.getByRole('switch').check();
   await selectOptionByName(page, resourceSearch.getByRole('combobox', { name: 'Execution' }), 'Hosted');
@@ -4511,15 +4511,15 @@ test('chat Model Context opts into Gateway-hosted MCP and preserves per-route ap
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
   const openSettings = () => page.getByRole('button', { name: 'Chat settings', exact: true }).click();
   const closeSettingsDialog = () => settings.getByRole('button', { name: 'Close', exact: true }).click();
-  const tab = settings.getByRole('tab', { name: 'Model Context', exact: true });
-  const panel = settings.getByRole('tabpanel', { name: 'Model Context', exact: true });
+  const tab = settings.getByRole('tab', { name: /^Model Context(?: \(\d+\))?$/ });
+  const panel = settings.getByRole('tabpanel', { name: /^Model Context(?: \(\d+\))?$/ });
   const execution = panel.getByRole('combobox', { name: 'Execution', exact: true });
   const approval = panel.getByRole('combobox', { name: 'Require approval', exact: true });
   const allowed = panel.getByRole('button', { name: 'Allowed tools', exact: true });
   const contextMethod = panel.getByRole('button', { name: 'Method', exact: true });
   const contextSearch = panel.getByRole('switch', { name: 'Search', exact: true });
   const readOnly = panel.getByRole('switch', { name: 'Read-only', exact: true });
-  const toolsTab = settings.getByRole('tab', { name: 'Tools', exact: true });
+  const toolsTab = settings.getByRole('tab', { name: /^Tools(?: \(\d+\))?$/ });
   const toolsPanel = settings.getByRole('tabpanel', { name: 'Hosted', exact: true });
   const toolCard = toolsPanel.getByRole('region', { name: 'Tool search', exact: true });
   const resourceCard = toolsPanel.getByRole('region', { name: 'Resource search', exact: true });
@@ -4750,7 +4750,7 @@ for (const execution of ['Client', 'Hosted'] as const) test(`${execution} Tool s
   const close = (dialog: Locator) => dialog.getByRole('button', { name: 'Close', exact: true }).click();
   const openTools = async () => {
     await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
-    await settings.getByRole('tab', { name: 'Tools', exact: true }).click();
+    await settings.getByRole('tab', { name: /^Tools(?: \(\d+\))?$/ }).click();
   };
   let context = await openInstalledMcp(page);
   await connectMcpFixture(page, context, 'Empty catalogs', '/mcp-search-empty');
@@ -4773,9 +4773,9 @@ for (const execution of ['Client', 'Hosted'] as const) test(`${execution} Tool s
   await close(context);
   await openTools();
   if (execution === 'Hosted') {
-    await settings.getByRole('tab', { name: 'Model Context', exact: true }).click();
+    await settings.getByRole('tab', { name: /^Model Context(?: \(\d+\))?$/ }).click();
     await selectOptionByName(page, settings.getByRole('combobox', { name: 'Execution', exact: true }), 'Hosted');
-    await settings.getByRole('tab', { name: 'Tools', exact: true }).click();
+    await settings.getByRole('tab', { name: /^Tools(?: \(\d+\))?$/ }).click();
   }
   for (const name of ['Tool search', 'Resource search']) {
     await searchCard(name).getByRole('switch').check();
@@ -4865,7 +4865,7 @@ test('chat charts preview with the plugin off and follow the active theme', asyn
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
   const openTools = async () => {
     await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
-    await settings.getByRole('tab', { name: 'Tools', exact: true }).click();
+    await settings.getByRole('tab', { name: /^Tools(?: \(\d+\))?$/ }).click();
     await settings.getByRole('tab', { name: 'Local', exact: true }).click();
   };
   await openTools();
@@ -4949,7 +4949,7 @@ test('chat previews CSV independently of the local instructions tool switch', as
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
   const openTools = async () => {
     await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
-    await settings.getByRole('tab', { name: 'Tools', exact: true }).click();
+    await settings.getByRole('tab', { name: /^Tools(?: \(\d+\))?$/ }).click();
     await settings.getByRole('tab', { name: 'Local', exact: true }).click();
   };
   const plugin = settings.getByRole('switch', { name: 'CSV', exact: true });
@@ -5036,7 +5036,7 @@ test('global Chat preferences persist and control badges and context independent
 
   await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
   const chatSettings = page.getByRole('dialog', { name: 'Settings', exact: true });
-  await chatSettings.getByRole('tab', { name: 'Tools', exact: true }).click();
+  await chatSettings.getByRole('tab', { name: /^Tools(?: \(\d+\))?$/ }).click();
   await chatSettings.getByRole('tab', { name: 'Local', exact: true }).click();
   await chatSettings.getByRole('switch', { name: 'Artificial Intelligence', exact: true }).check();
   await chatSettings.getByRole('button', { name: 'Close', exact: true }).click();
@@ -5234,7 +5234,7 @@ test('MCP Tool output preferences filter approved requests and replay without ch
 test('Model Context settings localize, persist and leave URL and extensions off', async ({ page }) => {
   await page.goto('/');
   const settings = await showSettings(page, 'Model Context');
-  const area = settings.getByRole('tabpanel', { name: 'Model Context', exact: true });
+  const area = settings.getByRole('tabpanel', { name: /^Model Context(?: \(\d+\))?$/ });
   const client = area.getByRole('tabpanel', { name: 'Client', exact: true });
   const form = client.getByRole('switch', { name: 'Form', exact: true });
   const reset = client.getByRole('switch', { name: 'Reset timeout on progress' });
@@ -8276,7 +8276,7 @@ test('mixed Anthropic programmatic tools use API Chat and replay hosted history 
   await page.getByRole('menuitemradio', { name: '/v1/messages', exact: true }).click();
   await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
-  await settings.getByRole('tab', { name: 'Tools', exact: true }).click();
+  await settings.getByRole('tab', { name: /^Tools(?: \(\d+\))?$/ }).click();
   await settings.getByRole('tab', { name: 'Local', exact: true }).click();
   await settings.getByRole('switch', { name: 'Artificial Intelligence', exact: true }).check();
   await settings.getByRole('button', { name: 'Close', exact: true }).click();
@@ -8679,7 +8679,7 @@ for (const endpoint of ['/v1/responses', '/v1/messages'] as const) test(`browser
   await context.getByRole('button', { name: 'Close', exact: true }).click();
   await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
-  await settings.getByRole('tab', { name: 'Tools', exact: true }).click();
+  await settings.getByRole('tab', { name: /^Tools(?: \(\d+\))?$/ }).click();
   await settings.getByRole('switch', { name: 'Resource search', exact: true }).check();
   const search = settings.getByRole('region', { name: 'Resource search', exact: true });
   await selectOptionByName(page, search.getByRole('button', { name: 'Model', exact: true }), 'Resource override');
@@ -8729,7 +8729,7 @@ test('browser tool search uses the chat decision override', async ({ page }) => 
   await context.getByRole('button', { name: 'Close', exact: true }).click();
   await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
-  await settings.getByRole('tab', { name: 'Tools', exact: true }).click();
+  await settings.getByRole('tab', { name: /^Tools(?: \(\d+\))?$/ }).click();
   await settings.getByRole('tab', { name: 'Local', exact: true }).click();
   await settings.getByRole('switch', { name: 'Charts', exact: true }).check();
   await settings.getByRole('tab', { name: 'Hosted', exact: true }).click();
@@ -8810,7 +8810,7 @@ for (const { mode, endpoint } of browserToolRoutes) test(`${mode} ${endpoint} ru
 
   await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
-  await settings.getByRole('tab', { name: 'Tools', exact: true }).click();
+  await settings.getByRole('tab', { name: /^Tools(?: \(\d+\))?$/ }).click();
   await settings.getByRole('tab', { name: 'Local', exact: true }).click();
   await expect(settings.getByText('Local plugins are available only on Gateway routes.')).toHaveCount(0);
   await settings.getByRole('switch', { name: 'Artificial Intelligence', exact: true }).check();

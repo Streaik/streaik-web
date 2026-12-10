@@ -144,6 +144,8 @@ import { McpServerEditor, McpServersView, ModelContextDialog } from './McpServer
 import type { McpEditorTarget } from './McpServersView';
 import { useAgentMcp } from './useAgentMcp';
 import { useMcpSelection, useMcpServers } from './useMcpServers';
+import { backgroundMcpLookupPageLimit, mcpArtworkUrls, useMcpRegistry } from './useMcpRegistry';
+import { CatalogMark } from './CatalogMark';
 import type { McpServers } from './useMcpServers';
 import { CredentialSettings } from './CredentialSettings';
 import { VaultUnlockDialog } from './VaultUnlockDialog';
@@ -1376,6 +1378,9 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   });
   const browserConnectedMcp = mcpSelection.connected.filter(({ record }) => !hostedEndpoints.has(record.endpoint) &&
     !agentMcp.connected.some(entry => entry.record.endpoint === record.endpoint));
+  const mcpArtworkScheme = useColorScheme();
+  const { byEndpoint: composerMcpRegistry } = useMcpRegistry(connection.mcp, false,
+    view === 'chat' && !hostedRoute ? browserConnectedMcp.map(({ record }) => record) : undefined, backgroundMcpLookupPageLimit);
   const connectedMcp = hostedRoute || providerMcp ? [] : [...agentMcp.connected, ...browserConnectedMcp];
   const allBrowserMcp = [...connectedMcp, ...pluginMcp.connected];
   const browserConnection = (record: typeof mcpServers.records[number]) => pluginMcp.connection(record) ?? mcpServers.connection(record);
@@ -2265,10 +2270,18 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     (isApiChat(route) || route.endpoint === '/v1/responses' && model.provider === 'openai' ||
       route.endpoint === '/v1/messages' && model.provider === 'anthropic'));
   const providerTools = voiceProtocol ? [] : chatProviderTools(preferences.providerSettings, providerModels, !!toolSearchAgent);
+  const activeSettingsCounts = {
+    modelContext: new Set([...allBrowserMcp.map(({ record }) => record.endpoint), ...hostedServers.map(server => server.server_url)]).size,
+    tools: configuredTools.length + hostedMcp.filter(tool => tool.type !== 'mcp').length + providerTools.length,
+    skills: chatSkills.local.filter(skill => skill.enabled).length + chatSkills.archives.length + (selectedHostedSkills()?.preview.length ?? 0),
+    plugins: browserPlugins.length + (selectedPlugins?.preview.length ?? 0),
+  };
   const wait = preferences.wait;
   const badges: ComposerBadge[] = [
     ...(hostedRoute ? [] : browserConnectedMcp)
-      .map(({ record }) => ({ key: `mcp:${record.id}`, label: record.title, icon: 'providers' as const,
+      .map(({ record }) => ({ key: `mcp:${record.id}`, label: record.title, icon: 'mcp' as const,
+      artwork: <CatalogMark name={record.title} icons={mcpArtworkUrls(composerMcpRegistry.get(record.endpoint), mcpArtworkScheme)}
+        compact fallback={<ChatIcon name="mcp" />} />,
       remove: () => mcpSelection.set(record, false) })),
     ...(!agentMode && view === 'chat' && !voiceProtocol && wait?.enabled ? [{ key: 'tool:wait', label: t('Wait'), icon: 'tool' as const,
       disabled: routesLocked, remove: () => onPreferences({ ...preferences, wait: { ...wait, enabled: false } }) }] : []),
@@ -2825,6 +2838,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
         </div>
       </main>
       <ChatSettingsDialog dialog={chatSettings} value={preferences} onChange={onPreferences} gateway={gatewayRoute} hostedSkillsSupported={hostedSkillsSupported}
+        activeCounts={activeSettingsCounts}
         onSaveConfiguration={canSaveChatConfiguration ? saveChatConfiguration : undefined}
         agentPlugins={agentPlugins} pluginMcp={pluginMcp} pluginSettingsRequest={pluginSettingsRequest} hostedPluginsSupported={gatewayPlugins}
         workflow={hostedRoute ? { value: workflow, onChange: value => { setWinnerKey(undefined); setWorkflow(value); },

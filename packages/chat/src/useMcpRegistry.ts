@@ -4,6 +4,13 @@ import type { McpCatalogServer, McpOptions } from './mcp';
 type RegistryPage = Awaited<ReturnType<typeof fetchMcpCatalog>>;
 type RegistryState = { url?: string; pages: RegistryPage[]; failed: boolean };
 
+export const backgroundMcpLookupPageLimit = 8;
+
+export function mcpArtworkUrls(server: McpCatalogServer | undefined, scheme: 'light' | 'dark') {
+  const icons = server?.icons ?? [];
+  return [...icons.filter(icon => icon.theme === scheme), ...icons.filter(icon => !icon.theme)].map(icon => icon.src);
+}
+
 function emptyRegistry(url?: string): RegistryState {
   return { url, pages: [], failed: false };
 }

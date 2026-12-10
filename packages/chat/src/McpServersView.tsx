@@ -13,7 +13,7 @@ import { mcpEndpoint, mcpHasSecretHeaders, mcpHeaderFields, resolveMcpHeaders } 
 import type { McpHeaderRow, McpServerRecord } from './mcpConfiguration';
 import { ProtocolLinks } from './ProtocolLinks';
 import { useCatalogSearch } from './useCatalogSearch';
-import { useMcpRegistry } from './useMcpRegistry';
+import { backgroundMcpLookupPageLimit, mcpArtworkUrls, useMcpRegistry } from './useMcpRegistry';
 import type { McpSelection, McpServers } from './useMcpServers';
 import { VersionBadge } from './VersionBadge';
 import './mcpServers.css';
@@ -185,7 +185,6 @@ function OAuthConnection({ record, store, disabled }: { record: McpServerRecord;
 
 type ServerSectionsProps = { store: McpServers; options?: McpOptions; locked: boolean; onEdit: (target: McpEditorTarget) => void; onVaultSettings?: () => void };
 
-const dialogRegistryLookupPageLimit = 8;
 
 function installedSearchDocument({ title, endpoint }: McpServerRecord) {
   return { title, text: endpoint };
@@ -208,14 +207,13 @@ export function McpServerCard({ title, version, registryEntry, description = reg
   const { t } = useAppTranslation();
   const scheme = useColorScheme();
   const { websiteUrl, repositoryUrl } = registryEntry ?? {};
-  const registryIcons = registryEntry?.icons ?? [];
-  const icons = [...registryIcons.filter(icon => icon.theme === scheme), ...registryIcons.filter(icon => !icon.theme)].map(icon => icon.src);
+  const icons = mcpArtworkUrls(registryEntry, scheme);
   const favicon = websiteFavicon(websiteUrl);
   if (favicon) icons.push(favicon);
   const Heading = inDialog ? 'h3' : 'h2';
   return <article className="catalog-card mcp-card">
     <div className="mcp-card-header">
-      <div className="catalog-card-title"><CatalogMark name={title} icons={icons} fallback={<ChatIcon name="tool" />} />
+      <div className="catalog-card-title"><CatalogMark name={title} icons={icons} fallback={<ChatIcon name="mcp" />} />
         <div className="mcp-card-title-details"><Heading>{title}</Heading>
           {version && <VersionBadge version={version} />}
         </div></div>
@@ -415,7 +413,7 @@ function McpServerTabs({ selection, ...props }: ServerSectionsProps & { selectio
   const [registryQuery, setRegistryQuery] = useState('');
   const searchRegistry = !selection && tab === 'registry';
   const registry = useMcpRegistry(props.options, registryOpened, tab === 'installed' && props.store.available ? props.store.records : undefined,
-    selection ? dialogRegistryLookupPageLimit : undefined);
+    selection ? backgroundMcpLookupPageLimit : undefined);
   const tabs = <DialogTabs id={id} label={t('Model Context')} tabs={[[ 'installed', t('Installed'), 'check' ], [ 'registry', t('Registry'), 'website' ]]} value={tab}
     className={selection ? undefined : 'catalog-tabs'}
     onChange={next => { setTab(next); if (next === 'registry') setRegistryOpened(true); }} />;

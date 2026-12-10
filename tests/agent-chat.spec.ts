@@ -112,7 +112,7 @@ test('disabling Agents execution keeps central agents browsable and runnable thr
   const chatSettings = page.getByRole('dialog', { name: 'Settings', exact: true });
   const openChatTools = async () => {
     await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
-    await chatSettings.getByRole('tab', { name: 'Tools', exact: true }).click();
+    await chatSettings.getByRole('tab', { name: /^Tools(?: \(\d+\))?$/ }).click();
     await chatSettings.getByRole('tab', { name: 'Local', exact: true }).click();
   };
   const runtime = chatSettings.getByRole('switch', { name: 'Agent Runtime', exact: true });
@@ -601,7 +601,7 @@ test('SelectAgent routing runs in the browser and sends only the hosted winner, 
   await start(page, [{ id: model, type: 'language' }, { id: model, type: 'decision' }]);
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
   await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
-  await settings.getByRole('tab', { name: 'Tools', exact: true }).click();
+  await settings.getByRole('tab', { name: /^Tools(?: \(\d+\))?$/ }).click();
   await settings.getByRole('tab', { name: 'Local', exact: true }).click();
   await settings.getByRole('switch', { name: 'Chat History', exact: true }).check();
   await settings.getByRole('button', { name: 'Close', exact: true }).click();
@@ -678,7 +678,7 @@ test('Agents API Chat replays successive local approvals once alongside hosted s
   await start(page);
   await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
-  await settings.getByRole('tab', { name: 'Tools', exact: true }).click();
+  await settings.getByRole('tab', { name: /^Tools(?: \(\d+\))?$/ }).click();
   await settings.getByRole('tab', { name: 'Local', exact: true }).click();
   await settings.getByRole('switch', { name: 'Chat History', exact: true }).check();
   await settings.getByRole('button', { name: 'Close', exact: true }).click();
@@ -755,7 +755,7 @@ for (const endpoint of ['/api/chat', ...directToolRoutes] as const) test(`single
   await page.getByRole('menuitemradio', { name: endpoint, exact: true }).click();
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
   await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
-  await settings.getByRole('tab', { name: 'Tools', exact: true }).click();
+  await settings.getByRole('tab', { name: /^Tools(?: \(\d+\))?$/ }).click();
   await expect(settings.getByRole('switch', { name: 'Resource search', exact: true })).toBeDisabled();
   await settings.getByRole('tab', { name: 'Local', exact: true }).click();
   await settings.getByRole('switch', { name: 'Charts', exact: true }).check();
@@ -805,7 +805,7 @@ test('Agents API Chat does not run a local tool without a backend approval', asy
   await page.getByRole('menuitemradio', { name: '/api/chat', exact: true }).click();
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
   await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
-  await settings.getByRole('tab', { name: 'Tools', exact: true }).click();
+  await settings.getByRole('tab', { name: /^Tools(?: \(\d+\))?$/ }).click();
   await settings.getByRole('tab', { name: 'Local', exact: true }).click();
   await settings.getByRole('switch', { name: 'Charts', exact: true }).check();
   await settings.getByRole('button', { name: 'Close', exact: true }).click();
@@ -1388,7 +1388,7 @@ test('browser Gateway agents route dual-use IDs once per turn and keep the winni
   await pickAgents(page, agent.name);
   await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
-  await settings.getByRole('tab', { name: 'Tools', exact: true }).click();
+  await settings.getByRole('tab', { name: /^Tools(?: \(\d+\))?$/ }).click();
   await settings.getByRole('tab', { name: 'Local', exact: true }).click();
   await settings.getByRole('switch', { name: 'Chat History', exact: true }).check();
   await settings.getByRole('button', { name: 'Close', exact: true }).click();
