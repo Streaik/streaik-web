@@ -17,6 +17,7 @@
     "typecheck": "tsc --noEmit",
     "test": "tsx --test tests/*.test.mjs",
     "test:browser": "playwright test",
+    "test:provider-forms": "playwright test --grep @provider-forms",
     "test:mcp": "playwright test --config playwright.mcp.config.ts"
   },
   "devDependencies": {

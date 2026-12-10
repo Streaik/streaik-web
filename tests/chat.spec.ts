@@ -12,6 +12,7 @@ import type { FixtureToolCall } from './native-tool-fixtures';
 import { recordVideoFixture } from './video-fixtures';
 import { textPdf } from './file-text-fixtures';
 import { documentFixtures } from './office-text-fixtures';
+import { assertFormOutput } from './provider-form-schemas';
 
 const directory = JSON.parse(readFileSync(new URL('../packages/chat/src/provider-directory.json', import.meta.url), 'utf8')) as {
   providers: { id: string; country?: string; regions?: string[]; tokenPricing?: Partial<Record<string, TokenRates>> }[];
@@ -5629,9 +5630,9 @@ test('MCP argument completions are optional, contextual, and debounced for promp
   await expect(page.getByText('Prompt complete', { exact: true })).toBeVisible();
 });
 
-test('OpenAI chat settings pair fields when wide and persist native include toggles', async ({ page }) => {
+test('OpenAI chat settings pair fields when wide and persist native include toggles', { tag: '@provider-forms' }, async ({ page }) => {
   await mockModels(page);
-  const requests: { providerMetadata?: unknown }[] = [];
+  const requests: { providerMetadata?: { openai?: unknown } }[] = [];
   await page.route('**/gateway/api/chat', async route => {
     requests.push(route.request().postDataJSON());
     await route.fulfill({ contentType: 'text/event-stream', headers: { 'x-vercel-ai-ui-message-stream': 'v1' }, body: sse('Opt-out reply', 1) });
@@ -5690,6 +5691,7 @@ test('OpenAI chat settings pair fields when wide and persist native include togg
   await composer.press('Enter');
   await expect(page.getByText('Opt-out reply', { exact: true })).toBeVisible();
   expect(requests[0].providerMetadata).toEqual({ openai: { include: [] } });
+  assertFormOutput({ provider: 'openai', type: 'language', model, route: '/api/chat' }, requests[0].providerMetadata?.openai);
 
   await showOpenAI();
   await encrypted.check();
@@ -6336,6 +6338,32 @@ test('Images uses explicit routes and persists compatible records only for the c
   await expect(generated).toHaveCount(3);
   await openRoute(page);
   await expect(page.getByRole('menuitemradio', { name: '/v1/images/edits', exact: true })).toHaveAttribute('aria-checked', 'true');
+});
+
+test('OpenAI image settings emit native options', { tag: '@provider-forms' }, async ({ page }) => {
+  const imageModel = 'openai/gpt-image-1';
+  await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [{ id: model }, { id: imageModel, type: 'image' }] } }));
+  await page.route('**/gateway/api/images', route => route.fulfill({ json: { images: [], warnings: [] } }));
+  await page.goto('/');
+  await showSettings(page); await addKey(page); await closeSettings(page);
+  await page.getByRole('button', { name: 'Images', exact: true }).click();
+  await chooseModel(page, 'gpt-image-1');
+
+  await page.getByRole('button', { name: 'Image settings', exact: true }).click();
+  const settings = page.getByRole('dialog', { name: 'Image settings' });
+  await settings.getByLabel('Image size').fill('1024x1024');
+  await settings.getByRole('tab', { name: 'OpenAI', exact: true }).click();
+  await settings.getByLabel('Quality').selectOption('high');
+  await settings.getByLabel('Output format').selectOption('webp');
+  await settings.getByRole('button', { name: 'Save image settings', exact: true }).click();
+
+  await page.getByRole('textbox', { name: 'Image prompt', exact: true }).fill('A blue bird');
+  const request = page.waitForRequest('**/gateway/api/images');
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  const { n, size, providerOptions } = (await request).postDataJSON();
+  const output = { n, size, ...providerOptions.openai };
+  expect(output).toEqual({ n: 1, size: '1024x1024', quality: 'high', output_format: 'webp' });
+  assertFormOutput({ provider: 'openai', type: 'image', model: imageModel, route: '/api/images' }, output);
 });
 
 test('Images settings set the request count and show matching gallery shimmers beneath one composer', async ({ page }) => {
@@ -8154,10 +8182,10 @@ for (const [provider, keyLabel, endpoint] of [
   });
 }
 
-test('Anthropic chat settings send native fields and headers, persist edits, and restore explicit defaults', async ({ page }) => {
+test('Anthropic chat settings send native fields and headers, persist edits, and restore explicit defaults', { tag: '@provider-forms' }, async ({ page }) => {
   const claude = 'anthropic/claude-example';
   await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [{ id: claude, name: 'Claude Example', type: 'language' }] } }));
-  const requests: { headers: Record<string, string>; metadata: unknown }[] = [];
+  const requests: { headers: Record<string, string>; metadata: { anthropic: Record<string, unknown> } }[] = [];
   await page.route('**/gateway/api/chat', async route => {
     const request = route.request();
     const payload = request.postDataJSON();
@@ -8216,6 +8244,11 @@ test('Anthropic chat settings send native fields and headers, persist edits, and
   expect(requests[1].headers['anthropic-beta']).toBe(beta);
   expect(requests[1].metadata).toEqual({ anthropic: { max_tokens: 2048, cache_control: { type: 'ephemeral', ttl: '1h' },
     tools: [{ type: 'web_fetch_20260318', name: 'web_fetch', max_uses: 5, allowed_callers: ['direct'], citations: { enabled: true } }] } });
+  assertFormOutput({ provider: 'anthropic', type: 'language', model: claude, route: '/api/chat' }, {
+    ...requests[1].metadata.anthropic,
+    'anthropic-version': requests[1].headers['anthropic-version'],
+    'anthropic-beta': requests[1].headers['anthropic-beta'],
+  });
 
   await expect.poll(() => page.evaluate(() => Object.keys(localStorage)
     .filter(key => key.startsWith('streaik-chat-preferences:'))

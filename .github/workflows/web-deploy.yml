@@ -17,6 +17,13 @@ jobs:
       - name: Checkout web monorepo
         uses: actions/checkout@v4
 
+      - name: Checkout latest catalog
+        uses: actions/checkout@v4
+        with:
+          repository: Streaik/streaik-catalog
+          path: .catalog
+          persist-credentials: false
+
       - name: Setup Node 24
         uses: actions/setup-node@v4
         with:
@@ -28,6 +35,14 @@ jobs:
 
       - name: Run tests
         run: npm test
+
+      - name: Check provider form output
+        env:
+          STREAIK_CATALOG_DIR: ${{ github.workspace }}/.catalog
+        run: |
+          npm ci --prefix .catalog
+          npx playwright install --with-deps chromium
+          npm run test:provider-forms -- --workers=1
 
       - name: Typecheck and build workspaces
         env:
