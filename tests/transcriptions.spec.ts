@@ -339,6 +339,7 @@ test('composer prefers a configured realtime model, reports failures without ret
   await page.getByRole('button', { name: 'Agents', exact: true }).click();
   await page.getByRole('article', { name: 'TranscriptionAgent', exact: true }).getByRole('button', { name: 'Edit', exact: true }).click();
   const editor = page.getByRole('dialog', { name: 'Agent', exact: true });
+  await editor.getByRole('tab', { name: 'Models', exact: true }).click();
   await editor.getByRole('button', { name: 'Add model', exact: true }).click();
   await editor.getByRole('option', { name: /gpt-live-transcribe/ }).click();
   await editor.getByRole('button', { name: 'Save', exact: true }).click();
@@ -422,6 +423,7 @@ test('composer dictation can use Deepgram live audio and appends the final resul
   await page.getByRole('button', { name: 'Agents', exact: true }).click();
   await page.getByRole('article', { name: 'TranscriptionAgent', exact: true }).getByRole('button', { name: 'Edit', exact: true }).click();
   const editor = page.getByRole('dialog', { name: 'Agent', exact: true });
+  await editor.getByRole('tab', { name: 'Models', exact: true }).click();
   await editor.getByRole('button', { name: 'Add model', exact: true }).click();
   await editor.getByRole('option', { name: /nova-3/ }).click();
   await editor.getByRole('button', { name: 'Save', exact: true }).click();
@@ -499,6 +501,7 @@ for (const fixture of [
   await page.getByRole('button', { name: 'Agents', exact: true }).click();
   await page.getByRole('article', { name: 'TranscriptionAgent', exact: true }).getByRole('button', { name: 'Edit', exact: true }).click();
   const editor = page.getByRole('dialog', { name: 'Agent', exact: true });
+  await editor.getByRole('tab', { name: 'Models', exact: true }).click();
   await editor.getByRole('button', { name: 'Add model', exact: true }).click();
   await editor.getByRole('option', { name: new RegExp(id.slice(key.length + 1)) }).click();
   await editor.getByRole('button', { name: 'Save', exact: true }).click();

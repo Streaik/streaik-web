@@ -171,7 +171,7 @@ test('Agent tabs separate hosted and local agents, and chat shares their favorit
   await expect(card('ChatAgent')).toBeVisible();
   await page.getByRole('button', { name: 'Add agent', exact: true }).click();
   await page.getByRole('menuitem', { name: 'New', exact: true }).click();
-  const editor = page.getByRole('dialog', { name: 'Create agent', exact: true });
+  const editor = page.getByRole('dialog', { name: 'Agent', exact: true });
   await editor.getByLabel('Name', { exact: true }).fill('My Local Agent');
   await editor.getByLabel('Description', { exact: true }).fill('A user-created local agent.');
   await editor.getByLabel('Instructions', { exact: true }).fill('Help with tasks.');
@@ -410,7 +410,7 @@ test('a read-only central agent downloads the embedded definition and duplicates
   await openDuplicate();
   await expect(page.getByRole('alert')).toHaveText('Could not duplicate the agent.');
   await expect(more).toBeFocused();
-  const editor = page.getByRole('dialog', { name: 'Create agent', exact: true });
+  const editor = page.getByRole('dialog', { name: 'Agent', exact: true });
   await expect(editor).toHaveCount(0);
 
   detailAvailable = true;
@@ -496,7 +496,7 @@ test('agent cards upload, replace from Local or JSON, and delete only shared age
   await tab('Local').click();
   await page.getByRole('button', { name: 'Add agent', exact: true }).click();
   await page.getByRole('menuitem', { name: 'New', exact: true }).click();
-  const editor = page.getByRole('dialog', { name: 'Create agent', exact: true });
+  const editor = page.getByRole('dialog', { name: 'Agent', exact: true });
   await editor.getByLabel('Name', { exact: true }).fill(local);
   await editor.getByLabel('Description', { exact: true }).fill('From a local agent.');
   await editor.getByLabel('Instructions', { exact: true }).fill('Local instructions.');
@@ -1434,6 +1434,7 @@ test('browser Gateway agents route dual-use IDs once per turn and keep the winni
   await page.getByRole('button', { name: 'Agents', exact: true }).click();
   await page.getByRole('article', { name: agent.name, exact: true }).getByRole('button', { name: 'Edit', exact: true }).click();
   const editor = page.getByRole('dialog', { name: 'Agent', exact: true });
+  await editor.getByRole('tab', { name: 'Models', exact: true }).click();
   await editor.getByRole('button', { name: 'Add model', exact: true }).click();
   await editor.getByRole('option', { name: `Luna router (${model})`, exact: true }).click();
   await editor.getByRole('button', { name: 'Save', exact: true }).click();

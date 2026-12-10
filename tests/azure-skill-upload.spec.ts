@@ -37,7 +37,7 @@ test('Entra offers providers from all model types and leaves skill upload suppor
   await page.getByRole('button', { name: 'Skills', exact: true }).click();
   await page.getByRole('button', { name: 'Add skill', exact: true }).click();
   await page.getByRole('menuitem', { name: 'New', exact: true }).click();
-  const create = page.getByRole('dialog', { name: 'Create skill' });
+  const create = page.getByRole('dialog', { name: 'Skill', exact: true });
   await create.getByLabel('Name', { exact: true }).fill('azure-notes');
   await create.getByLabel('Description', { exact: true }).fill('Take notes.');
   await create.getByRole('tab', { name: 'SKILL.md' }).click();

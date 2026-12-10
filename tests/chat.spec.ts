@@ -2331,7 +2331,7 @@ test('local Skills tabs persist versions and chat progressively discloses approv
   await page.getByRole('button', { name: 'Skills', exact: true }).click();
   await page.getByRole('button', { name: 'Add skill', exact: true }).click();
   await page.getByRole('menuitem', { name: 'New', exact: true }).click();
-  const editor = page.getByRole('dialog', { name: 'Create skill' });
+  const editor = page.getByRole('dialog', { name: 'Skill', exact: true });
   await editor.getByLabel('Name', { exact: true }).fill('weekly-digest');
   await editor.getByLabel('Description', { exact: true }).fill(description);
   await editor.getByRole('tab', { name: 'SKILL.md' }).click();
@@ -2349,7 +2349,7 @@ test('local Skills tabs persist versions and chat progressively discloses approv
   await expect(card).toContainText(description);
   await expect(card).not.toContainText('Local skill');
   await card.getByRole('button', { name: 'Edit' }).click();
-  const edit = page.getByRole('dialog', { name: 'Edit skill' });
+  const edit = page.getByRole('dialog', { name: 'Skill', exact: true });
   await edit.getByRole('tab', { name: 'SKILL.md' }).click();
   await edit.getByRole('textbox', { name: 'Instructions', exact: true }).fill('Second revision.');
   await edit.getByRole('button', { name: 'Save', exact: true }).click();
@@ -2532,7 +2532,7 @@ test('skill card footer downloads local and provider ZIPs, prompting only for mu
   expect((await assertZip(`${local}-v1.zip`, () => button(local).press('Enter'))).subarray(0, 4)).toEqual(Buffer.from([80, 75, 3, 4]));
   await expect(menu).toHaveCount(0);
   await card(local).getByRole('button', { name: 'Edit', exact: true }).click();
-  const editor = page.getByRole('dialog', { name: 'Edit skill', exact: true });
+  const editor = page.getByRole('dialog', { name: 'Skill', exact: true });
   await editor.getByRole('tab', { name: 'SKILL.md', exact: true }).click();
   await editor.getByRole('textbox', { name: 'Instructions', exact: true }).fill('# Updated notes');
   await editor.getByRole('button', { name: 'Save', exact: true }).click();
@@ -2852,7 +2852,7 @@ test('a pinned remote skill can be downloaded, saved locally, and uploaded using
   await expect(localPanel.getByText('No matching skills.')).toBeVisible();
   await search.clear();
   await card.getByRole('button', { name: 'Edit', exact: true }).click();
-  const edit = page.getByRole('dialog', { name: 'Edit skill', exact: true });
+  const edit = page.getByRole('dialog', { name: 'Skill', exact: true });
   await expect(edit.getByRole('textbox', { name: 'Description', exact: true })).toHaveValue(description);
   await edit.getByRole('textbox', { name: 'Description', exact: true }).fill('Write concise meeting briefs.');
   await edit.getByRole('button', { name: 'Save', exact: true }).click();

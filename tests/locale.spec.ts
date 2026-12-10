@@ -364,7 +364,7 @@ test('translates the Dutch Skills overview and shows a simplified skill editor',
 
   await page.getByRole('button', { name: 'Skill toevoegen', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Nieuw', exact: true }).click();
-  const editor = page.getByRole('dialog', { name: 'Skill maken', exact: true });
+  const editor = page.getByRole('dialog', { name: 'Skill', exact: true });
   const general = editor.getByRole('tabpanel', { name: 'Algemeen', exact: true });
   await expect(general.getByRole('textbox')).toHaveCount(5);
   await expect(general.locator('details')).toHaveCount(0);

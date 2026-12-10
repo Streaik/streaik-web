@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { importAgentFile } from '../packages/chat/src/agentFileImport.ts';
+import { agentPluginsTools, patchAgentPlugins } from '../packages/chat/src/agentPluginTools.ts';
 import { agentPluginArchives, hostedPluginSelection, pluginExecutionForRoute } from '../packages/chat/src/chatHostedPlugins.ts';
 import { apiChatHostedPlugins, withNativeHostedPlugins } from '../packages/gateway/src/hostedPlugins.ts';
 
@@ -32,12 +33,27 @@ test('Hosted only moves plugin execution on gateway routes and never puts archiv
   const tools = [{ type: 'plugins', plugins: [plugin] }];
   assert.deepEqual(agentPluginArchives(tools, false, 'hosted'), { client: [plugin], hosted: [] });
   assert.deepEqual(agentPluginArchives(tools, true, 'client'), { client: [plugin], hosted: [] });
+  assert.deepEqual(agentPluginArchives([{ ...tools[0], execution: 'client' }], true, 'hosted'), { client: [plugin], hosted: [] });
+  assert.deepEqual(agentPluginArchives([{ ...tools[0], execution: 'server' }], true, 'client'), { client: [], hosted: [plugin] });
   const selection = agentPluginArchives(tools, true, pluginExecutionForRoute('hosted', 'gateway'));
   assert.deepEqual(selection, { client: [], hosted: [plugin] });
   const hosted = hostedPluginSelection([], selection.hosted);
   assert.deepEqual(hosted.preview, [{ type: 'base64', media_type: 'application/zip' }]);
   assert.deepEqual((await hosted.load()).plugins, [plugin]);
   assert.equal(JSON.stringify(hosted.preview).includes(plugin.data), false);
+});
+
+test('agent plugin edits preserve unrelated descriptors, archives and caller policy', () => {
+  const programmatic = { type: 'plugins', allowed_callers: ['programmatic'], plugins: [plugin] };
+  const skills = { type: 'skills', skills: [] };
+  const tool = { type: 'plugins', execution: 'client', allowed_callers: ['direct'], plugins: [plugin] };
+  const tools = [programmatic, skills, tool];
+  assert.deepEqual(patchAgentPlugins(tools, { execution: 'server' }), [programmatic, skills, { ...tool, execution: 'server' }]);
+  const next = patchAgentPlugins(tools, { execution: undefined, plugins: [] });
+  assert.deepEqual(agentPluginsTools(next), [{ type: 'plugins', allowed_callers: ['direct'], plugins: [] }]);
+  assert.deepEqual(agentPluginsTools(tools), [tool]);
+  assert.deepEqual(patchAgentPlugins([...tools, { type: 'plugins', plugins: [plugin] }], { plugins: [] }, 1),
+    [...tools, { type: 'plugins', plugins: [] }]);
 });
 
 test('named plugin tool uses the same package array on each gateway protocol', () => {

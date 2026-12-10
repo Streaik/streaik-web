@@ -57,6 +57,44 @@ test('gateway Hosted plugin execution in Chat Settings keeps archives out of bro
   await expect(pluginsTab).toHaveAttribute('aria-selected', 'true');
 });
 
+test('saves and reopens an agent with a portable plugin selection', async ({ page }) => {
+  const plugin = await loadPlugin([{ path: 'plugin.json', data: new Blob([JSON.stringify({ $schema: pluginSchema, name: 'agent-digest' })]) }]);
+  const archive = Buffer.from(await (await exportPluginZip(plugin)).arrayBuffer());
+  await page.goto('/plugins');
+  await page.getByLabel('Plugin ZIP').setInputFiles({ name: 'agent-digest.zip', mimeType: 'application/zip', buffer: archive });
+  await expect(page.getByRole('article', { name: 'agent-digest', exact: true })).toBeVisible();
+  await page.goto('/agents');
+  await page.getByRole('button', { name: 'Add agent', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'New', exact: true }).click();
+  const editor = page.getByRole('dialog', { name: 'Agent', exact: true });
+  await editor.getByLabel('Name', { exact: true }).fill('Digest Agent');
+  await editor.getByLabel('Description', { exact: true }).fill('Summarizes notes.');
+  await editor.getByLabel('Instructions', { exact: true }).fill('Write short digests.');
+  const openPlugins = () => editor.getByRole('tab', { name: 'Plugins', exact: true }).click();
+  await openPlugins();
+  const search = editor.getByRole('searchbox', { name: 'Search plugins', exact: true });
+  const toggle = editor.getByRole('switch', { name: 'agent-digest', exact: true });
+  const execution = editor.getByRole('combobox', { name: 'Execution', exact: true });
+  await expect(execution).toHaveText('Default');
+  await expect(toggle).toBeVisible();
+  await search.fill('not-an-installed-plugin');
+  await expect(toggle).toHaveCount(0);
+  await search.clear();
+  await toggle.click();
+  await expect(toggle).toBeChecked();
+  await execution.click();
+  await page.getByRole('option', { name: 'Hosted', exact: true }).click();
+  await editor.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(editor).toBeHidden();
+  await page.reload();
+  await page.getByRole('article', { name: 'Digest Agent', exact: true }).getByRole('button', { name: 'Edit', exact: true }).click();
+  await openPlugins();
+  await expect(execution).toHaveText('Hosted');
+  await expect(toggle).toBeChecked();
+  await toggle.click();
+  await expect(toggle).not.toBeChecked();
+});
+
 test('chat Skills and Plugins search placeholders use the common translation', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('streaik.language', 'nl'));
   await page.goto('/');
@@ -80,7 +118,14 @@ test('creates, edits, exports and imports a self-contained plugin ZIP', async ({
   await expect(page.getByText('Drop a plugin ZIP here or use the add menu.')).toHaveCount(0);
   await page.getByRole('button', { name: 'Add plugin', exact: true }).click();
   await page.getByRole('menuitem', { name: 'New', exact: true }).click();
-  const create = page.getByRole('dialog', { name: 'Create plugin' });
+  const create = page.getByRole('dialog', { name: 'Plugin', exact: true });
+  await expect(create.getByRole('tab').locator('svg')).toHaveCount(0);
+  const nameField = create.getByLabel('Name', { exact: true });
+  await nameField.blur();
+  await expect(nameField).toHaveCSS('border-top-width', '1px');
+  const idleBorder = await nameField.evaluate(field => getComputedStyle(field).borderTopColor);
+  await nameField.focus();
+  await expect(nameField).not.toHaveCSS('border-top-color', idleBorder);
   const tab = (name: string) => create.getByRole('tab', { name, exact: true });
   await expect(create.getByRole('tab')).toHaveText(['General', 'Author', 'Keywords', 'Skills', 'Model Context', 'Files']);
   await expect(tab('General')).toHaveAttribute('aria-selected', 'true');
@@ -121,7 +166,7 @@ test('creates, edits, exports and imports a self-contained plugin ZIP', async ({
   await expect(card).toContainText('Skills: 1');
   await expect(card).toContainText('MCP servers: 1');
   await card.getByRole('button', { name: 'Edit', exact: true }).click();
-  const edit = page.getByRole('dialog', { name: 'Edit plugin' });
+  const edit = page.getByRole('dialog', { name: 'Plugin', exact: true });
   await edit.getByLabel('Version', { exact: true }).fill('1.2.0');
   await edit.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(card).toContainText('1.2.0');
@@ -197,7 +242,7 @@ test('edits imported endpoints and attachments without dropping unexposed packag
   await page.getByLabel('Plugin ZIP').setInputFiles({ name: 'portable.zip', mimeType: 'application/zip', buffer: Buffer.from(await (await exportPluginZip(plugin)).arrayBuffer()) });
   const card = page.getByRole('article', { name: 'portable' });
   await card.getByRole('button', { name: 'Edit', exact: true }).click();
-  const edit = page.getByRole('dialog', { name: 'Edit plugin' });
+  const edit = page.getByRole('dialog', { name: 'Plugin', exact: true });
   await edit.getByRole('tab', { name: 'Model Context' }).click();
   await expect(edit.getByText('stdio is not supported in the browser.')).toBeVisible();
   await edit.getByRole('button', { name: 'Edit remote' }).click();

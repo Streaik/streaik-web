@@ -31,7 +31,7 @@ async function create(page: Page, name: string) {
   await expect(add).toHaveText('');
   await add.click();
   await page.getByRole('menuitem', { name: 'New', exact: true }).click();
-  const editor = page.getByRole('dialog', { name: 'Create agent', exact: true });
+  const editor = page.getByRole('dialog', { name: 'Agent', exact: true });
   await editor.getByLabel('Name', { exact: true }).fill(name);
   await editor.getByLabel('Description', { exact: true }).fill('A local definition.');
   await editor.getByLabel('Instructions', { exact: true }).fill('Write something helpful.');
@@ -51,7 +51,7 @@ test('legacy agent JSON file opens a converted draft and saves canonical tools',
   const chooseFile = page.waitForEvent('filechooser');
   await page.getByRole('menuitem', { name: 'Import', exact: true }).click();
   await (await chooseFile).setFiles({ name: 'agent.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(definition)) });
-  const editor = page.getByRole('dialog', { name: 'Create agent', exact: true });
+  const editor = page.getByRole('dialog', { name: 'Agent', exact: true });
   await expect(editor.getByLabel('Name', { exact: true })).toHaveValue(name);
   await editor.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Add agent', exact: true })).toBeFocused();
@@ -93,7 +93,7 @@ test('Agents saves dropped JSON immediately, converts legacy tools and reports i
   await expect(card(page, legacy.name)).toContainText('Local agent');
   await expect(card(page, legacy.name)).toContainText('imported');
   await expect(card(page, legacy.name)).not.toContainText(legacy.model.id);
-  await expect(page.getByRole('dialog', { name: 'Create agent' })).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: 'Agent', exact: true })).toHaveCount(0);
   const search = page.getByRole('searchbox', { name: 'Search agents' });
   await search.fill(legacy.model.id);
   await expect(card(page, legacy.name)).toBeVisible();
@@ -108,7 +108,7 @@ test('Agents saves dropped JSON immediately, converts legacy tools and reports i
   await expect(main.getByRole('alert')).toContainText('same-name.json: An agent with this name already exists.');
   await expect(card(page, canonical.name)).toBeVisible();
   await expect(card(page, second.name)).toBeVisible();
-  await expect(page.getByRole('dialog', { name: 'Create agent' })).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: 'Agent', exact: true })).toHaveCount(0);
 
   await page.reload();
   const local = card(page, legacy.name);
@@ -127,7 +127,7 @@ test('Agents saves dropped JSON immediately, converts legacy tools and reports i
 
   await actions(page, legacy.name).click();
   await page.getByRole('menuitem', { name: 'Duplicate', exact: true }).click();
-  const editor = page.getByRole('dialog', { name: 'Create agent', exact: true });
+  const editor = page.getByRole('dialog', { name: 'Agent', exact: true });
   await expect(editor.getByLabel('Name', { exact: true })).toHaveValue(`${legacy.name} copy`);
   await editor.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(card(page, `${legacy.name} copy`)).toContainText('Local agent');
@@ -196,7 +196,7 @@ test('agent Skills keeps Local copies and Central links separate and saves only 
   await page.getByRole('button', { name: 'Skills', exact: true }).click();
   await page.getByRole('button', { name: 'Add skill', exact: true }).click();
   await page.getByRole('menuitem', { name: 'New', exact: true }).click();
-  const skillEditor = page.getByRole('dialog', { name: 'Create skill' });
+  const skillEditor = page.getByRole('dialog', { name: 'Skill', exact: true });
   await skillEditor.getByLabel('Name', { exact: true }).fill('local-notes');
   await skillEditor.getByLabel('Description', { exact: true }).fill('A local skill.');
   await skillEditor.getByRole('button', { name: 'Create', exact: true }).click();
@@ -207,7 +207,9 @@ test('agent Skills keeps Local copies and Central links separate and saves only 
   const openSkills = async (dialog = editor) => {
     await dialog.getByRole('tab', { name: 'Skills', exact: true }).click();
     const panel = dialog.getByRole('tabpanel', { name: 'Skills', exact: true });
-    return { panel, central: panel.getByRole('region', { name: 'Central', exact: true }), local: panel.getByRole('region', { name: 'Local', exact: true }) };
+    const list = panel.getByRole('region', { name: 'Skills', exact: true });
+    await expect(panel.getByRole('region')).toHaveCount(1);
+    return { panel, central: list, local: list };
   };
   const { panel, central, local } = await openSkills();
   const localSkill = local.getByRole('switch', { name: 'local-notes', exact: true });
@@ -221,13 +223,14 @@ test('agent Skills keeps Local copies and Central links separate and saves only 
   await search.fill(' PROVIDER ');
   await expect(providerSkill).toBeVisible();
   await expect(localSkill).toHaveCount(0);
-  await expect(local.getByText('No matching skills.')).toBeVisible();
   await search.press('Enter');
   await expect(editor).toBeVisible();
   await search.fill('local-notes');
   await expect(localSkill).toBeVisible();
   await expect(providerSkill).toHaveCount(0);
-  await expect(central.getByText('No matching skills.')).toBeVisible();
+  await search.fill('no-match');
+  await expect(panel.getByText('No matching skills.', { exact: true })).toHaveCount(1);
+  await search.fill('local-notes');
   await localSkill.click();
   await expect(localSkill).toBeChecked();
   await search.fill('provider');
@@ -596,6 +599,7 @@ test('agent OpenAI Shell skills survive save and reload', async ({ page }) => {
   await enableOpenAI(page);
   await agents(page).click();
   const editor = await create(page, name);
+  await editor.getByRole('tab', { name: 'Models', exact: true }).click();
   await editor.getByRole('button', { name: 'Add model', exact: true }).click();
   await editor.getByRole('option', { name: /Answer model/ }).click();
   await editor.getByRole('tab', { name: 'OpenAI', exact: true }).click();
@@ -768,7 +772,9 @@ test('browser-only agent creation, search, deletion and assignments', async ({ p
   await expect(page.getByRole('main').getByRole('button', { name: 'Add agent', exact: true })).toHaveCount(0);
   await expect(card(page, welcome)).toContainText('Sample agent');
   const editor = await create(page, 'My agent');
+  await editor.getByRole('tab', { name: 'Models', exact: true }).click();
   await expect(editor.getByRole('button', { name: 'Add model', exact: true })).toBeDisabled();
+  await editor.getByRole('tab', { name: 'General', exact: true }).click();
   await editor.getByLabel('Description', { exact: true }).fill(' ');
   await editor.getByRole('tab', { name: 'Details' }).click();
   await editor.getByLabel('Owner').fill('Local owner');
@@ -880,7 +886,7 @@ test('a sample can be duplicated from the keyboard-accessible card menu', async 
   await expect(menu.getByRole('menuitem')).toHaveCount(1);
   await page.keyboard.press('Enter');
   await expect(menu).toBeHidden();
-  const editor = page.getByRole('dialog', { name: 'Create agent', exact: true });
+  const editor = page.getByRole('dialog', { name: 'Agent', exact: true });
   await expect(editor.getByLabel('Name', { exact: true })).toHaveValue(`${welcome} copy`);
   const closeHint = editor.getByRole('tooltip', { name: 'Close', exact: true });
   await expect(closeHint).toBeVisible();
@@ -909,6 +915,7 @@ test('catalog-backed models and Realtime settings persist without starting audio
 
   const editor = await create(page, 'Audio agent');
   await editor.getByLabel('Argument hint').fill('Describe the result');
+  await editor.getByRole('tab', { name: 'Models', exact: true }).click();
   const addModel = editor.getByRole('button', { name: 'Add model', exact: true });
   await addModel.click();
   await expect(editor.getByRole('option')).toHaveCount(4);
@@ -951,6 +958,7 @@ test('catalog-backed models and Realtime settings persist without starting audio
   await local.getByRole('button', { name: 'Edit', exact: true }).click();
   const edit = page.getByRole('dialog', { name: 'Agent', exact: true });
   await expect(edit.getByLabel('Argument hint')).toHaveValue('Describe the result');
+  await edit.getByRole('tab', { name: 'Models', exact: true }).click();
   await expect(edit.getByRole('listitem')).toHaveText([/anthropic\/router/, /openai\/chat-example/]);
   await edit.getByRole('tab', { name: 'Realtime' }).click();
   await expect(edit.getByRole('button', { name: 'Transcription model' })).toContainText('openai/live-transcribe (saved, unavailable)');
@@ -1042,9 +1050,10 @@ test('Agents share provider forms and use the selected model’s saved native se
   await expect(editor.getByRole('spinbutton', { name: 'Seed', exact: true })).toHaveValue('0');
   await tab('Together AI').click();
   await expect(editor.getByRole('combobox', { name: 'Reasoning effort' })).toHaveValue('low');
-  await tab('General').click();
+  await tab('Models').click();
   await editor.getByRole('button', { name: `Remove model ${together}` }).click();
   await expect(tab('Together AI')).toHaveCount(0);
+  await tab('Models').click();
   await editor.getByRole('button', { name: `Move ${alternate} up` }).click();
   await tab('OpenAI').click();
   await expect(modelTabs.getByRole('tab')).toHaveText(['All', alternateLabel, firstModelLabel]);
@@ -1207,11 +1216,14 @@ for (const theme of ['html', 'fluent']) {
     await agents(page).click();
     const editor = await create(page, `${theme} unsaved`);
     await expect(editor.getByRole('textbox', { name: 'Instructions', exact: true })).toBeFocused();
+    const tabs = editor.getByRole('tablist', { name: 'Agent settings', exact: true }).getByRole('tab');
+    await expect(tabs).toHaveText(['General', 'Models', 'Details', 'Realtime', 'Model Context', 'Tools', 'Configuration', 'Skills', 'Plugins']);
+    await expect(tabs.locator('svg')).toHaveCount(0);
     const general = editor.getByRole('tab', { name: 'General', exact: true });
     await general.press('ArrowRight');
-    await expect(editor.getByRole('tab', { name: 'Details', exact: true })).toBeFocused();
+    await expect(editor.getByRole('tab', { name: 'Models', exact: true })).toBeFocused();
     await page.keyboard.press('End');
-    await expect(editor.getByRole('tabpanel', { name: 'Configuration', exact: true })).toBeVisible();
+    await expect(editor.getByRole('tabpanel', { name: 'Plugins', exact: true })).toBeVisible();
     await page.keyboard.press('Home');
     await expect(general).toBeFocused();
     await expect(editor.getByLabel('Instructions', { exact: true })).toHaveValue('Write something helpful.');
