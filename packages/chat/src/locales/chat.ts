@@ -322,6 +322,7 @@ export const chatMessages = {
   'Chat settings sections': ['Onderdelen van de chatinstellingen', 'Secciones de la configuración del chat'],
   'Chat': ['Chat', 'Chat'],
   'Tools': ['Tools', 'Herramientas'],
+  'Tool sections': ['Toolonderdelen', 'Secciones de herramientas'],
   'Tool choice': ['Toolkeuze', 'Selección de herramientas'],
   'Required': ['Verplicht', 'Obligatorio'],
   'Maximum tool calls': ['Maximaal aantal tool-aanroepen', 'Número máximo de llamadas a herramientas'],

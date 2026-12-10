@@ -113,6 +113,7 @@ test('disabling Agents execution keeps central agents browsable and runnable thr
   const openChatTools = async () => {
     await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
     await chatSettings.getByRole('tab', { name: 'Tools', exact: true }).click();
+    await chatSettings.getByRole('tab', { name: 'Local', exact: true }).click();
   };
   const runtime = chatSettings.getByRole('switch', { name: 'Agent Runtime', exact: true });
   await openChatTools();
@@ -601,6 +602,7 @@ test('SelectAgent routing runs in the browser and sends only the hosted winner, 
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
   await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
   await settings.getByRole('tab', { name: 'Tools', exact: true }).click();
+  await settings.getByRole('tab', { name: 'Local', exact: true }).click();
   await settings.getByRole('switch', { name: 'Chat History', exact: true }).check();
   await settings.getByRole('button', { name: 'Close', exact: true }).click();
   await routeGroup(page, 'Agents');
@@ -677,6 +679,7 @@ test('Agents API Chat replays successive local approvals once alongside hosted s
   await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
   await settings.getByRole('tab', { name: 'Tools', exact: true }).click();
+  await settings.getByRole('tab', { name: 'Local', exact: true }).click();
   await settings.getByRole('switch', { name: 'Chat History', exact: true }).check();
   await settings.getByRole('button', { name: 'Close', exact: true }).click();
   await routeGroup(page, 'Agents');
@@ -753,8 +756,9 @@ for (const endpoint of ['/api/chat', ...directToolRoutes] as const) test(`single
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
   await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
   await settings.getByRole('tab', { name: 'Tools', exact: true }).click();
-  await settings.getByRole('switch', { name: 'Charts', exact: true }).check();
   await expect(settings.getByRole('switch', { name: 'Resource search', exact: true })).toBeDisabled();
+  await settings.getByRole('tab', { name: 'Local', exact: true }).click();
+  await settings.getByRole('switch', { name: 'Charts', exact: true }).check();
   await expect(settings.getByRole('tab', { name: 'Configuration', exact: true })).toBeEnabled();
   await settings.getByRole('button', { name: 'Close', exact: true }).click();
   await send(page, 'Use the chart tool.');
@@ -802,6 +806,7 @@ test('Agents API Chat does not run a local tool without a backend approval', asy
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
   await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
   await settings.getByRole('tab', { name: 'Tools', exact: true }).click();
+  await settings.getByRole('tab', { name: 'Local', exact: true }).click();
   await settings.getByRole('switch', { name: 'Charts', exact: true }).check();
   await settings.getByRole('button', { name: 'Close', exact: true }).click();
   await send(page, 'Use the chart tool.');
@@ -1384,6 +1389,7 @@ test('browser Gateway agents route dual-use IDs once per turn and keep the winni
   await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
   await settings.getByRole('tab', { name: 'Tools', exact: true }).click();
+  await settings.getByRole('tab', { name: 'Local', exact: true }).click();
   await settings.getByRole('switch', { name: 'Chat History', exact: true }).check();
   await settings.getByRole('button', { name: 'Close', exact: true }).click();
   await send(page, 'Route this agent turn');

@@ -285,6 +285,8 @@ body { margin: 0; }
 .chat-tool-card ul { padding-inline-start: 1.25rem; }
 .chat-tool-card p { color: var(--muted); }
 .chat-tool-list, .chat-skill-cards:not([hidden]) { display: grid; gap: .65rem; }
+.chat-tool-sections:not([hidden]) { display: grid; grid-template-columns: clamp(4.5rem, 24%, 7.5rem) minmax(0, 1fr); gap: .65rem; }
+.chat-tool-sections .chat-settings-tabs button { min-inline-size: 0; padding-inline: .35rem; overflow-wrap: anywhere; }
 .chat-execution-field { inline-size: min(100%, 17rem); }
 .agent-skills-toolbar, .chat-skills-toolbar { display: flex; align-items: end; flex-wrap: wrap; gap: .65rem; }
 :is(.agent-skills-toolbar, .chat-skills-toolbar) > .agent-input { flex: 1 1 10rem; min-inline-size: 0; }
@@ -336,6 +338,7 @@ body { margin: 0; }
 .chat-tool-card input[type=range] { width: 100%; margin: 0; }
 .chat-tool-policy-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: .65rem; align-items: end; }
 .chat-search-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: .65rem; align-items: end; }
+.chat-tool-sections .chat-search-fields { grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr)); }
 .chat-search-fields .agent-field { min-inline-size: 0; }
 .hosted-tool-read-only { margin-block-start: .65rem; }
 .chat-search-fields .ui-select { box-sizing: border-box; inline-size: 100%; min-inline-size: 0; }

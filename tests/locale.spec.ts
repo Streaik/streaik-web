@@ -54,6 +54,7 @@ test('localizes the Configuration tab and its Method choices in chat settings', 
   await page.getByRole('button', { name: 'Chatinstellingen', exact: true }).click();
   const settings = page.getByRole('dialog', { name: 'Instellingen', exact: true });
   await settings.getByRole('tab', { name: 'Tools', exact: true }).click();
+  await settings.getByRole('tab', { name: 'Lokaal', exact: true }).click();
   await expect(settings.getByRole('switch', { name: 'Bestanden', exact: true })).toHaveCount(1);
   await expect(settings.getByRole('switch', { name: 'Bestanden', exact: true })).not.toBeChecked();
   await settings.getByRole('switch', { name: 'Chatgeschiedenis', exact: true }).check();
@@ -336,7 +337,10 @@ test('uses Dutch single-word chat settings headings and composer menu labels', a
   const settings = page.getByRole('dialog', { name: 'Instellingen', exact: true });
   await expect(settings.getByRole('heading', { name: 'Instellingen', exact: true })).toBeVisible();
   await settings.getByRole('tab', { name: 'Tools', exact: true }).click();
-  await expect(settings.getByRole('tabpanel', { name: 'Tools', exact: true }).getByRole('heading', { level: 3 })).toHaveText('Lokaal');
+  const sections = settings.getByRole('tablist', { name: 'Toolonderdelen', exact: true });
+  await expect(sections.getByRole('tab')).toHaveText(['Gehost', 'Lokaal']);
+  await sections.getByRole('tab', { name: 'Lokaal', exact: true }).click();
+  await expect(settings.getByRole('tabpanel', { name: 'Lokaal', exact: true })).toBeVisible();
   await expect(settings.getByRole('tab', { name: 'Skills', exact: true })).toHaveCount(0);
 });
 

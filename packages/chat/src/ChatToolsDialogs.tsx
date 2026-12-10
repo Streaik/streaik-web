@@ -54,6 +54,8 @@ import type { usePluginMcp } from './usePluginMcp';
 
 type DialogRef = RefObject<HTMLDialogElement | null>;
 type ChatSettingsTab = 'general' | 'model-context' | 'tools' | 'tool-configuration' | 'skills' | 'plugins' | 'realtime' | ChatProviderId;
+const toolSections = [['hosted', 'Hosted'], ['local', 'Local']] as const;
+type ToolSection = (typeof toolSections)[number][0];
 type SkillRow = { source: 'local'; skill: LocalSkill } | { source: 'remote'; skill: RemoteSkill };
 const skillSearchDocument = (row: SkillRow) => row.source === 'local'
   ? localSkillSearchDocument(row.skill) : remoteSkillSearchDocument(row.skill);
@@ -160,6 +162,7 @@ export function ChatSettingsDialog({ dialog, value, onChange, onSaveConfiguratio
   });
   const [open, setOpen] = useState(false);
   const [requestedTab, setTab] = useState<ChatSettingsTab>('general');
+  const [toolSection, setToolSection] = useState<ToolSection>('hosted');
   const [skillQuery, setSkillQuery] = useState('');
   const [pluginQuery, setPluginQuery] = useState('');
   const [credential, setCredential] = useState<{ key: string; name: string; value: string; error?: string }>();
@@ -206,7 +209,7 @@ export function ChatSettingsDialog({ dialog, value, onChange, onSaveConfiguratio
     if (event.target === event.currentTarget) setOpen(event.currentTarget.open);
   }} onClose={() => {
     setOpen(false);
-    setTab('general'); setSkillQuery(''); setPluginQuery(''); setCredential(undefined); setDraft(undefined); setVoiceDraft(undefined);
+    setTab('general'); setToolSection('hosted'); setSkillQuery(''); setPluginQuery(''); setCredential(undefined); setDraft(undefined); setVoiceDraft(undefined);
   }}>
     <header className="chat-settings-header">
       <h2 id={`${id}-title`}>{t('Settings')}</h2>
@@ -231,16 +234,36 @@ export function ChatSettingsDialog({ dialog, value, onChange, onSaveConfiguratio
       {tab === 'model-context' && <ChatModelContextFields {...modelContext} locked={locked} value={value.modelContext}
         onChange={modelContext => onChange({ ...value, modelContext })} />}
     </div>}
-    <div id={`${id}-tools-panel`} role="tabpanel" aria-labelledby={`${id}-tools-tab`} hidden={tab !== 'tools'}>
-      <div className="chat-tool-list">
-        <ChatToolExecutionCard title={t('Date time')} value={value.dateTime} locked={locked} approval
-          onChange={dateTime => onChange({ ...value, dateTime })} />
-        {chatSearchKinds.map(kind => <ChatToolExecutionCard key={kind} title={t(agentSearchTools[{ toolSearch: 'tool_search', resourceSearch: 'resource_search', skillDiscovery: 'skill_discovery' }[kind] as keyof typeof agentSearchTools])}
-          value={value.search[kind]} models={decisionModels} locked={locked} available={searchAvailable[kind]}
-          approval={kind !== 'toolSearch'} readOnly={kind === 'skillDiscovery'}
-          onChange={settings => onChange({ ...value, search: { ...value.search, [kind]: settings } })} />)}
+    <div id={`${id}-tools-panel`} className="chat-tool-sections" role="tabpanel" aria-labelledby={`${id}-tools-tab`} hidden={tab !== 'tools'}>
+      <div className="chat-settings-tabs" role="tablist" aria-label={t('Tool sections')} aria-orientation="vertical">
+        {toolSections.map(([key, label], index) => <button key={key} type="button" role="tab" id={`${id}-tools-${key}-tab`}
+          aria-selected={toolSection === key} aria-controls={`${id}-tools-${key}-panel`} tabIndex={toolSection === key ? 0 : -1}
+          onClick={() => setToolSection(key)} onKeyDown={event => {
+            let next: number;
+            switch (event.key) {
+              case 'ArrowDown': next = (index + 1) % toolSections.length; break;
+              case 'ArrowUp': next = (index + toolSections.length - 1) % toolSections.length; break;
+              case 'Home': next = 0; break;
+              case 'End': next = toolSections.length - 1; break;
+              default: return;
+            }
+            event.preventDefault();
+            setToolSection(toolSections[next][0]);
+            event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
+          }}>{t(label)}</button>)}
+      </div>
+      <div id={`${id}-tools-hosted-panel`} role="tabpanel" aria-labelledby={`${id}-tools-hosted-tab`} hidden={toolSection !== 'hosted'}>
+        <div className="chat-tool-list">
+          <ChatToolExecutionCard title={t('Date time')} value={value.dateTime} locked={locked} approval
+            onChange={dateTime => onChange({ ...value, dateTime })} />
+          {chatSearchKinds.map(kind => <ChatToolExecutionCard key={kind} title={t(agentSearchTools[{ toolSearch: 'tool_search', resourceSearch: 'resource_search', skillDiscovery: 'skill_discovery' }[kind] as keyof typeof agentSearchTools])}
+            value={value.search[kind]} models={decisionModels} locked={locked} available={searchAvailable[kind]}
+            approval={kind !== 'toolSearch'} readOnly={kind === 'skillDiscovery'}
+            onChange={settings => onChange({ ...value, search: { ...value.search, [kind]: settings } })} />)}
+        </div>
+      </div>
+      <div id={`${id}-tools-local-panel`} role="tabpanel" aria-labelledby={`${id}-tools-local-tab`} hidden={toolSection !== 'local'}>
         <section className="chat-tool-card">
-          <h3>{t('Local')}</h3>
           <div className="chat-tool-switches">
             {localPlugins.filter(plugin => !hasDedicatedToolSetting(plugin.id) && localPluginAvailability(plugin.id, localPluginCapabilities) !== 'hidden')
               .map(plugin => <Switch key={plugin.id} label={t(plugin.label)} checked={value.plugins.includes(plugin.id)}
