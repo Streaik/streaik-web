@@ -33,12 +33,18 @@ test('hosted Skill Discovery fields share a desktop row and fit on mobile', asyn
   const local = sections.getByRole('tab', { name: 'Local', exact: true });
   await expect(sections).toHaveAttribute('aria-orientation', 'vertical');
   await expect(sections.getByRole('tab')).toHaveText(['Hosted', 'Local', 'Choice']);
+  await expect(sections.locator('[role="tab"] svg[aria-hidden="true"]')).toHaveCount(3);
   await expect(hosted).toHaveAttribute('aria-selected', 'true');
   await hosted.press('End');
   const choice = sections.getByRole('tab', { name: 'Choice', exact: true });
   await expect(choice).toBeFocused();
-  await expect(settings.getByRole('tabpanel', { name: 'Choice', exact: true })
-    .getByRole('spinbutton', { name: 'Maximum tool calls' })).toBeVisible();
+  const policy = settings.getByRole('tabpanel', { name: 'Choice', exact: true });
+  const group = policy.getByRole('radiogroup', { name: 'Tool choice', exact: true });
+  const maximum = policy.getByRole('spinbutton', { name: 'Maximum tool calls', exact: true });
+  const stopTools = policy.getByRole('button', { name: 'Tools that end the turn', exact: true });
+  const [choiceRow, maximumRow, stopRow] = await Promise.all([group.boundingBox(), maximum.boundingBox(), stopTools.boundingBox()]);
+  expect(maximumRow!.y).toBeGreaterThanOrEqual(choiceRow!.y + choiceRow!.height);
+  expect(stopRow!.y).toBeGreaterThanOrEqual(maximumRow!.y + maximumRow!.height);
   await choice.press('Home');
   const hostedPanel = settings.getByRole('tabpanel', { name: 'Hosted', exact: true });
   const localPanel = settings.getByRole('tabpanel', { name: 'Local', exact: true });

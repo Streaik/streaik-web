@@ -169,7 +169,7 @@ export function ImageSettingsDialog({ initial, onSave, onClose, models, route, r
         <Button type="button" className="chat-close" variant="subtle" aria-label={t('Close')} onClick={() => dialog.current?.close()}><ChatIcon name="close" /></Button>
       </header>
       <DialogTabs id={id} label={t('Image settings sections')} tabs={[
-        ['general', t('General')], ...providerTabs.map(({ provider }) => [provider, providerName(provider)] as const),
+        ['general', t('General'), 'settings'], ...providerTabs.map(({ provider }) => [provider, providerName(provider)] as const),
       ]} value={tab} onChange={setTab} />
       <div id={`${id}-general-panel`} role="tabpanel" aria-labelledby={`${id}-general-tab`} hidden={tab !== 'general'} onInvalid={() => setTab('general')}>
         {vercel ? <><section className="chat-tool-card">

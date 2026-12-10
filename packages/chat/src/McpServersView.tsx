@@ -416,7 +416,7 @@ function McpServerTabs({ selection, ...props }: ServerSectionsProps & { selectio
   const searchRegistry = !selection && tab === 'registry';
   const registry = useMcpRegistry(props.options, registryOpened, tab === 'installed' && props.store.available ? props.store.records : undefined,
     selection ? dialogRegistryLookupPageLimit : undefined);
-  const tabs = <DialogTabs id={id} label={t('Model Context')} tabs={[[ 'installed', t('Installed') ], [ 'registry', t('Registry') ]]} value={tab}
+  const tabs = <DialogTabs id={id} label={t('Model Context')} tabs={[[ 'installed', t('Installed'), 'check' ], [ 'registry', t('Registry'), 'website' ]]} value={tab}
     className={selection ? undefined : 'catalog-tabs'}
     onChange={next => { setTab(next); if (next === 'registry') setRegistryOpened(true); }} />;
   const addLabel = t('Add by URL');

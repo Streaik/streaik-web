@@ -1,7 +1,7 @@
 import {
-  Activity, ArrowLeft, ArrowUp, ArrowUpToLine, BookOpen, Bot, Boxes, Brackets, Brain, Check, ChevronDown, ChevronRight, CircleDollarSign, Code, Copy, Download, Ellipsis, EllipsisVertical, Eye,
-  FileText, Gauge, GitFork, Globe, Grid3x3, Images, Info, KeyRound, LayoutGrid, Link, ListOrdered, Lock, LockOpen, LogIn, LogOut, MessageSquareText, Mic, MicOff, Palette, PanelLeft, Paperclip, Pencil,
-  Pin, PinOff, Plug, Plus, Puzzle, RefreshCw, Route, Scale, Search, Settings, Shapes, Shield, ShieldCheck, Square, SquarePen, Tag, Terminal, Timer, Trash2, Upload, UserRound, Video, Volume2, Wrench, X,
+  Activity, ArrowLeft, ArrowUp, ArrowUpToLine, BookOpen, Bot, Boxes, Brackets, Brain, Check, ChevronDown, ChevronRight, CircleDollarSign, CircleDot, Cloud, Code, Copy, Download, Ellipsis, EllipsisVertical, Eye,
+  FileText, Gauge, GitFork, Globe, Grid3x3, Images, Info, KeyRound, LayoutGrid, Link, ListOrdered, Lock, LockOpen, LogIn, LogOut, MessageSquareText, Mic, MicOff, Monitor, Palette, PanelLeft, Paperclip, Pencil,
+  Pin, PinOff, Plug, Plus, Puzzle, RefreshCw, Route, Scale, Search, Settings, Shapes, Shield, ShieldCheck, SlidersHorizontal, Square, SquarePen, Star, Tag, Terminal, Timer, Trash2, Upload, UserRound, Video, Volume2, Wrench, X,
 } from 'lucide-react';
 import type { IconSet } from './contract';
 
@@ -21,6 +21,11 @@ export const lucideIcons: IconSet = {
   route: Route,
   agents: Bot,
   plugins: Puzzle,
+  local: Monitor,
+  hosted: Cloud,
+  choice: CircleDot,
+  configuration: SlidersHorizontal,
+  favorite: Star,
   sidebar: PanelLeft,
   compose: SquarePen,
   add: Plus,

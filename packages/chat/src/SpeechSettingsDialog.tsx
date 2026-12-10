@@ -90,7 +90,7 @@ export function SpeechSettingsDialog({ route, models, initial, transcriptNames, 
   const palabra = realtimeOnly && models.every(model => model.id === 'palabraai/tts');
   const providers = [...new Set(models.map(({ id }) => id.split('/', 1)[0]))].filter(provider =>
     Object.hasOwn(speechProviderFields, provider) || provider === 'google' && route !== 'websocket' || provider === 'openai' && !native && !realtimeOnly);
-  const tabs = [['general', t('General')] as const, ...providers.map(provider => [provider, providerName(provider)] as const)];
+  const tabs = [['general', t('General'), 'settings'] as const, ...providers.map(provider => [provider, providerName(provider)] as const)];
   const active = tabs.some(([key]) => key === tab) ? tab : 'general';
   return <dialog ref={dialog} className="chat-settings chat-tools-dialog image-settings-dialog" aria-labelledby={`${id}-title`} onClose={onClose}>
     <form onSubmit={event => {

@@ -63,7 +63,7 @@ export function VideoSettingsDialog({ model, initial, frameFiles, onSave, onClos
         <Button type="button" className="chat-close" variant="subtle" aria-label={t('Close')} onClick={() => dialog.current?.close()}><ChatIcon name="close" /></Button>
       </header>
       <DialogTabs id={id} label={t('Video settings sections')} tabs={[
-        ['general', t('General')], ...(provider && providerTab ? [[providerTab, providerName(provider)] as const] : []),
+        ['general', t('General'), 'settings'], ...(provider && providerTab ? [[providerTab, providerName(provider)] as const] : []),
       ]} value={tab} onChange={setTab} />
       <div id={`${id}-general-panel`} role="tabpanel" aria-labelledby={`${id}-general-tab`} hidden={tab !== 'general'} onInvalid={() => setTab('general')}>
         <section className="chat-tool-card"><h3>{t('Format')}</h3>

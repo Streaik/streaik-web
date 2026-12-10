@@ -20,6 +20,7 @@ async function openChatSettings(page: Page, theme: 'shadcn' | 'fluent' | 'html' 
   const list = dialog.getByRole('tablist', { name: 'Chat settings sections', exact: true });
   const config = list.getByRole('tab', { name: 'Configuration', exact: true });
   await expect(config).toBeDisabled();
+  await expect(list.getByRole('tab', { name: 'General', exact: true }).locator('svg[aria-hidden="true"]')).toHaveCount(1);
   await page.setViewportSize({ width, height: 720 });
   return { dialog, list, general: list.getByRole('tab', { name: 'General', exact: true }), tools: list.getByRole('tab', { name: 'Tools', exact: true }) };
 }

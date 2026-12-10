@@ -1693,8 +1693,13 @@ for (const policy of ['unlimited', 'maximum', 'stop tool'] as const) {
     await settings.getByRole('tab', { name: 'Local', exact: true }).click();
     await settings.getByRole('switch', { name: 'Artificial Intelligence', exact: true }).check();
     await settings.getByRole('tab', { name: 'Choice', exact: true }).click();
+    const choices = settings.getByRole('radiogroup', { name: 'Tool choice', exact: true });
+    const automatic = choices.getByRole('radio', { name: 'Automatic', exact: true });
+    const required = choices.getByRole('radio', { name: 'Required', exact: true });
     const maximum = settings.getByRole('spinbutton', { name: 'Maximum tool calls', exact: true });
     const stopTools = settings.getByRole('button', { name: 'Tools that end the turn', exact: true });
+    await expect(automatic).toBeChecked();
+    await expect(required).toHaveCount(0);
     await expect(maximum).toHaveValue('');
     if (policy === 'maximum') await maximum.fill('1');
     if (policy === 'stop tool') {
@@ -1702,14 +1707,7 @@ for (const policy of ['unlimited', 'maximum', 'stop tool'] as const) {
       await settings.getByRole('option', { name: toolName, exact: true }).click();
       await settings.getByRole('searchbox', { name: 'Search tools', exact: true }).press('Escape');
     }
-    if (policy !== 'unlimited') {
-      const choice = settings.getByRole('combobox', { name: 'Tool choice', exact: true });
-      if (await choice.evaluate(node => node instanceof HTMLSelectElement)) await choice.selectOption('required');
-      else {
-        await choice.click();
-        await page.getByRole('option', { name: 'Required', exact: true }).click();
-      }
-    }
+    if (policy !== 'unlimited') await required.check();
     await settings.getByRole('button', { name: 'Close', exact: true }).click();
     const composer = page.getByRole('textbox', { name: 'Message', exact: true });
     await composer.fill('Look up the model catalog.'); await composer.press('Enter');
@@ -1738,6 +1736,8 @@ for (const policy of ['unlimited', 'maximum', 'stop tool'] as const) {
       await settings.getByRole('button', { name: 'Defaults', exact: true }).click();
       await settings.getByRole('tab', { name: 'Tools', exact: true }).click();
       await settings.getByRole('tab', { name: 'Choice', exact: true }).click();
+      await expect(automatic).toBeChecked();
+      await expect(required).toHaveCount(0);
       await expect(maximum).toHaveValue('');
       await expect(stopTools).toBeDisabled();
       await settings.getByRole('button', { name: 'Close', exact: true }).click();

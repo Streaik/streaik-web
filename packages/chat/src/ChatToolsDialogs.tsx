@@ -11,6 +11,7 @@ import { AgentSelectField, AgentSwitch } from './AgentToolControls';
 import { McpApprovalField } from './McpToolControls';
 import { agentBuiltInTools, agentSearchTools } from './agentTools';
 import { DialogTabs } from './DialogTabs';
+import type { DialogTab } from './DialogTabs';
 import { ToolDetails, ToolValue } from './ToolDetails';
 import { describeToolOutput } from './toolOutputContent';
 import type { HostedSkillPreview } from './agentChatSkills';
@@ -55,6 +56,7 @@ import type { usePluginMcp } from './usePluginMcp';
 type DialogRef = RefObject<HTMLDialogElement | null>;
 type ChatSettingsTab = 'general' | 'model-context' | 'tools' | 'tool-configuration' | 'skills' | 'plugins' | 'realtime' | ChatProviderId;
 const allToolSections = [['hosted', 'Hosted'], ['local', 'Local'], ['choice', 'Choice']] as const;
+const toolChoices = [['auto', 'Automatic'], ['none', 'None'], ['required', 'Required']] as const;
 type ToolSection = (typeof allToolSections)[number][0];
 type SkillRow = { source: 'local'; skill: LocalSkill } | { source: 'remote'; skill: RemoteSkill };
 const skillSearchDocument = (row: SkillRow) => row.source === 'local'
@@ -74,19 +76,16 @@ function ToolPolicyFields({ value, onChange, rows, disabled }: {
     if (!active.has(name)) options.push({ value: name, label: t('{{tool}} (unavailable)', { tool: name }) });
   }
   return <section className="chat-tool-card">
-    <div className="chat-tool-policy-fields">
-      <div className="chat-tool-policy-field">
-        <label htmlFor={`${id}-choice`}>{t('Tool choice')}</label>
-        <Select id={`${id}-choice`} label={t('Tool choice')} value={effective.toolChoice ?? 'auto'} disabled={disabled}
-          options={[{ value: 'auto', label: t('Automatic') }, { value: 'none', label: t('None') },
-            ...(canRequire ? [{ value: 'required', label: t('Required') }] : [])]}
-          onValueChange={toolChoice => update({ toolChoice: toolChoice === 'none' || toolChoice === 'required' ? toolChoice : undefined })} />
-      </div>
-      <label className="chat-tool-policy-field"><span>{t('Maximum tool calls')}</span>
-        <input type="number" min={1} step={1} value={value.maxToolCalls ?? ''} placeholder={t('Unlimited')} disabled={disabled}
-          onChange={event => update({ maxToolCalls: event.currentTarget.valueAsNumber })} />
-      </label>
-    </div>
+    <fieldset className="chat-tool-policy-field chat-tool-policy-choice" role="radiogroup" aria-labelledby={`${id}-choice`} disabled={disabled}>
+      <legend id={`${id}-choice`}>{t('Tool choice')}</legend>
+      <div>{toolChoices.filter(([choice]) => choice !== 'required' || canRequire).map(([choice, label]) =>
+        <label key={choice}><input type="radio" name={`${id}-tool-choice`} value={choice} checked={(effective.toolChoice ?? 'auto') === choice}
+          onChange={() => update({ toolChoice: choice === 'auto' ? undefined : choice })} />{t(label)}</label>)}</div>
+    </fieldset>
+    <label className="chat-tool-policy-field"><span>{t('Maximum tool calls')}</span>
+      <input type="number" min={1} step={1} value={value.maxToolCalls ?? ''} placeholder={t('Unlimited')} disabled={disabled}
+        onChange={event => update({ maxToolCalls: event.currentTarget.valueAsNumber })} />
+    </label>
     <div className="chat-tool-policy-field">
       <label htmlFor={`${id}-stop`}>{t('Tools that end the turn')}</label>
       <Select multiple id={`${id}-stop`} label={t('Tools that end the turn')} value={value.stopTools} options={options}
@@ -193,14 +192,14 @@ export function ChatSettingsDialog({ dialog, value, onChange, onSaveConfiguratio
   const remoteLoading = canBrowseRemote && error === undefined && (busy || needsLoad || !!cursor);
   // A failed listing is not an empty catalog. Keep the retry action available.
   const showSkills = hasSkills || (canBrowseRemote && error !== undefined) || (requestedTab === 'skills' && remoteLoading);
-  const tabs: [ChatSettingsTab, string, boolean?][] = [['general', t('General')]];
-  if (hasModelContext) tabs.push(['model-context', t('Model Context')]);
-  tabs.push(['tools', t('Tools')], ['tool-configuration', t('Configuration'), !toolRows.length && !hostedRows.length]);
-  if (showSkills) tabs.push(['skills', t('Skills')]);
-  if (hasPlugins) tabs.push(['plugins', t('Plugins')]);
-  if (voice) tabs.push(['realtime', voiceLabel]);
+  const tabs: DialogTab<ChatSettingsTab>[] = [['general', t('General'), 'settings']];
+  if (hasModelContext) tabs.push(['model-context', t('Model Context'), 'link']);
+  tabs.push(['tools', t('Tools'), 'tool'], ['tool-configuration', t('Configuration'), 'configuration', !toolRows.length && !hostedRows.length]);
+  if (showSkills) tabs.push(['skills', t('Skills'), 'docs']);
+  if (hasPlugins) tabs.push(['plugins', t('Plugins'), 'plugins']);
+  if (voice) tabs.push(['realtime', voiceLabel, 'realtime']);
   for (const provider of providers.keys()) tabs.push([provider, chatProviders[provider].label]);
-  const tab = tabs.some(([key, , disabled]) => key === requestedTab && !disabled) ? requestedTab : 'general';
+  const tab = tabs.some(([key, , , disabled]) => key === requestedTab && !disabled) ? requestedTab : 'general';
   if (tab !== requestedTab) setTab(tab);
   const providerTab = [...providers.keys()].find(provider => provider === tab);
   const providerSettings = draft ?? value.providerSettings;
@@ -251,7 +250,7 @@ export function ChatSettingsDialog({ dialog, value, onChange, onSaveConfiguratio
             event.preventDefault();
             setToolSection(toolSections[next][0]);
             event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
-          }}>{t(label)}</button>)}
+          }}><ChatIcon name={key} /><span>{t(label)}</span></button>)}
       </div>
       <div id={`${id}-tools-hosted-panel`} role="tabpanel" aria-labelledby={`${id}-tools-hosted-tab`} hidden={toolSection !== 'hosted'}>
         <div className="chat-tool-list">

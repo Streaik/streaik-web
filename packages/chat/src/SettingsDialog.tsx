@@ -33,7 +33,7 @@ function ModelContextSettings({ value, onChange }: { value: McpPreferences; onCh
   const id = useId();
   const [tab, setTab] = useState<'client' | 'extensions'>('client');
   return <div className="chat-preference-cards">
-    <DialogTabs id={id} label={t('Model Context')} tabs={[[ 'client', t('Client') ], [ 'extensions', t('Extensions') ]]}
+    <DialogTabs id={id} label={t('Model Context')} tabs={[[ 'client', t('Client'), 'local' ], [ 'extensions', t('Extensions'), 'plugins' ]]}
       value={tab} onChange={setTab} />
     <div role="tabpanel" id={`${id}-client-panel`} aria-labelledby={`${id}-client-tab`} hidden={tab !== 'client'}>
       <div className="chat-preference-cards">

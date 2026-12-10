@@ -140,7 +140,7 @@ export function TranscriptionSettingsDialog({ initial, onSave, onClose, route, f
   const Form = fileSettingsForm(route, fileProvider);
   const panels = [...new Set([Form && fileProvider, liveProvider].filter((provider): provider is string => !!provider))];
   const general = native && panels.includes('openai');
-  const tabs = [...(general ? [['general', t('General')] as const] : []), ...panels.filter(provider => !(general && provider === 'openai'))
+  const tabs = [...(general ? [['general', t('General'), 'settings'] as const] : []), ...panels.filter(provider => !(general && provider === 'openai'))
     .map(provider => [provider, providerName(provider)] as const)];
   const active = tabs.some(([key]) => key === tab) ? tab : tabs[0]?.[0];
   const updateGoogle = (patch: typeof value.googleLive) => setValue(current => ({ ...current, googleLive: { ...current.googleLive, ...patch } }));

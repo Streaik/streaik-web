@@ -66,11 +66,14 @@ for (const theme of themes) {
     await openTab('Tools');
     if (theme === 'bootstrap') {
       await openTab('Choice');
-      const toolChoice = chatSettings.getByRole('combobox', { name: 'Tool choice', exact: true });
-      await expect(toolChoice).toHaveClass(/\bform-select\b/);
-      await toolChoice.selectOption('none');
-      await expect(toolChoice).toHaveValue('none');
-      await toolChoice.selectOption('auto');
+      const toolChoice = chatSettings.getByRole('radiogroup', { name: 'Tool choice', exact: true });
+      const automatic = toolChoice.getByRole('radio', { name: 'Automatic', exact: true });
+      const none = toolChoice.getByRole('radio', { name: 'None', exact: true });
+      await expect(automatic).toBeChecked();
+      await automatic.press('ArrowRight');
+      await expect(none).toBeChecked();
+      await none.press('ArrowLeft');
+      await expect(automatic).toBeChecked();
     }
     await openTab('Local');
     const tools = chatSettings.getByRole('tabpanel', { name: 'Local', exact: true });

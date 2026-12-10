@@ -26,8 +26,9 @@ import type { McpServers } from './useMcpServers';
 import type { LocalSkills } from './useLocalSkills';
 import type { RemoteSkills } from './useRemoteSkills';
 
-const baseTabs = [['general', 'General'], ['details', 'Details'], ['realtime', 'Realtime'], ['model-context', 'Model Context'], ['skills', 'Skills'], ['tools', 'Tools'],
-  ['tool-configuration', 'Configuration']] as const;
+const baseTabs = [['general', 'General', 'settings'], ['details', 'Details', 'info'], ['realtime', 'Realtime', 'realtime'],
+  ['model-context', 'Model Context', 'link'], ['skills', 'Skills', 'docs'], ['tools', 'Tools', 'tool'],
+  ['tool-configuration', 'Configuration', 'configuration']] as const;
 type EditorTab = AgentTab | `provider-${ChatProviderId}`;
 
 export function AgentDialog({ title, children, onClose, pending }: {
@@ -106,7 +107,7 @@ export function AgentEditor({ entry, seed, catalog, catalogStatus, tags, mcpServ
   return <AgentDialog title={t(entry ? 'Agent' : 'Create agent')} onClose={onClose}>{(close) => <>
     <form className="agent-form" noValidate onSubmit={(event) => save(event, close)}>
       <DialogTabs id={id} label={t('Agent settings')} className="catalog-tabs" value={tab} onChange={setTab}
-        tabs={tabs.map(([key, label]) => [key, t(label)])} />
+        tabs={tabs.map(([key, label, icon]) => [key, t(label), icon])} />
       <div className="agent-panels" ref={panels}>
         {baseTabs.map(([key]) => <section key={key} className="agent-panel" id={`${id}-${key}-panel`} role="tabpanel"
           aria-labelledby={`${id}-${key}-tab`} hidden={key !== tab}>
