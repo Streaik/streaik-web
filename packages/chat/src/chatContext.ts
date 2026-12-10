@@ -17,11 +17,12 @@ export type RequestContext = {
 };
 
 export function buildRequestContext(appName: string, preferredLanguage: string, darkMode: boolean,
-  skills: readonly LocalSkill[] = [], archives: readonly SkillSummary[] = [], identity?: RequestUserIdentity, theme?: string): RequestContext {
+  skills: readonly LocalSkill[] = [], archives: readonly SkillSummary[] = [], identity?: RequestUserIdentity, theme?: string,
+  { shareSystemContext = true, shareUserContext = true } = {}): RequestContext {
   const catalog = skillSystemBlock(skills, archives);
   const { name, email, id } = identity ?? {};
-  return { system: { systemInformation: { appName, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone } },
-    user: { preferredLanguage, darkMode, ...(theme && { theme }), ...(name && { name }), ...(email && { email }), ...(id && { id }) },
+  return { ...(shareSystemContext && { system: { systemInformation: { appName, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone } } }),
+    ...(shareUserContext && { user: { preferredLanguage, darkMode, ...(theme && { theme }), ...(name && { name }), ...(email && { email }), ...(id && { id }) } }),
     ...(catalog && { skills: catalog }) };
 }
 
@@ -34,5 +35,6 @@ export function requestContextText(context: RequestContext) {
 
 export function withRequestContext(messages: ChatMessage[], context: RequestContext | undefined): ChatMessage[] {
   if (!context) return messages;
-  return [{ id: 'streaik-request-context', role: 'system', parts: requestContextText(context).map(text => ({ type: 'text', text })) }, ...messages];
+  const blocks = requestContextText(context);
+  return blocks.length ? [{ id: 'streaik-request-context', role: 'system', parts: blocks.map(text => ({ type: 'text', text })) }, ...messages] : messages;
 }

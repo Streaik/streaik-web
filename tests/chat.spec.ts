@@ -1969,8 +1969,11 @@ test('edited chat agent instructions have their own context tab and system messa
     const body = route.request().postDataJSON();
     expect(body.model).toBe(replies ? alternate : model);
     expect(body.messages[0].role).toBe('system');
-    expect(body.messages[0].parts.filter(({ text }: { text?: string }) => text?.includes(instructions)))
-      .toEqual([{ type: 'text', text: instructions }]);
+    expect(body.messages[0].parts).toEqual(replies ? [{ type: 'text', text: instructions }] : [
+      { type: 'text', text: expect.stringContaining('systemInformation') },
+      { type: 'text', text: expect.stringContaining('preferredLanguage') },
+      { type: 'text', text: instructions },
+    ]);
     expect(body.messages.slice(1).every(({ role }: { role: string }) => role !== 'system')).toBe(true);
     await route.fulfill({ contentType: 'text/event-stream', headers: { 'x-vercel-ai-ui-message-stream': 'v1' },
       body: sse(`Instruction reply ${++replies}`, replies, body.model) });
@@ -1994,10 +1997,42 @@ test('edited chat agent instructions have their own context tab and system messa
   await context.getByRole('tab', { name: 'Instructions', exact: true }).click();
   await expect(context.getByRole('tabpanel', { name: 'Instructions', exact: true }).getByText(instructions, { exact: true })).toBeVisible();
   await context.getByRole('button', { name: 'Close', exact: true }).click();
+
+  await showSettings(page);
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+  await settings.getByRole('tab', { name: 'Chat', exact: true }).click();
+  const chat = settings.getByRole('tabpanel', { name: 'Chat', exact: true });
+  const systemSwitch = chat.getByRole('switch', { name: 'System', exact: true });
+  const userSwitch = chat.getByRole('switch', { name: 'User', exact: true });
+  await expect(chat.getByRole('heading').first()).toHaveText('Context');
+  await expect(systemSwitch).toBeChecked();
+  await expect(userSwitch).toBeChecked();
+  await systemSwitch.uncheck();
+  await expect(userSwitch).toBeChecked();
+  await closeSettings(page);
+  const openContext = page.getByRole('button', { name: 'View context', exact: true });
+  await openContext.click();
+  await expect(context.getByRole('tab', { name: 'System', exact: true })).toHaveCount(0);
+  await expect(context.getByRole('tab', { name: 'User', exact: true })).toBeVisible();
+  await context.getByRole('button', { name: 'Close', exact: true }).click();
+
+  await showSettings(page);
+  await settings.getByRole('tab', { name: 'Chat', exact: true }).click();
+  await userSwitch.uncheck();
+  await closeSettings(page);
+  await openContext.click();
+  await expect(context.getByRole('tab', { name: 'System', exact: true })).toHaveCount(0);
+  await expect(context.getByRole('tab', { name: 'User', exact: true })).toHaveCount(0);
+  await expect(context.getByRole('tabpanel', { name: 'Instructions', exact: true })).toContainText('Keep replies brief.');
+  await context.getByRole('button', { name: 'Close', exact: true }).click();
   await composer.fill('Continue with an override'); await composer.press('Enter');
   await expect(page.getByText('Instruction reply 2', { exact: true })).toBeVisible();
   await page.reload();
-  await showSettings(page); await addKey(page); await closeSettings(page);
+  await showSettings(page); await addKey(page);
+  await settings.getByRole('tab', { name: 'Chat', exact: true }).click();
+  await expect(systemSwitch).not.toBeChecked();
+  await expect(userSwitch).not.toBeChecked();
+  await closeSettings(page);
   await expect(modelPicker(page)).toHaveText('gpt-5-nano');
 });
 

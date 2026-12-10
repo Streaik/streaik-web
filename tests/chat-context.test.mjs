@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildRequestContext, requestContextText } from '../packages/chat/src/chatContext.ts';
+import { buildRequestContext, requestContextText, withRequestContext } from '../packages/chat/src/chatContext.ts';
 
 test('user context serializes only the identity fields supplied by the host', () => {
   const preferences = { preferredLanguage: 'nl', darkMode: true };
@@ -19,6 +19,28 @@ test('system information contains static metadata only', () => {
 
 test('a context without system information serializes only the supplied instructions', () => {
   assert.deepEqual(requestContextText({ chatInstructions: 'Keep it concise.' }), ['Keep it concise.']);
+});
+
+test('System and User opt-outs remove entire blocks without affecting other context', () => {
+  const capture = options => buildRequestContext('Streaik', 'nl', true, [], [], { email: 'taylor@example.test' }, 'Fluent', options);
+  const [system, user] = requestContextText(capture());
+  const messages = [{ id: 'user', role: 'user', parts: [{ type: 'text', text: 'Hello' }] }];
+  for (const shareSystemContext of [true, false]) {
+    for (const shareUserContext of [true, false]) {
+      const context = capture({ shareSystemContext, shareUserContext });
+      const blocks = [...(shareSystemContext ? [system] : []), ...(shareUserContext ? [user] : [])];
+      assert.deepEqual(requestContextText(context), blocks);
+      if (!blocks.length) assert.equal(withRequestContext(messages, context), messages);
+      const mcp = { mcp: { resources: [] } };
+      const skills = { skills: [] };
+      const [synthetic, ...history] = withRequestContext(messages, { ...context, mcp, skills,
+        resourceSearchInstructions: 'Search for resources.', chatInstructions: 'Keep it concise.' });
+      assert.equal(synthetic.role, 'system');
+      assert.deepEqual(synthetic.parts.map(part => part.text), [JSON.stringify(skills), JSON.stringify(mcp),
+        'Search for resources.', ...blocks, 'Keep it concise.']);
+      assert.deepEqual(history, messages);
+    }
+  }
 });
 
 test('theme is optional and independent of identity and dark mode', () => {

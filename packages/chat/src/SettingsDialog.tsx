@@ -136,11 +136,18 @@ export function SettingsDialog({ dialog, selected, onSelect, apiKeySettings, acc
   });
   tabs.push({ id: 'model-context', label: t('Model Context'), icon: 'tool', content:
     <ModelContextSettings value={preferences.mcp} onChange={mcp => onPreferences({ ...preferences, mcp })} /> });
-  function preference(key: 'dictate' | 'showContextSize' | 'showMessageTokens' | 'showProviderLogo' | 'showMetrics' | 'showDecisions' | 'convertAttachmentsToText' | 'showVoiceModels', label: string) {
+  function preference(key: 'shareSystemContext' | 'shareUserContext' | 'dictate' | 'showContextSize' | 'showMessageTokens' | 'showProviderLogo' | 'showMetrics' | 'showDecisions' | 'convertAttachmentsToText' | 'showVoiceModels', label: string) {
     return <SettingSwitch label={t(label)} checked={preferences[key]} onChange={value => onPreferences({ ...preferences, [key]: value })} />;
   }
   tabs.push({ id: 'chat', label: t('Chat'), icon: 'agents', content:
     <div className="chat-preference-cards">
+      <section className="chat-tool-card" aria-labelledby={`${id}-context`}>
+        <h3 id={`${id}-context`}>{t('Context')}</h3>
+        <div className="chat-tool-switches">
+          {preference('shareSystemContext', 'System')}
+          {preference('shareUserContext', 'User')}
+        </div>
+      </section>
       <section className="chat-tool-card" aria-labelledby={`${id}-input`}>
         <h3 id={`${id}-input`}>{t('Input')}</h3>
         <div className="chat-tool-switches">

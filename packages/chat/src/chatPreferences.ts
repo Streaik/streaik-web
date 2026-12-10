@@ -54,6 +54,8 @@ export type ChatPreferences = {
   favoriteModelKeys: string[];
   favoriteAgentKeys: string[];
   shareTheme: boolean;
+  shareSystemContext: boolean;
+  shareUserContext: boolean;
   dictate: boolean;
   showContextSize: boolean;
   showMessageTokens: boolean;
@@ -81,7 +83,8 @@ export const composerToolDefaults: Pick<ChatPreferences, 'delay' | 'plugins' | '
 };
 export const defaultChatPreferences: ChatPreferences = { ...composerToolDefaults, ...toolConfigurationDefaults, search: {}, enabledAgentPluginIds: [], convertAttachmentsToText: false, pinnedViews: [],
   chatAttachments: defaultChatAttachmentPreferences, favoriteModelKeys: [], favoriteAgentKeys: [],
-  shareTheme: true, dictate: true, showContextSize: true, showMessageTokens: true, showProviderLogo: true, showMetrics: false, showDecisions: false,
+  shareTheme: true, shareSystemContext: true, shareUserContext: true,
+  dictate: true, showContextSize: true, showMessageTokens: true, showProviderLogo: true, showMetrics: false, showDecisions: false,
   decisionExecution: 'client', routeDecision: false, showVoiceModels: true, toolOutput: toolOutputDefaults, mcp: defaultMcpPreferences,
   transcriptionSplit: defaultTranscriptionSplit, providerSettings: {}, reasoning: 'none' };
 
@@ -137,6 +140,8 @@ export function normalizeChatPreferences(value: StoredPreferences | null | undef
     favoriteModelKeys: normalizeFavoriteKeys(value?.favoriteModelKeys),
     favoriteAgentKeys: normalizeFavoriteKeys(value?.favoriteAgentKeys),
     shareTheme: booleanPreference(value?.shareTheme, defaultChatPreferences.shareTheme),
+    shareSystemContext: booleanPreference(value?.shareSystemContext, defaultChatPreferences.shareSystemContext),
+    shareUserContext: booleanPreference(value?.shareUserContext, defaultChatPreferences.shareUserContext),
     dictate: booleanPreference(value?.dictate, defaultChatPreferences.dictate),
     showContextSize: booleanPreference(value?.showContextSize, defaultChatPreferences.showContextSize),
     showMessageTokens: booleanPreference(value?.showMessageTokens, defaultChatPreferences.showMessageTokens),

@@ -844,6 +844,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const darkMode = useColorScheme() === 'dark';
   const themeName = useThemeName();
   const sharedTheme = preferences.shareTheme ? themeName : undefined;
+  const { shareSystemContext, shareUserContext } = preferences;
   const agents = useAgents();
   const defaultChatAgent = assignedAgent(agents, 'chat');
   const [useAgentMode, setAgentMode] = useState(!!linkedAgentKey);
@@ -1430,8 +1431,8 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
       ...(skillDiscovery.allowed_tools?.read_only === true && { allowed_tools: { read_only: true } }),
       ...wireToolOptions(agentMode ? toolOptions(agentDiscovery) : preferences.toolRequestConfig[hostedToolConfigurationKey('skill_discovery')] ?? {}) }] : [];
   const hostedMcp = [...hostedDateTime, ...hostedServers, ...hostedSearch, ...hostedDiscovery];
-  const appAgentContext = useMemo(() => buildRequestContext(appName, language, darkMode, [], [], undefined, sharedTheme),
-    [appName, language, darkMode, sharedTheme]);
+  const appAgentContext = useMemo(() => buildRequestContext(appName, language, darkMode, [], [], undefined, sharedTheme,
+    { shareSystemContext, shareUserContext }), [appName, language, darkMode, sharedTheme, shareSystemContext, shareUserContext]);
   const appAgentTransport = useMemo(() => route.mode === 'direct' ? direct?.chatTransport(route.endpoint)
     : gateway.chatTransport(route.endpoint), [gateway, direct, route]);
   const { online: skillsOnline, skills: providerSkills, busy: skillsBusy, needsLoad: needsSkills, cursor: skillCursor,
@@ -1484,8 +1485,9 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
       skillDiscovery?.allowed_tools?.read_only === true);
   const configuredTools = configureChatTools(enabledTools, preferences.toolRequestConfig, preferences.useToolNamespaces, chatAgent);
   const baseContext = useMemo(() => gatewayRoute || hasSkills
-    ? buildRequestContext(appName, language, darkMode, chatSkills.local, chatSkills.archives, connection.userIdentity, sharedTheme) : undefined,
-    [gatewayRoute, hasSkills, appName, language, darkMode, chatSkills, connection.userIdentity, sharedTheme]);
+    ? buildRequestContext(appName, language, darkMode, chatSkills.local, chatSkills.archives, connection.userIdentity, sharedTheme,
+      { shareSystemContext, shareUserContext }) : undefined,
+    [gatewayRoute, hasSkills, appName, language, darkMode, chatSkills, connection.userIdentity, sharedTheme, shareSystemContext, shareUserContext]);
   const chatInstructions = hostedRoute ? undefined : chatAgent?.instructions;
   const context = mcpCatalog || resourceSearchInstructions || chatInstructions ? { ...baseContext, ...(mcpCatalog && { mcp: mcpCatalog }),
     ...(resourceSearchInstructions && { resourceSearchInstructions }),
@@ -2703,6 +2705,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
           options, namespace: toolCapabilities.namespaces ? namespace?.name : undefined }))} />
       {contextOpen && <ViewContextDialog onClose={() => setContextOpen(false)}
         context={contextTurn ? contextTurn.context : context}
+        showSystem={shareSystemContext} showUser={shareUserContext}
         tools={contextTurn?.tools ?? enabledTools} hostedMcp={contextTurn?.hostedMcp ?? hostedMcp}
         hostedSkills={(contextTurn ? contextTurn.hostedSkills : selectedHostedSkills())?.preview}
         hostedPlugins={(contextTurn ? contextTurn.hostedPlugins : selectedPlugins)?.preview} />}

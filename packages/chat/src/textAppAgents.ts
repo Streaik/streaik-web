@@ -38,10 +38,11 @@ function shortText(value: string, { words, chars }: typeof textRoles[TextRole]) 
 export async function runTextAppAgent(role: TextRole, request: TextAppRequest, input: string, signal: AbortSignal) {
   const { model, instructions, context, transport, provider } = request;
   const rules = textRoles[role];
+  const languageRule = context.user?.preferredLanguage ? ' Use the preferredLanguage from the request context.' : '';
   const abortSignal = AbortSignal.any([signal, AbortSignal.timeout(15_000)]);
   const messages: ChatMessage[] = [
     { id: 'streaik-request-context', role: 'system', parts: [
-      { type: 'text', text: `${instructions}\n\n${rules.instruction} Use the preferredLanguage from the request context.` },
+      { type: 'text', text: `${instructions}\n\n${rules.instruction}${languageRule}` },
       ...requestContextText(context).map(text => ({ type: 'text' as const, text })),
     ] },
     { id: 'streaik-app-agent-input', role: 'user', parts: [{ type: 'text', text: rules.words === 0 ? input : input.slice(0, 4000) }] },

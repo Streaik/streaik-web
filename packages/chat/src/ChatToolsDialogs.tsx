@@ -413,38 +413,46 @@ function HostedToolCard({ name, title, options, description, provider }: {
   </section>;
 }
 
-export function ViewContextDialog({ context, tools, hostedMcp, hostedSkills, hostedPlugins, onClose }: {
-  context?: RequestContext; tools: readonly ChatTool[]; hostedMcp: readonly HostedMcpTool[];
+export function ViewContextDialog({ context, showSystem, showUser, tools, hostedMcp, hostedSkills, hostedPlugins, onClose }: {
+  context?: RequestContext; showSystem: boolean; showUser: boolean; tools: readonly ChatTool[]; hostedMcp: readonly HostedMcpTool[];
   hostedSkills?: readonly HostedSkillPreview[]; hostedPlugins?: readonly HostedPluginPreview[]; onClose: () => void;
 }) {
   const { t } = useAppTranslation();
   const id = useId();
   const dialog = useRef<HTMLDialogElement>(null);
-  const [tab, setTab] = useState<'system' | 'instructions' | 'user' | 'tools' | 'skills'>('system');
+  type ContextTab = 'system' | 'instructions' | 'user' | 'mcp' | 'tools' | 'skills';
+  const [selectedTab, setTab] = useState<ContextTab>();
   const instructions = context?.chatInstructions;
   const skills = context?.skills?.skills ?? [];
   const hasHostedSkills = !!hostedSkills?.length;
   const hasHostedPlugins = !!hostedPlugins?.length;
   const toolCount = tools.length + hostedMcp.length + Number(hasHostedSkills) + Number(hasHostedPlugins);
-  if ((tab === 'skills' && !skills.length) || (tab === 'instructions' && !instructions) || (tab === 'tools' && !toolCount)) setTab('system');
+  const tabs: [ContextTab, string][] = [];
+  if (showSystem) tabs.push(['system', t('System')]);
+  if (instructions) tabs.push(['instructions', t('Instructions')]);
+  if (showUser) tabs.push(['user', t('User')]);
+  if (!showSystem && context?.mcp) tabs.push(['mcp', t('MCP')]);
+  if (toolCount) tabs.push(['tools', t('Tools ({{count, number}})', { count: toolCount })]);
+  if (skills.length) tabs.push(['skills', t('Skills')]);
+  const tab = tabs.find(([key]) => key === selectedTab)?.[0] ?? tabs[0]?.[0];
+  const mcp = context?.mcp && <section className="chat-tool-card"><h3>{t('MCP resource catalog')}</h3><ToolValue value={context.mcp} /></section>;
   useLayoutEffect(() => { dialog.current?.showModal(); }, []);
   return <dialog ref={dialog} className="chat-settings chat-tools-dialog" aria-labelledby={`${id}-title`} onClose={onClose}>
     <header className="chat-settings-header">
       <h2 id={`${id}-title`}>{t('Context')}</h2>
       <Button className="chat-close" variant="subtle" aria-label={t('Close')} onClick={() => dialog.current?.close()}><ChatIcon name="close" /></Button>
     </header>
-    <DialogTabs id={id} label={t('Context sections')} tabs={[[ 'system', t('System') ],
-      ...(instructions ? [[ 'instructions', t('Instructions') ] as const] : []), [ 'user', t('User') ],
-      ...(toolCount ? [[ 'tools', t('Tools ({{count, number}})', { count: toolCount }) ] as const] : []),
-      ...(skills.length ? [[ 'skills', t('Skills') ] as const] : [])]}
-      value={tab} onChange={setTab} />
-    {(['system', 'user'] as const).map(key => <div key={key} id={`${id}-${key}-panel`} role="tabpanel" tabIndex={0}
+    {tab ? <DialogTabs id={id} label={t('Context sections')} tabs={tabs} value={tab} onChange={setTab} />
+      : <p>{t('No additional context.')}</p>}
+    {(['system', 'user'] as const).filter(key => key === 'system' ? showSystem : showUser).map(key => <div key={key} id={`${id}-${key}-panel`} role="tabpanel" tabIndex={0}
       aria-labelledby={`${id}-${key}-tab`} hidden={tab !== key}>
       {tab === key && context?.[key] && <section className="chat-tool-card"><h3>{t(key === 'system' ? 'System context' : 'User context')}</h3>
         <ToolValue value={context[key]} /></section>}
-      {key === 'system' && tab === key && context?.mcp && <section className="chat-tool-card"><h3>{t('MCP resource catalog')}</h3><ToolValue value={context.mcp} /></section>}
-      {!context?.[key] && !(key === 'system' && context?.mcp) && <p>{t('No additional context.')}</p>}
+      {key === 'system' && tab === key && mcp}
+      {!context?.[key] && !(key === 'system' && mcp) && <p>{t('No additional context.')}</p>}
     </div>)}
+    {!showSystem && mcp && <div id={`${id}-mcp-panel`} role="tabpanel" tabIndex={0}
+      aria-labelledby={`${id}-mcp-tab`} hidden={tab !== 'mcp'}>{tab === 'mcp' && mcp}</div>}
     {instructions && <div id={`${id}-instructions-panel`} role="tabpanel" tabIndex={0}
       aria-labelledby={`${id}-instructions-tab`} hidden={tab !== 'instructions'}>
       {tab === 'instructions' && <section className="chat-tool-card"><h3>{t('Instructions')}</h3><ToolValue value={instructions} /></section>}
