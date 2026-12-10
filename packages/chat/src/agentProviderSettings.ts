@@ -2,6 +2,7 @@ import type { AgentDefinition, AgentModel, JsonObject } from './agentDefinition.
 import { chatProviderForModel, chatProviderRequest, chatProviders, nativeObject } from './providerChat/settings.ts';
 import type { ChatProviderId, NativeOptions, NativeValue } from './providerChat/settings.ts';
 import { savedAnthropicHeaders } from './providerChat/anthropic/options.ts';
+import { googleResponseFormats, withGoogleResponseFormats } from './providerChat/google/options.ts';
 import { shellSkillKey } from './providerChat/openai/shellSkills.ts';
 
 export function agentProviderOptions(model: AgentModel) {
@@ -87,7 +88,16 @@ function sharedOptions(left: NativeOptions, right: NativeOptions, scope: OptionS
 
 export function sharedAgentProviderOptions(models: readonly AgentModel[]): NativeOptions {
   const [first, ...rest] = models;
-  return rest.reduce<NativeOptions>((shared, model) => sharedOptions(shared, agentProviderOptions(model) ?? {}, 'provider'),
+  return rest.reduce<NativeOptions>((shared, model) => {
+    const current = agentProviderOptions(model) ?? {};
+    const common = sharedOptions(shared, current, 'provider');
+    if (!first || chatProviderForModel(first.id) !== 'google') return common;
+    // Treat each format as an entry even when a model uses the single-object form.
+    // Expose only entries actually shared; a partial object could lack its discriminator.
+    const formats = googleResponseFormats(current.response_format);
+    return withGoogleResponseFormats(common, googleResponseFormats(shared.response_format)
+      .filter(item => formats.some(match => equalOption(item, match))));
+  },
     first ? agentProviderOptions(first) ?? {} : {});
 }
 
@@ -139,15 +149,47 @@ function patchOptionList(field: string, saved?: NativeValue, before?: NativeValu
   return result.length ? result : undefined;
 }
 
+function patchGoogleFormats(current: NativeOptions, before?: NativeValue, after?: NativeValue): NativeOptions {
+  const formats = [...googleResponseFormats(current.response_format)];
+  const prior = googleResponseFormats(before);
+  const next = [...googleResponseFormats(after)];
+  let changed = false;
+  // Match the same type, preferring an exact match so imported duplicate entries aren't collapsed.
+  for (const item of prior) {
+    let index = next.findIndex(candidate => equalOption(candidate, item));
+    if (index >= 0) { next.splice(index, 1); continue; }
+    index = next.findIndex(candidate => nativeObject(item)?.type !== undefined && nativeObject(candidate)?.type === nativeObject(item)?.type);
+    const replacement = index < 0 ? undefined : next.splice(index, 1)[0];
+    const saved = formats.findIndex(candidate => equalOption(candidate, item));
+    if (saved >= 0) {
+      if (replacement === undefined) formats.splice(saved, 1);
+      else formats[saved] = replacement;
+      changed = true;
+    }
+  }
+  for (const item of next) {
+    const type = nativeObject(item)?.type;
+    if (formats.some(candidate => equalOption(candidate, item) || type !== undefined && nativeObject(candidate)?.type === type)) continue;
+    formats.push(item);
+    changed = true;
+  }
+  return changed ? withGoogleResponseFormats(current, formats) : current;
+}
+
 /** Replay only the edited options against each model's own data. */
 export function patchAgentProviderModels(models: readonly AgentModel[], provider: ChatProviderId, previous: NativeOptions, next: NativeOptions) {
+  const editFormats = provider === 'google' && !equalOption(previous.response_format, next.response_format);
+  const { response_format: beforeFormat, ...beforeOther } = previous;
+  const { response_format: afterFormat, ...afterOther } = next;
   // Google uses one object for multiple cards, so removing its last shared field must not clear per-model fields.
   const clearSharedGeneration = provider === 'google' && !!nativeObject(previous.generation_config) && next.generation_config === undefined;
-  const change = clearSharedGeneration ? { ...next, generation_config: {} } : next;
+  const fields = editFormats ? afterOther : next;
+  const change = clearSharedGeneration ? { ...fields, generation_config: {} } : fields;
   return models.map(model => {
     if (chatProviderForModel(model.id) !== provider) return model;
     const current = agentProviderOptions(model) ?? {};
-    const updated = patchOptions(current, previous, change, 'provider');
+    const patched = patchOptions(current, editFormats ? beforeOther : previous, change, 'provider');
+    const updated = editFormats ? patchGoogleFormats(patched, beforeFormat, afterFormat) : patched;
     if (updated === current) return model;
     if (clearSharedGeneration && !Object.values(nativeObject(updated.generation_config) ?? {}).some(value => value !== undefined)) {
       const { generation_config: _cleared, ...rest } = updated;

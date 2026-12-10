@@ -1,14 +1,14 @@
 import { useState } from 'react';
 import type { ReactNode } from 'react';
-import { Choice, Decimal, FieldGrid, Integer, JsonField, ListField, OptionalCard, setOption, Text, Toggle } from '../fields';
+import { Card, Choice, Decimal, FieldGrid, Integer, JsonField, ListField, OptionalCard, setOption, Text, Toggle } from '../fields';
 import type { OptionsEditor, ProviderFormProps } from '../fields';
 import { isGoogleAgentModel, nativeObject } from '../settings';
 import type { NativeOptions, NativeValue } from '../settings';
-import { generationFields, googleClientSearch, googleTextFormat, googleTool, thinkingFields, updateGoogleGeneration, updateGoogleTextFormat, updateGoogleTool } from './options';
+import { googleClientSearch, googleTool, thinkingFields, updateGoogleGeneration, updateGoogleTool } from './options';
+import { GoogleResponseFormatCard } from './GoogleResponseFormatCard';
 
 const thinkingLevels = { minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high' };
 const searchTypes = { web_search: 'Web search', image_search: 'Image search' };
-const toolChoices = { auto: 'Automatic', any: 'Required', none: 'None', validated: 'Validated' };
 
 // Some sections have no native enable flag. Opening their controls must not write a placeholder.
 function DraftCard({ title, configured, clear, children }: { title: string; configured: boolean; clear: () => void; children: ReactNode }) {
@@ -85,43 +85,6 @@ function FileSearch({ value, onChange }: OptionsEditor) {
   </OptionalCard>;
 }
 
-function ResponseFormat({ value, onChange }: OptionsEditor) {
-  const text = googleTextFormat(value);
-  const write = (next?: NativeOptions) => onChange(updateGoogleTextFormat(value, next));
-  return <OptionalCard title="Response format" enabled={!!text} onToggle={enabled => write(enabled ? {} : undefined)}>
-    <Choice label="Text format" choices={{ 'text/plain': 'Plain text', 'application/json': 'JSON' }} value={text?.mime_type}
-      onChange={mime => {
-        const next = setOption(text ?? {}, 'mime_type', mime);
-        write(mime === 'application/json' ? next : setOption(next, 'schema'));
-      }} />
-    {text?.mime_type === 'application/json' && <JsonField label="JSON schema" shape="object" value={text.schema}
-      onChange={schema => write(setOption(text, 'schema', schema))} />}
-  </OptionalCard>;
-}
-
-function Generation({ value, onChange }: OptionsEditor) {
-  const generation = nativeObject(value.generation_config) ?? {};
-  const write = (key: string, next?: NativeValue) => onChange(updateGoogleGeneration(value, { [key]: next }));
-  const choice = nativeObject(generation.tool_choice);
-  const allowed = nativeObject(choice?.allowed_tools);
-  return <DraftCard title="Generation settings" configured={generationFields.some(key => generation[key] !== undefined)}
-    clear={() => onChange(updateGoogleGeneration(value, Object.fromEntries(generationFields.map(key => [key, undefined]))))}>
-    <FieldGrid>
-      <Integer label="Seed" value={generation.seed} onChange={next => write('seed', next)} />
-      <Integer label="Maximum output tokens" min={1} value={generation.max_output_tokens} onChange={next => write('max_output_tokens', next)} />
-    </FieldGrid>
-    <JsonField label="Stop sequences" shape="array" value={generation.stop_sequences} onChange={next => write('stop_sequences', next)} />
-    <Choice label="Tool choice" choices={toolChoices} value={choice ? allowed?.mode : generation.tool_choice}
-      onChange={mode => write('tool_choice', choice ? { ...choice, allowed_tools: setOption(allowed ?? {}, 'mode', mode) } : mode)} />
-    <ListField label="Allowed tools" value={allowed?.tools} onChange={tools => {
-      const mode = typeof generation.tool_choice === 'string' ? generation.tool_choice : allowed?.mode;
-      const next = setOption({ ...allowed, ...(mode !== undefined && { mode }) }, 'tools', tools);
-      write('tool_choice', !tools && Object.keys(choice ?? {}).every(key => key === 'allowed_tools')
-        && Object.keys(next).every(key => key === 'mode') ? mode : { ...choice, allowed_tools: next });
-    }} />
-  </DraftCard>;
-}
-
 export function GoogleChatConfigForm({ value, onChange, models }: ProviderFormProps) {
   const edit = (key: string) => (next?: NativeValue) => onChange(setOption(value, key, next));
   return <>
@@ -136,17 +99,10 @@ export function GoogleChatConfigForm({ value, onChange, models }: ProviderFormPr
         value={tool.execution === 'client' ? 'client' : 'hosted'}
         onChange={mode => write(mode === 'client' ? googleClientSearch : {})} />
     }</ToolCard>
-    <ResponseFormat value={value} onChange={onChange} />
-    <Generation value={value} onChange={onChange} />
-    <DraftCard title="Service tier" configured={value.service_tier !== undefined} clear={edit('service_tier')}>
+    <GoogleResponseFormatCard value={value} onChange={onChange} />
+    <Card title="Other">
       <Choice label="Service tier" choices={{ flex: 'Flex', standard: 'Standard', priority: 'Priority' }} value={value.service_tier} onChange={edit('service_tier')} />
-    </DraftCard>
-    <DraftCard title="Safety settings" configured={value.safety_settings !== undefined} clear={edit('safety_settings')}>
-      <JsonField label="Safety settings" shape="array" value={value.safety_settings} onChange={edit('safety_settings')} />
-    </DraftCard>
-    <DraftCard title="Labels" configured={value.labels !== undefined} clear={edit('labels')}>
-      <JsonField label="Labels" shape="object" value={value.labels} onChange={edit('labels')} />
-    </DraftCard>
+    </Card>
     {models.some(model => isGoogleAgentModel(model.id)) && <DraftCard title="Google agent configuration"
       configured={value.agent_config !== undefined} clear={edit('agent_config')}>
       <JsonField label="Google agent configuration" shape="object" value={value.agent_config} onChange={edit('agent_config')} />

@@ -28,6 +28,15 @@ export function AssistantVideo({ file }: { file: OutputAttachment }) {
   </>;
 }
 
+export function AssistantAudio({ file }: { file: OutputAttachment }) {
+  const { t } = useAppTranslation();
+  const [failedUrl, setFailedUrl] = useState<string>();
+  return <>
+    <audio controls preload="metadata" src={file.url} aria-label={file.name} onError={() => setFailedUrl(file.url)} />
+    {failedUrl === file.url && <p role="status">{t('Could not play this audio.')}</p>}
+  </>;
+}
+
 export function OutputAttachmentMenu({ files, container }: { files: readonly OutputAttachment[]; container: HTMLDivElement }) {
   const { t } = useAppTranslation();
   const label = t('Attachments');

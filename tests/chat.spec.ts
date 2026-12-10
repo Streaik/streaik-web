@@ -8376,9 +8376,19 @@ test('native provider settings match active chat models and send only the Decisi
 test('Google settings and composer tool badges persist native values and clear independently', async ({ page }) => {
   const gemini = 'google/gemini-3.8-flash';
   const requests: { model: string; providerMetadata?: unknown }[] = [];
+  let clip: string;
+  const wav = Buffer.alloc(44 + 16000);
+  wav.write('RIFF'); wav.writeUInt32LE(wav.length - 8, 4); wav.write('WAVEfmt ', 8); wav.writeUInt32LE(16, 16);
+  wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22); wav.writeUInt32LE(8000, 24); wav.writeUInt32LE(16000, 28);
+  wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16, 34); wav.write('data', 36); wav.writeUInt32LE(wav.length - 44, 40);
   await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [{ id: gemini, type: 'language' }] } }));
   await page.route('**/gateway/api/chat', route => {
     requests.push(route.request().postDataJSON());
+    if (requests.length === 2) return route.fulfill(attachmentStream([
+      { type: 'text-start', id: 'mixed' }, { type: 'text-delta', id: 'mixed', delta: 'Gemini reply 2' }, { type: 'text-end', id: 'mixed' },
+      imageFile, { type: 'file', mediaType: 'audio/wav', url: `data:audio/wav;base64,${wav.toString('base64')}` },
+      { type: 'file', mediaType: 'video/webm', url: `data:video/webm;base64,${clip}` },
+    ]));
     return route.fulfill({ headers: { 'content-type': 'text/event-stream', 'x-vercel-ai-ui-message-stream': 'v1' },
       body: sse(`Gemini reply ${requests.length}`, requests.length, gemini) });
   });
@@ -8388,6 +8398,7 @@ test('Google settings and composer tool badges persist native values and clear i
   await page.goto('/');
   await addGoogleKey();
   await chooseModel(page, 'gemini-3.8-flash');
+  clip = await recordVideoFixture(page);
   const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
   const openGoogle = async () => {
     await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
@@ -8405,6 +8416,10 @@ test('Google settings and composer tool badges persist native values and clear i
 
   await openGoogle();
   await expect(toggle('Enable Thinking')).not.toBeChecked();
+  await expect(dialog.getByLabel('Service tier', { exact: true })).toHaveValue('');
+  for (const title of ['Safety settings', 'Labels', 'Generation settings'])
+    await expect(dialog.getByRole('heading', { name: title, exact: true })).toHaveCount(0);
+  await expect(toggle('Enable Service tier')).toHaveCount(0);
   await expect(toggle('Enable Google Search')).not.toBeChecked();
   await toggle('Enable Thinking').check();
   await expect(dialog.getByLabel('Thinking level', { exact: true })).toHaveValue('');
@@ -8414,8 +8429,14 @@ test('Google settings and composer tool badges persist native values and clear i
   await openGoogle();
   await toggle('Enable Thinking').check();
   await dialog.getByLabel('Thinking level', { exact: true }).selectOption('low');
-  await toggle('Enable Generation settings').check();
-  await dialog.getByRole('spinbutton', { name: 'Seed', exact: true }).fill('0');
+  await dialog.getByLabel('Service tier', { exact: true }).selectOption('priority');
+  for (const type of ['text', 'image', 'video', 'audio']) await dialog.getByRole('button', { name: `Add ${type}`, exact: true }).click();
+  await dialog.getByLabel('Text format', { exact: true }).selectOption('application/json');
+  await dialog.getByLabel('JSON schema', { exact: true }).fill('{"type":"object"}');
+  await dialog.getByLabel('Image size', { exact: true }).selectOption('2K');
+  await dialog.getByLabel('Resolution', { exact: true }).selectOption('1080p');
+  await dialog.getByLabel('Audio MIME type', { exact: true }).selectOption('audio/mp3');
+  await dialog.getByLabel('Bitrate (bps)', { exact: true }).fill('64000');
   await toggle('Enable Google Search').check();
   await toggle('Image search').check();
   await toggle('Enable Google Maps').check();
@@ -8434,8 +8455,15 @@ test('Google settings and composer tool badges persist native values and clear i
   const urlBadge = badges.getByRole('button', { name: 'Remove Google Url context', exact: true });
   await expect(badges.getByRole('button', { name: 'Remove Google search', exact: true })).toBeVisible();
   await expect(urlBadge).toBeVisible();
-  expect(await send(2)).toEqual({ google: { generation_config: { thinking_level: 'low', seed: 0 },
+  expect(await send(2)).toEqual({ google: { generation_config: { thinking_level: 'low' }, service_tier: 'priority', response_format: [
+    { type: 'text', mime_type: 'application/json', schema: { type: 'object' } }, { type: 'image', delivery: 'inline', image_size: '2K' },
+    { type: 'video', delivery: 'inline', resolution: '1080p' }, { type: 'audio', delivery: 'inline', mime_type: 'audio/mp3', bit_rate: 64000 },
+  ],
     tools: [search, { type: 'google_maps', enable_widget: false, latitude: 0, longitude: 4.8 }, url, { type: 'tool_search' }] } });
+  const audio = page.locator('article[data-role="assistant"] audio[controls]');
+  await expect.poll(() => audio.evaluate((element: HTMLAudioElement) => element.duration)).toBe(1);
+  const video = page.getByRole('article', { name: 'Generated video', exact: true }).locator('video[controls]');
+  await expect.poll(() => video.evaluate((element: HTMLVideoElement) => element.videoWidth)).toBe(32);
 
   await openRoute(page, 'Gateway');
   await page.getByRole('menuitemradio', { name: '/v1/chat/completions', exact: true }).click();
@@ -8451,12 +8479,16 @@ test('Google settings and composer tool badges persist native values and clear i
   await openGoogle();
   await expect(dialog.getByLabel('Thinking level', { exact: true })).toHaveValue('low');
   await expect(dialog.getByRole('spinbutton', { name: 'Longitude', exact: true })).toHaveValue('4.8');
+  await expect(dialog.getByLabel('Audio MIME type', { exact: true })).toHaveValue('audio/mp3');
+  await expect(dialog.getByLabel('Service tier', { exact: true })).toHaveValue('priority');
+  await dialog.getByLabel('Service tier', { exact: true }).selectOption('');
+  for (const type of ['Text', 'Image', 'Audio', 'Video']) await dialog.getByRole('button', { name: `Remove ${type}`, exact: true }).click();
   await expect(toggle('Enable URL context')).not.toBeChecked();
   await toggle('Enable Thinking').uncheck();
   await toggle('Enable Google Maps').uncheck();
   await searchExecution.selectOption('client');
   await save.click();
-  expect(await send(3)).toEqual({ google: { generation_config: { seed: 0 }, tools: [search,
+  expect(await send(3)).toEqual({ google: { tools: [search,
     { type: 'tool_search', execution: 'client', name: 'search_tool_registry',
       description: 'Search the available tool registry for functions by name or capability.',
       parameters: { type: 'object', properties: { query: { type: 'string', description: 'The tool name or capability to look for.' } }, required: ['query'] } }] } });
@@ -8469,7 +8501,7 @@ test('Google settings and composer tool badges persist native values and clear i
   await openGoogle();
   await dialog.getByRole('button', { name: 'Reset provider settings', exact: true }).click();
   await expect(toggle('Enable Google Search')).not.toBeChecked();
-  await expect(toggle('Enable Generation settings')).not.toBeChecked();
+  await expect(dialog.getByLabel('Service tier', { exact: true })).toHaveValue('');
   await save.click();
   await expect(urlBadge).toHaveCount(0);
   expect(await send(4)).toBeUndefined();

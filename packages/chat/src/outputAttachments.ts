@@ -3,7 +3,7 @@ import { httpLink } from './chatAttachments.ts';
 import { isRasterImage } from './fileMediaTypes.ts';
 import { base64, csvResourceDataUrl, csvResources, filename, mime, record, resourceBlock, resourceName, toolResult, urlFilename, utf8Base64 } from './toolResources.ts';
 
-type Preview = 'image' | 'video';
+type Preview = 'image' | 'video' | 'audio';
 type FileCandidate = {
   id: string;
   url: string;
@@ -26,7 +26,7 @@ const extensions: Readonly<Record<string, string>> = {
 };
 
 function previewKind(type: string): Preview | undefined {
-  return isRasterImage(type) ? 'image' : type.startsWith('video/') ? 'video' : undefined;
+  return isRasterImage(type) ? 'image' : type.startsWith('video/') ? 'video' : type.startsWith('audio/') ? 'audio' : undefined;
 }
 
 function urlFile(id: string, value: unknown, type: unknown, name?: unknown, reference = false): FileCandidate | undefined {

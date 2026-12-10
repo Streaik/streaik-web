@@ -1,6 +1,7 @@
 import type { ChatModel } from '@streaik/gateway';
 import { normalizeOpenAIOptions, openAIChatHeaders, openAIChatOptions, persistOpenAIOptions } from './openai/options.ts';
 import { anthropicChatHeaders, anthropicChatOptions } from './anthropic/options.ts';
+import { googleChatOptions } from './google/options.ts';
 
 export type NativeValue = string | number | boolean | null | NativeOptions | readonly NativeValue[];
 export type NativeOptions = { readonly [key: string]: NativeValue | undefined };
@@ -25,7 +26,7 @@ export const chatProviders = {
   openai: { label: 'OpenAI', options: (value, _id, allowClientSearch, onTool) => openAIChatOptions(value, allowClientSearch, onTool),
     headers: (_value, body) => openAIChatHeaders(body), persist: persistOpenAIOptions },
   anthropic: { label: 'Anthropic', options: anthropicChatOptions, headers: anthropicChatHeaders },
-  google: { label: 'Google', options: (value, id) => optionForModel(value, 'agent_config', isGoogleAgentModel(id)) },
+  google: { label: 'Google', options: (value, id) => googleChatOptions(optionForModel(value, 'agent_config', isGoogleAgentModel(id))) },
   cerebras: { label: 'Cerebras', options: (value, id) => optionForModel(value, 'reasoning_effort', supportsGptOssEffort(id)) },
   together: { label: 'Together AI', options: (value, id) => optionForModel(value, 'reasoning_effort', supportsGptOssEffort(id)) },
 } satisfies Record<string, ProviderAdapter>;

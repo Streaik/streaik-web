@@ -9,7 +9,7 @@ import { Button, ThemeRoot, useColorScheme, useThemeName } from '@streaik/themes
 import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router';
-import { AssistantImages, AssistantVideo } from './AssistantAttachments';
+import { AssistantAudio, AssistantImages, AssistantVideo } from './AssistantAttachments';
 import { ChatComposer, AttachmentChip } from './ChatComposer';
 import type { ComposerBadge } from './ChatComposer';
 import { httpLink } from './chatAttachments';
@@ -281,6 +281,7 @@ const Message = memo(function Message({ message, showMessageTokens, showProvider
           </Suspense>;
       })}
       {attachments && <AssistantImages files={attachments} />}
+      {attachments?.filter(file => file.preview === 'audio').map(file => <AssistantAudio key={file.id} file={file} />)}
     </div>
     <MessageActions message={message} showMessageTokens={showMessageTokens} showMetrics={showMetrics}
       pendingReply={pendingReply} queued={queued} speechState={speechState} onReadAloud={onReadAloud} attachments={menuFiles} menuContainer={menuContainer}

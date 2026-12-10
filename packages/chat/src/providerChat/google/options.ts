@@ -2,7 +2,6 @@ import { nativeObject } from '../settings.ts';
 import type { NativeOptions, NativeValue } from '../settings.ts';
 
 export const thinkingFields = ['thinking_level', 'thinking_summaries'] as const;
-export const generationFields = ['seed', 'max_output_tokens', 'stop_sequences', 'tool_choice'] as const;
 
 export const googleClientSearch = {
   execution: 'client',
@@ -39,19 +38,23 @@ export function updateGoogleTool(value: NativeOptions, type: string, next?: Nati
   return updated.length ? { ...rest, tools: updated } : rest;
 }
 
-export function googleTextFormat(value: NativeOptions) {
-  const format = value.response_format;
-  return nativeObject(Array.isArray(format) ? asArray(format).find(item => typeOf(item) === 'text')
-    : typeOf(format) === 'text' ? format : undefined);
+export function googleResponseFormats(format?: NativeValue): readonly NativeValue[] {
+  return Array.isArray(format) ? format : format == null ? [] : [format];
 }
 
-export function updateGoogleTextFormat(value: NativeOptions, format?: NativeOptions): NativeOptions {
+export function withGoogleResponseFormats(value: NativeOptions, formats: readonly NativeValue[]): NativeOptions {
   const { response_format, ...rest } = value;
-  const text = format && { ...format, type: 'text' };
-  if (response_format == null || typeOf(response_format) === 'text')
-    return text ? { ...rest, response_format: text } : rest;
-  if (!Array.isArray(response_format) && !text) return value;
-  const current = Array.isArray(response_format) ? response_format : [response_format as NativeValue];
-  const updated = updateTyped(current, 'text', text);
-  return updated.length ? { ...rest, response_format: updated } : rest;
+  return formats.length ? { ...rest, response_format: formats.length === 1 && !Array.isArray(response_format) ? formats[0] : formats } : rest;
+}
+
+export function inlineGoogleFormat(value: NativeValue): NativeValue {
+  const format = nativeObject(value);
+  if (format && (format.type === 'image' || format.type === 'audio' || format.type === 'video') && format.delivery !== 'inline')
+    return { ...format, delivery: 'inline' };
+  return value;
+}
+
+export function googleChatOptions(value: NativeOptions): NativeOptions {
+  if (!Object.hasOwn(value, 'response_format')) return value;
+  return withGoogleResponseFormats(value, googleResponseFormats(value.response_format).map(inlineGoogleFormat));
 }
