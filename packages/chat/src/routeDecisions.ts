@@ -1,6 +1,6 @@
 import { gatewayChatEndpoints, managedAgentProvider, providerLanguageEndpoints } from '@streaik/gateway';
 import type { ChatMessage, DecisionChoiceResult, Gateway, GatewayChatEndpoint, HostedMcpTool, ProviderEndpointMetadata } from '@streaik/gateway';
-import { supportsProviderMcp } from './chatModelContext';
+import { supportsHostedWait, supportsProviderMcp } from './chatModelContext';
 import { chatToolCapabilities } from './chatToolRequest';
 import type { ChatRequestTool } from './chatToolRequest';
 import { chatDecisionConversation } from './modelDecisions';
@@ -34,12 +34,14 @@ export async function decideGatewayChatRoute(gateway: Gateway, { endpoint, ...ro
   const hasProviderOptions = provider && providerSettings?.[provider] && chatProviderRequest(providerSettings, model, clientToolSearch);
   const optionsRoute = provider === 'openai' ? '/v1/responses' : provider === 'anthropic' ? '/v1/messages' : undefined;
   const providerMcp = hostedMcp?.some(tool => tool.type === 'mcp' && tool.execution === 'server');
+  const hostedWait = hostedMcp?.some(tool => tool.type === 'wait');
   const existing = chatToolCapabilities({ mode: 'gateway', endpoint: currentRoute }, model);
   const needsNamespaces = existing.namespaces && tools.some(tool => tool.namespace);
   const needsOptions = existing.options && tools.some(tool => tool.allowed_callers || tool.defer_loading !== undefined);
   const choices = gatewayChatEndpoints.flatMap(value => {
     // API Chat and the matching native protocol can carry the saved provider options.
-    if (hasProviderOptions && value !== '/api/chat' && value !== optionsRoute || providerMcp && !supportsProviderMcp(value)) return [];
+    if (hasProviderOptions && value !== '/api/chat' && value !== optionsRoute || providerMcp && !supportsProviderMcp(value)
+      || hostedWait && !supportsHostedWait(value, model)) return [];
     const capabilities = chatToolCapabilities({ mode: 'gateway', endpoint: value }, model);
     return needsNamespaces && !capabilities.namespaces || needsOptions && !capabilities.options
       ? [] : [{ value, description: routeDescriptions[value] }];

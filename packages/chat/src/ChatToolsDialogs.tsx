@@ -149,16 +149,18 @@ export function ChatSettingsDialog({ dialog, value, onChange, onSaveConfiguratio
   const id = useId();
   const mcpKeys = new Map<string, string>();
   const hostedRows = hostedConfigTools.flatMap((tool): ToolConfigurationRow[] => {
-    if (tool.type === 'tool_search') return [];
+    if (tool.type === 'tool_search' || tool.type === 'wait') return [];
     if (tool.type === 'mcp') {
       const key = `hosted-mcp:${tool.server_url}`;
       mcpKeys.set(key, tool.server_url);
       return [{ key, label: modelContext.servers.find(({ record }) => record.endpoint === tool.server_url)?.record.title ?? tool.server_label,
         source: tool.execution === 'server' ? t('Provider') : t('Hosted'), usageSupported: tool.execution !== 'server',
-        options: { allowed_callers: tool.allowed_callers, defer_loading: tool.defer_loading } }];
+        asyncSupported: tool.execution !== 'server',
+        options: { allowed_callers: tool.allowed_callers, defer_loading: tool.defer_loading, async: tool.async } }];
     }
     return [{ key: hostedToolConfigurationKey(tool.type), label: t(tool.type === 'date_time' ? 'Date time' : agentSearchTools[tool.type]),
-      source: t('Hosted'), usageSupported: true, options: { allowed_callers: tool.allowed_callers, defer_loading: tool.defer_loading } }];
+      source: t('Hosted'), usageSupported: true, asyncSupported: true,
+      options: { allowed_callers: tool.allowed_callers, defer_loading: tool.defer_loading, async: tool.async } }];
   });
   const [open, setOpen] = useState(false);
   const [requestedTab, setTab] = useState<ChatSettingsTab>('general');
@@ -256,6 +258,8 @@ export function ChatSettingsDialog({ dialog, value, onChange, onSaveConfiguratio
         <div className="chat-tool-list">
           <ChatToolExecutionCard title={t('Date time')} value={value.dateTime} locked={locked} approval
             onChange={dateTime => onChange({ ...value, dateTime })} />
+          <ChatToolExecutionCard title={t('Wait')} value={value.wait} locked={locked}
+            onChange={wait => onChange({ ...value, wait })} />
           {chatSearchKinds.map(kind => <ChatToolExecutionCard key={kind} title={t(agentSearchTools[{ toolSearch: 'tool_search', resourceSearch: 'resource_search', skillDiscovery: 'skill_discovery' }[kind] as keyof typeof agentSearchTools])}
             value={value.search[kind]} models={decisionModels} locked={locked} available={searchAvailable[kind]}
             approval={kind !== 'toolSearch'} readOnly={kind === 'skillDiscovery'}
@@ -289,7 +293,7 @@ export function ChatSettingsDialog({ dialog, value, onChange, onSaveConfiguratio
             if (!endpoint) continue;
             servers[endpoint] = { ...servers[endpoint],
               ...('allowed_callers' in patch && { allowedCallers: patch.allowed_callers?.length ? patch.allowed_callers : undefined }),
-              ...('defer_loading' in patch && { deferLoading: patch.defer_loading }) };
+              ...('defer_loading' in patch && { deferLoading: patch.defer_loading }), ...('async' in patch && { async: patch.async }) };
           }
           onChange({ ...value, toolRequestConfig, modelContext: normalizeChatModelContext({ ...value.modelContext, servers }) });
         }} />
@@ -405,7 +409,7 @@ export function ChatSettingsDialog({ dialog, value, onChange, onSaveConfiguratio
           onChange({ ...value, enabledAgentPluginIds: [], ...(hostedPluginsSupported && { agentPluginExecution: undefined }) });
         }
         else onChange({ ...value, ...(tab === 'tool-configuration' ? toolConfigurationDefaults : composerToolDefaults),
-          ...(tab === 'tools' && { dateTime: undefined, search: {} }),
+           ...(tab === 'tools' && { dateTime: undefined, wait: undefined, search: {} }),
           ...(tab === 'skills' && hostedSkillsSupported && { skillExecution: undefined }) });
       }}>{t(providerTab ? 'Reset provider settings' : 'Defaults')}</Button>
       <Button variant={draft || voiceDraft ? 'subtle' : undefined} onClick={() => dialog.current?.close()}>{t(draft || voiceDraft ? 'Cancel' : 'Close')}</Button>
@@ -504,7 +508,7 @@ export function ViewContextDialog({ context, showSystem, showUser, tools, hosted
               description={options.server_description} options={options} provider={options.execution === 'server'} />;
           }
           const { type, ...options } = tool;
-          return <HostedToolCard key={`hosted:${type}`} name={type} title={t(agentBuiltInTools[type])} options={options} />;
+          return <HostedToolCard key={`hosted:${type}`} name={type} title={t(type === 'wait' ? 'Wait' : agentBuiltInTools[type])} options={options} />;
         })}
         {hasHostedSkills && <HostedToolCard name="skills" title={t('Skills')} options={{ skills: hostedSkills }} />}
         {hasHostedPlugins && <HostedToolCard name="plugins" title={t('Plugins')} options={{ plugins: hostedPlugins }} />}

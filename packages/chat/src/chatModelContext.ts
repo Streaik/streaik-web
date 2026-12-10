@@ -13,7 +13,7 @@ export type McpPolicyFlag = keyof typeof agentMcpPolicy;
 export type McpPolicy = Partial<Record<McpPolicyFlag, boolean>>;
 export type ChatMcpServerOptions = {
   allowedTools?: readonly string[]; readOnly?: true; requireApproval?: 'always' | 'never';
-  allowedCallers?: readonly ToolCaller[]; deferLoading?: boolean;
+  allowedCallers?: readonly ToolCaller[]; deferLoading?: boolean; async?: true;
 };
 export type ChatModelContext = {
   execution?: ChatExecution;
@@ -41,7 +41,8 @@ export function normalizeChatModelContext(value: unknown): ChatModelContext | un
     const { allowed_callers, defer_loading } = toolOptions({ allowed_callers: options.allowedCallers, defer_loading: options.deferLoading });
     const server: ChatMcpServerOptions = { ...(allowed && { allowedTools: allowed }), ...(readOnly === true && { readOnly }),
       ...(approval && { requireApproval: approval }),
-      ...(allowed_callers?.length && { allowedCallers: allowed_callers }), ...(defer_loading !== undefined && { deferLoading: defer_loading }) };
+      ...(allowed_callers?.length && { allowedCallers: allowed_callers }), ...(defer_loading !== undefined && { deferLoading: defer_loading }),
+      ...(options.async === true && { async: true }) };
     return Object.keys(server).length ? [[endpoint, server] as const] : [];
   });
   const { execution } = value;
@@ -71,6 +72,21 @@ export function hostedMcpRoute(route: ChatRoute) {
 
 export const supportsProviderMcp = (endpoint?: string) => endpoint === '/api/chat' || endpoint === '/v1/responses';
 
+export function supportsHostedWait(endpoint: string | undefined, model: string | undefined) {
+  return model?.startsWith('openai/') && (endpoint === '/v1/responses' || endpoint === '/api/chat') ||
+    model?.startsWith('anthropic/') && (endpoint === '/v1/messages' || endpoint === '/api/chat');
+}
+
+export function hostedAsyncRequestTools(tools: readonly HostedMcpTool[]) {
+  if (tools.some(tool => tool.type === 'wait')) return tools;
+  // A hosted job cannot hand off its handle to a client wait on a later request.
+  return tools.map(tool => {
+    if (!('async' in tool)) return tool;
+    const { async: _async, ...definition } = tool;
+    return definition;
+  });
+}
+
 type HostedServer = Extract<HostedMcpTool, { type: 'mcp' }>;
 type AgentMcpServer = ReturnType<typeof agentMcpServers>[number];
 
@@ -83,7 +99,7 @@ export function agentHostedMcp({ key, endpoint, server }: AgentMcpServer): Hoste
     allowed_tools: server.allowed_tools as HostedServer['allowed_tools'],
     require_approval: server.require_approval as HostedServer['require_approval'],
     allowed_callers: server.allowed_callers as HostedServer['allowed_callers'],
-    defer_loading: server.defer_loading as HostedServer['defer_loading'] };
+    defer_loading: server.defer_loading as HostedServer['defer_loading'], ...(server.async === true && { async: true }) };
 }
 
 // Registry names can contain dots and slashes; upstream labels cannot.
@@ -109,6 +125,7 @@ export function chatHostedMcp(settings: ChatModelContext | undefined,
       ...(!hosted && { execution: 'server' }),
       ...(options?.deferLoading !== undefined && { defer_loading: options.deferLoading }),
       ...(hosted && options?.allowedCallers?.length && { allowed_callers: options.allowedCallers }),
+      ...(hosted && options?.async === true && { async: true }),
       ...(allowed !== undefined && { allowed_tools: allowed }),
       ...(options?.requireApproval && { require_approval: options.requireApproval }) };
   });

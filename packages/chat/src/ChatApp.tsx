@@ -64,7 +64,10 @@ import { ChatActivity, groupMessageParts, invocationName } from './ChatActivity'
 import type { Invocation } from './ChatActivity';
 import { chatSearchKinds, chatSearchPlugins, hostedApprovalValue, loadChatPreferences, saveChatPreferences } from './chatPreferences';
 import type { ChatPreferences } from './chatPreferences';
-import { agentHostedMcp, browserMcpAllows, chatHostedMcp, chatHostedSearch, hostedMcpRoute, supportsProviderMcp, withMcpHeaders } from './chatModelContext';
+import { asyncDialect, asyncWaitName, asyncWaitSeconds, clientToolSearchName, nativeAsyncKey, nativeAsyncReplayKey, waitInputSchema } from '@streaik/gateway';
+import type { NativeAsyncReplay, NativeAsyncTurn } from '@streaik/gateway';
+import { ClientAsyncTools } from './clientAsyncTools';
+import { agentHostedMcp, browserMcpAllows, chatHostedMcp, chatHostedSearch, hostedAsyncRequestTools, hostedMcpRoute, supportsHostedWait, supportsProviderMcp, withMcpHeaders } from './chatModelContext';
 import { hostedToolConfigurationKey, toolOptions, wireToolOptions } from './toolConfiguration';
 import { chatProviderForModel, chatProviderRequest, chatProviders } from './providerChat/settings';
 import type { ProviderChatSettings } from './providerChat/settings';
@@ -760,7 +763,7 @@ type AgentSelectionPreparation = { key: string; complete: (body: object | Error)
 type HostedChatSkills = NonNullable<ReturnType<typeof hostedChatSkills>>;
 type HostedChatPlugins = NonNullable<ReturnType<typeof hostedPluginSelection>>;
 type Turn = { model: string; route: ChatRoute; tools: ChatTool[]; context?: RequestContext; hosted?: HostedTurn;
-  requestTools: ChatRequestTool[]; apiProgram?: boolean;
+  requestTools: ChatRequestTool[]; apiProgram?: boolean; asyncTools?: ClientAsyncTools;
   voiceMessage?: string; liveClient?: { id: string; lastId?: string; finished: boolean };
   catalog: readonly CatalogModel[]; skills: readonly LocalSkill[]; skillArchives?: TurnSkillArchives; skillDiscovery?: TurnSkillDiscovery;
   hostedSkills?: HostedChatSkills;
@@ -784,6 +787,7 @@ const isNativeMcpApproval = (part: Invocation) => part.providerExecuted === true
   && (isProviderMcpApproval(part) || toolPartName(part)?.startsWith('mcp.'));
 const isOneShotMcpApproval = (part: Invocation) => !!part.approval && (isNativeMcpApproval(part) || isHostedMcpApproval(part));
 const mcpOutcomeUnknown = 'The MCP tool may have run, but no result was received. Check the MCP server before trying again.';
+const asyncClientTool = (tool: ChatTool) => tool.definition.name !== clientToolSearchName && !isCanvasTool(tool.definition.name);
 
 function mcpReviewOutput(part: Invocation): { output: unknown } | undefined {
   const descriptor = part.approval?.descriptor;
@@ -860,6 +864,8 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const [winnerKey, setWinnerKey] = useState<string>();
   const [agentSelectionPreparation, setAgentSelectionPreparation] = useState<AgentSelectionPreparation>();
   const [turn, setTurn] = useState<Turn>();
+  const asyncRun = turn?.asyncTools;
+  useEffect(() => () => { asyncRun?.controller.abort(); }, [asyncRun]);
   const voiceRun = useRef<VoiceRun | undefined>(undefined);
   const chatVoiceRun = useRef<ChatVoiceRun | undefined>(undefined);
   const [voicePhase, setVoicePhase] = useState<'connecting' | 'active' | 'closing'>();
@@ -975,7 +981,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
           model?: string; route?: ChatRoute; decision?: TurnDecision; routeDecision?: ModelRouter; context?: RequestContext; tools?: ChatRequestTool[];
           hostedModelSelection?: HostedModelSelection;
           providerSettings?: ProviderChatSettings; hosted?: HostedTurn; reasoning?: ChatReasoning; toolChoice?: ChatToolChoice;
-          clientToolSearch?: boolean; loadHostedSkills?: HostedChatSkills['load']; hostedMcp?: HostedMcpTool[];
+          clientToolSearch?: boolean; loadHostedSkills?: HostedChatSkills['load']; hostedMcp?: HostedMcpTool[]; clientAsync?: boolean;
           loadHostedPlugins?: HostedChatPlugins['load'];
           agentMcpCredentials?: Turn['agentMcpCredentials'];
           resourceServerIds?: string[]; skillDiscoveryCalls?: ReadonlySet<string>; skillContinuation?: { messageId: string; callIds: string[] };
@@ -1136,7 +1142,13 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
                 controller.enqueue(chunk);
               },
             })) : source, hostedModelSelection ? undefined : model, previous, usedIds);
-            return activity ? withDecisionActivity({ stream }, activity, model) : stream;
+            const replay = previous?.metadata?.[nativeAsyncReplayKey];
+            const retained = body.clientAsync && replay ? stream.pipeThrough(new TransformStream({ transform(chunk, controller) {
+                const carriesMetadata = chunk.type === 'start' || chunk.type === 'finish' || chunk.type === 'message-metadata';
+                controller.enqueue(carriesMetadata
+                  ? { ...chunk, messageMetadata: { ...(chunk.messageMetadata as ChatMessage['metadata']), [nativeAsyncReplayKey]: replay } } : chunk);
+              } })) : stream;
+            return activity ? withDecisionActivity({ stream: retained }, activity, model) : retained;
           } catch (error) {
             if (!activity || request.abortSignal?.aborted || (error instanceof Error && error.name === 'AbortError')) throw error;
             return withDecisionActivity({ error }, activity, model);
@@ -1185,8 +1197,12 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
           return name === applyPatchName ? patch && (apiRoute || route?.endpoint === '/v1/responses')
             : name === editor?.name && (apiRoute || route?.endpoint === '/v1/messages');
         }) }));
-        const replay = filterLocalToolReplay(editorHistory, tools, isApiChat(route), enabledSkillIds, resourceServers,
-          route?.endpoint === '/v1/responses', skillDiscoveryCalls);
+        const replay = editorHistory.flatMap(message => {
+          const native = message.metadata?.[nativeAsyncReplayKey] as NativeAsyncReplay | undefined;
+          if (apiRoute && body.clientAsync && native?.model === model && message.role === 'assistant') return [message];
+          return filterLocalToolReplay([message], tools, isApiChat(route), enabledSkillIds, resourceServers,
+            route?.endpoint === '/v1/responses', skillDiscoveryCalls);
+        });
         // Older results can intentionally fall out of scope. Only a result from
         // the batch we are continuing must survive this filter.
         if (skillContinuation) {
@@ -1213,7 +1229,9 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
         const resolvedMcp = async () => {
           if (route?.mode !== 'gateway' || !body.hostedMcp?.length) return {};
           const vaultChecks: (() => boolean)[] = [];
-          const hostedMcp = await withMcpHeaders(body.hostedMcp, async (endpoint, label, hosted) => {
+          if (body.hostedMcp.some(tool => tool.type === 'wait') && !supportsHostedWait(route.endpoint, model))
+            throw new GatewayError('Hosted Wait requires OpenAI Responses or Anthropic Messages.');
+          const hostedMcp = await withMcpHeaders(hostedAsyncRequestTools(body.hostedMcp), async (endpoint, label, hosted) => {
             const store = latestMcpServers.current;
             const record = store.records.find(server => server.endpoint === endpoint);
             const requiresCredentials = body.agentMcpCredentials?.[endpoint];
@@ -1249,12 +1267,19 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
           return { hostedMcp };
         };
         if (isApiChat(route)) {
-          const apiTools = apiChatTools(tools, route, model);
+          const anthropicWait = body.clientAsync && model?.startsWith('anthropic/');
+          const apiTools = apiChatTools(anthropicWait ? tools.filter(tool => tool.name !== 'wait') : tools, route, model, body.clientAsync);
           const { tools: functionTools, namespaces } = apiTools;
           const providerMetadata = provider?.providerMetadata;
           const openai = providerMetadata?.openai;
           const existing = Array.isArray(openai?.tools) ? openai.tools : [];
-          const metadata = namespaces.length ? { ...providerMetadata, openai: { ...openai, tools: [...existing, ...namespaces] } } : providerMetadata;
+          const anthropic = providerMetadata?.anthropic;
+          const messagesTools = Array.isArray(anthropic?.tools) ? anthropic.tools : [];
+          if (anthropicWait && messagesTools.some(tool => tool && typeof tool === 'object' && 'name' in tool && tool.name === 'wait'))
+            throw new GatewayError('The Wait name conflicts with a configured tool.');
+          const metadata = anthropicWait ? { ...providerMetadata, anthropic: { ...anthropic,
+            tools: [...messagesTools, { type: 'wait_20261101', name: 'wait', max_wait_seconds: asyncWaitSeconds }] } }
+            : namespaces.length ? { ...providerMetadata, openai: { ...openai, tools: [...existing, ...namespaces] } } : providerMetadata;
           const hasTools = functionTools.length || body.hostedMcp?.length || hostedSkills?.length || pluginPayload?.plugins.length ||
             Object.values(metadata ?? {}).some(options => Array.isArray(options?.tools) && options.tools.length > 0);
           const apiToolChoice = body.toolChoice === 'required' && !hasTools ? undefined : body.toolChoice;
@@ -1431,7 +1456,9 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
       require_approval: skillDiscovery.require_approval,
       ...(skillDiscovery.allowed_tools?.read_only === true && { allowed_tools: { read_only: true } }),
       ...wireToolOptions(agentMode ? toolOptions(agentDiscovery) : preferences.toolRequestConfig[hostedToolConfigurationKey('skill_discovery')] ?? {}) }] : [];
-  const hostedMcp = [...hostedDateTime, ...hostedServers, ...hostedSearch, ...hostedDiscovery];
+  const hostedWait: HostedMcpTool[] = gatewayRoute && !agentMode && !realtimeProtocol && view === 'chat' &&
+    preferences.wait?.enabled && preferences.wait.execution === 'hosted' ? [{ type: 'wait' }] : [];
+  const hostedMcp = [...hostedDateTime, ...hostedServers, ...hostedSearch, ...hostedDiscovery, ...hostedWait];
   const appAgentContext = useMemo(() => buildRequestContext(appName, language, darkMode, [], [], undefined, sharedTheme,
     { shareSystemContext, shareUserContext }), [appName, language, darkMode, sharedTheme, shareSystemContext, shareUserContext]);
   const appAgentTransport = useMemo(() => route.mode === 'direct' ? direct?.chatTransport(route.endpoint)
@@ -1528,6 +1555,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
 
   function requestBody(turn: Turn) {
     return { model: turn.model, route: turn.route, context: turn.context, providerSettings: turn.providerSettings, hosted: turn.hosted,
+      ...(turn.asyncTools && !turn.voiceMessage && { clientAsync: true }),
       resourceServerIds: [...turn.resourceServers.keys()],
       skillDiscoveryCalls: turn.skillDiscovery?.calls,
       loadHostedSkills: turn.hostedSkills?.load, loadHostedPlugins: turn.hostedPlugins?.load,
@@ -1537,12 +1565,19 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
 
   // Browser approval is not a result. Continue only after the approved browser calls have finished.
   useEffect(() => {
+    if (status === 'error' && turn?.asyncTools) turn.asyncTools.controller.abort();
     if (status === 'error' && turn?.nativeApprovalSubmitting) {
       setToolNotice(mcpOutcomeUnknown);
       setTurn(undefined);
       return;
     }
     if (status !== 'ready' || toolBusy || operation.current || steering.current || dispatching.current || !turn) return;
+    const native = last?.metadata?.[nativeAsyncKey] as NativeAsyncTurn | undefined;
+    if (turn.asyncTools && !turn.voiceMessage && native && last?.role === 'assistant') {
+      if (isApiChatTurn(turn) && toolParts.some(({ part }) => part.state === 'approval-requested')) return;
+      if (!turn.asyncTools.handled.has(native.id)) void continueAsyncTools(turn, last, native);
+      return;
+    }
     const step = parts.slice(parts.findLastIndex(part => part.type === 'step-start') + 1);
     const programPending = !turn.voiceMessage && openAIProgramContinuation(step, turn.model);
     if (!toolParts.length) {
@@ -1691,6 +1726,25 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     turn.resolved.add(part.toolCallId);
     operation.current = controller; setToolBusy(true);
     try {
+      const { output, preview } = await executeTool(turn, part, tool, controller.signal);
+      if (controller.signal.aborted) return;
+      await applyToolOutput(turn, part.toolCallId, tool, output);
+      if (preview && !controller.signal.aborted) {
+        const snapshot = preview;
+        setMessages(messages => withEditorMarkdown(messages, last.id, part.toolCallId, snapshot));
+      }
+    } catch {
+      if (!controller.signal.aborted) { setToolNotice('Could not apply the tool result.'); setTurn(undefined); }
+    } finally {
+      if (operation.current === controller) {
+        operation.current = null;
+        if (!controller.signal.aborted) setToolBusy(false);
+      }
+    }
+  }
+
+  async function executeTool(turn: Turn, part: Invocation, tool: ChatTool, signal: AbortSignal) {
+      const controller = { signal };
       let output: unknown;
       let preview: MarkdownPreview | undefined;
       if (tool.source === 'local') {
@@ -1763,19 +1817,88 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
           ({ output } = await callMcpTool({ ...tool.tool, server }, part.input, controller.signal, preferences.mcp, elicit));
         } catch (error) { output = mcpFailureOutput(error); }
       }
-      if (controller.signal.aborted) return;
-      await applyToolOutput(turn, part.toolCallId, tool, output);
-      if (preview && !controller.signal.aborted) {
-        const snapshot = preview;
-        setMessages(messages => withEditorMarkdown(messages, last.id, part.toolCallId, snapshot));
+      return { output, preview };
+  }
+
+  async function continueAsyncTools(turn: Turn, message: ChatMessage, native: NativeAsyncTurn) {
+    const run = turn.asyncTools!;
+    if (run.signal.aborted || run.handled.has(native.id)) return;
+    run.handled.add(native.id);
+    const prior = message.metadata?.[nativeAsyncReplayKey] as NativeAsyncReplay | undefined;
+    const nativeCalls = native.items.filter(item => item.type === (run.dialect === 'messages' ? 'tool_use' : 'function_call'));
+    if (!run.pending && !nativeCalls.length) {
+      if (prior?.model === turn.model) setMessages(current => current.map(entry => entry.id !== message.id ? entry : {
+        ...entry, metadata: { ...entry.metadata, [nativeAsyncReplayKey]: { ...prior, items: [...prior.items, ...run.replay(native, [])] } },
+      }));
+      return;
+    }
+    const controller = run.controller;
+    operation.current = controller; setToolBusy(true);
+    try {
+      if (run.handled.size > 12 || nativeCalls.length > 16 || run.dialect === 'messages' &&
+        (!native.items.length || native.stop !== 'tool_use' && native.stop !== 'end_turn'))
+        throw new Error('This reply cannot continue the async tool turn.');
+      const seen = new Set<string>();
+      const plans = nativeCalls.map(item => {
+        const id = run.dialect === 'messages' ? item.id : item.call_id;
+        if (typeof id !== 'string' || typeof item.name !== 'string' || seen.has(id) || turn.resolved.has(id) || turn.toolProgress.seen.has(id)
+          || !run.hasNativeCall(native, id, item.name) || turn.toolChoice === 'none') throw new Error('Invalid async tool call.');
+        seen.add(id);
+        const api = isApiChatTurn(turn);
+        const part = message.parts.find((value): value is Invocation => 'toolCallId' in value && value.toolCallId === id
+          && (api ? value.state === 'approval-responded' : value.state === 'input-available') && !value.providerExecuted);
+        if (!part) throw new Error('Missing client tool call.');
+        if (part.approval?.approved === false) return { id, part, denied: true as const };
+        if (item.name === run.waitName) return { id, part, wait: true as const };
+        const tool = turn.tools.find(tool => tool.definition.name === item.name);
+        if (!tool) throw new Error('This async batch contains a tool that is not enabled.');
+        const eligible = asyncClientTool(tool) && turn.requestTools.some(tool => tool.name === item.name && tool.async === true && !tool.allowed_callers?.includes('programmatic'));
+        const launch = eligible && run.hasNativeCall(native, id, item.name, true);
+        if (item.async === true && !launch) throw new Error('The provider returned an unexpected async tool call.');
+        const args = eligible ? run.executionInput(part.input, id, launch) : { input: part.input, key: id };
+        return { id, part, tool, launch, args };
+      });
+      const waits = plans.filter(plan => plan.wait);
+      if (waits.length > 1 || native.items.some(item => item.type === 'custom_tool_call' || item.type === 'apply_patch_call'
+        || item.type === 'mcp_approval_request' || run.dialect === 'messages' && (item.type === 'server_tool_use' || item.type === 'mcp_tool_use')))
+        throw new Error('This async batch contains unsupported tool calls.');
+      run.validateLaunches(plans.flatMap(plan => plan.launch ? [plan.args.key] : []));
+      const earlier = run.earlierIds();
+      const results: Record<string, unknown>[] = [];
+      const completed: { id: string; output: unknown }[] = [];
+      for (const plan of plans) {
+        if (plan.denied) { results.push(run.result(plan.id, 'The user declined to run this tool.', 'failed')); continue; }
+        if (plan.wait) continue;
+        const call = { ...plan.part, input: plan.args.input } as Invocation;
+        if (plan.launch) {
+          const running = run.launch(plan.id, plan.args.key, signal => executeTool(turn, call, plan.tool, signal).then(result => result.output));
+          if (running) results.push(running);
+        } else {
+          const { output } = await executeTool(turn, call, plan.tool, run.signal);
+          run.signal.throwIfAborted();
+          results.push(run.result(plan.id, JSON.stringify(output) ?? 'null'));
+          completed.push({ id: plan.id, output });
+        }
       }
+      const wait = waits[0];
+      const { late, completed: finished } = await run.collect(wait && { id: wait.id, input: wait.part.input }, earlier,
+        !plans.length || !!wait && (run.dialect === 'responses' || plans.length === 1));
+      completed.push(...finished);
+      const rendered = new Map(completed.map(({ id, output }) => [id, output]));
+      const items = [...(prior?.model === turn.model && prior.dialect === run.dialect ? prior.items : []), ...run.replay(native, [...results, ...late])];
+      for (const id of seen) { turn.resolved.add(id); turn.toolProgress.seen.add(id); }
+      setMessages(current => current.map(entry => ({ ...entry, ...(entry.id === message.id && { metadata: {
+        ...entry.metadata, [nativeAsyncReplayKey]: { model: turn.model, dialect: run.dialect, items },
+      } }), parts: entry.parts.map(part => 'toolCallId' in part && (part.state === 'input-available' || part.state === 'approval-responded' && part.approval.approved)
+        && rendered.has(part.toolCallId)
+        ? { ...part, state: 'output-available' as const, output: rendered.get(part.toolCallId),
+          approval: part.approval && { ...part.approval, approved: true as const } } : part) })));
+      await sendMessage(undefined, { body: requestBody(turn) });
     } catch {
-      if (!controller.signal.aborted) { setToolNotice('Could not apply the tool result.'); setTurn(undefined); }
+      if (!run.signal.aborted) { setToolNotice('Could not continue the async tool turn.'); setTurn(undefined); }
+      run.controller.abort();
     } finally {
-      if (operation.current === controller) {
-        operation.current = null;
-        if (!controller.signal.aborted) setToolBusy(false);
-      }
+      if (operation.current === controller) { operation.current = null; setToolBusy(false); }
     }
   }
 
@@ -1855,6 +1978,16 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
       return requestTools.some(tool => tool.allowed_callers?.includes('programmatic')) ||
         gatewayTools.some(tool => 'allowed_callers' in tool && tool.allowed_callers?.includes('programmatic'));
     })();
+    const dialect = !apiProgram && !hostedRoute && !voiceProtocol && toolPolicy.toolChoice !== 'none' && !decision && !hostedModelSelection
+      && preferences.wait?.enabled && preferences.wait.execution === 'client'
+      ? asyncDialect(isApiChat(runRoute) ? model.startsWith('anthropic/') ? '/v1/messages' : '/v1/responses' : runRoute.endpoint, model) : undefined;
+    const asyncTools = dialect ? new ClientAsyncTools(dialect, latestMessages.current) : undefined;
+    if (dialect) {
+      const name = asyncWaitName(dialect);
+      if (requestTools.some(tool => tool.name === name)) throw new GatewayError('The Wait name conflicts with a local tool.');
+      for (const definition of requestTools) if (!enabledTools.some(tool => tool.definition.name === definition.name && asyncClientTool(tool))) delete definition.async;
+      requestTools.push({ name, description: 'Wait for selected pending tasks. Their results arrive on the original calls.', inputSchema: waitInputSchema });
+    }
     return { model, route: apiProgram ? { mode: 'gateway', endpoint: '/api/chat' } : runRoute, tools: enabledTools, context, catalog: runCatalog, skills: chatSkills.local,
       skillDiscovery: enabledTools.some(tool => tool.definition.name === searchSkillsName)
         ? createSkillDiscovery([...localSkills.read(), ...pluginSkills], skillsOnline ? remoteSkills : undefined,
@@ -1869,7 +2002,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
       resourceSearchAgent: deferredResources ? searchAgentFor(resourceSearchRoleId, resourceSearch?.model) : undefined,
       resourceServers: new Map(resourceServers.map(({ record }) => [record.id, record.endpoint])),
       hosted: hostedRoute && hostedSelection ? { endpoint: hostedRoute.endpoint, selection: hostedSelection, key: agentChat.option?.key } : undefined,
-      providerSettings, apiProgram,
+      providerSettings, apiProgram, asyncTools,
       reasoning: !hostedRoute && !voiceProtocol && preferences.reasoning !== 'none' ? preferences.reasoning : undefined,
       skillArchives: chatSkills.archives.length ? { skills: chatSkills.archives, bundles: new Map() } : undefined };
   }
@@ -1901,7 +2034,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     setPendingModel(decision ? undefined : model);
     const next = createTurn(model);
     setTurn(next);
-    const routeDecision = preferences.routeDecision && preferences.decisionExecution === 'client' && !next.hosted && !next.apiProgram &&
+    const routeDecision = preferences.routeDecision && preferences.decisionExecution === 'client' && !next.hosted && !next.apiProgram && !next.asyncTools &&
       next.route.mode === 'gateway' && !voiceProtocol && !agentTransportEndpoint(chatAgent?.transport)
       ? appDecisionRouter(agents, next.catalog, decisions.selected, selectRouteRoleId) : undefined;
     return { ...requestBody(next), ...(hostedModelSelection ? { hostedModelSelection } : decision && { decision }),
@@ -1926,6 +2059,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     }
     if ((status === 'submitted' || status === 'streaming') && turn?.nativeApprovalSubmitting) setToolNotice(mcpOutcomeUnknown);
     operation.current?.abort();
+    turn?.asyncTools?.controller.abort();
     operation.current = null;
     setToolBusy(false);
     setTurn(undefined);
@@ -1950,13 +2084,13 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
       const reviewed = mcpReviewOutput(part);
       if (reviewed) return { ...details, kind: 'result', ...reviewed };
     }
-    if (tool || editor || isSearch(part)) return { ...details, kind: 'execution' };
+    if (tool || editor || isSearch(part) || name === turn.asyncTools?.waitName) return { ...details, kind: 'execution' };
   }
   const review = pendingReview();
   const busy = status === 'submitted' || status === 'streaming';
   const contextTurn = busy || toolParts.length > 0 ? turn : undefined;
   // Ready can also mean waiting for approval or about to submit a tool continuation.
-  const latestReplySettled = status === 'ready' && !toolBusy && !toolParts.length && !voiceRun.current;
+  const latestReplySettled = status === 'ready' && !toolBusy && !toolParts.length && !turn?.asyncTools?.pending && !voiceRun.current;
   const progress = busy ? deciding === 'agent' ? t('Choosing an agent…') : deciding === 'route' ? t('Choosing a route…')
     : deciding === 'model' ? t('Choosing a model…') : t('Assistant is responding…')
     : toolBusy && turn ? t('Running tool…') : undefined;
@@ -2122,7 +2256,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     runRoute.mode === 'gateway' && (runRoute.endpoint === '/api/chat' || runRoute.endpoint === '/v1/responses') &&
     selected.every(({ id }) => !managedAgentProvider(id) && id !== echoInputModel)
     ? { model: modelChoice.model, models: modelChoice.choices.map(({ value }) => value) } : undefined;
-  const routesLocked = busy || !!voicePhase || !!worldPhase || toolBusy || cancelPending || (status === 'ready' && toolParts.length > 0);
+  const routesLocked = busy || !!voicePhase || !!worldPhase || toolBusy || cancelPending || turn?.asyncTools?.pending === true || (status === 'ready' && toolParts.length > 0);
   useLayoutEffect(() => {
     onRouteLock(routesLocked);
   }, [onRouteLock, routesLocked]);
@@ -2703,7 +2837,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
         providerModels={providerModels} namespaceSupported={toolCapabilities.namespaces} toolOptionsSupported={toolCapabilities.options}
         toolUsageSupported={!modelId?.startsWith('google/')} hostedConfigTools={[...preferenceMcp, ...hostedSearch, ...(agentMode ? [] : [...hostedDateTime, ...hostedDiscovery])]}
         toolRows={configuredTools.map(({ tool, source, options, namespace }) => ({ key: tool.definition.name, configKey: toolConfigurationKey(tool), label: tool.definition.name, source,
-          options, namespace: toolCapabilities.namespaces ? namespace?.name : undefined }))} />
+          options, asyncSupported: asyncClientTool(tool), namespace: toolCapabilities.namespaces ? namespace?.name : undefined }))} />
       {contextOpen && <ViewContextDialog onClose={() => setContextOpen(false)}
         context={contextTurn ? contextTurn.context : context}
         showSystem={shareSystemContext} showUser={shareUserContext}

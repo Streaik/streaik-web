@@ -21,6 +21,7 @@ import { hostedActivityHeader, hostedActivityRelay, withoutHostedActivity } from
 import { isOpenAIMultiAgent, openAIResponsesCapture, prepareOpenAIResponsesHistory } from './openAIResponsesHistory.ts';
 import { anthropicToolSearchCapture, prepareAnthropicToolSearchHistory } from './anthropicToolSearchHistory.ts';
 import { normalizeDirectAnthropicCallers, prepareAnthropicProgramHistory } from './anthropicProgramHistory.ts';
+import { asyncDialect, captureNativeAsync, configureNativeAsync, nativeAsyncKey, prepareNativeAsyncReplay } from './nativeAsyncTools.ts';
 import { managedAgentProvider, managedSessionReference, nativeManagedAgentRelay, scopeManagedHistory } from './managedAgentHistory.ts';
 import { copilotContinuation, copilotCreationTool, copilotModel, readCopilotCreation, withoutCopilotActivities } from './copilotHistory.ts';
 
@@ -167,7 +168,7 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
   return {
     async sendMessages({ messages, body, headers, abortSignal }) {
       const { model, tools: definitions, toolChoice, instructions: gatewayInstructions, mcpInstructions, providerMetadata,
-        hostedSkills, hostedMcp, hostedPlugins, hostedModelSelection, reasoning } = asRecord(body) ?? {};
+        hostedSkills, hostedMcp, hostedPlugins, hostedModelSelection, reasoning, clientAsync } = asRecord(body) ?? {};
       if (typeof model !== 'string') throw new GatewayError('Choose a model for this route.');
       const skills = Array.isArray(hostedSkills) ? hostedSkills as HostedSkill[] : [];
       const hosted = Array.isArray(hostedMcp) ? hostedMcp as HostedMcpTool[] : [];
@@ -209,7 +210,11 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
       const replayReasoning = include === undefined || Array.isArray(include) && include.includes('reasoning.encrypted_content');
       const agentOutput = replayOpenAI
         ? openAIResponsesCapture(model, multiAgent, mcpRoute === 'gateway' ? mcpOutput?.observe : undefined, replayReasoning) : undefined;
-      const nativeHistory = prepareOpenAIResponsesHistory(mcpReplay?.messages ?? cleanHistory,
+      const dialect = clientAsync === true && !target.requestBody && !managed && !selection && !multiAgent ? asyncDialect(endpoint, model) : undefined;
+      if (clientAsync === true && !dialect) throw new GatewayError('Client Wait requires native Responses or Messages.');
+      const asyncCapture = dialect ? captureNativeAsync(dialect) : undefined;
+      const asyncHistory = prepareNativeAsyncReplay(mcpReplay?.messages ?? cleanHistory, endpoint, model);
+      const nativeHistory = prepareOpenAIResponsesHistory(asyncHistory.messages,
         model, replayOpenAI, multiAgent, mcpReplay?.hostedHistory, target.gateway, replayReasoning);
       const anthropicMessages = anthropic && endpoint === '/v1/messages' && !managed;
       const anthropicProgram = prepareAnthropicProgramHistory(nativeHistory.messages, anthropicMessages ? model : undefined);
@@ -246,6 +251,8 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
         body = anthropicProgram.body(body);
         if (anthropicMessages && !target.gateway) body = normalizeDirectAnthropicCallers(body);
         if (mcpReplay) body = mcpReplay.body(body);
+        body = asyncHistory.body(body);
+        if (dialect) body = configureNativeAsync(body, definitionsList, dialect);
         if (selection) body = withResponsesModelSelection(body, selection);
         if (copilotRequest && typeof body === 'string') body = JSON.stringify({ ...JSON.parse(body), copilot: copilotRequest });
         if (managedProvider && typeof body === 'string') {
@@ -267,7 +274,8 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
         }
         const response = target.fetch(input, { ...init, body, headers: outgoing });
         return response.then(value => {
-          const observed = hostedActivity ? hostedActivity.tap(value) : value;
+          const captured = asyncCapture ? asyncCapture.tap(value) : value;
+          const observed = hostedActivity ? hostedActivity.tap(captured) : captured;
           return managed ? managed.tap(observed) : agentOutput ? agentOutput.tap(observed) : anthropicOutput ? anthropicOutput.tap(observed) : observed;
         });
       };
@@ -354,6 +362,7 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
           const observed = direct?.finish(part.totalUsage);
           const metrics = observed?.metrics ?? gateway;
           return { model: selection ? selectedModel : model, ...(!selection || selectedModel ? mcpOutput?.metadata(selectedModel) : undefined),
+            ...(asyncCapture?.value() && { [nativeAsyncKey]: asyncCapture.value() }),
             usage: observed?.summary ?? { promptTokens: inputTokens, completionTokens: outputTokens, totalTokens },
             ...(metrics || copilotReply ? { providerMetadata: { ...(metrics && { gateway: metrics }),
               ...(copilotReply && { copilot: copilotReply }) } } : {}) };

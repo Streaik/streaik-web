@@ -3,7 +3,7 @@ import { nativeHostedTool, nativeHostedToolChoice } from './nativeHostedTool.ts'
 import type { NativeChatEndpoint } from './index.ts';
 
 type McpToolFilter = { tool_names?: readonly string[]; read_only?: boolean };
-type HostedToolOptions = { allowed_callers?: readonly ('direct' | 'programmatic')[]; defer_loading?: boolean };
+type HostedToolOptions = { allowed_callers?: readonly ('direct' | 'programmatic')[]; defer_loading?: boolean; async?: true };
 type BuiltInApproval = { require_approval?: 'always' | 'never' };
 
 export type HostedMcpTool = {
@@ -11,7 +11,7 @@ export type HostedMcpTool = {
   allowed_tools?: readonly string[] | McpToolFilter;
   require_approval?: 'always' | 'never' | { always?: McpToolFilter; never?: McpToolFilter };
   headers?: Readonly<Record<string, string>>; authorization?: string; execution?: 'client' | 'server';
-} & HostedToolOptions | { type: 'tool_search'; model?: string }
+} & HostedToolOptions | { type: 'tool_search'; model?: string } | { type: 'wait'; max_wait_seconds?: number }
   | ({ type: 'resource_search'; model?: string } | { type: 'skill_discovery'; model?: string; allowed_tools?: { read_only?: boolean } }
     | { type: 'date_time' }) & HostedToolOptions & BuiltInApproval;
 

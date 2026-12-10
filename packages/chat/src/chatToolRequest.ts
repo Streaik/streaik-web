@@ -1,5 +1,5 @@
 import type { ChatRoute } from '@streaik/gateway';
-import { clientToolSearchName } from '@streaik/gateway';
+import { clientToolSearchName, withAsyncTaskHandle } from '@streaik/gateway';
 import type { ChatTool, ToolDefinition } from './localPlugins.ts';
 import type { AgentDefinition } from './agentDefinition.ts';
 import { agentMcpServers, agentToolOptions } from './agentTools.ts';
@@ -62,11 +62,12 @@ export function chatToolCapabilities(route: ChatRoute | undefined, model?: strin
   };
 }
 
-export function apiChatTools(definitions: readonly ChatRequestTool[], route: ChatRoute | undefined, model?: string) {
+export function apiChatTools(definitions: readonly ChatRequestTool[], route: ChatRoute | undefined, model?: string, clientWait = false) {
   const capabilities = chatToolCapabilities(route, model);
   const namespaces = new Map<string, { type: 'namespace'; name: string; description: string; tools: object[] }>();
-  const tools = definitions.flatMap(({ namespace, allowed_callers, defer_loading, outputSchema, ...tool }) => {
-    const options = wireToolOptions({ allowed_callers: capabilities.options && !model?.startsWith('google/') ? allowed_callers : undefined, defer_loading });
+  const tools = definitions.flatMap(({ namespace, allowed_callers, defer_loading, outputSchema, async: _async, ...tool }) => {
+    const options = wireToolOptions({ allowed_callers: capabilities.options && !model?.startsWith('google/') ? allowed_callers : undefined, defer_loading,
+      ...(clientWait && model?.startsWith('openai/') && !allowed_callers?.includes('programmatic') && { async: _async }) });
     if (!namespace || !capabilities.namespaces) return [{ ...tool, ...options, ...(capabilities.namespaces && outputSchema && { outputSchema }) }];
     const name = namespace.name;
     let group = namespaces.get(name);
@@ -74,7 +75,8 @@ export function apiChatTools(definitions: readonly ChatRequestTool[], route: Cha
       group = { type: 'namespace', name, description: name === 'local' ? 'Locally available application tools.' : `Tools provided by ${name}.`, tools: [] };
       namespaces.set(name, group);
     }
-    group.tools.push({ type: 'function', name: tool.name, description: tool.description, parameters: tool.inputSchema, ...options,
+    group.tools.push({ type: 'function', name: tool.name, description: tool.description,
+      parameters: options.async ? withAsyncTaskHandle(tool.inputSchema) : tool.inputSchema, ...options,
       ...(outputSchema && { output_schema: outputSchema }) });
     return [];
   });

@@ -42,6 +42,7 @@ export type ChatPreferences = {
   delay: number;
   plugins: LocalPluginId[];
   dateTime?: ChatToolExecutionSettings;
+  wait?: ChatToolExecutionSettings;
   search: ChatSearchPreferences;
   enabledAgentPluginIds: string[];
   remoteSkillIds: string[];
@@ -124,6 +125,7 @@ export function normalizeChatPreferences(value: StoredPreferences | null | undef
   return {
     delay: typeof delay === 'number' && Number.isFinite(delay) ? Math.round(Math.max(0, Math.min(1000, delay)) / 10) * 10 : composerToolDefaults.delay,
     plugins: localPlugins.filter(({ id }) => !hasDedicatedToolSetting(id) && Array.isArray(plugins) && plugins.includes(id)).map(({ id }) => id),
+    ...(typeof value?.wait?.enabled === 'boolean' && { wait: { enabled: value.wait.enabled, execution: value.wait.execution === 'hosted' ? 'hosted' : 'client' } }),
     ...(typeof value?.dateTime?.enabled === 'boolean' && { dateTime: { enabled: value.dateTime.enabled,
       execution: value.dateTime.execution === 'hosted' ? 'hosted' : 'client',
       ...(hostedApprovalValue(value.dateTime.require_approval) && { require_approval: value.dateTime.require_approval }) } }),

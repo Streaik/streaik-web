@@ -34,8 +34,17 @@ test('hosted Skill Discovery fields share a desktop row and fit on mobile', asyn
   await expect(hosted).toHaveAttribute('aria-selected', 'true');
   const hostedPanel = settings.getByRole('tabpanel', { name: 'Hosted', exact: true });
   const localPanel = settings.getByRole('tabpanel', { name: 'Local', exact: true });
-  await expect(hostedPanel.getByRole('heading', { level: 3 })).toHaveText(['Date time', 'Tool search', 'Resource search', 'Skill Discovery']);
+  await expect(hostedPanel.getByRole('heading', { level: 3 })).toHaveText(['Date time', 'Wait', 'Tool search', 'Resource search', 'Skill Discovery']);
   await expect(localPanel).toHaveCount(0);
+  const wait = hostedPanel.getByRole('region', { name: 'Wait', exact: true });
+  const toggleWait = wait.getByRole('switch', { name: 'Wait', exact: true });
+  await expect(toggleWait).not.toBeChecked();
+  await toggleWait.check();
+  const waitExecution = wait.getByRole('combobox', { name: 'Execution', exact: true });
+  await expect(waitExecution).toHaveValue('client');
+  await waitExecution.selectOption('hosted');
+  await expect(waitExecution).toHaveValue('hosted');
+  await toggleWait.uncheck();
   const discovery = hostedPanel.getByRole('region', { name: 'Skill Discovery', exact: true });
   await discovery.getByRole('switch', { name: 'Skill Discovery', exact: true }).check();
   const execution = discovery.getByRole('combobox', { name: 'Execution', exact: true });

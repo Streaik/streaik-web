@@ -74,6 +74,8 @@ type GatewayMetrics = {
   source?: 'direct';
 };
 export type ChatMessage = UIMessage<ChatMessageMetadata>;
+export { asyncDialect, asyncWaitName, asyncWaitSeconds, nativeAsyncKey, nativeAsyncReplayKey, waitInputSchema, withAsyncTaskHandle } from './nativeAsyncTools.ts';
+export type { AsyncDialect, NativeAsyncReplay, NativeAsyncTurn } from './nativeAsyncTools.ts';
 export type ChatReasoning = 'low' | 'medium' | 'high';
 export type ChatToolChoice = 'none' | 'required';
 
