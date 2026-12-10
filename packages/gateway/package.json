@@ -7,7 +7,7 @@
   "dependencies": {
     "@ai-sdk/anthropic": "^4.0.107",
     "@ai-sdk/openai": "^4.0.122",
-    "@google/genai": "3.8.0",
+    "@google/genai": "^3.8.0",
     "ai": "^7.0.179",
     "eventsource-parser": "^4.1.3"
   }
