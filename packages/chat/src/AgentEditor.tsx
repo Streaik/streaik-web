@@ -1,15 +1,18 @@
 import { Button } from '@streaik/themes';
 import type { CatalogModel, Gateway } from '@streaik/gateway';
-import { useId, useLayoutEffect, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import type { AgentEntry } from './agentCatalog';
 import { AgentDraftError, createAgentDraft, saveAgentDraft } from './agentDraft';
 import type { AgentDraft, AgentTab } from './agentDraft';
 import type { AgentDefinition } from './agentDefinition';
-import { AgentDetailsFields, AgentGeneralFields, AgentRealtimeFields } from './AgentEditorFields';
+import { AgentDetailsFields, AgentGeneralFields, AgentModelsFields, AgentRealtimeFields } from './AgentEditorFields';
 import { AgentModelContextFields } from './AgentModelContextFields';
 import { AgentProviderFields, agentProviderGroups } from './AgentProviderFields';
 import { AgentSkillFields } from './AgentSkillFields';
+import { AgentPluginFields } from './AgentPluginFields';
+import { agentPluginsTools, patchAgentPlugins } from './agentPluginTools';
+import type { InstalledPlugin } from './agentPlugins';
 import { ChatExecutionField } from './ChatExecutionField';
 import { agentSkillsTool, patchAgentSkills } from './agentTools';
 import { patchAgentProviderModels, withAgentProviderOptions } from './agentProviderSettings';
@@ -26,9 +29,9 @@ import type { McpServers } from './useMcpServers';
 import type { LocalSkills } from './useLocalSkills';
 import type { RemoteSkills } from './useRemoteSkills';
 
-const baseTabs = [['general', 'General', 'settings'], ['details', 'Details', 'info'], ['realtime', 'Realtime', 'realtime'],
-  ['model-context', 'Model Context', 'mcp'], ['skills', 'Skills', 'docs'], ['tools', 'Tools', 'tool'],
-  ['tool-configuration', 'Configuration', 'configuration']] as const;
+const baseTabs = [['general', 'General'], ['models', 'Models'], ['details', 'Details'], ['realtime', 'Realtime'],
+  ['model-context', 'Model Context'], ['tools', 'Tools'], ['tool-configuration', 'Configuration'], ['skills', 'Skills'],
+  ['plugins', 'Plugins']] as const;
 type EditorTab = AgentTab | `provider-${ChatProviderId}`;
 
 export function AgentDialog({ title, children, onClose, pending }: {
@@ -51,9 +54,10 @@ export function AgentDialog({ title, children, onClose, pending }: {
   </dialog>;
 }
 
-export function AgentEditor({ entry, seed, catalog, catalogStatus, tags, mcpServers, mcpOptions, localSkills, remoteSkills, gateway, onSave, onClose }: {
+export function AgentEditor({ entry, seed, catalog, catalogStatus, tags, mcpServers, mcpOptions, localSkills, remoteSkills, installedPlugins, gateway, onSave, onClose }: {
   entry?: AgentEntry; seed?: AgentDefinition; catalog: readonly CatalogModel[]; catalogStatus?: string; tags: readonly string[];
   mcpServers: McpServers; mcpOptions?: McpOptions; localSkills: LocalSkills; remoteSkills: RemoteSkills; gateway: Gateway;
+  installedPlugins: readonly InstalledPlugin[];
   onSave: (definition: AgentDefinition, entry?: AgentEntry) => void; onClose: () => void;
 }) {
   const { t } = useAppTranslation();
@@ -61,8 +65,10 @@ export function AgentEditor({ entry, seed, catalog, catalogStatus, tags, mcpServ
   const [initial] = useState(() => createAgentDraft(source));
   const [draft, setDraft] = useState(initial);
   const skills = agentSkillsTool(draft.tools);
+  const plugins = useMemo(() => agentPluginsTools(draft.tools), [draft.tools]);
   const [skillBusy, setSkillBusy] = useState(false);
   const [shellSkillBusy, setShellSkillBusy] = useState(false);
+  const [pluginBusy, setPluginBusy] = useState(false);
   const discovery = useMcpSelection(mcpServers);
   const [requestedTab, setTab] = useState<EditorTab>('general');
   const [error, setError] = useState<Error>();
@@ -94,7 +100,7 @@ export function AgentEditor({ entry, seed, catalog, catalogStatus, tags, mcpServ
 
   function save(event: FormEvent<HTMLFormElement>, close: () => void) {
     event.preventDefault();
-    if (skillBusy || shellSkillBusy) return;
+    if (skillBusy || shellSkillBusy || pluginBusy) return;
     try {
       onSave(saveAgentDraft(draft, source), entry);
       close();
@@ -104,24 +110,33 @@ export function AgentEditor({ entry, seed, catalog, catalogStatus, tags, mcpServ
     }
   }
 
-  return <AgentDialog title={t(entry ? 'Agent' : 'Create agent')} onClose={onClose}>{(close) => <>
+  return <AgentDialog title={t('Agent')} onClose={onClose}>{(close) => <>
     <form className="agent-form" noValidate onSubmit={(event) => save(event, close)}>
       <DialogTabs id={id} label={t('Agent settings')} className="catalog-tabs" value={tab} onChange={setTab}
-        tabs={tabs.map(([key, label, icon]) => [key, t(label), icon])} />
+        tabs={tabs.map(([key, label]) => [key, t(label)])} />
       <div className="agent-panels" ref={panels}>
         {baseTabs.map(([key]) => <section key={key} className="agent-panel" id={`${id}-${key}-panel`} role="tabpanel"
           aria-labelledby={`${id}-${key}-tab`} hidden={key !== tab}>
-          {key === 'general' ? <AgentGeneralFields {...{ draft, initial, patch, catalog, catalogStatus }} sample={entry?.source === 'sample'} />
+          {key === 'general' ? <AgentGeneralFields {...{ draft, patch }} sample={entry?.source === 'sample'} />
+            : key === 'models' ? <AgentModelsFields {...{ draft, initial, patch, catalog, catalogStatus }} />
             : key === 'details' ? <AgentDetailsFields {...{ draft, patch, tags }} />
               : key === 'realtime' ? <AgentRealtimeFields {...{ draft, initial, patch, catalog, catalogStatus }} />
                 : key === 'model-context' ? <AgentModelContextFields {...{ draft, patch, discovery, dialogHost }} store={mcpServers} options={mcpOptions} />
                  : key === 'skills' ? <AgentSkillFields active={tab === 'skills'} skills={skills?.skills}
                      execution={<ChatExecutionField value={skills?.execution === 'server' ? 'hosted' : skills?.execution === 'client' ? 'client' : undefined}
                        onChange={mode => patch({ tools: patchAgentSkills(draft.tools, { execution: mode === 'hosted' ? 'server' : mode === 'client' ? 'client' : undefined }) })} />}
-                     onChange={entries => patch({ tools: patchAgentSkills(draft.tools, { skills: entries ?? [] }) })}
+                      onChange={entries => {
+                        setDraft(old => ({ ...old, tools: patchAgentSkills(old.tools, { skills: entries ?? [] }) }));
+                        setError(undefined);
+                      }}
                      onBusyChange={setSkillBusy} local={localSkills} remote={remoteSkills} gateway={gateway} />
                    : key === 'tools' ? <AgentToolsFields {...{ draft, patch, catalog }} />
-                    : <AgentToolConfigurationFields {...{ draft, patch, discovery }} />}
+                     : key === 'tool-configuration' ? <AgentToolConfigurationFields {...{ draft, patch, discovery }} />
+                       : <AgentPluginFields active={tab === 'plugins'} tools={plugins} installed={installedPlugins}
+                         onBusyChange={setPluginBusy} onChange={(fields, slot) => {
+                           setDraft(old => ({ ...old, tools: patchAgentPlugins(old.tools, fields, slot) }));
+                           setError(undefined);
+                         }} />}
         </section>)}
         {providerTabs.map(({ key, provider, entries }) => <section key={key} className="agent-panel" id={`${id}-${key}-panel`}
           role="tabpanel" aria-labelledby={`${id}-${key}-tab`} hidden={key !== tab}>
@@ -131,7 +146,7 @@ export function AgentEditor({ entry, seed, catalog, catalogStatus, tags, mcpServ
       </div>
       {error && <p ref={alert} className="chat-error agent-save-error" role="alert" tabIndex={-1}>{t(error.message)}</p>}
       <div className="agent-actions">
-        <Button onClick={close}>{t('Cancel')}</Button><Button type="submit" variant="primary" disabled={skillBusy || shellSkillBusy}>{t('Save')}</Button>
+        <Button onClick={close}>{t('Cancel')}</Button><Button type="submit" variant="primary" disabled={skillBusy || shellSkillBusy || pluginBusy}>{t('Save')}</Button>
       </div>
     </form>
     <div ref={dialogHost} />

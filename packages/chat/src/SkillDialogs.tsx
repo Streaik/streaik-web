@@ -95,7 +95,7 @@ export function SkillEditor({ skill, onSave, onClose }: { skill?: LocalSkill; on
     } catch (error) { setError(skillError(error)); }
   }
 
-  return <SkillDialog title={t(skill ? 'Edit skill' : 'Create skill')} onClose={onClose}>
+  return <SkillDialog title={t('Skill')} onClose={onClose}>
     <form className="agent-form" noValidate onSubmit={event => {
       event.preventDefault();
       try { onSave(bundle()); onClose(); } catch (error) { setError(skillError(error)); }

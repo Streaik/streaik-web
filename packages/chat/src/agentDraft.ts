@@ -3,7 +3,7 @@ import { agentModels, agentTransportEndpoint, isAgentDefinition, isModel, isObje
 import type { AgentDefinition, AgentModel, JsonObject, JsonValue } from './agentDefinition.ts';
 import { agentMcpServers, withoutLegacyAgentMcpFlags } from './agentTools.ts';
 
-export type AgentTab = 'general' | 'details' | 'realtime' | 'model-context' | 'skills' | 'tools' | 'tool-configuration';
+export type AgentTab = 'general' | 'models' | 'details' | 'realtime' | 'model-context' | 'tools' | 'tool-configuration' | 'skills' | 'plugins';
 type IconScheme = 'light' | 'dark';
 export type IconDraft = { key: number; original?: JsonValue; src: string; theme: string };
 const speechTextFields = ['voice', 'instructions', 'language'] as const;

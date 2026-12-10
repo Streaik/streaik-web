@@ -11,7 +11,7 @@ export function pluginExecutionForRoute(preference: 'client' | 'hosted' | undefi
   return mode === 'gateway' && preference === 'hosted' ? 'hosted' : 'client';
 }
 
-function isArchive(value: unknown): value is HostedPlugin {
+export function isPluginArchive(value: unknown): value is HostedPlugin {
   return isObject(value) && value.type === 'base64' && value.media_type === 'application/zip' && typeof value.data === 'string'
     && value.data.length > 0 && value.data.length <= Math.ceil(maxArchiveBytes / 3) * 4;
 }
@@ -21,8 +21,8 @@ export function agentPluginArchives(tools: unknown, gateway: boolean, preference
   if (Array.isArray(tools)) for (const tool of tools) {
     if (!isObject(tool) || tool.type !== 'plugins' || !Array.isArray(tool.plugins)
       || Array.isArray(tool.allowed_callers) && !tool.allowed_callers.includes('direct')) continue;
-    const destination = gateway && (tool.execution === 'server' || preference === 'hosted') ? hosted : client;
-    for (const archive of tool.plugins) if (isArchive(archive) && destination.length < 32) destination.push(archive);
+    const destination = gateway && (tool.execution === 'server' || tool.execution !== 'client' && preference === 'hosted') ? hosted : client;
+    for (const archive of tool.plugins) if (isPluginArchive(archive) && destination.length < 32) destination.push(archive);
   }
   return { client: client.length ? client : noPluginArchives, hosted: hosted.length ? hosted : noPluginArchives };
 }
@@ -41,6 +41,17 @@ function packagePlugin(plugin: InstalledPlugin) {
   return result;
 }
 
+const archiveBytes = ({ data }: HostedPlugin) => Math.floor(data.length * 3 / 4) - (data.endsWith('==') ? 2 : data.endsWith('=') ? 1 : 0);
+
+export async function attachPluginArchive(plugin: InstalledPlugin, existing: readonly HostedPlugin[]) {
+  if (existing.length >= 32) throw new Error('An agent supports at most 32 attached plugins.');
+  const archive = await packagePlugin(plugin);
+  if (archiveBytes(archive) > maxArchiveBytes) throw new Error('A plugin archive cannot exceed 32 MiB.');
+  if (archiveBytes(archive) + existing.reduce((bytes, item) => bytes + archiveBytes(item), 0) > maxTotalBytes)
+    throw new Error('Plugin archives exceed the 50 MiB total limit.');
+  return archive;
+}
+
 export type HostedPluginPreview = { name?: string; version?: string; skills?: number; mcpServers?: number; type: 'base64'; media_type: 'application/zip' };
 
 export function hostedPluginSelection(installed: readonly InstalledPlugin[], embedded: readonly HostedPlugin[]) {
@@ -53,11 +64,11 @@ export function hostedPluginSelection(installed: readonly InstalledPlugin[], emb
   async function load() {
     if (preview.length > 32) throw new Error('A turn supports at most 32 hosted plugins.');
     const plugins = [...embedded];
-    let bytes = embedded.reduce((size, archive) => size + Math.ceil(archive.data.length * 3 / 4), 0);
+    let bytes = embedded.reduce((size, archive) => size + archiveBytes(archive), 0);
     if (bytes > maxTotalBytes) throw new Error('Hosted plugins exceed the 50 MiB total archive limit.');
     for (const plugin of installed) {
       const archive = await packagePlugin(plugin);
-      bytes += Math.ceil(archive.data.length * 3 / 4);
+      bytes += archiveBytes(archive);
       if (bytes > maxTotalBytes) throw new Error('Hosted plugins exceed the 50 MiB total archive limit.');
       plugins.push(archive);
     }

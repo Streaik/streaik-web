@@ -14,8 +14,8 @@ import { defaultSkillVersion } from './skillBundles';
 import type { LocalSkill, SkillBundle, SkillFile } from './skillBundles';
 
 const sections = [
-  ['general', 'General', 'settings'], ['author', 'Author', 'user'], ['keywords', 'Keywords', 'tag'],
-  ['skills', 'Skills', 'docs'], ['model-context', 'Model Context', 'mcp'], ['files', 'Files', 'transcription'],
+  ['general', 'General'], ['author', 'Author'], ['keywords', 'Keywords'],
+  ['skills', 'Skills'], ['model-context', 'Model Context'], ['files', 'Files'],
 ] as const;
 type Tab = typeof sections[number][0];
 type ServerEntry = AgentPlugin['servers'][number];
@@ -129,10 +129,10 @@ export function PluginEditor({ plugin, skills, installedMcp, save, close }: {
     <fieldset className="skill-fields plugin-fields" disabled={saving}>{content}</fieldset>
   </section>;
 
-  return <SkillDialog title={t(plugin ? 'Edit plugin' : 'Create plugin')} onClose={close}>
+  return <SkillDialog title={t('Plugin')} onClose={close}>
     <form className="agent-form" noValidate onSubmit={event => void submit(event)}>
       <DialogTabs id={id} label={t('Plugin sections')} className="catalog-tabs" value={tab} onChange={setTab}
-        tabs={sections.map(([key, label, icon]) => [key, t(label), icon])} />
+        tabs={sections.map(([key, label]) => [key, t(label)])} />
       <div className="agent-panels" ref={panels}>
         {panel('general', <>
           <label>{t('Name')}<input required value={manifest.name} maxLength={64} placeholder="weekly-digest" onChange={event => field('name', event.currentTarget.value)} /></label>

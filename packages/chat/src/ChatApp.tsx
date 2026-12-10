@@ -2885,7 +2885,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
           menuContainer={menuContainer} loading={mediaReady && !mediaModels} status={mediaStatus} blocked={mediaBlocked} splitting={preferences.transcriptionSplit} launch={launch}
           showVoiceModels={preferences.showVoiceModels} showProviderLogo={preferences.showProviderLogo} favorites={modelFavoriteControls} />
        </Suspense> : view === 'files' ? <FilesView toolbar={catalogToolbar} historyIssue={storageIssue} /> : view === 'agents'
-        ? <AgentsView key={scope} catalog={agentModels?.catalog ?? []} catalogStatus={agentModelStatus} mcpOptions={connection.mcp} {...{ mcpServers, localSkills, remoteSkills, gateway }}
+        ? <AgentsView key={scope} catalog={agentModels?.catalog ?? []} catalogStatus={agentModelStatus} mcpOptions={connection.mcp} installedPlugins={agentPlugins.items} {...{ mcpServers, localSkills, remoteSkills, gateway }}
           toolbar={catalogToolbar} menuContainer={menuContainer} favorites={agentFavorites} onToggleFavorite={toggleAgentFavorite}
           central={agentChat.directory} centralStatus={agentChat.directoryStatus} management={agentChat.management}
           centralBackend={connection.ready ? connection.agentBackend : undefined} /> : view !== 'chat' && <main className="catalog-main">

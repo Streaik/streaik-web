@@ -116,13 +116,11 @@ export function AgentSkillFields({ active, skills, onChange, onBusyChange, local
     {inspecting && <p role="status">{t('Checking saved skill attachments…')}</p>}
     {busy && <p role="status">{t('Preparing skill archive…')}</p>}
     {error && <p className="chat-error" role="alert">{t(error)}</p>}
-    <section className="agent-field-group" aria-label={t('Local')}>
-      <h3>{t('Local')}</h3>
-      {!local.ready ? <p role="status">{t('Loading local skills…')}</p> : !inspecting && !localRows.length && !savedLocal.length &&
-        <p>{t(match && local.skills.length ? 'No matching skills.' : 'No local skills yet.')}</p>}
+    <section className="agent-field-group" aria-label={t('Skills')}>
+      {!local.ready && <p role="status">{t('Loading local skills…')}</p>}
       {!inspecting && localRows.map(({ id, bundle, current }) => {
         const name = isInlineAgentSkill(current?.entry) ? current.entry.name : bundle.metadata.name;
-        return <div className="agent-skill-row" key={id}>
+        return <div className="agent-skill-row" key={`local:${id}`}>
           <AgentSkillSwitch name={name} checked={!!current} disabled={disabled} onChange={checked => {
             if (!checked && current) setEntry(current.index);
             else if (checked) {
@@ -134,18 +132,16 @@ export function AgentSkillFields({ active, skills, onChange, onBusyChange, local
         </div>;
       })}
       {!inspecting && savedLocal.map(({ entry, index }) =>
-        isInlineAgentSkill(entry) && <div className="agent-skill-row" key={index}>
+        isInlineAgentSkill(entry) && <div className="agent-skill-row" key={`saved:${index}`}>
           <AgentSkillSwitch name={entry.name} checked disabled={disabled} onChange={() => setEntry(index)} />
           <small>{t('Embedded')}</small>
         </div>)}
-    </section>
-    <section className="agent-field-group" aria-label={t('Central')}>
-      <h3>{t('Central')}</h3>
       {!online && <p>{t('Connect to a Gateway to browse Central skills.')}</p>}
       {remote.busy && <p role="status">{t('Loading provider skills…')}</p>}
       {remote.error && <p className="chat-error" role="alert">{t(remote.error)}</p>}
-      {online && !inspecting && !needsLoad && !remote.busy && !remote.error && !centralRows.length &&
-        <p>{t(match ? 'No matching skills.' : 'No provider skills found.')}</p>}
+      {local.ready && !inspecting && !localRows.length && !savedLocal.length && !centralRows.length &&
+        (!online || !needsLoad && !remote.busy && !remote.error) &&
+        <p>{t(match ? 'No matching skills.' : 'No skills available.')}</p>}
       {!inspecting && centralRows.map(({ id, item, current }) => {
         const attached = current?.entry;
         const inline = isInlineAgentSkill(attached) ? attached : undefined;
@@ -153,7 +149,7 @@ export function AgentSkillFields({ active, skills, onChange, onBusyChange, local
         const version = current?.origin?.version ?? '';
         const versions = [...new Set([version, item?.default_version, item?.latest_version])]
           .filter((value): value is string => !!value && value !== latestSkillVersion);
-        return <div className="agent-skill-row" key={id}>
+        return <div className="agent-skill-row" key={`central:${id}`}>
           <AgentSkillSwitch name={name} checked={!!current} disabled={disabled || (!current && !item)} onChange={checked =>
             checked ? setEntry(-1, linkAgentSkill(id)) : current && setEntry(current.index)} />
           {current && <div className="agent-skill-options">

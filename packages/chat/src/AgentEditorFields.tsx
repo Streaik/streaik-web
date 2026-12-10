@@ -38,7 +38,18 @@ function modelOptions(models: readonly CatalogModel[], groupFor?: (model: Catalo
   return [...new Map(models.map((model) => [model.id, { value: model.id, label: modelLabel(model), group: groupFor?.(model) }])).values()];
 }
 
-export function AgentGeneralFields({ draft, initial, patch, catalog, catalogStatus, sample }: ModelFields & { sample: boolean }) {
+export function AgentGeneralFields({ draft, patch, sample }: Pick<ModelFields, 'draft' | 'patch'> & { sample: boolean }) {
+  const { t } = useAppTranslation();
+  return <>
+    <Field label={t('Name')} required readOnly={sample} value={draft.name} onChange={(event) => patch({ name: event.currentTarget.value })} />
+    {sample && <p className="agent-hint">{t('Changes override this sample agent in this browser. Its name stays the same.')}</p>}
+    <LongField label={t('Description')} rows={2} required value={draft.description} onChange={(event) => patch({ description: event.currentTarget.value })} />
+    <LongField label={t('Instructions')} rows={5} required value={draft.instructions} onChange={(event) => patch({ instructions: event.currentTarget.value })} />
+    <Field label={t('Argument hint')} value={draft.argumentHint} onChange={(event) => patch({ argumentHint: event.currentTarget.value })} />
+  </>;
+}
+
+export function AgentModelsFields({ draft, initial, patch, catalog, catalogStatus }: ModelFields) {
   const { t } = useAppTranslation();
   const search = useSelectSearch();
   const models = catalog.filter(({ type, tags }) => type === 'transcription' ||
@@ -59,13 +70,7 @@ export function AgentGeneralFields({ draft, initial, patch, catalog, catalogStat
     patch({ models: next });
   }
 
-  return <>
-    <Field label={t('Name')} required readOnly={sample} value={draft.name} onChange={(event) => patch({ name: event.currentTarget.value })} />
-    {sample && <p className="agent-hint">{t('Changes override this sample agent in this browser. Its name stays the same.')}</p>}
-    <LongField label={t('Description')} rows={2} required value={draft.description} onChange={(event) => patch({ description: event.currentTarget.value })} />
-    <LongField label={t('Instructions')} rows={5} required value={draft.instructions} onChange={(event) => patch({ instructions: event.currentTarget.value })} />
-    <Field label={t('Argument hint')} value={draft.argumentHint} onChange={(event) => patch({ argumentHint: event.currentTarget.value })} />
-    <Group title={t('Models')}>
+  return <Group title={t('Models')}>
       {draft.models.length > 0 && <ol className="agent-rows">{draft.models.map((model, index) => {
         const entry = selected[index];
         const ambiguous = entry && models.some(({ id, type }) => id === entry.id && type !== entry.type);
@@ -86,8 +91,7 @@ export function AgentGeneralFields({ draft, initial, patch, catalog, catalogStat
             agentModelKey(agentCatalogModel(model, models) ?? model) === key) ?? { id: item.id, type: item.type }] });
         }} />
       <CatalogStatus status={catalogStatus ?? (!models.length ? t('No models are available for this agent.') : undefined)} />
-    </Group>
-  </>;
+  </Group>;
 }
 
 const iconThemes = [{ value: 'any', label: 'Any theme' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }];
