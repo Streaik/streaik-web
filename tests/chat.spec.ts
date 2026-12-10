@@ -1611,12 +1611,18 @@ test('chat tool configuration sends namespaced options and defaults leave the to
   await open();
   await settings.getByRole('tab', { name: 'Tools', exact: true }).click();
   await settings.getByRole('tab', { name: 'Local', exact: true }).click();
-  await settings.getByRole('switch', { name: 'Artificial Intelligence', exact: true }).check();
+  await settings.getByLabel('Artificial Intelligence', { exact: true }).check();
   await tab();
   const panel = settings.getByRole('tabpanel', { name: 'Configuration', exact: true });
-  await panel.getByRole('switch', { name: 'Namespace', exact: true }).check();
+  await panel.getByLabel('Namespace', { exact: true }).check();
+  for (const name of ['Method', 'Search', 'Async']) {
+    const heading = panel.getByRole('columnheader', { name, exact: true });
+    await expect(heading).toHaveText('');
+    await expect(heading.locator('svg')).toBeVisible();
+  }
   const callers = panel.getByRole('button', { name: 'Method for All tools', exact: true });
-  await expect(callers).toHaveText('Select...');
+  await expect(callers).toHaveText('');
+  await expect(callers).toBeEnabled();
   await callers.click();
   const options = panel.getByRole('listbox', { name: 'Method for All tools', exact: true });
   await expect(options).toHaveAttribute('aria-multiselectable', 'true');
@@ -1630,7 +1636,7 @@ test('chat tool configuration sends namespaced options and defaults leave the to
   await direct.click();
   await page.keyboard.press('Escape');
   await expect(callers).toHaveText('Code');
-  await panel.getByRole('switch', { name: 'Search for local_ai_models_search', exact: true }).check();
+  await panel.getByLabel('Search for local_ai_models_search', { exact: true }).check();
   await settings.getByRole('button', { name: 'Close', exact: true }).click();
   const composer = page.getByRole('textbox', { name: 'Message', exact: true });
   await composer.fill('Send configured tools'); await composer.press('Enter');
@@ -1686,7 +1692,7 @@ for (const policy of ['unlimited', 'maximum', 'stop tool'] as const) {
     await settings.getByRole('tab', { name: 'Tools', exact: true }).click();
     await settings.getByRole('tab', { name: 'Local', exact: true }).click();
     await settings.getByRole('switch', { name: 'Artificial Intelligence', exact: true }).check();
-    await settings.getByRole('tab', { name: 'General', exact: true }).click();
+    await settings.getByRole('tab', { name: 'Choice', exact: true }).click();
     const maximum = settings.getByRole('spinbutton', { name: 'Maximum tool calls', exact: true });
     const stopTools = settings.getByRole('button', { name: 'Tools that end the turn', exact: true });
     await expect(maximum).toHaveValue('');
@@ -1730,6 +1736,8 @@ for (const policy of ['unlimited', 'maximum', 'stop tool'] as const) {
     if (policy !== 'unlimited') {
       await open();
       await settings.getByRole('button', { name: 'Defaults', exact: true }).click();
+      await settings.getByRole('tab', { name: 'Tools', exact: true }).click();
+      await settings.getByRole('tab', { name: 'Choice', exact: true }).click();
       await expect(maximum).toHaveValue('');
       await expect(stopTools).toBeDisabled();
       await settings.getByRole('button', { name: 'Close', exact: true }).click();

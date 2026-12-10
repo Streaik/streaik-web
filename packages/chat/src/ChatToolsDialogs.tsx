@@ -54,8 +54,8 @@ import type { usePluginMcp } from './usePluginMcp';
 
 type DialogRef = RefObject<HTMLDialogElement | null>;
 type ChatSettingsTab = 'general' | 'model-context' | 'tools' | 'tool-configuration' | 'skills' | 'plugins' | 'realtime' | ChatProviderId;
-const toolSections = [['hosted', 'Hosted'], ['local', 'Local']] as const;
-type ToolSection = (typeof toolSections)[number][0];
+const allToolSections = [['hosted', 'Hosted'], ['local', 'Local'], ['choice', 'Choice']] as const;
+type ToolSection = (typeof allToolSections)[number][0];
 type SkillRow = { source: 'local'; skill: LocalSkill } | { source: 'remote'; skill: RemoteSkill };
 const skillSearchDocument = (row: SkillRow) => row.source === 'local'
   ? localSkillSearchDocument(row.skill) : remoteSkillSearchDocument(row.skill);
@@ -74,7 +74,6 @@ function ToolPolicyFields({ value, onChange, rows, disabled }: {
     if (!active.has(name)) options.push({ value: name, label: t('{{tool}} (unavailable)', { tool: name }) });
   }
   return <section className="chat-tool-card">
-    <h3>{t('Tools')}</h3>
     <div className="chat-tool-policy-fields">
       <div className="chat-tool-policy-field">
         <label htmlFor={`${id}-choice`}>{t('Tool choice')}</label>
@@ -164,7 +163,9 @@ export function ChatSettingsDialog({ dialog, value, onChange, onSaveConfiguratio
   });
   const [open, setOpen] = useState(false);
   const [requestedTab, setTab] = useState<ChatSettingsTab>('general');
-  const [toolSection, setToolSection] = useState<ToolSection>('hosted');
+  const [requestedToolSection, setToolSection] = useState<ToolSection>('hosted');
+  const toolSections = browserToolsSupported ? allToolSections : allToolSections.slice(0, -1);
+  const toolSection = toolSections.some(([key]) => key === requestedToolSection) ? requestedToolSection : 'hosted';
   const [skillQuery, setSkillQuery] = useState('');
   const [pluginQuery, setPluginQuery] = useState('');
   const [credential, setCredential] = useState<{ key: string; name: string; value: string; error?: string }>();
@@ -227,8 +228,6 @@ export function ChatSettingsDialog({ dialog, value, onChange, onSaveConfiguratio
             onChange={event => onChange({ ...value, delay: event.currentTarget.valueAsNumber })} />
         </section>
         {workflow && <AgentWorkflowCard {...workflow} disabled={locked} />}
-        {browserToolsSupported && <ToolPolicyFields value={value.toolPolicy} rows={toolRows} disabled={locked}
-          onChange={toolPolicy => onChange({ ...value, toolPolicy })} />}
         {open && <ChatConfigurationSaveCard onSave={onSaveConfiguration} />}
       </div>
     </div>
@@ -278,6 +277,10 @@ export function ChatSettingsDialog({ dialog, value, onChange, onSaveConfiguratio
           {localToolsSupported && !hasHistory && <p>{t('Chat History requires a local history profile.')}</p>}
         </section>
       </div>
+      {browserToolsSupported && <div id={`${id}-tools-choice-panel`} role="tabpanel" aria-labelledby={`${id}-tools-choice-tab`} hidden={toolSection !== 'choice'}>
+        <ToolPolicyFields value={value.toolPolicy} rows={toolRows} disabled={locked}
+          onChange={toolPolicy => onChange({ ...value, toolPolicy })} />
+      </div>}
     </div>
     <div id={`${id}-tool-configuration-panel`} role="tabpanel" aria-labelledby={`${id}-tool-configuration-tab`} hidden={tab !== 'tool-configuration'}>
       {tab === 'tool-configuration' && <>

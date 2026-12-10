@@ -24,29 +24,48 @@ test('hosted Skill Discovery fields share a desktop row and fit on mobile', asyn
     await page.getByRole('option', { name: 'gpt-4.1-mini', exact: true }).click();
   }
   await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
+  await expect(settings.getByRole('tabpanel', { name: 'General', exact: true })
+    .getByRole('spinbutton', { name: 'Maximum tool calls' })).toHaveCount(0);
   const tools = settings.getByRole('tab', { name: 'Tools', exact: true });
   await tools.click();
   const sections = settings.getByRole('tablist', { name: 'Tool sections', exact: true });
   const hosted = sections.getByRole('tab', { name: 'Hosted', exact: true });
   const local = sections.getByRole('tab', { name: 'Local', exact: true });
   await expect(sections).toHaveAttribute('aria-orientation', 'vertical');
-  await expect(sections.getByRole('tab')).toHaveText(['Hosted', 'Local']);
+  await expect(sections.getByRole('tab')).toHaveText(['Hosted', 'Local', 'Choice']);
   await expect(hosted).toHaveAttribute('aria-selected', 'true');
+  await hosted.press('End');
+  const choice = sections.getByRole('tab', { name: 'Choice', exact: true });
+  await expect(choice).toBeFocused();
+  await expect(settings.getByRole('tabpanel', { name: 'Choice', exact: true })
+    .getByRole('spinbutton', { name: 'Maximum tool calls' })).toBeVisible();
+  await choice.press('Home');
   const hostedPanel = settings.getByRole('tabpanel', { name: 'Hosted', exact: true });
   const localPanel = settings.getByRole('tabpanel', { name: 'Local', exact: true });
   await expect(hostedPanel.getByRole('heading', { level: 3 })).toHaveText(['Date time', 'Wait', 'Tool search', 'Resource search', 'Skill Discovery']);
   await expect(localPanel).toHaveCount(0);
   const wait = hostedPanel.getByRole('region', { name: 'Wait', exact: true });
-  const toggleWait = wait.getByRole('switch', { name: 'Wait', exact: true });
+  const toggleWait = wait.getByLabel('Wait', { exact: true });
   await expect(toggleWait).not.toBeChecked();
   await toggleWait.check();
   const waitExecution = wait.getByRole('combobox', { name: 'Execution', exact: true });
   await expect(waitExecution).toHaveValue('client');
-  await waitExecution.selectOption('hosted');
-  await expect(waitExecution).toHaveValue('hosted');
+  for (const mode of ['client', 'hosted']) {
+    await waitExecution.selectOption(mode);
+    await settings.getByRole('button', { name: 'Close', exact: true }).click();
+    const badge = page.getByRole('button', { name: 'Remove Wait', exact: true });
+    await expect(badge).toBeVisible();
+    await badge.click();
+    await expect(badge).toHaveCount(0);
+    await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
+    await tools.click();
+    await expect(toggleWait).not.toBeChecked();
+    await toggleWait.check();
+    await expect(waitExecution).toHaveValue(mode);
+  }
   await toggleWait.uncheck();
   const discovery = hostedPanel.getByRole('region', { name: 'Skill Discovery', exact: true });
-  await discovery.getByRole('switch', { name: 'Skill Discovery', exact: true }).check();
+  await discovery.getByLabel('Skill Discovery', { exact: true }).check();
   const execution = discovery.getByRole('combobox', { name: 'Execution', exact: true });
   const approval = discovery.getByRole('combobox', { name: 'Require approval', exact: true });
   const selector = discovery.getByRole('button', { name: 'Model', exact: true });
@@ -62,7 +81,7 @@ test('hosted Skill Discovery fields share a desktop row and fit on mobile', asyn
   expect(second.x).toBeLessThan(third.x);
   expect(Math.abs(first.y - third.y)).toBeLessThan(2);
   await approval.selectOption('never');
-  await discovery.getByRole('switch', { name: 'Read-only', exact: true }).check();
+  await discovery.getByLabel('Read-only', { exact: true }).check();
 
   await page.setViewportSize({ width: 375, height: 800 });
   await expect(approval).toHaveValue('never');
@@ -76,9 +95,9 @@ test('hosted Skill Discovery fields share a desktop row and fit on mobile', asyn
   await execution.selectOption('hosted');
   await expect(approval).toBeEnabled();
   await expect(approval).toHaveValue('never');
-  await expect(discovery.getByRole('switch', { name: 'Read-only', exact: true })).toBeChecked();
+  await expect(discovery.getByLabel('Read-only', { exact: true })).toBeChecked();
   const dateTime = hostedPanel.getByRole('region', { name: 'Date time', exact: true });
-  await dateTime.getByRole('switch', { name: 'Date time', exact: true }).check();
+  await dateTime.getByLabel('Date time', { exact: true }).check();
   const dateTimeApproval = dateTime.getByRole('combobox', { name: 'Require approval', exact: true });
   await expect(dateTimeApproval).toBeVisible();
   await expect(dateTimeApproval).toBeDisabled();
@@ -89,7 +108,7 @@ test('hosted Skill Discovery fields share a desktop row and fit on mobile', asyn
   await expect(local).toBeFocused();
   await expect(local).toHaveAttribute('aria-selected', 'true');
   await expect(hostedPanel).toHaveCount(0);
-  const charts = localPanel.getByRole('switch', { name: 'Charts', exact: true });
+  const charts = localPanel.getByLabel('Charts', { exact: true });
   await expect(charts).toHaveCount(1);
   await charts.check();
   await local.press('ArrowUp');

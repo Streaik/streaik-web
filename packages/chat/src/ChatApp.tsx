@@ -2265,10 +2265,13 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     (isApiChat(route) || route.endpoint === '/v1/responses' && model.provider === 'openai' ||
       route.endpoint === '/v1/messages' && model.provider === 'anthropic'));
   const providerTools = voiceProtocol ? [] : chatProviderTools(preferences.providerSettings, providerModels, !!toolSearchAgent);
+  const wait = preferences.wait;
   const badges: ComposerBadge[] = [
     ...(hostedRoute ? [] : browserConnectedMcp)
       .map(({ record }) => ({ key: `mcp:${record.id}`, label: record.title, icon: 'providers' as const,
       remove: () => mcpSelection.set(record, false) })),
+    ...(!agentMode && view === 'chat' && !voiceProtocol && wait?.enabled ? [{ key: 'tool:wait', label: t('Wait'), icon: 'tool' as const,
+      disabled: routesLocked, remove: () => onPreferences({ ...preferences, wait: { ...wait, enabled: false } }) }] : []),
     ...localPlugins.flatMap<ComposerBadge>(plugin => {
       const badge = { key: `tool:${plugin.id}`, label: t(plugin.label), icon: 'tool' as const };
       if (plugin.id === localDateTimePluginId) {

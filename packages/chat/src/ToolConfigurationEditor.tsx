@@ -1,5 +1,6 @@
-import { Select, Switch } from '@streaik/themes';
+import { Select, Switch, Tooltip } from '@streaik/themes';
 import { useToolMethodOptions } from './AgentToolControls';
+import { ChatIcon } from './ChatIcon';
 import { useAppTranslation } from './i18n';
 import { toolCallers } from './toolConfiguration';
 import type { ToolCaller, ToolOptions } from './toolConfiguration';
@@ -23,7 +24,7 @@ export function ToolConfigurationEditor({ rows, onChange, namespaces, disabled, 
   function callers(label: string, values: readonly ToolCaller[], keys: readonly string[]) {
     const name = t('Method for {{tool}}', { tool: label });
     return <Select multiple label={name} value={values} options={callerOptions} disabled={disabled}
-      placeholder={t('Select...')} search={false} onValueChange={next => {
+      placeholder="" search={false} onValueChange={next => {
         onChange(keys, { allowed_callers: next.filter((value): value is ToolCaller => toolCallers.some(caller => caller === value)) });
       }} />;
   }
@@ -39,7 +40,8 @@ export function ToolConfigurationEditor({ rows, onChange, namespaces, disabled, 
     {namespaces && <Switch className="tool-config-namespaces" label={t('Namespace')} checked={namespaces.checked}
       disabled={disabled || namespaces.disabled} onCheckedChange={namespaces.onChange} />}
     {!sorted.length ? <p>{t('No tools enabled.')}</p> : <table className="tool-config-table">
-      <thead><tr><th scope="col">{t('Tool')}</th>{usageRows.length > 0 && <th scope="col">{t('Method')}</th>}<th scope="col">{t('Search')}</th><th scope="col">{t('Async')}</th></tr></thead>
+      <thead><tr><th scope="col">{t('Tool')}</th>{usageRows.length > 0 && column('Method', 'console')}
+        {column('Search', 'search')}{column('Async', 'timer')}</tr></thead>
       <tbody>
         <tr><th scope="row">{all}</th>{usageRows.length > 0 && <td>{callers(all, allCallers, usageRows.map(row => row.configKey ?? row.key))}</td>}
           <td>{search(all, sorted.every(row => row.options.defer_loading === true), allKeys)}</td>
@@ -54,4 +56,11 @@ export function ToolConfigurationEditor({ rows, onChange, namespaces, disabled, 
       </tbody>
     </table>}
   </div>;
+
+  function column(label: 'Method' | 'Search' | 'Async', icon: 'console' | 'search' | 'timer') {
+    const text = t(label);
+    return <th scope="col" aria-label={text}>
+      <Tooltip content={text} visualOnly><span><ChatIcon name={icon} /></span></Tooltip>
+    </th>;
+  }
 }

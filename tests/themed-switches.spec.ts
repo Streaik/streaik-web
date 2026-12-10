@@ -63,14 +63,15 @@ for (const theme of themes) {
     const openChatSettings = () => page.getByRole('button', { name: 'Chat settings', exact: true }).click();
     const openTab = (name: string) => chatSettings.getByRole('tab', { name, exact: true }).click();
     await openChatSettings();
+    await openTab('Tools');
     if (theme === 'bootstrap') {
+      await openTab('Choice');
       const toolChoice = chatSettings.getByRole('combobox', { name: 'Tool choice', exact: true });
       await expect(toolChoice).toHaveClass(/\bform-select\b/);
       await toolChoice.selectOption('none');
       await expect(toolChoice).toHaveValue('none');
       await toolChoice.selectOption('auto');
     }
-    await openTab('Tools');
     await openTab('Local');
     const tools = chatSettings.getByRole('tabpanel', { name: 'Local', exact: true });
     const ai = tools.getByRole(role, { name: 'Artificial Intelligence', exact: true });
