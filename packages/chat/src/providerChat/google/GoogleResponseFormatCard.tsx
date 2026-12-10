@@ -1,5 +1,6 @@
+import { Button } from '@streaik/themes';
 import { useAppTranslation } from '../../i18n';
-import { Card, Choice, FieldGrid, Integer, JsonField, setOption, Text } from '../fields';
+import { Card, Choice, FieldGrid, Integer, JsonField, setOption, Text, Toggle } from '../fields';
 import type { OptionsEditor } from '../fields';
 import { nativeObject } from '../settings';
 import type { NativeOptions, NativeValue } from '../settings';
@@ -49,19 +50,21 @@ export function GoogleResponseFormatCard({ value, onChange }: OptionsEditor) {
   const formats = googleResponseFormats(value.response_format);
   const write = (next: readonly NativeValue[]) => onChange(withGoogleResponseFormats(value, next));
   return <Card title="Response format">
-    <p>{t('Supported formats and combinations depend on the model. Dedicated speech and video models accept only their own format.')}</p>
-    <div className="chat-tool-switches">
-      {Object.entries(types).filter(([type]) => !formats.some(format => nativeObject(format)?.type === type)).map(([type, label]) =>
-        <button type="button" key={type} onClick={() => write([...formats, inlineGoogleFormat({ type })])}>{t(`Add ${label.toLowerCase()}`)}</button>)}
-    </div>
+    <FieldGrid>
+      {Object.entries(types).map(([type, label]) => <Toggle key={type} label={label}
+        checked={formats.some(item => nativeObject(item)?.type === type)}
+        onChange={on => write(on ? [...formats, inlineGoogleFormat({ type })] : formats.filter(item => nativeObject(item)?.type !== type))} />)}
+    </FieldGrid>
     {formats.map((item, index) => {
       const format = nativeObject(item);
       const type = typeof format?.type === 'string' ? format.type : '';
-      const label = Object.hasOwn(types, type) ? t(types[type as keyof typeof types]) : type || t('Unknown format');
+      const known = Object.hasOwn(types, type);
+      const label = known ? t(types[type as keyof typeof types]) : type || t('Unknown format');
+      const needsRemove = !known || formats.some((entry, i) => i !== index && nativeObject(entry)?.type === type);
       return <fieldset key={`${type}-${formats.slice(0, index).filter(previous => nativeObject(previous)?.type === format?.type).length}`}>
         <legend>{label}</legend>
         {format && <FormatFields format={format} onChange={next => write(formats.map((entry, i) => i === index ? inlineGoogleFormat(next) : entry))} />}
-        <button type="button" aria-label={`${t('Remove')} ${label}`} onClick={() => write(formats.filter((_, i) => i !== index))}>{t('Remove')}</button>
+        {needsRemove && <Button aria-label={`${t('Remove')} ${label}`} onClick={() => write(formats.filter((_, i) => i !== index))}>{t('Remove')}</Button>}
       </fieldset>;
     })}
   </Card>;

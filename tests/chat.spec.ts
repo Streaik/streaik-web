@@ -3668,24 +3668,27 @@ function attachmentStream(events: object[]) {
 }
 
 test('Nano Banana image-only provider activity renders an image without another chat request', async ({ page }) => {
-  await mockModels(page);
+  const model = 'google/gemini-nano-banana-3';
+  await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [{ id: model, type: 'language' }] } }));
   let requests = 0;
   const call = { toolCallId: 'chatcmpl-banana/0/image', dynamic: true, providerExecuted: true };
   await page.route('**/gateway/api/chat', route => {
     ++requests;
+    expect(route.request().postDataJSON().model).toBe(model);
     return route.fulfill(attachmentStream([
       { type: 'tool-input-available', toolName: 'image_generation', title: 'Generate image', input: {}, ...call },
       { type: 'tool-output-available', ...call, output: { content: [{ type: 'image', mimeType: 'image/png', data: attachmentPixel }] } },
     ]));
   });
   await page.goto('/');
-  await showSettings(page); await addKey(page); await closeSettings(page);
-  await chooseChatModel(page);
+  await showSettings(page); await addKey(page, 'Google', 'google-fixture-key'); await closeSettings(page);
+  await chooseModel(page, 'gemini-nano-banana-3');
   const composer = page.getByRole('textbox', { name: 'Message', exact: true });
   await composer.fill('Draw a house and a tree'); await composer.press('Enter');
   const reply = page.getByRole('article', { name: 'Assistant', exact: true });
   const image = reply.locator('.chat-output-images img');
   await expect(image).toBeVisible();
+  await expect(image).toHaveAttribute('src', imageFile.url);
   await expect.poll(() => image.evaluate((element: HTMLImageElement) => element.naturalWidth)).toBe(1);
   expect(requests).toBe(1);
 });
@@ -8430,7 +8433,9 @@ test('Google settings and composer tool badges persist native values and clear i
   await toggle('Enable Thinking').check();
   await dialog.getByLabel('Thinking level', { exact: true }).selectOption('low');
   await dialog.getByLabel('Service tier', { exact: true }).selectOption('priority');
-  for (const type of ['text', 'image', 'video', 'audio']) await dialog.getByRole('button', { name: `Add ${type}`, exact: true }).click();
+  for (const type of ['Text', 'Image', 'Video', 'Audio']) await toggle(type).check();
+  await expect(dialog.getByLabel(/delivery/i)).toHaveCount(0);
+  await expect(dialog.getByText('Supported formats and combinations depend on the model.', { exact: false })).toHaveCount(0);
   await dialog.getByLabel('Text format', { exact: true }).selectOption('application/json');
   await dialog.getByLabel('JSON schema', { exact: true }).fill('{"type":"object"}');
   await dialog.getByLabel('Image size', { exact: true }).selectOption('2K');
@@ -8482,7 +8487,8 @@ test('Google settings and composer tool badges persist native values and clear i
   await expect(dialog.getByLabel('Audio MIME type', { exact: true })).toHaveValue('audio/mp3');
   await expect(dialog.getByLabel('Service tier', { exact: true })).toHaveValue('priority');
   await dialog.getByLabel('Service tier', { exact: true }).selectOption('');
-  for (const type of ['Text', 'Image', 'Audio', 'Video']) await dialog.getByRole('button', { name: `Remove ${type}`, exact: true }).click();
+  for (const type of ['Text', 'Image', 'Audio', 'Video']) await toggle(type).uncheck();
+  await expect(dialog.getByLabel('Image size', { exact: true })).toHaveCount(0);
   await expect(toggle('Enable URL context')).not.toBeChecked();
   await toggle('Enable Thinking').uncheck();
   await toggle('Enable Google Maps').uncheck();
