@@ -76,7 +76,7 @@ for (const theme of themes) {
       await expect(automatic).toBeChecked();
     }
     await openTab('Local');
-    const tools = chatSettings.getByRole('tabpanel', { name: 'Local', exact: true });
+    const tools = chatSettings.getByRole('tabpanel', { name: /^Local(?: \(\d+\))?$/ });
     const ai = tools.getByRole(role, { name: 'Artificial Intelligence', exact: true });
     await expectThemedSwitch(ai, theme);
     await expect(ai).not.toBeChecked();
@@ -118,8 +118,8 @@ for (const theme of themes) {
     await chatSettings.getByRole('button', { name: /^(Close|Save)$/ }).click();
 
     await openChatSettings();
-    await openTab('Tools');
-    await openTab('Local');
+    await openTab('Tools (1)');
+    await openTab('Local (1)');
     await expect(ai).toBeChecked();
     await openTab('OpenAI');
     await expect(reasoning).not.toBeChecked();

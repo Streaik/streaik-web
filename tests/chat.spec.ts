@@ -821,7 +821,7 @@ async function openLocationTools(page: Page) {
   await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
   await settings.getByRole('tab', { name: /^Tools(?: \(\d+\))?$/ }).click();
-  await settings.getByRole('tab', { name: 'Local', exact: true }).click();
+  await settings.getByRole('tab', { name: /^Local(?: \(\d+\))?$/ }).click();
   return { settings, location: settings.getByRole('switch', { name: 'Location', exact: true }) };
 }
 const locationLookups = (page: Page) => page.evaluate(() => (window as unknown as TestGeolocation).locationLookups.map(({ options }) => options));
@@ -4521,7 +4521,8 @@ test('chat Model Context opts into Gateway-hosted MCP and preserves per-route ap
   const contextSearch = panel.getByRole('switch', { name: 'Search', exact: true });
   const readOnly = panel.getByRole('switch', { name: 'Read-only', exact: true });
   const toolsTab = settings.getByRole('tab', { name: /^Tools(?: \(\d+\))?$/ });
-  const toolsPanel = settings.getByRole('tabpanel', { name: 'Hosted', exact: true });
+  const hostedLabel = /^Hosted(?: \(\d+\))?$/;
+  const toolsPanel = settings.getByRole('tabpanel', { name: hostedLabel });
   const toolCard = toolsPanel.getByRole('region', { name: 'Tool search', exact: true });
   const resourceCard = toolsPanel.getByRole('region', { name: 'Resource search', exact: true });
   const toolSearch = toolCard.getByRole('switch');
@@ -4619,7 +4620,7 @@ test('chat Model Context opts into Gateway-hosted MCP and preserves per-route ap
   await serverSearch.check();
   await chartSearch.check();
   await toolsTab.click();
-  await settings.getByRole('tab', { name: 'Hosted', exact: true }).click();
+  await settings.getByRole('tab', { name: hostedLabel }).click();
   await selectOptionByName(page, searchExecution(toolCard), 'Hosted');
   await selectOptionByName(page, searchModel(toolCard), 'Decision override');
   await expect(toolSearch).toBeChecked();
@@ -4867,7 +4868,7 @@ test('chat charts preview with the plugin off and follow the active theme', asyn
   const openTools = async () => {
     await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
     await settings.getByRole('tab', { name: /^Tools(?: \(\d+\))?$/ }).click();
-    await settings.getByRole('tab', { name: 'Local', exact: true }).click();
+    await settings.getByRole('tab', { name: /^Local(?: \(\d+\))?$/ }).click();
   };
   await openTools();
   await expect(settings.getByRole('switch', { name: 'Charts', exact: true })).not.toBeChecked();
@@ -4951,7 +4952,7 @@ test('chat previews CSV independently of the local instructions tool switch', as
   const openTools = async () => {
     await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
     await settings.getByRole('tab', { name: /^Tools(?: \(\d+\))?$/ }).click();
-    await settings.getByRole('tab', { name: 'Local', exact: true }).click();
+    await settings.getByRole('tab', { name: /^Local(?: \(\d+\))?$/ }).click();
   };
   const plugin = settings.getByRole('switch', { name: 'CSV', exact: true });
   const closeTools = () => settings.getByRole('button', { name: 'Close', exact: true }).click();
@@ -6012,7 +6013,7 @@ test('Gateway chat shares context, keeps composer reasoning through approval, an
 
   await settingsButton.click();
   await settings.getByRole('tab', { name: 'Tools' }).click();
-  await settings.getByRole('tab', { name: 'Local', exact: true }).click();
+  await settings.getByRole('tab', { name: /^Local(?: \(\d+\))?$/ }).click();
   await history.uncheck();
   await settings.getByRole('button', { name: 'Close', exact: true }).click();
   await chooseReasoning('Default');

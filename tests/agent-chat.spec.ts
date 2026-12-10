@@ -113,7 +113,7 @@ test('disabling Agents execution keeps central agents browsable and runnable thr
   const openChatTools = async () => {
     await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
     await chatSettings.getByRole('tab', { name: /^Tools(?: \(\d+\))?$/ }).click();
-    await chatSettings.getByRole('tab', { name: 'Local', exact: true }).click();
+    await chatSettings.getByRole('tab', { name: /^Local(?: \(\d+\))?$/ }).click();
   };
   const runtime = chatSettings.getByRole('switch', { name: 'Agent Runtime', exact: true });
   await openChatTools();

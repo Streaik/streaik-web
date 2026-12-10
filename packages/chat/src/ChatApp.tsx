@@ -2272,7 +2272,6 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const providerTools = voiceProtocol ? [] : chatProviderTools(preferences.providerSettings, providerModels, !!toolSearchAgent);
   const activeSettingsCounts = {
     modelContext: new Set([...allBrowserMcp.map(({ record }) => record.endpoint), ...hostedServers.map(server => server.server_url)]).size,
-    tools: configuredTools.length + hostedMcp.filter(tool => tool.type !== 'mcp').length + providerTools.length,
     skills: chatSkills.local.filter(skill => skill.enabled).length + chatSkills.archives.length + (selectedHostedSkills()?.preview.length ?? 0),
     plugins: browserPlugins.length + (selectedPlugins?.preview.length ?? 0),
   };

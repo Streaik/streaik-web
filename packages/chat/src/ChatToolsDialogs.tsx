@@ -141,7 +141,7 @@ export function ChatSettingsDialog({ dialog, value, onChange, onSaveConfiguratio
   toolRows: readonly ToolConfigurationRow[]; hostedConfigTools: readonly HostedMcpTool[];
   namespaceSupported: boolean; toolOptionsSupported: boolean; toolUsageSupported?: boolean;
   modelContext: ChatModelContextServers;
-  activeCounts: { modelContext: number; tools: number; skills: number; plugins: number };
+  activeCounts: { modelContext: number; skills: number; plugins: number };
   workflow?: AgentWorkflowSettings;
 }) {
   const { t } = useAppTranslation();
@@ -193,13 +193,18 @@ export function ChatSettingsDialog({ dialog, value, onChange, onSaveConfiguratio
   const remoteLoading = canBrowseRemote && error === undefined && (busy || needsLoad || !!cursor);
   // A failed listing is not an empty catalog. Keep the retry action available.
   const showSkills = hasSkills || (canBrowseRemote && error !== undefined) || (requestedTab === 'skills' && remoteLoading);
-  const tabs: DialogTab<ChatSettingsTab>[] = [['general', t('General'), 'settings']];
+  const localToolPlugins = localPlugins.filter(plugin => !hasDedicatedToolSetting(plugin.id) &&
+    localPluginAvailability(plugin.id, localPluginCapabilities) !== 'hidden');
+  const localCount = localToolPlugins.filter(plugin => value.plugins.includes(plugin.id)).length;
+  const hostedCount = Number(!!value.dateTime?.enabled) + Number(!!value.wait?.enabled) +
+    chatSearchKinds.filter(kind => searchAvailable[kind] && value.search[kind]?.enabled).length;
+  const tabs: DialogTab<ChatSettingsTab>[] = [['general', t('General')]];
   const counted = (label: string, count: number) => count > 0 ? `${label} (${count.toLocaleString()})` : label;
-  if (hasModelContext) tabs.push(['model-context', counted(t('Model Context'), activeCounts.modelContext), 'mcp']);
-  tabs.push(['tools', counted(t('Tools'), activeCounts.tools), 'tool'], ['tool-configuration', t('Configuration'), 'configuration', !toolRows.length && !hostedRows.length]);
-  if (showSkills) tabs.push(['skills', counted(t('Skills'), activeCounts.skills), 'docs']);
-  if (hasPlugins) tabs.push(['plugins', counted(t('Plugins'), activeCounts.plugins), 'plugins']);
-  if (voice) tabs.push(['realtime', voiceLabel, 'realtime']);
+  if (hasModelContext) tabs.push(['model-context', counted(t('Model Context'), activeCounts.modelContext)]);
+  tabs.push(['tools', counted(t('Tools'), hostedCount + localCount)], ['tool-configuration', t('Configuration'), undefined, !toolRows.length && !hostedRows.length]);
+  if (showSkills) tabs.push(['skills', counted(t('Skills'), activeCounts.skills)]);
+  if (hasPlugins) tabs.push(['plugins', counted(t('Plugins'), activeCounts.plugins)]);
+  if (voice) tabs.push(['realtime', voiceLabel]);
   for (const provider of providers.keys()) tabs.push([provider, chatProviders[provider].label]);
   const tab = tabs.some(([key, , , disabled]) => key === requestedTab && !disabled) ? requestedTab : 'general';
   if (tab !== requestedTab) setTab(tab);
@@ -252,7 +257,7 @@ export function ChatSettingsDialog({ dialog, value, onChange, onSaveConfiguratio
             event.preventDefault();
             setToolSection(toolSections[next][0]);
             event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
-          }}><ChatIcon name={key} /><span>{t(label)}</span></button>)}
+          }}><ChatIcon name={key} /><span>{counted(t(label), key === 'hosted' ? hostedCount : key === 'local' ? localCount : 0)}</span></button>)}
       </div>
       <div id={`${id}-tools-hosted-panel`} role="tabpanel" aria-labelledby={`${id}-tools-hosted-tab`} hidden={toolSection !== 'hosted'}>
         <div className="chat-tool-list">
@@ -269,8 +274,7 @@ export function ChatSettingsDialog({ dialog, value, onChange, onSaveConfiguratio
       <div id={`${id}-tools-local-panel`} role="tabpanel" aria-labelledby={`${id}-tools-local-tab`} hidden={toolSection !== 'local'}>
         <section className="chat-tool-card">
           <div className="chat-tool-switches">
-            {localPlugins.filter(plugin => !hasDedicatedToolSetting(plugin.id) && localPluginAvailability(plugin.id, localPluginCapabilities) !== 'hidden')
-              .map(plugin => <Switch key={plugin.id} label={t(plugin.label)} checked={value.plugins.includes(plugin.id)}
+            {localToolPlugins.map(plugin => <Switch key={plugin.id} label={t(plugin.label)} checked={value.plugins.includes(plugin.id)}
               disabled={locked || !localToolsSupported || localPluginAvailability(plugin.id, localPluginCapabilities) !== 'enabled' || (plugin.requiresHistory && !hasHistory)}
               onCheckedChange={checked => onChange({ ...value, plugins: checked ? [...value.plugins, plugin.id]
                 : value.plugins.filter(id => id !== plugin.id) })} />)}

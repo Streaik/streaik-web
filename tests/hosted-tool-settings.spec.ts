@@ -27,12 +27,11 @@ test('hosted Skill Discovery fields share a desktop row and fit on mobile', asyn
   await expect(settings.getByRole('tabpanel', { name: 'General', exact: true })
     .getByRole('spinbutton', { name: 'Maximum tool calls' })).toHaveCount(0);
   const tools = settings.getByRole('tab', { name: /^Tools(?: \(\d+\))?$/ });
-  const initialLabel = (await tools.textContent())!.trim();
-  const initialCount = Number(initialLabel.match(/\((\d+)\)$/)?.[1] ?? 0);
+  await expect(tools).toHaveText('Tools');
   await tools.click();
   const sections = settings.getByRole('tablist', { name: 'Tool sections', exact: true });
-  const hosted = sections.getByRole('tab', { name: 'Hosted', exact: true });
-  const local = sections.getByRole('tab', { name: 'Local', exact: true });
+  const hosted = sections.getByRole('tab', { name: /^Hosted(?: \(\d+\))?$/ });
+  const local = sections.getByRole('tab', { name: /^Local(?: \(\d+\))?$/ });
   await expect(sections).toHaveAttribute('aria-orientation', 'vertical');
   await expect(sections.getByRole('tab')).toHaveText(['Hosted', 'Local', 'Choice']);
   await expect(sections.locator('[role="tab"] svg[aria-hidden="true"]')).toHaveCount(3);
@@ -48,8 +47,8 @@ test('hosted Skill Discovery fields share a desktop row and fit on mobile', asyn
   expect(maximumRow!.y).toBeGreaterThanOrEqual(choiceRow!.y + choiceRow!.height);
   expect(stopRow!.y).toBeGreaterThanOrEqual(maximumRow!.y + maximumRow!.height);
   await choice.press('Home');
-  const hostedPanel = settings.getByRole('tabpanel', { name: 'Hosted', exact: true });
-  const localPanel = settings.getByRole('tabpanel', { name: 'Local', exact: true });
+  const hostedPanel = settings.getByRole('tabpanel', { name: /^Hosted(?: \(\d+\))?$/ });
+  const localPanel = settings.getByRole('tabpanel', { name: /^Local(?: \(\d+\))?$/ });
   await expect(hostedPanel.getByRole('heading', { level: 3 })).toHaveText(['Date time', 'Wait', 'Tool search', 'Resource search', 'Skill Discovery']);
   await expect(localPanel).toHaveCount(0);
   const wait = hostedPanel.getByRole('region', { name: 'Wait', exact: true });
@@ -60,8 +59,8 @@ test('hosted Skill Discovery fields share a desktop row and fit on mobile', asyn
   await expect(waitExecution).toHaveValue('client');
   for (const mode of ['client', 'hosted']) {
     await waitExecution.selectOption(mode);
-    if (mode === 'hosted')
-      await expect(settings.getByRole('tab', { name: `Tools (${initialCount + 1})`, exact: true })).toHaveAttribute('aria-selected', 'true');
+    await expect(tools).toHaveAccessibleName('Tools (1)');
+    await expect(hosted).toHaveAccessibleName('Hosted (1)');
     await settings.getByRole('button', { name: 'Close', exact: true }).click();
     const badge = page.getByRole('button', { name: 'Remove Wait', exact: true });
     await expect(badge).toBeVisible();
@@ -74,7 +73,8 @@ test('hosted Skill Discovery fields share a desktop row and fit on mobile', asyn
     await expect(waitExecution).toHaveValue(mode);
   }
   await toggleWait.uncheck();
-  await expect(settings.getByRole('tab', { name: initialLabel, exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(tools).toHaveAccessibleName('Tools');
+  await expect(hosted).toHaveAccessibleName('Hosted');
   const discovery = hostedPanel.getByRole('region', { name: 'Skill Discovery', exact: true });
   await discovery.getByLabel('Skill Discovery', { exact: true }).check();
   const execution = discovery.getByRole('combobox', { name: 'Execution', exact: true });
@@ -119,16 +119,30 @@ test('hosted Skill Discovery fields share a desktop row and fit on mobile', asyn
   await expect(local).toBeFocused();
   await expect(local).toHaveAttribute('aria-selected', 'true');
   await expect(hostedPanel).toHaveCount(0);
-  const charts = localPanel.getByLabel('Charts', { exact: true });
-  await expect(charts).toHaveCount(1);
-  await charts.check();
+  const ai = localPanel.getByRole('switch', { name: 'Artificial Intelligence', exact: true });
+  await ai.check();
+  await expect(hosted).toHaveAccessibleName('Hosted (2)');
+  await expect(local).toHaveAccessibleName('Local (1)');
+  await expect(tools).toHaveAccessibleName('Tools (3)');
   await local.press('ArrowUp');
   await expect(hosted).toBeFocused();
   await expect(approval).toHaveValue('never');
+  await discovery.getByLabel('Skill Discovery', { exact: true }).uncheck();
+  await dateTime.getByLabel('Date time', { exact: true }).uncheck();
+  await expect(tools).toHaveAccessibleName('Tools (1)');
   await settings.getByRole('button', { name: 'Close', exact: true }).click();
+
+  await page.getByRole('button', { name: 'View context', exact: true }).click();
+  const context = page.getByRole('dialog', { name: 'Context', exact: true });
+  await expect(context.getByRole('tab', { name: 'Tools (5)', exact: true })).toBeVisible();
+  await context.getByRole('button', { name: 'Close', exact: true }).click();
+
   await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
   await tools.click();
   await expect(hosted).toHaveAttribute('aria-selected', 'true');
   await local.click();
-  await expect(charts).toBeChecked();
+  await expect(ai).toBeChecked();
+  await ai.uncheck();
+  await expect(local).toHaveAccessibleName('Local');
+  await expect(tools).toHaveAccessibleName('Tools');
 });
