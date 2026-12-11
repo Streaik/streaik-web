@@ -351,7 +351,6 @@ export const chatMessages = {
   'Could not delete this conversation from cloud storage.': ['Kan dit gesprek niet verwijderen uit de cloud.', 'No se pudo eliminar esta conversación de la nube.'],
   'This conversation is not available in cloud storage for this account.': ['Dit gesprek is voor dit account niet beschikbaar in de cloud.', 'Esta conversación no está disponible en el almacenamiento en la nube de esta cuenta.'],
   'This transcript is available now but could not be saved to cloud storage.': ['Deze transcriptie is nu beschikbaar maar kon niet in de cloud worden opgeslagen.', 'Esta transcripción está disponible ahora, pero no se pudo guardar en la nube.'],
-  'Central': ['Centraal', 'Central'],
   'Local skill': ['Lokale skill', 'Skill local'],
   'Search skills': ['Skills zoeken', 'Buscar skills'],
   'No skills available.': ['Geen skills beschikbaar.', 'No hay skills disponibles.'],
