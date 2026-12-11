@@ -15,6 +15,7 @@ import type { DialogTab } from './DialogTabs';
 import { ToolDetails, ToolValue } from './ToolDetails';
 import { describeToolOutput } from './toolOutputContent';
 import type { HostedSkillPreview } from './agentChatSkills';
+import type { Structure } from './structure';
 import { chatSearchKinds, composerToolDefaults, defaultChatSearch, hasDedicatedToolSetting, toolConfigurationDefaults } from './chatPreferences';
 import { ChatExecutionField } from './ChatExecutionField';
 import { ChatModelContextFields } from './ChatModelContextFields';
@@ -127,8 +128,9 @@ function ChatToolExecutionCard({ title, value = defaultChatSearch, models, onCha
   </section>;
 }
 
-export function ChatSettingsDialog({ dialog, value, onChange, onSaveConfiguration, gateway, hostedSkillsSupported, hostedPluginsSupported, browserToolsSupported, localToolsSupported, localPluginCapabilities, hasHistory, locked, localSkills, remoteSkills, agentPlugins, pluginMcp, pluginSettingsRequest, providerModels, decisionModels, searchAvailable, toolRows, hostedConfigTools, namespaceSupported, toolOptionsSupported, toolUsageSupported, voice, modelContext, workflow, activeCounts }: {
+export function ChatSettingsDialog({ dialog, value, onChange, onSaveConfiguration, gateway, hostedSkillsSupported, hostedPluginsSupported, browserToolsSupported, localToolsSupported, localPluginCapabilities, hasHistory, locked, localSkills, remoteSkills, agentPlugins, pluginMcp, pluginSettingsRequest, providerModels, decisionModels, searchAvailable, toolRows, hostedConfigTools, namespaceSupported, toolOptionsSupported, toolUsageSupported, voice, modelContext, workflow, activeCounts, structures }: {
   dialog: DialogRef; value: ChatPreferences; onChange: (preferences: ChatPreferences) => void;
+  structures?: readonly Structure[];
   onSaveConfiguration?: (kind: ChatSaveKind, name: string) => Promise<ChatSaveResult>;
   hostedSkillsSupported: boolean; hostedPluginsSupported: boolean;
   localPluginCapabilities: LocalPluginCapabilities;
@@ -230,6 +232,24 @@ export function ChatSettingsDialog({ dialog, value, onChange, onSaveConfiguratio
       <div className="chat-preference-cards">
         <section className="chat-tool-card">
           <h3>{t('Chat')}</h3>
+          {structures && <div className="structure-preferences">
+            <label>{t('Structure')}<select className="ui-input" disabled={locked}
+              value={structures.some(item => item.id === value.structureId) ? value.structureId : ''}
+              onChange={event => onChange({ ...value, structureId: event.currentTarget.value || undefined })}>
+              <option value="">{t('Default')}</option>
+              {[...structures].sort((a, b) => a.format.name.localeCompare(b.format.name)).map(item =>
+                <option key={item.id} value={item.id}>{item.format.name}</option>)}
+            </select></label>
+            <label>{t('Effort')}<select className="ui-input" disabled={locked} value={value.reasoning}
+              onChange={event => {
+                const selected = event.currentTarget.value;
+                if (selected === 'none' || selected === 'low' || selected === 'medium' || selected === 'high')
+                  onChange({ ...value, reasoning: selected });
+              }}>
+              <option value="none">{t('Default')}</option><option value="low">{t('Low')}</option>
+              <option value="medium">{t('Medium')}</option><option value="high">{t('High')}</option>
+            </select></label>
+          </div>}
           <label htmlFor={`${id}-delay`}>{t('Delay ({{delay, number}} ms)', { delay: value.delay })}</label>
           <input id={`${id}-delay`} type="range" min={0} max={1000} step={10} value={value.delay}
             onChange={event => onChange({ ...value, delay: event.currentTarget.valueAsNumber })} />

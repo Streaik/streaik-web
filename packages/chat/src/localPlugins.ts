@@ -10,6 +10,8 @@ import { csvInstructions } from './csvReply.ts';
 import { define, string } from './localToolSpec.ts';
 import type { LocalToolSpec, PluginContext, Property, ToolDefinition } from './localToolSpec.ts';
 import { skillEditorTools } from './skillEditorTools.ts';
+import { structurePluginId } from './structure.ts';
+import { structureTools } from './structurePlugin.ts';
 import { activateSkill, discoveredSkillTools, readSkillResource, skillTools } from './skillTools.ts';
 import { clientReadResourceName, readResourceTool } from './mcpChatContext.ts';
 import { agentEditorTools, agentRuntimeTools } from './localAgentTools.ts';
@@ -209,6 +211,7 @@ export const localPlugins = [
     }),
   ] },
   { id: skillEditorPluginId, label: 'Skill editor', requiresHistory: false, tools: skillEditorTools },
+  { id: structurePluginId, label: 'Structure', requiresHistory: false, tools: structureTools },
   { id: agentRuntimePluginId, label: 'Agent Runtime', requiresHistory: false, tools: agentRuntimeTools },
   { id: agentEditorPluginId, label: 'Agent Editor', requiresHistory: false, tools: agentEditorTools },
   { id: googleMultiSpeakerPluginId, label: 'Google Multi Speaker', requiresHistory: false, tools: googleMultiSpeakerTools },

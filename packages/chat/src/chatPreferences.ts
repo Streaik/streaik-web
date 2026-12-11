@@ -19,7 +19,7 @@ import { normalizeFavoriteKeys } from './favorites.ts';
 import { defaultChatAttachmentPreferences, normalizeChatAttachmentPreferences } from './chatAttachmentPolicy.ts';
 import type { ChatAttachmentPreferences } from './chatAttachmentPolicy.ts';
 
-export const pinnableViews = ['models', 'providers', 'files', 'plugins'] as const;
+export const pinnableViews = ['models', 'providers', 'files', 'plugins', 'structure'] as const;
 export type PinnableView = (typeof pinnableViews)[number];
 export const reasoningLevels = ['none', 'low', 'medium', 'high'] as const satisfies readonly ('none' | ChatReasoning)[];
 export type ReasoningLevel = (typeof reasoningLevels)[number];
@@ -72,6 +72,7 @@ export type ChatPreferences = {
   providerSettings: ProviderChatSettings;
   realtimeSettings?: RealtimeSettings;
   reasoning: ReasoningLevel;
+  structureId?: string;
   toolRequestConfig: ToolConfiguration;
   useToolNamespaces: boolean;
   toolPolicy: ChatToolPolicy;
@@ -158,6 +159,7 @@ export function normalizeChatPreferences(value: StoredPreferences | null | undef
     providerSettings: persistentProviderChatSettings(value?.providerSettings),
     ...(value?.realtimeSettings && { realtimeSettings: normalizeRealtimeSettings(value.realtimeSettings) }),
     reasoning: reasoningLevels.find(level => level === value?.reasoning) ?? defaultChatPreferences.reasoning,
+    ...(typeof value?.structureId === 'string' && { structureId: value.structureId }),
     toolRequestConfig: normalizeToolConfiguration(value?.toolRequestConfig),
     useToolNamespaces: value?.useToolNamespaces === true,
     toolPolicy: normalizeToolPolicy(value?.toolPolicy),

@@ -35,6 +35,7 @@ const pinnablePages = {
   providers: { label: 'Providers', icon: 'providers' },
   files: { label: 'Files', icon: 'attachment' },
   plugins: { label: 'Plugins', icon: 'plugins' },
+  structure: { label: 'Structure', icon: 'docs' },
 } as const satisfies Record<PinnableView, { label: string; icon: IconName }>;
 
 function MorePagesMenu({ view, pinnedViews, onView, onToggleViewPin, container }: {

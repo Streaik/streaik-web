@@ -9,6 +9,7 @@ import type { EditableFileLibrary, FileToolLibrary } from './fileLibrary.ts';
 import type { CaptureMarkdown, EditorFiles } from './fileEditor.ts';
 import type { GeolocationResult } from './chatGeolocation.ts';
 import type { ContentStorage } from './contentStorage.ts';
+import type { StructureAgent } from './structurePlugin.ts';
 
 export type ToolDefinition = Pick<McpTool, 'name' | 'description' | 'inputSchema' | 'outputSchema'>;
 export type SkillEditorStore = {
@@ -17,6 +18,7 @@ export type SkillEditorStore = {
   readFile: (name: string) => Promise<Blob>;
 };
 export type PluginContext = {
+  structureAgent?: StructureAgent;
   catalog: readonly CatalogModel[]; history: readonly Conversation[];
   signal?: AbortSignal;
   searchConversationText?: SearchConversationText;

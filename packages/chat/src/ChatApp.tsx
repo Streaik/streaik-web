@@ -105,6 +105,12 @@ import type { TurnSkillDiscovery } from './skillDiscovery';
 import type { LocalSkill } from './skillBundles';
 import { defaultSkillVersion } from './skillBundles';
 import { SkillsView } from './SkillsView';
+import { StructureView } from './StructureView';
+import { structurePluginId, structureRoleId } from './structure';
+import type { StructureFormat } from './structure';
+import { createStructureAgent } from './structurePlugin';
+import { useStructures } from './useStructures';
+import type { Structures } from './useStructures';
 import { PluginsView } from './PluginsView';
 import { embeddedPluginSkills } from './agentPlugins';
 import { agentPluginArchives, hostedPluginSelection, pluginExecutionForRoute } from './chatHostedPlugins';
@@ -504,6 +510,7 @@ function HistoryChat({ appName, gateway, connection, scope, contentStorage, stor
   const [nav, setNav] = useState(false);
   const agentsEnabled = !!useAgents();
   const localSkills = useLocalSkills(scope);
+  const structures = useStructures(scope);
   const agentPlugins = useAgentPlugins(scope);
   const pluginCredentials = useRef<PluginCredentials>(new Map()).current;
   const remoteSkills = useRemoteSkills(gateway, connection.ready && gateway.historyScope !== 'direct', connection.modelRevision ?? 0);
@@ -747,7 +754,7 @@ function HistoryChat({ appName, gateway, connection, scope, contentStorage, stor
     models={models} route={route} onRoute={onRoute} onRouteLock={onRouteLock} decisions={decisions} images={images} videos={videos} transcriptions={transcriptions} speech={speech} scope={scope} onSettings={onSettings}
     contentStorage={contentStorage} storageMode={storageMode}
     preferences={preferences} onPreferences={onPreferences}
-    localSkills={localSkills} agentPlugins={agentPlugins} pluginCredentials={pluginCredentials} remoteSkills={remoteSkills} mcpServers={mcpServers}
+    localSkills={localSkills} structures={structures} agentPlugins={agentPlugins} pluginCredentials={pluginCredentials} remoteSkills={remoteSkills} mcpServers={mcpServers}
     readHistory={scope ? () => latestHistory.current : undefined} /></FileLibraryProvider>;
 }
 
@@ -775,6 +782,7 @@ type Turn = { model: string; route: ChatRoute; tools: ChatTool[]; context?: Requ
   nativeApprovalSubmitting?: boolean;
   programContinuations?: number;
   providerSettings?: ProviderChatSettings; reasoning?: ChatReasoning; toolSearchAgent?: SearchAgent; resourceSearchAgent?: SearchAgent;
+  structure?: StructureFormat;
   resourceServers: ReadonlyMap<string, string>;
   toolPolicy: ChatToolPolicy; toolChoice?: ChatToolChoice; toolProgress: ToolProgress; resolved: Set<string> };
 const isApiChat = (route: ChatRoute | undefined) => !route || (route.mode === 'gateway' && route.endpoint === '/api/chat');
@@ -814,7 +822,7 @@ async function recordNativeMcpSubmission(conversationId: string, ids: string[]) 
   else record();
 }
 
-function ChatSession({ appName, gateway, connection, conversation, history, searchHistory, searchConversationText, storageIssue, locationIssue, launch, linkedAgentKey, resolvingLaunch, nav, view, onView, toggleNav, onPersist, onNew, onSwitch, onPin, onDelete, deleteLocalConversation, transfer, models, route, onRoute, decisions, images, videos, transcriptions, speech, scope, contentStorage, storageMode, onSettings, preferences, onPreferences, localSkills, agentPlugins, pluginCredentials, remoteSkills, mcpServers, readHistory, onRouteLock }: {
+function ChatSession({ appName, gateway, connection, conversation, history, searchHistory, searchConversationText, storageIssue, locationIssue, launch, linkedAgentKey, resolvingLaunch, nav, view, onView, toggleNav, onPersist, onNew, onSwitch, onPin, onDelete, deleteLocalConversation, transfer, models, route, onRoute, decisions, images, videos, transcriptions, speech, scope, contentStorage, storageMode, onSettings, preferences, onPreferences, localSkills, structures, agentPlugins, pluginCredentials, remoteSkills, mcpServers, readHistory, onRouteLock }: {
   appName: string; gateway: Gateway; connection: RoutedConnection; conversation: Conversation; history: Conversation[]; storageIssue: string;
   searchHistory: SearchHistory;
   searchConversationText?: SearchConversationText;
@@ -838,6 +846,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   contentStorage?: ContentStorage; storageMode: StorageMode;
   preferences: ChatPreferences; onPreferences: (preferences: ChatPreferences) => void;
   localSkills: LocalSkills;
+  structures: Structures;
   agentPlugins: AgentPlugins;
   pluginCredentials: PluginCredentials;
   remoteSkills: RemoteSkills;
@@ -1568,7 +1577,8 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
       skillDiscoveryCalls: turn.skillDiscovery?.calls,
       loadHostedSkills: turn.hostedSkills?.load, loadHostedPlugins: turn.hostedPlugins?.load,
       ...(turn.hostedMcp.length > 0 && { hostedMcp: turn.hostedMcp, agentMcpCredentials: turn.agentMcpCredentials }),
-      tools: turn.requestTools, toolChoice: turn.toolChoice, clientToolSearch: !!turn.toolSearchAgent, ...(turn.reasoning && { reasoning: turn.reasoning }) };
+      tools: turn.requestTools, toolChoice: turn.toolChoice, clientToolSearch: !!turn.toolSearchAgent,
+      ...(turn.reasoning && { reasoning: turn.reasoning }), ...(turn.structure && { structure: turn.structure }) };
   }
 
   // Browser approval is not a result. Continue only after the approved browser calls have finished.
@@ -1779,6 +1789,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
         const runtime = connection.agentExecution;
         output = await runLocalTool(tool, part.input, { catalog: turn.catalog, signal: controller.signal,
             history: tool.plugin.requiresHistory ? readHistory?.() ?? [] : [],
+            structureAgent: pluginReady && pluginId === structurePluginId ? structureAgent : undefined,
             agentEditor: pluginReady && pluginId === agentEditorPluginId ? agents?.local : undefined,
             agentRuntime: pluginReady && pluginId === agentRuntimePluginId && runtime && agents ? {
               read: agents.local.read,
@@ -2041,6 +2052,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
       hosted: hostedRoute && hostedSelection ? { endpoint: hostedRoute.endpoint, selection: hostedSelection, key: agentChat.option?.key } : undefined,
       providerSettings, apiProgram, asyncTools, asyncModel,
       reasoning: !hostedRoute && !voiceProtocol && preferences.reasoning !== 'none' ? preferences.reasoning : undefined,
+      structure: !hostedRoute && !realtimeProtocol ? structures.read().find(item => item.id === preferences.structureId)?.format : undefined,
       skillArchives: chatSkills.archives.length ? { skills: chatSkills.archives, bundles: new Map() } : undefined };
   }
 
@@ -2252,6 +2264,11 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const welcomeModel = welcomeModels.find(({ id }) => compatibleById.has(id));
   const welcomeInstructions = welcomeAgent?.instructions;
   const apiChatAgent = isApiChat(route);
+  const schemaAgent = assignedAgent(agents, structureRoleId);
+  const schemaModel = configuredAgentModels(schemaAgent).find(({ id, type }) => type !== 'decision' && compatibleById.has(id));
+  const structureAgent = preferences.plugins.includes(structurePluginId) && schemaAgent && schemaModel && appAgentTransport && connection.ready
+    ? createStructureAgent({ model: schemaModel.id, instructions: schemaAgent.instructions, transport: appAgentTransport,
+      context: appAgentContext, provider: apiChatAgent || schemaModel.id.startsWith('anthropic/') ? agentProviderRequest(schemaModel) : undefined }) : undefined;
   const welcomeRequest = useMemo(() => !agentMode && welcomeModel && welcomeInstructions && appAgentTransport
     ? { model: welcomeModel.id, instructions: welcomeInstructions, transport: appAgentTransport, context: appAgentContext,
       provider: apiChatAgent || welcomeModel.id.startsWith('anthropic/') ? agentProviderRequest(welcomeModel) : undefined }
@@ -2760,7 +2777,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
           pinnedViews: preferences.pinnedViews.includes(key) ? preferences.pinnedViews.filter(view => view !== key) : [...preferences.pinnedViews, key] })}
         toggle={toggleNav} onNew={onNew} onOpen={onSwitch}
         onPin={onPin} onDelete={onDelete} transfer={transfer} onSettings={onSettings} routes={routeMenu} providers={providerMenu} />
-      <header className="chat-toolbar" hidden={!connectionAction && view !== 'chat' && view !== 'agents' && view !== 'skills' && view !== 'plugins' && view !== 'mcp' && view !== 'files' && !mediaView && !connection.signIn}>
+      <header className="chat-toolbar" hidden={!connectionAction && view !== 'chat' && view !== 'agents' && view !== 'skills' && view !== 'plugins' && view !== 'structure' && view !== 'mcp' && view !== 'files' && !mediaView && !connection.signIn}>
         {(chatPicker || mediaView || connectionAction) && <div className="chat-toolbar-start">
           {chatPicker && <div className="chat-picker-bar">
             {agentModeEnabled && <ChatModeButtons agentMode={agentMode} disabled={routesLocked} onChange={setAgentMode} />}
@@ -2788,7 +2805,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
           </Button>}
         </div>}
         {connection.signIn && <div className="chat-account">{connection.signIn}</div>}
-        {(view === 'agents' || view === 'skills' || view === 'plugins' || view === 'mcp' || view === 'files') && <div ref={setCatalogToolbar} />}
+        {(view === 'agents' || view === 'skills' || view === 'plugins' || view === 'structure' || view === 'mcp' || view === 'files') && <div ref={setCatalogToolbar} />}
       </header>
       {locationIssue && <main className="catalog-main"><div className="catalog-content">
         <p role="status">{t(locationIssue)}</p>
@@ -2892,6 +2909,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
         </div>
       </main>
       <ChatSettingsDialog dialog={chatSettings} value={preferences} onChange={onPreferences} gateway={gatewayRoute} hostedSkillsSupported={hostedSkillsSupported}
+        structures={!hostedRoute && !realtimeProtocol ? structures.items : undefined}
         activeCounts={activeSettingsCounts}
         onSaveConfiguration={canSaveChatConfiguration ? saveChatConfiguration : undefined}
         agentPlugins={agentPlugins} pluginMcp={pluginMcp} pluginSettingsRequest={pluginSettingsRequest} hostedPluginsSupported={gatewayPlugins}
@@ -2956,6 +2974,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
            refresh={connection.ready && result ? reload : undefined} /> : view === 'skills'
           ? <SkillsView store={localSkills} gateway={gateway} remote={remoteSkills} providerKeyIds={connection.skillUploadProviderIds}
             models={skillModels} toolbar={catalogToolbar} menuContainer={menuContainer} />
+          : view === 'structure' ? <StructureView store={structures} toolbar={catalogToolbar} agent={structureAgent} />
           : view === 'plugins' ? <PluginsView store={agentPlugins} skills={localSkills.skills} installedMcp={mcpServers.records}
             toolbar={catalogToolbar} menuContainer={menuContainer} onChanged={disableAgentPlugin} />
           : <ProvidersView models={catalog} status={connection.ready && (route.mode === 'direct' ? !!direct : hasGateway)

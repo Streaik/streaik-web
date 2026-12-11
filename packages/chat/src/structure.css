@@ -1,0 +1,11 @@
+.structure-form, .structure-fields { display: grid; gap: .75rem; min-width: 0; }
+.structure-form { padding: .75rem; }
+fieldset.structure-form, .structure-fields { border: 0; padding: 0; margin: 0; }
+.structure-form label { display: block; }
+.structure-form label > .ui-input { display: block; width: 100%; margin-top: .25rem; }
+.structure-field { display: grid; grid-template-columns: minmax(0, 1fr) minmax(5rem, .5fr) auto; gap: .5rem; }
+.structure-json { font-family: monospace; resize: vertical; }
+.structure-actions { display: flex; flex-wrap: wrap; gap: .5rem; justify-content: flex-end; }
+.structure-feedback { white-space: pre-wrap; overflow-wrap: anywhere; }
+.structure-preferences { display: grid; grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); gap: .75rem; }
+.structure-preferences select { width: 100%; }

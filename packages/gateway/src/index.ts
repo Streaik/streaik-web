@@ -712,6 +712,7 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
           return { body: {
             model: selection?.model ?? body?.model, messages: history, ...((hostedMcp.length || plugins.length) && { id }), ...(tools.length ? { tools } : {}),
             ...(body?.providerMetadata && { providerMetadata: body.providerMetadata }),
+            ...(body?.structure && { response_format: body.structure }),
             reasoning: chatReasoning(body?.reasoning),
             toolChoice: chatToolChoice(body?.toolChoice),
           } };

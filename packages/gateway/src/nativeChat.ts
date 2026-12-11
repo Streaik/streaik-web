@@ -98,6 +98,29 @@ function withNativeReasoning(body: RequestInit['body'], endpoint: NativeChatEndp
   return JSON.stringify(request);
 }
 
+function withNativeStructure(body: RequestInit['body'], endpoint: NativeChatEndpoint, value: unknown): RequestInit['body'] {
+  if (value === undefined) return body;
+  const format = asRecord(value);
+  if (!format || format.type !== 'json_schema' || typeof format.name !== 'string' || !asRecord(format.schema))
+    throw new GatewayError('Invalid structure.');
+  const request = typeof body === 'string' ? asRecord(JSON.parse(body)) : undefined;
+  if (!request) throw new GatewayError('This route does not support Structure.');
+  const merge = (key: string, fields: Record<string, unknown>) => {
+    const existing = Object.keys(request).find(name => name.toLowerCase() === key);
+    request[existing ?? key] = { ...asRecord(existing ? request[existing] : undefined), ...fields };
+  };
+  if (endpoint === '/v1/responses') merge('text', { format });
+  else if (endpoint === '/v1/chat/completions') {
+    const { type, ...json_schema } = format;
+    const previous = Object.keys(request).find(key => key.toLowerCase() === 'response_format');
+    request[previous ?? 'response_format'] = { type, json_schema };
+  } else {
+    if (format.strict === false) throw new GatewayError('Messages only supports strict structured output.');
+    merge('output_config', { format: { type: 'json_schema', schema: format.schema } });
+  }
+  return JSON.stringify(request);
+}
+
 function reasoningHistory(messages: ChatMessage[], endpoint: NativeChatEndpoint, model: string | undefined) {
   return messages.map(message => ({ ...message, parts: message.parts.filter(part => {
     if (part.type !== 'reasoning') return true;
@@ -168,7 +191,7 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
   return {
     async sendMessages({ messages, body, headers, abortSignal }) {
       const { model, tools: definitions, toolChoice, instructions: gatewayInstructions, mcpInstructions, providerMetadata,
-        hostedSkills, hostedMcp, hostedPlugins, hostedModelSelection, reasoning, clientAsync } = asRecord(body) ?? {};
+        hostedSkills, hostedMcp, hostedPlugins, hostedModelSelection, reasoning, clientAsync, structure } = asRecord(body) ?? {};
       if (typeof model !== 'string') throw new GatewayError('Choose a model for this route.');
       const skills = Array.isArray(hostedSkills) ? hostedSkills as HostedSkill[] : [];
       const hosted = Array.isArray(hostedMcp) ? hostedMcp as HostedMcpTool[] : [];
@@ -243,6 +266,8 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
         if (openAIResponses) body = mergeOpenAIResponsesOptions(body, nativeOptions, registerSearch);
         if (anthropic && endpoint === '/v1/messages') body = mergeAnthropicMessagesOptions(body, anthropicOptions, toolChoice);
         if (!target.requestBody) body = withNativeReasoning(body, endpoint, reasoning);
+        if (structure !== undefined && (target.requestBody || managed)) throw new GatewayError('This route does not support Structure.');
+        body = withNativeStructure(body, endpoint, structure);
         if (target.gateway) body = withNativeHostedSkills(body, endpoint, skills, toolChoice);
         body = withNativeHostedPlugins(body, endpoint, plugins, toolChoice);
         body = withNativeHostedMcp(body, endpoint, mcp, toolChoice);
