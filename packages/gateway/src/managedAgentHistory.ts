@@ -11,10 +11,11 @@ type Chunk = InferUIMessageChunk<ChatMessage>;
 
 export function openAIManagedAgentOptions(providerMetadata: unknown): Record<string, unknown> | undefined {
   const openai = asRecord(asRecord(providerMetadata)?.openai);
-  const options = asRecord(openai?.managed_agents);
-  const agent = options?.agent === undefined ? openai?.agent : options.agent;
-  const environment = options?.environment === undefined ? openai?.environment : options.environment;
-  return options || agent != null || environment != null ? { ...options, agent, environment } : undefined;
+  if (!openai) return;
+  const options = Object.fromEntries(['agent', 'environment', 'session_reference', 'session_input', 'session_id',
+    'idempotency_key', 'metadata', 'spend_control', 'prompt_cache_options']
+    .filter(name => Object.hasOwn(openai, name)).map(name => [name, openai[name]]));
+  if (Object.keys(options).length > 0) return options;
 }
 
 export function managedAgentProvider(model?: string, providerMetadata?: unknown): Provider | undefined {

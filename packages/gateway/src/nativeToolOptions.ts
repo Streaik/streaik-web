@@ -50,7 +50,7 @@ export function mergeAnthropicMessagesOptions(body: BodyInit | null | undefined,
 const ownedResponsesFields = new Set([
   'model', 'input', 'messages', 'instructions', 'prompt', 'stream', 'stream_options', 'store', 'background',
   'previous_response_id', 'conversation', 'tools', 'tool_choice', 'authorization', 'api_key', 'apikey', 'x-api-key', 'headers', 'openai',
-  'agent', 'environment', 'managed_agents', 'streaik_openai_managed_agents',
+  'agent', 'environment', 'session_reference', 'session_input',
 ]);
 
 export function mergeOpenAIResponsesOptions(body: BodyInit | null | undefined, options: Record<string, unknown> | undefined,

@@ -257,12 +257,13 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
         if (copilotRequest && typeof body === 'string') body = JSON.stringify({ ...JSON.parse(body), copilot: copilotRequest });
         if (managedProvider && typeof body === 'string') {
           const options = managedProvider === 'openai' ? openAIManagedAgentOptions(providerMetadata)
-            : asRecord(asRecord(asRecord(providerMetadata)?.[managedProvider])?.managed_agents);
+            : asRecord(asRecord(asRecord(providerMetadata)?.anthropic)?.managed_agents);
           if (options?.session_reference != null && sessionReference && options.session_reference !== sessionReference)
             throw new GatewayError('Conflicting managed-agent session references.');
-          if (options || sessionReference) body = JSON.stringify({ ...JSON.parse(body), [`streaik_${managedProvider}_managed_agents`]: {
-            ...options, ...(sessionReference && { session_reference: sessionReference }),
-          } });
+          if (options || sessionReference) {
+            const session = { ...options, ...(sessionReference && { session_reference: sessionReference }) };
+            body = JSON.stringify({ ...JSON.parse(body), ...(managedProvider === 'openai' ? session : { streaik_anthropic_managed_agents: session }) });
+          }
         }
         if (!beta && !anthropic && !hostedActivity && !agentOutput && !managed) return target.fetch(input, body === init.body ? init : { ...init, body });
         const outgoing = new Headers(init.headers);

@@ -493,7 +493,7 @@ for (const mode of ['queue', 'steer', 'late'] as const) test(`text chat ${mode =
       if (typeof input !== 'string' || !input.endsWith('/gateway/api/chat') || typeof init?.body !== 'string') return fetcher(input, init);
       const body = JSON.parse(init.body);
       state.chatBodies.push(body);
-      if (body.providerMetadata?.openai?.managed_agents?.session_input) {
+      if (body.providerMetadata?.openai?.session_input) {
         return Promise.resolve(Response.json({ accepted: accept }));
       }
       const round = state.chatBodies.length;
@@ -535,7 +535,7 @@ for (const mode of ['queue', 'steer', 'late'] as const) test(`text chat ${mode =
     await expect.poll(bodies).toHaveLength(2);
     const [, steer] = await bodies();
     expect(steer.messages).toEqual([]);
-    expect(steer.providerMetadata.openai.managed_agents).toMatchObject({ session_reference: 'protected-ref', session_input: { text: 'First follow-up' } });
+    expect(steer.providerMetadata.openai).toMatchObject({ session_reference: 'protected-ref', session_input: { text: 'First follow-up' } });
     await expect(queuedIndicators).toHaveCount(mode === 'steer' ? 0 : 1);
     await expect(page.getByRole('button', { name: 'Stop', exact: true })).toBeVisible();
     await page.evaluate(() => (window as unknown as { finishReply(): void }).finishReply());
@@ -547,7 +547,7 @@ for (const mode of ['queue', 'steer', 'late'] as const) test(`text chat ${mode =
     const final = (await bodies())[2];
     if (mode === 'steer') expect(JSON.stringify(final)).not.toContain('First follow-up');
     else {
-      expect(final.providerMetadata?.openai?.managed_agents?.session_input).toBeUndefined();
+      expect(final.providerMetadata?.openai?.session_input).toBeUndefined();
       expect(final.messages.at(-1).parts.at(-1).text).toBe('First follow-up');
     }
   } else {
@@ -5832,9 +5832,9 @@ test('OpenAI chat settings pair fields when wide and persist native include togg
   const inline = page.waitForRequest(request => request.url().endsWith('/gateway/api/chat'));
   await composer.fill('Start an inline session.');
   await composer.press('Enter');
-  expect((await inline).postDataJSON().providerMetadata).toEqual({ openai: { managed_agents: {
+  expect((await inline).postDataJSON().providerMetadata).toEqual({ openai: {
     agent: { instructions: 'Keep replies short.' }, environment: { type: 'none' },
-  } } });
+  } });
 });
 
 async function mockActivityStream(page: Page, initialEvents: object[]) {

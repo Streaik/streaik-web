@@ -361,7 +361,7 @@ test('OpenAI response options preserve native tool order, isolate session settin
   const multi_agent = { enabled: true, max_concurrent_subagents: 4 };
   const providerSettings = { openai: { tools: changed, agent: { model: 'agent-model' }, environment: { type: 'openai_hosted' }, multi_agent }, together: { reasoning_effort: 'high' } };
   const inline = chatProviderRequest(providerSettings, 'openai/gpt-5');
-  assert.deepEqual(inline.providerMetadata.openai, { managed_agents: { agent: providerSettings.openai.agent, environment: providerSettings.openai.environment } });
+  assert.deepEqual(inline.providerMetadata.openai, { agent: providerSettings.openai.agent, environment: providerSettings.openai.environment });
   assert.equal(inline.headers, undefined);
   const requested = chatProviderRequest(providerSettings, 'openai/gpt-5', false, undefined, false);
   assert.deepEqual(requested.providerMetadata.openai, { include: [encryptedReasoningInclude], tools: changed.slice(0, 4), multi_agent });

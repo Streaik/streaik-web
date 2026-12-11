@@ -614,13 +614,13 @@ for (const inline of [false, true]) for (const endpoint of nativeChatEndpoints) 
   const activity = { id: 'managed_session', type: provider === 'anthropic' ? 'streaik_anthropic_tool' : 'streaik_openai_agent_tool',
     call_id: 'managed_session', name, input: {}, output: { session_reference: 'protected-test-token' }, provider_executed: true };
   const posted = [];
-  const optionKey = `streaik_${provider}_managed_agents`;
+  const sessionOptions = body => provider === 'openai' ? body : body.streaik_anthropic_managed_agents;
   const gateway = createGateway(root, ({ provider }) => ({ [`X-${provider}-Key`]: keys[provider] }), async (url, init) => {
     assert.equal(url, new URL(endpoint.slice(1), root).href);
     assert.equal(new Headers(init.headers).get(`x-${provider}-key`), keys[provider]);
     const body = JSON.parse(init.body);
     posted.push(body);
-    if (body[optionKey]?.session_input) return Response.json({ accepted: true });
+    if (sessionOptions(body)?.session_input) return Response.json({ accepted: true });
     if (posted.length > 1) return response(endpoint, model);
     const frames = (await response(endpoint, model).text()).split('\n').filter(line => line.startsWith('data: '))
       .map(line => line.slice(6)).map(line => line === '[DONE]' ? line : JSON.parse(line));
@@ -637,9 +637,9 @@ for (const inline of [false, true]) for (const endpoint of nativeChatEndpoints) 
   });
   const transport = gateway.chatTransport(endpoint);
   const parts = await send(transport, model, { body });
-  assert.deepEqual(posted[0][optionKey], inline ? { agent, environment } : undefined);
-  assert.equal(posted[0].agent, undefined);
-  assert.equal(posted[0].environment, undefined);
+  assert.deepEqual(posted[0].agent, inline ? agent : undefined);
+  assert.deepEqual(posted[0].environment, inline ? environment : undefined);
+  assert.equal(posted[0].streaik_openai_managed_agents, undefined);
   assert.equal(parts.find(part => part.type === 'tool-input-available')?.toolName, name);
   assert.equal(parts.find(part => part.type === 'tool-output-available')?.output.session_reference, 'protected-test-token');
   assert.equal(parts.find(part => part.type === 'text-delta')?.delta, 'native reply');
@@ -649,11 +649,13 @@ for (const inline of [false, true]) for (const endpoint of nativeChatEndpoints) 
     { type: 'text', text: 'native reply' },
   ] }, ...messages.slice(-1)];
   await send(transport, model, { messages: history, body });
-  assert.equal(posted[1][optionKey].session_reference, 'protected-test-token');
+  assert.equal(sessionOptions(posted[1]).session_reference, 'protected-test-token');
   assert.ok(!JSON.stringify(posted[1].messages ?? posted[1].input).includes('managed_session'));
   const id = crypto.randomUUID();
   assert.equal(await gateway.steerManagedAgent(endpoint, model, 'protected-test-token', id, 'Steer this', new AbortController().signal), true);
-  assert.deepEqual(posted[2][optionKey], { session_reference: 'protected-test-token', session_input: { submission_id: id, text: 'Steer this' } });
+  const { session_reference, session_input } = sessionOptions(posted[2]);
+  assert.equal(session_reference, 'protected-test-token');
+  assert.deepEqual(session_input, { submission_id: id, text: 'Steer this' });
 });
 
 for (const direct of [false, true]) test(`${direct ? 'Direct' : 'Gateway'} native routes put queued text after all client results`, async () => {

@@ -669,8 +669,8 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
       const response = await request(url, { kind: 'chat', provider }, {
         method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json' }, signal,
         body: JSON.stringify({ model, ...(endpoint === '/v1/responses' ? { input: [] } : { messages: [] }),
-          ...(endpoint === '/api/chat' ? { providerMetadata: { [provider]: { managed_agents: options } } }
-            : { [`streaik_${provider}_managed_agents`]: options }),
+          ...(endpoint === '/api/chat' ? { providerMetadata: { [provider]: provider === 'openai' ? options : { managed_agents: options } } }
+            : provider === 'openai' ? options : { streaik_anthropic_managed_agents: options }),
         }),
       });
       const result = await response.json() as { accepted?: unknown } | null;

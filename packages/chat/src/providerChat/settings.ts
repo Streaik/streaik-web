@@ -89,7 +89,7 @@ export function chatProviderRequest(settings: ProviderChatSettings | undefined, 
     const agent = nativeObject(saved.agent);
     const environment = nativeObject(saved.environment);
     if (agent || /^openai\/agent\//.test(modelId) && environment)
-      return { providerMetadata: { openai: { managed_agents: { ...(agent && { agent }), ...(environment && { environment }) } } }, headers: undefined };
+      return { providerMetadata: { openai: { ...(agent && { agent }), ...(environment && { environment }) } }, headers: undefined };
   }
   const adapter: ProviderAdapter = chatProviders[provider];
   const options = adapter.options(saved, modelId, allowClientSearch, onTool);
