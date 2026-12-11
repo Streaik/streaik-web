@@ -111,3 +111,15 @@ test('Messages declares native Wait and keeps running and late results in separa
   assert.equal(next.messages[2].content[0].is_error, undefined);
   assert.deepEqual(next.messages[4].content.map(result => result.tool_use_id), [calls[1].id, calls[0].id]);
 });
+
+test('An omitted empty Messages response replaces a running result rather than replaying duplicate results', async () => {
+  const run = new ClientAsyncTools('messages', initial);
+  const call = { type: 'tool_use', id: 'toolu_lookup', name: 'lookup', input: {} };
+  const running = run.launch(call.id, call.id, async () => 'found it');
+  const history = run.replay({ id: 'first', stop: 'tool_use', items: [call] }, [running]);
+  const { late } = await run.collect(undefined, run.earlierIds(), true);
+  assert.deepEqual(run.appendReplay(history, { id: 'empty', stop: 'end_turn', items: [] }, late), [
+    { role: 'assistant', content: [call] },
+    { role: 'user', content: [{ type: 'tool_result', tool_use_id: call.id, content: '"found it"' }] },
+  ]);
+});

@@ -62,6 +62,11 @@ test('hosted Skill Discovery fields share a desktop row and fit on mobile', asyn
     await expect(tools).toHaveAccessibleName('Tools (1)');
     await expect(hosted).toHaveAccessibleName('Hosted (1)');
     await settings.getByRole('button', { name: 'Close', exact: true }).click();
+    await page.getByRole('button', { name: 'View context', exact: true }).click();
+    const context = page.getByRole('dialog', { name: 'Context', exact: true });
+    await context.getByRole('tab', { name: 'Tools (1)', exact: true }).click();
+    await expect(context.getByRole('heading', { name: mode === 'client' ? 'wait_for_tasks' : 'Wait', exact: true })).toBeVisible();
+    await context.getByRole('button', { name: 'Close', exact: true }).click();
     const badge = page.getByRole('button', { name: 'Remove Wait', exact: true });
     await expect(badge).toBeVisible();
     await badge.click();
