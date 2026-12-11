@@ -5764,7 +5764,11 @@ test('OpenAI chat settings pair fields when wide and persist native include togg
   await showOpenAI();
   await expect(encrypted).toBeChecked();
   await expect(encrypted).toBeEnabled();
-  await expect(openAI.getByRole('heading').last()).toHaveText('Other');
+  await expect(openAI.getByRole('heading')).toHaveText([
+    'Reasoning', 'Web search', 'Image generation', 'Tool search', 'Programmatic tool calling', 'Code interpreter',
+    'Shell', 'Apply Patch', 'Multi-agent', 'File search', 'Prompt caching', 'Context management', 'Moderation',
+    'Agent', 'Environment', 'Other',
+  ]);
   for (const title of ['Reasoning', 'Apply Patch', 'Agent', 'Environment']) {
     const card = openAI.locator('section').filter({ has: page.getByRole('heading', { name: title, exact: true }) });
     await expect(card.locator('p')).toHaveCount(0);

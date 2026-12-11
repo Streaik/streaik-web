@@ -5,7 +5,7 @@ import type { OptionsEditor, ProviderFormProps } from '../fields';
 import type { NativeValue } from '../settings';
 import { efforts, encryptedReasoningInclude, list, object, summaries, tiers } from './options';
 import { ResponseInclude } from './ResponseInclude';
-import { HostedTools } from './HostedTools';
+import { FileSearch, ImageGeneration, WebSearch } from './HostedTools';
 import { ExecutionTools } from './ExecutionTools';
 import { ManagedSessions } from './ManagedSessions';
 import type { ShellSkillCatalog } from './ShellSkillPicker';
@@ -45,7 +45,8 @@ function ContextManagement({ value, onChange }: OptionsEditor) {
   </Card>;
 }
 
-function ResponseOptions({ value, onChange }: OptionsEditor) {
+export function OpenAIChatConfigForm({ value, onChange, shellSkills }: ProviderFormProps & { shellSkills?: ShellSkillCatalog }) {
+  const props = { value, onChange };
   const set = (key: string, next?: NativeValue) => onChange(setOption(value, key, next));
   const merge = (key: string, field: string, next?: NativeValue) => set(key, setOption(object(value[key]), field, next));
   const reasoning = object(value.reasoning);
@@ -53,6 +54,7 @@ function ResponseOptions({ value, onChange }: OptionsEditor) {
   const policy = object(moderation.policy);
   const cache = object(value.prompt_cache_options);
   const multi = object(value.multi_agent);
+  const text = object(value.text);
   return <>
     <Card title="Reasoning">
       <Toggle label="Configure reasoning" checked={!!value.reasoning} onChange={on => set('reasoning', on ? defaultReasoning : undefined)} />
@@ -65,7 +67,16 @@ function ResponseOptions({ value, onChange }: OptionsEditor) {
       </FieldGrid>}
       <ResponseInclude value={value} onChange={onChange} name={encryptedReasoningInclude} label="Include encrypted reasoning" />
     </Card>
-    <ContextManagement value={value} onChange={onChange} />
+    <WebSearch {...props} />
+    <ImageGeneration {...props} />
+    <ExecutionTools {...props} shellSkills={shellSkills} />
+    <Card title="Multi-agent">
+      <Toggle label="Enable multi-agent responses" checked={multi.enabled === true}
+        onChange={on => set('multi_agent', on ? { ...multi, enabled: true, max_concurrent_subagents: multi.max_concurrent_subagents ?? 3 } : undefined)} />
+      {multi.enabled === true && <Integer label="Maximum concurrent subagents" min={1} value={multi.max_concurrent_subagents}
+        onChange={next => merge('multi_agent', 'max_concurrent_subagents', next)} />}
+    </Card>
+    <FileSearch {...props} />
     <Card title="Prompt caching">
       <Toggle label="Configure prompt caching" checked={!!value.prompt_cache_options}
         onChange={on => set('prompt_cache_options', on ? defaultCache : undefined)} />
@@ -74,6 +85,7 @@ function ResponseOptions({ value, onChange }: OptionsEditor) {
         <Choice label="Cache lifetime" value={cache.ttl} choices={['30m', '12h']} onChange={next => merge('prompt_cache_options', 'ttl', next)} />
       </FieldGrid>}
     </Card>
+    <ContextManagement {...props} />
     <Card title="Moderation">
       <Toggle label="Enable moderation" checked={!!value.moderation} onChange={on => set('moderation', on ? defaultModeration : undefined)} />
       {!!value.moderation && <>
@@ -85,22 +97,6 @@ function ResponseOptions({ value, onChange }: OptionsEditor) {
         </FieldGrid>
       </>}
     </Card>
-    <Card title="Multi-agent">
-      <Toggle label="Enable multi-agent responses" checked={multi.enabled === true}
-        onChange={on => set('multi_agent', on ? { ...multi, enabled: true, max_concurrent_subagents: multi.max_concurrent_subagents ?? 3 } : undefined)} />
-      {multi.enabled === true && <Integer label="Maximum concurrent subagents" min={1} value={multi.max_concurrent_subagents}
-        onChange={next => merge('multi_agent', 'max_concurrent_subagents', next)} />}
-    </Card>
-  </>;
-}
-
-export function OpenAIChatConfigForm({ value, onChange, shellSkills }: ProviderFormProps & { shellSkills?: ShellSkillCatalog }) {
-  const props = { value, onChange };
-  const text = object(value.text);
-  return <>
-    <ResponseOptions {...props} />
-    <HostedTools {...props} />
-    <ExecutionTools {...props} shellSkills={shellSkills} />
     <ManagedSessions {...props} />
     <Card title="Other">
       <FieldGrid>

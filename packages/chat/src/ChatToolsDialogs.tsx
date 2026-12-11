@@ -211,6 +211,7 @@ export function ChatSettingsDialog({ dialog, value, onChange, onSaveConfiguratio
   const providerTab = [...providers.keys()].find(provider => provider === tab);
   const providerSettings = draft ?? value.providerSettings;
   const skillSearch = useCatalogSearch(skillRows, tab === 'skills' ? skillQuery : '', skillSearchDocument);
+  const matchingPlugins = tab === 'plugins' ? agentPlugins.items.filter(plugin => matchesPlugin(plugin, pluginQuery)) : [];
   useEffect(() => {
     if (open && (!hasSkills || tab === 'skills') && remoteLoading && !busy) load(cursor);
   }, [open, hasSkills, tab, remoteLoading, busy, cursor, load]);
@@ -257,7 +258,7 @@ export function ChatSettingsDialog({ dialog, value, onChange, onSaveConfiguratio
             event.preventDefault();
             setToolSection(toolSections[next][0]);
             event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
-          }}><ChatIcon name={key} /><span>{counted(t(label), key === 'hosted' ? hostedCount : key === 'local' ? localCount : 0)}</span></button>)}
+          }}><ChatIcon name={key} /><span>{t(label)}</span></button>)}
       </div>
       <div id={`${id}-tools-hosted-panel`} role="tabpanel" aria-labelledby={`${id}-tools-hosted-tab`} hidden={toolSection !== 'hosted'}>
         <div className="chat-tool-list">
@@ -349,39 +350,45 @@ export function ChatSettingsDialog({ dialog, value, onChange, onSaveConfiguratio
         </div>
         {!browserToolsSupported && <p>{t('Plugins run in browser chats, not hosted agent sessions.')}</p>}
         {!agentPlugins.ready && <p role="status">{t(agentPlugins.notice || 'Loading local plugins…')}</p>}
-        {agentPlugins.ready && !agentPlugins.items.some(plugin => matchesPlugin(plugin, pluginQuery)) &&
-          <p>{t('No matching plugins.')}</p>}
-        {agentPlugins.items.filter(plugin => matchesPlugin(plugin, pluginQuery)).map(plugin => <section className="chat-tool-card" key={plugin.id}>
-          <Switch label={plugin.manifest.name} checked={value.enabledAgentPluginIds.includes(plugin.id)} disabled={locked || !browserToolsSupported}
-            onCheckedChange={checked => {
-              setCredential(undefined);
-              onChange({ ...value, enabledAgentPluginIds: checked ? [...value.enabledAgentPluginIds, plugin.id] : value.enabledAgentPluginIds.filter(id => id !== plugin.id) });
-            }} />
-          {plugin.manifest.description && <p>{plugin.manifest.description}</p>}
-          {pluginMcp.issues.filter(issue => issue.pluginId === plugin.id).map(issue => <div key={issue.key}>
-            {issue.kind === 'credentials' ? <>
-              <p role="status">{t('{{name}} requires credentials.', { name: issue.name })}</p>
-              {credential?.key !== issue.key ? <Button type="button" disabled={locked}
-                onClick={() => setCredential({ key: issue.key, name: 'Authorization', value: '' })}>{t('Add credentials')}</Button>
-                : <form className="skill-fields" onSubmit={event => {
-                  event.preventDefault();
-                  try { pluginMcp.configure(issue.key, credential.name, credential.value); setCredential(undefined); }
-                  catch (error) { setCredential({ ...credential, error: (error as Error).message }); }
-                }}>
-                  <p className="agent-hint">{t('Credentials are sent only to {{endpoint}} and kept for this browser session.', { endpoint: issue.endpoint })}</p>
-                  <label>{t('Header name')}<input value={credential.name} onChange={event => setCredential({ ...credential, name: event.currentTarget.value })} /></label>
-                  <label>{t('Header value')}<input type="password" autoComplete="off" value={credential.value}
-                    onChange={event => setCredential({ ...credential, value: event.currentTarget.value })} /></label>
-                  {credential.error && <p className="chat-error" role="alert">{t(credential.error)}</p>}
-                  <div className="plugin-inline"><Button type="button" onClick={() => setCredential(undefined)}>{t('Cancel')}</Button>
-                    <Button type="submit" variant="primary" disabled={locked || !credential.value.trim()}>{t('Connect')}</Button></div>
-                </form>}
-            </> : <details><summary>{t('MCP connection diagnostics')}</summary>
-              <p>{t('Could not connect to {{name}}. Check the endpoint and its browser access settings.', { name: issue.name })}</p>
-              <Button type="button" disabled={locked} onClick={() => pluginMcp.retry(issue.key)}>{t('Retry connection')}</Button>
-            </details>}
-          </div>)}
-        </section>)}
+        <section className="chat-tool-card" aria-labelledby={`${id}-plugin-list`}>
+          <h3 id={`${id}-plugin-list`}>{t('Plugins')}</h3>
+          {agentPlugins.ready && !matchingPlugins.length && <p>{t('No matching plugins.')}</p>}
+          {matchingPlugins.length > 0 && <div className="chat-tool-switches chat-plugin-switches">
+            {matchingPlugins.map(plugin => {
+              const issues = pluginMcp.issues.filter(issue => issue.pluginId === plugin.id);
+              return <div key={plugin.id} className={issues.length ? 'chat-plugin-settings-issues' : undefined}>
+                <Switch label={plugin.manifest.name} checked={value.enabledAgentPluginIds.includes(plugin.id)} disabled={locked || !browserToolsSupported}
+                  onCheckedChange={checked => {
+                    setCredential(undefined);
+                    onChange({ ...value, enabledAgentPluginIds: checked ? [...value.enabledAgentPluginIds, plugin.id] : value.enabledAgentPluginIds.filter(id => id !== plugin.id) });
+                  }} />
+                {issues.map(issue => <div key={issue.key}>
+                  {issue.kind === 'credentials' ? <>
+                    <p role="status">{t('{{name}} requires credentials.', { name: issue.name })}</p>
+                    {credential?.key !== issue.key ? <Button type="button" disabled={locked}
+                      onClick={() => setCredential({ key: issue.key, name: 'Authorization', value: '' })}>{t('Add credentials')}</Button>
+                      : <form className="skill-fields" onSubmit={event => {
+                        event.preventDefault();
+                        try { pluginMcp.configure(issue.key, credential.name, credential.value); setCredential(undefined); }
+                        catch (error) { setCredential({ ...credential, error: (error as Error).message }); }
+                      }}>
+                        <p className="agent-hint">{t('Credentials are sent only to {{endpoint}} and kept for this browser session.', { endpoint: issue.endpoint })}</p>
+                        <label>{t('Header name')}<input value={credential.name} onChange={event => setCredential({ ...credential, name: event.currentTarget.value })} /></label>
+                        <label>{t('Header value')}<input type="password" autoComplete="off" value={credential.value}
+                          onChange={event => setCredential({ ...credential, value: event.currentTarget.value })} /></label>
+                        {credential.error && <p className="chat-error" role="alert">{t(credential.error)}</p>}
+                        <div className="plugin-inline"><Button type="button" onClick={() => setCredential(undefined)}>{t('Cancel')}</Button>
+                          <Button type="submit" variant="primary" disabled={locked || !credential.value.trim()}>{t('Connect')}</Button></div>
+                      </form>}
+                  </> : <details><summary>{t('MCP connection diagnostics')}</summary>
+                    <p>{t('Could not connect to {{name}}. Check the endpoint and its browser access settings.', { name: issue.name })}</p>
+                    <Button type="button" disabled={locked} onClick={() => pluginMcp.retry(issue.key)}>{t('Retry connection')}</Button>
+                  </details>}
+                </div>)}
+              </div>;
+            })}
+          </div>}
+        </section>
       </>}
     </div>}
     {voice && <div id={`${id}-realtime-panel`} role="tabpanel" aria-labelledby={`${id}-realtime-tab`} hidden={tab !== 'realtime'}>

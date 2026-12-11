@@ -353,7 +353,8 @@ body { margin: 0; }
 .chat-configuration-save-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: .5rem; }
 .chat-configuration-save-row > input { width: 100%; min-width: 0; }
 .chat-preference-cards .chat-tool-switches { grid-template-columns: minmax(0, 1fr); gap: .1rem; }
-.chat-tool-switches > .ui-switch { min-height: 2.25rem; }
+.chat-tool-switches > .ui-switch, .chat-plugin-switches > div > .ui-switch { min-height: 2.25rem; }
+.chat-plugin-settings-issues { grid-column: 1 / -1; }
 .chat-tool-footer { display: flex; justify-content: flex-end; gap: .45rem; padding-top: .65rem; border-top: 1px solid var(--border); }
 .chat-settings-section { display: grid; gap: .55rem; border-top: 1px solid var(--border); padding-top: .85rem; margin-top: .85rem; }
 .chat-settings-section p { margin: 0; color: var(--muted); }

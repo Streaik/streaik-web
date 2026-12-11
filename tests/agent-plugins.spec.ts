@@ -13,14 +13,15 @@ async function openPluginSettings(page: Page) {
 }
 
 test('gateway Hosted plugin execution in Chat Settings keeps archives out of browser execution and the context viewer', async ({ page }) => {
+  const description = 'Summarize meeting notes.';
   const plugin = await loadPlugin([
-    { path: 'plugin.json', data: new Blob([JSON.stringify({ $schema: pluginSchema, name: 'hosted-digest' })]) },
+    { path: 'plugin.json', data: new Blob([JSON.stringify({ $schema: pluginSchema, name: 'hosted-digest', description })]) },
     { path: 'skills/digest/SKILL.md', data: new Blob(['---\nname: digest\ndescription: Summarize notes.\n---\nPrivate package content.']) },
   ]);
   const archive = Buffer.from(await (await exportPluginZip(plugin)).arrayBuffer());
   await page.goto('/plugins');
   await page.getByLabel('Plugin ZIP').setInputFiles({ name: 'hosted-digest.zip', mimeType: 'application/zip', buffer: archive });
-  await expect(page.getByRole('article', { name: 'hosted-digest' })).toBeVisible();
+  await expect(page.getByRole('article', { name: 'hosted-digest' })).toContainText(description);
   await page.goto('/');
   await page.getByRole('button', { name: 'Account menu', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
@@ -30,13 +31,25 @@ test('gateway Hosted plugin execution in Chat Settings keeps archives out of bro
   const chatSettings = await openPluginSettings(page);
   const pluginsTab = chatSettings.getByRole('tab', { name: 'Plugins', exact: true });
   await expect(pluginsTab).toHaveAttribute('aria-selected', 'true');
-  const execution = chatSettings.getByRole('tabpanel', { name: /^Plugins(?: \(\d+\))?$/ }).getByRole('combobox', { name: 'Execution', exact: true });
+  const panel = chatSettings.getByRole('tabpanel', { name: /^Plugins(?: \(\d+\))?$/ });
+  const list = panel.getByRole('region', { name: 'Plugins', exact: true });
+  const toggle = list.getByRole('switch', { name: 'hosted-digest', exact: true });
+  await expect(list.getByRole('switch')).toHaveCount(1);
+  await expect(toggle).toBeVisible();
+  await expect(panel).not.toContainText(description);
+  const search = panel.getByRole('searchbox', { name: 'Search plugins', exact: true });
+  await search.fill('not-an-installed-plugin');
+  await expect(toggle).toHaveCount(0);
+  await search.fill('meeting notes');
+  await expect(toggle).toBeVisible();
+  await search.clear();
+  const execution = panel.getByRole('combobox', { name: 'Execution', exact: true });
   await expect(execution).toHaveText('Default');
   await execution.click();
   await expect(page.getByRole('option')).toHaveText(['Default', 'Client', 'Hosted']);
   await page.getByRole('option', { name: 'Hosted', exact: true }).click();
   await expect(execution).toHaveText('Hosted');
-  await chatSettings.getByRole('switch', { name: 'hosted-digest', exact: true }).check();
+  await toggle.check();
   await expect(chatSettings.getByRole('tab', { name: 'Plugins (1)', exact: true })).toHaveAttribute('aria-selected', 'true');
   await chatSettings.getByRole('button', { name: 'Close chat settings' }).click();
   await page.getByRole('button', { name: 'View context', exact: true }).click();
@@ -53,7 +66,7 @@ test('gateway Hosted plugin execution in Chat Settings keeps archives out of bro
   await openPluginSettings(page);
   await chatSettings.getByRole('button', { name: 'Defaults', exact: true }).click();
   await expect(execution).toHaveText('Default');
-  await expect(chatSettings.getByRole('switch', { name: 'hosted-digest', exact: true })).not.toBeChecked();
+  await expect(toggle).not.toBeChecked();
   await expect(pluginsTab).toHaveAttribute('aria-selected', 'true');
 });
 
