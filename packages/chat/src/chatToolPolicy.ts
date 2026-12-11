@@ -1,6 +1,7 @@
 import type { ChatMessage, ChatToolChoice } from '@streaik/gateway';
 import type { Invocation } from './ChatActivity';
 import { toolPartName } from './localPlugins.ts';
+import { isProviderInputCall } from './providerElicitation.ts';
 
 export type ChatToolPolicy = { toolChoice?: ChatToolChoice; maxToolCalls?: number; stopTools: string[] };
 
@@ -28,6 +29,7 @@ export function continueToolPolicy(policy: ChatToolPolicy, parts: ChatMessage['p
   for (const part of parts) {
     if (!('toolCallId' in part) || !toolComplete(part) || progress.seen.has(part.toolCallId)) continue;
     progress.seen.add(part.toolCallId);
+    if (isProviderInputCall(part)) continue;
     progress.completed++;
     const name = toolPartName(part);
     if (name && policy.stopTools.includes(name)) stop = true;

@@ -352,6 +352,8 @@ export function filterLocalToolReplay(messages: ChatMessage[], definitions: read
           return [{ ...decision, approval, ...(!part.approval.approved && { output: undefined }) } as typeof part];
         }
       }
+      // Replay of provider elicitation is scoped separately to the active frontier.
+      if (name === 'ai_input_required' && apiChat && part.state === 'output-available') return [part];
       const declined = part.state === 'approval-responded' && part.approval?.approved === false;
       const complete = part.state === 'output-available' || part.state === 'output-error' || declined;
       const reviewed = part.approval?.id?.trim() && (declined || part.approval.approved === true);

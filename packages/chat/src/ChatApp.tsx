@@ -138,7 +138,7 @@ import type { createConversationSearch, SearchConversationText, SearchHistory } 
 import { callMcpTool, McpDescriptorAuthUnsupported, mcpFailureOutput, readMcpResource } from './mcp';
 import type { McpOptions } from './mcp';
 import { McpElicitationProvider, useMcpElicitation } from './McpElicitation';
-import { echoInputModel, isEchoInputCall, providerElicitationForm } from './providerElicitation';
+import { isProviderInputCall, providerElicitationForm, providerInputTool } from './providerElicitation';
 import { clientReadResourceName, deferredReadResourceTool, mcpResourceCatalog, readResourceTool, resolveResourceRead } from './mcpChatContext';
 import { McpServerEditor, McpServersView, ModelContextDialog } from './McpServersView';
 import type { McpEditorTarget } from './McpServersView';
@@ -1026,8 +1026,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
             const failure = await selectModel(decision);
             if (failure) return failure;
           }
-          // The interactive provider form requires API Chat rather than a native endpoint.
-          if (model && model !== echoInputModel) {
+          if (model) {
             setDeciding('route');
             try {
               const { decision: routeChoice, ...result } = await decideGatewayChatRoute(gateway, routeDecision, initialRoute.endpoint, model, request.messages, {
@@ -1221,10 +1220,13 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
           }
         }
         request = { ...request, body: { ...body, model, tools }, messages: filterToolOutputContent(replay, preferences.toolOutput) };
-        // A provider form is a continuation, not a historical tool result that can go to another model.
+        // Send provider answers only at the continuation frontier, not with a new prompt.
         request = { ...request, messages: request.messages.flatMap((message, index, history) => {
-          if (isApiChat(route) && model === echoInputModel && index === history.length - 1 && message.role === 'assistant') return [message];
-          const parts = message.parts.filter(part => !('toolCallId' in part && isEchoInputCall(part)));
+          const frontier = apiRoute && index === history.length - 1 && message.role === 'assistant' &&
+            (message.metadata?.model === undefined || message.metadata.model === model);
+          const stepStart = message.parts.findLastIndex(part => part.type === 'step-start');
+          const parts = message.parts.filter((part, partIndex) => !('toolCallId' in part && isProviderInputCall(part)) ||
+            frontier && partIndex > stepStart && part.state === 'output-available' && !!providerElicitationForm(part));
           return parts.length === message.parts.length ? [message] : parts.some(part => part.type !== 'step-start') ? [{ ...message, parts }] : [];
         }) };
         const provider = isApiChat(route) || route?.endpoint === '/v1/responses' || model?.startsWith('anthropic/')
@@ -1546,6 +1548,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const toolParts = parts.flatMap<{ part: Invocation; tool?: ChatTool; editor?: 'patch' | 'anthropic' }>(part => {
     if (!('toolCallId' in part) || isWorldPart(part) || !turn || turn.toolProgress.seen.has(part.toolCallId)) return [];
     if (isResponsesTurn(turn) && isNativeMcpApproval(part)) return [{ part, tool: undefined }];
+    if (isProviderInputCall(part)) return isApiChatTurn(turn) && !turn.voiceMessage ? [{ part }] : [];
     if (turn.hosted && !isApiChatTurn(turn)) {
       const scope = hostedNativeToolScope(turn.hosted);
       if (!scope || part.toolMetadata?.streaikAgentNative !== scope) return [];
@@ -1553,7 +1556,6 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     if (isApiChatTurn(turn) && (isConvertedMcpReview(part) || isProviderMcpApproval(part) || isHostedMcpApproval(part))) return [{ part, tool: undefined }];
     if (part.providerExecuted || (!turn.voiceMessage && turn.toolChoice === 'none')) return [];
     const name = toolPartName(part);
-    if (isApiChat(turn.route) && turn.model === echoInputModel && isEchoInputCall(part)) return [{ part, tool: undefined }];
     if (name === applyPatchName && openAIPatch && (isApiChatTurn(turn) || isResponsesTurn(turn)) &&
       typeof part.callProviderMetadata?.openai?.itemId === 'string' && part.callProviderMetadata.openai.itemId &&
       part.input && typeof part.input === 'object' && 'callId' in part.input && part.input.callId === part.toolCallId) return [{ part, editor: 'patch' }];
@@ -1584,6 +1586,10 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
       return;
     }
     if (status !== 'ready' || toolBusy || operation.current || steering.current || dispatching.current || !turn) return;
+    if (pending && isProviderInputCall(pending.part)) {
+      void answerProviderForm(pending.part);
+      return;
+    }
     const native = last?.metadata?.[nativeAsyncKey] as NativeAsyncTurn | undefined;
     if (turn.asyncTools && !turn.voiceMessage && native && last?.role === 'assistant') {
       if (isApiChatTurn(turn)) {
@@ -1620,10 +1626,6 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     if (pending && isApiChatTurn(turn)) {
       const { part, tool, editor } = pending;
       if (isConvertedMcpReview(part) || isProviderMcpApproval(part) || isHostedMcpApproval(part)) return;
-      if (turn.model === echoInputModel && isEchoInputCall(part) && part.state === 'approval-requested') {
-        void answerProviderForm(part);
-        return;
-      }
       if (waitingForBrowserOutput(part)) {
         if (isSearch(part)) void completeSearch(turn, part);
         else if (editor) void completeEditor(part, editor);
@@ -1647,7 +1649,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
       return;
     }
     if (toolParts.every(({ part }) => toolComplete(part) && !waitingForBrowserOutput(part))) {
-      const choice = continueToolPolicy(turn.toolPolicy, parts, turn.toolProgress);
+        const choice = continueToolPolicy(turn.toolPolicy, parts, turn.toolProgress);
       if (!turn.hosted) turn.toolChoice = choice;
       if (turn.voiceMessage) {
         voiceRun.current?.session?.continueTools(turn.toolChoice, turn.toolChoice === 'none' && (voiceProtocol === 'live' || voiceProtocol === 'spacexsi'));
@@ -1662,7 +1664,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
         const queued = queue[0];
         if (queued && !programPending && !queuePaused && !chatVoiceRun.current && !turn.hosted && !turn.hostedMcp.length &&
             !managedAgentProvider(turn.model) && !last?.metadata?.responsesMcp &&
-            toolParts.every(({ part }) => !part.providerExecuted && !isEchoInputCall(part))) {
+            toolParts.every(({ part }) => !part.providerExecuted && !isProviderInputCall(part))) {
           sendQueued(queued, body);
         } else void sendMessage(undefined, { body });
       }
@@ -1721,18 +1723,22 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   }
 
   async function answerProviderForm(part: Invocation) {
-    if (!turn || !last || !elicitProvider || part.state !== 'approval-requested') return;
+    if (!turn || !last || operation.current || turn.resolved.has(part.toolCallId)) return;
     const form = providerElicitationForm(part);
     if (!form) { setToolNotice('Invalid provider input form.'); setTurn(undefined); return; }
+    if (!elicitProvider || !(part.state === 'input-available' || part.state === 'approval-requested' && part.approval.id)) {
+      setToolNotice('The provider input request could not be answered.'); setTurn(undefined); return;
+    }
     const controller = new AbortController();
     operation.current = controller;
     setToolBusy(true);
     try {
-      const output = await elicitProvider(form, { title: 'Echo', origin: 'echo' }, controller.signal);
+      const output = await elicitProvider(form, { title: 'Provider input', origin: providerInputTool }, controller.signal);
       if (controller.signal.aborted) return;
       turn.resolved.add(part.toolCallId);
       // Decline and cancel are MCP result values, not permission to read/send form data.
-      const answered: Invocation = { ...part, state: 'output-available', approval: { ...part.approval, approved: true }, output };
+      const approval = part.state === 'approval-requested' ? { ...part.approval, approved: true as const } : undefined;
+      const answered: Invocation = { ...part, state: 'output-available', approval, output };
       setMessages(current => current.map(message => message.id === last.id ? { ...message,
         parts: message.parts.map(item => 'toolCallId' in item && item.toolCallId === part.toolCallId ? answered : item) } : message));
     } catch {
@@ -2111,7 +2117,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   function pendingReview(): ToolReview | undefined {
     if (!turn || !pending || status !== 'ready') return;
     const { tool, part, editor } = pending;
-    if (part.state !== 'approval-requested') return;
+    if (part.state !== 'approval-requested' || isProviderInputCall(part)) return;
     const name = tool?.source === 'mcp' ? tool.tool.title || tool.tool.remoteName : invocationName(part);
     const details = { id: part.toolCallId, name, input: part.input, disabled: toolBusy || !connection.ready };
     if (isResponsesTurn(turn) && isNativeMcpApproval(part)) return { ...details, kind: 'execution' };
@@ -2291,7 +2297,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   // A model listed for both Decisions and chat can be the selector and an answer candidate.
   const hostedModelSelection: HostedModelSelection | undefined = preferences.decisionExecution === 'hosted' && modelChoice &&
     runRoute.mode === 'gateway' && (runRoute.endpoint === '/api/chat' || runRoute.endpoint === '/v1/responses') &&
-    selected.every(({ id }) => !managedAgentProvider(id) && id !== echoInputModel)
+    selected.every(({ id }) => !managedAgentProvider(id))
     ? { model: modelChoice.model, models: modelChoice.choices.map(({ value }) => value) } : undefined;
   const routesLocked = busy || !!voicePhase || !!worldPhase || toolBusy || cancelPending || turn?.asyncTools?.pending === true || (status === 'ready' && toolParts.length > 0);
   useLayoutEffect(() => {
