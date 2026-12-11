@@ -9,8 +9,19 @@ type Provider = keyof typeof names;
 type Part = ChatMessage['parts'][number];
 type Chunk = InferUIMessageChunk<ChatMessage>;
 
-export function managedAgentProvider(model?: string): Provider | undefined {
-  if (/^openai\/agent\/[\w-]+$/.test(model ?? '')) return 'openai';
+export function openAIManagedAgentOptions(providerMetadata: unknown): Record<string, unknown> | undefined {
+  const openai = asRecord(asRecord(providerMetadata)?.openai);
+  const options = asRecord(openai?.managed_agents);
+  const agent = options?.agent === undefined ? openai?.agent : options.agent;
+  const environment = options?.environment === undefined ? openai?.environment : options.environment;
+  return options || agent != null || environment != null ? { ...options, agent, environment } : undefined;
+}
+
+export function managedAgentProvider(model?: string, providerMetadata?: unknown): Provider | undefined {
+  if (model?.startsWith('openai/')) {
+    const options = openAIManagedAgentOptions(providerMetadata);
+    if (/^openai\/agent\/[\w-]+$/.test(model) || options?.agent != null || options?.session_reference != null) return 'openai';
+  }
   if (/^anthropic\/agent\/agent_[\w-]+\/env_[\w-]+$/.test(model ?? '')) return 'anthropic';
 }
 
@@ -19,8 +30,7 @@ function sessionTool(part: Part) {
     Object.values(names).some(name => part.type === `tool-${name}` || part.type === 'dynamic-tool' && part.toolName === name);
 }
 
-export function managedSessionReference(messages: readonly ChatMessage[], model: string) {
-  const provider = managedAgentProvider(model);
+export function managedSessionReference(messages: readonly ChatMessage[], model: string, provider = managedAgentProvider(model)) {
   if (!provider) return;
   for (const message of [...messages].reverse()) {
     if (message.role !== 'assistant' || message.metadata?.model !== model) continue;

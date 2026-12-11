@@ -1190,7 +1190,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
           const failure = await selectModel(decision);
           if (failure) return failure;
         }
-        const configured = chatProviderRequest(providerSettings, model, clientToolSearch === true);
+        const configured = chatProviderRequest(providerSettings, model, clientToolSearch === true, undefined, route?.mode !== 'direct');
         const patch = hasApplyPatch(configured?.providerMetadata.openai);
         const editor = anthropicEditor(configured?.providerMetadata.anthropic);
         if (!hosted && !hostedModelSelection && body.toolChoice !== 'none' && !apiRoute &&
@@ -1294,7 +1294,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
           const apiToolChoice = body.toolChoice === 'required' && !hasTools ? undefined : body.toolChoice;
           const sent = apiChat.sendMessages({ ...request, headers, body: { ...request.body,
             tools: functionTools, toolChoice: apiToolChoice, ...hostedOptions, ...await resolvedMcp(), ...(metadata && { providerMetadata: metadata }) },
-            messages: withRequestContext(scopeManagedHistory(request.messages, model, !!managedAgentProvider(model)), context) });
+            messages: withRequestContext(scopeManagedHistory(request.messages, model, !!managedAgentProvider(model, metadata)), context) });
           // Do not carry hosted receipts onto a different model or hosted-tool configuration.
           return reply(sent.then(stream => stream.pipeThrough(new TransformStream({ transform(chunk, controller) {
             const scoped = chunk.type === 'tool-input-available' && (chunk.toolName === 'streaik_hosted_mcp_approval' ||
@@ -1305,7 +1305,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
                 streaikGatewayHostedMcp: hostedScope(hostedModelSelection ? null : model) } } : chunk);
           } }))));
         }
-        const nativeOptions = provider && (provider.providerMetadata.anthropic || managedAgentProvider(model) ||
+        const nativeOptions = provider && (provider.providerMetadata.anthropic || managedAgentProvider(model, provider.providerMetadata) ||
           route?.endpoint === '/v1/responses' && provider.providerMetadata.openai) ? { providerMetadata: provider.providerMetadata } : {};
         if (route?.mode === 'gateway' && gatewayChatEndpoints.includes(route.endpoint)) {
           return reply(gateway.chatTransport(route.endpoint).sendMessages({ ...request, headers,

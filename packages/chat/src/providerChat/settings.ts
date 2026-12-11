@@ -79,12 +79,18 @@ export function activeChatProviders(models: readonly ChatModel[]) {
 }
 
 export function chatProviderRequest(settings: ProviderChatSettings | undefined, modelId: string | undefined, allowClientSearch = false,
-  onTool?: (index: number) => void) {
+  onTool?: (index: number) => void, gateway = true): { providerMetadata: Partial<Record<ChatProviderId, NativeOptions>>; headers?: Record<string, string> } | undefined {
   if (!modelId) return;
   const provider = chatProviderForModel(modelId);
   if (!provider) return;
   const saved = settings?.[provider] ?? (provider === 'anthropic' || provider === 'openai' ? {} : undefined);
   if (!saved) return;
+  if (gateway && provider === 'openai') {
+    const agent = nativeObject(saved.agent);
+    const environment = nativeObject(saved.environment);
+    if (agent || /^openai\/agent\//.test(modelId) && environment)
+      return { providerMetadata: { openai: { managed_agents: { ...(agent && { agent }), ...(environment && { environment }) } } }, headers: undefined };
+  }
   const adapter: ProviderAdapter = chatProviders[provider];
   const options = adapter.options(saved, modelId, allowClientSearch, onTool);
   // Raw pass-through lists retain their source indexes. Adapters that transform

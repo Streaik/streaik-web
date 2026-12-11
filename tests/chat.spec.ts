@@ -5765,7 +5765,7 @@ test('OpenAI chat settings pair fields when wide and persist native include togg
   await expect(encrypted).toBeChecked();
   await expect(encrypted).toBeEnabled();
   await expect(openAI.getByRole('heading').last()).toHaveText('Other');
-  for (const title of ['Reasoning', 'Apply Patch', 'Managed agent session', 'Managed environment session']) {
+  for (const title of ['Reasoning', 'Apply Patch', 'Agent', 'Environment']) {
     const card = openAI.locator('section').filter({ has: page.getByRole('heading', { name: title, exact: true }) });
     await expect(card.locator('p')).toHaveCount(0);
   }
@@ -5815,6 +5815,22 @@ test('OpenAI chat settings pair fields when wide and persist native include togg
   await composer.fill('Send with encrypted reasoning and no provider reasoning override.');
   await composer.press('Enter');
   expect((await next).postDataJSON().providerMetadata).toEqual({ openai: { include: ['reasoning.encrypted_content'] } });
+  await expect(page.getByText('Opt-out reply', { exact: true })).toHaveCount(2);
+
+  await showOpenAI();
+  const agent = openAI.locator('section').filter({ has: page.getByRole('heading', { name: 'Agent', exact: true }) });
+  await agent.getByRole('switch', { name: 'Use agent', exact: true }).check();
+  await agent.getByLabel('Instructions', { exact: true }).fill('Keep replies short.');
+  const environment = openAI.locator('section').filter({ has: page.getByRole('heading', { name: 'Environment', exact: true }) });
+  await environment.getByRole('switch', { name: 'Configure environment', exact: true }).check();
+  await environment.getByLabel('Type', { exact: true }).selectOption('none');
+  await settings.getByRole('button', { name: 'Save', exact: true }).click();
+  const inline = page.waitForRequest(request => request.url().endsWith('/gateway/api/chat'));
+  await composer.fill('Start an inline session.');
+  await composer.press('Enter');
+  expect((await inline).postDataJSON().providerMetadata).toEqual({ openai: { managed_agents: {
+    agent: { instructions: 'Keep replies short.' }, environment: { type: 'none' },
+  } } });
 });
 
 async function mockActivityStream(page: Page, initialEvents: object[]) {
@@ -6040,8 +6056,6 @@ test('Gateway chat shares context, keeps composer reasoning through approval, an
   await expect(settings.getByLabel('OpenAI skill ID', { exact: true })).toHaveCount(0);
   await expect(settings.getByLabel('Inline Shell skill ZIP', { exact: true })).toHaveCount(0);
   await settings.getByRole('switch', { name: 'Apply Patch', exact: true }).check();
-  await settings.getByRole('switch', { name: 'Configure managed agent', exact: true }).check();
-  await settings.getByLabel('Session agent model', { exact: true }).fill('session-only');
   await settings.getByRole('button', { name: 'Save', exact: true }).click();
   const badges = page.getByRole('list', { name: 'Active chat context' });
   await expect(badges.getByText('Artificial Intelligence', { exact: true })).toBeVisible();

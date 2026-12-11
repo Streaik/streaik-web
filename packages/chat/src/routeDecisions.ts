@@ -29,9 +29,9 @@ export type RouteDecisionResult = Omit<DecisionChoiceResult, 'choice'> & { selec
 export async function decideGatewayChatRoute(gateway: Gateway, { endpoint, ...router }: ModelRouter, currentRoute: GatewayChatEndpoint,
   model: string, messages: ChatMessage[], { tools = [], hostedMcp, providerSettings, clientToolSearch }: RouteRequirements,
   signal?: AbortSignal): Promise<RouteDecisionResult & { decision?: RouteDecision }> {
-  if (managedAgentProvider(model) || model === 'copilot/copilot') return { selectedRoute: currentRoute };
   const provider = chatProviderForModel(model);
-  const hasProviderOptions = provider && providerSettings?.[provider] && chatProviderRequest(providerSettings, model, clientToolSearch);
+  const hasProviderOptions = provider && providerSettings?.[provider] ? chatProviderRequest(providerSettings, model, clientToolSearch) : undefined;
+  if (managedAgentProvider(model, hasProviderOptions?.providerMetadata) || model === 'copilot/copilot') return { selectedRoute: currentRoute };
   const optionsRoute = provider === 'openai' ? '/v1/responses' : provider === 'anthropic' ? '/v1/messages' : undefined;
   const providerMcp = hostedMcp?.some(tool => tool.type === 'mcp' && tool.execution === 'server');
   const hostedWait = hostedMcp?.some(tool => tool.type === 'wait');

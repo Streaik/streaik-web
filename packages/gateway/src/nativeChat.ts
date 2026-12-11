@@ -22,7 +22,7 @@ import { isOpenAIMultiAgent, openAIResponsesCapture, prepareOpenAIResponsesHisto
 import { anthropicToolSearchCapture, prepareAnthropicToolSearchHistory } from './anthropicToolSearchHistory.ts';
 import { normalizeDirectAnthropicCallers, prepareAnthropicProgramHistory } from './anthropicProgramHistory.ts';
 import { asyncDialect, captureNativeAsync, configureNativeAsync, nativeAsyncKey, prepareNativeAsyncReplay } from './nativeAsyncTools.ts';
-import { managedAgentProvider, managedSessionReference, nativeManagedAgentRelay, scopeManagedHistory } from './managedAgentHistory.ts';
+import { managedAgentProvider, managedSessionReference, nativeManagedAgentRelay, openAIManagedAgentOptions, scopeManagedHistory } from './managedAgentHistory.ts';
 import { copilotContinuation, copilotCreationTool, copilotModel, readCopilotCreation, withoutCopilotActivities } from './copilotHistory.ts';
 
 function copilotOptions(messages: ChatMessage[], metadata: unknown) {
@@ -177,9 +177,9 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
       const selection = target.gateway ? requestedSelection : undefined;
       const copilot = target.gateway && !selection && model === copilotModel;
       const copilotRequest = copilot ? copilotOptions(messages, providerMetadata) : undefined;
-      const managedProvider = target.gateway ? managedAgentProvider(model) : undefined;
+      const managedProvider = target.gateway ? managedAgentProvider(model, providerMetadata) : undefined;
       const managed = managedProvider ? nativeManagedAgentRelay(managedProvider) : undefined;
-      const sessionReference = managed && managedSessionReference(messages, model);
+      const sessionReference = managed && managedSessionReference(messages, model, managedProvider);
       const cleanHistory = withoutCopilotActivities(scopeManagedHistory(messages, model, false));
       const mcpRoute = endpoint === '/v1/responses' && !managed
         ? target.agentResponses ? 'agent' : target.requestBody ? undefined : target.gateway ? 'gateway' : 'direct'
@@ -193,7 +193,7 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
       const plugins = target.gateway && Array.isArray(hostedPlugins) ? hostedPlugins as HostedPlugin[] : [];
       const hostedActivity = target.gateway && !managed && (endpoint === '/v1/responses' || endpoint === '/v1/messages') && (mcp.length || skills.length || plugins.length)
         ? hostedActivityRelay() : undefined;
-      const openAIResponses = !target.requestBody && endpoint === '/v1/responses' && model.startsWith('openai/');
+      const openAIResponses = !managed && !target.requestBody && endpoint === '/v1/responses' && model.startsWith('openai/');
       const anthropic = !target.requestBody && model.startsWith('anthropic/');
       const anthropicOptions = anthropic ? asRecord(asRecord(providerMetadata)?.anthropic) : undefined;
       const anthropicLimit = anthropicOptions?.max_tokens;
@@ -256,7 +256,8 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
         if (selection) body = withResponsesModelSelection(body, selection);
         if (copilotRequest && typeof body === 'string') body = JSON.stringify({ ...JSON.parse(body), copilot: copilotRequest });
         if (managedProvider && typeof body === 'string') {
-          const options = asRecord(asRecord(asRecord(providerMetadata)?.[managedProvider])?.managed_agents);
+          const options = managedProvider === 'openai' ? openAIManagedAgentOptions(providerMetadata)
+            : asRecord(asRecord(asRecord(providerMetadata)?.[managedProvider])?.managed_agents);
           if (options?.session_reference != null && sessionReference && options.session_reference !== sessionReference)
             throw new GatewayError('Conflicting managed-agent session references.');
           if (options || sessionReference) body = JSON.stringify({ ...JSON.parse(body), [`streaik_${managedProvider}_managed_agents`]: {

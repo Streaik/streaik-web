@@ -604,9 +604,12 @@ test('a fresh hosted Responses selection does not replay state from a matching s
   assert.equal(posted[1].streaik_mcp_history, undefined);
 });
 
-for (const endpoint of nativeChatEndpoints) test(`managed handoff and steering reuse ${endpoint}`, async () => {
-  const provider = endpoint === messagesApi ? 'anthropic' : 'openai';
-  const model = provider === 'anthropic' ? 'anthropic/agent/agent_test/env_test' : 'openai/agent/agent_test';
+for (const inline of [false, true]) for (const endpoint of nativeChatEndpoints) test(`${inline ? 'inline' : 'saved'} managed handoff and steering reuse ${endpoint}`, async () => {
+  const provider = !inline && endpoint === messagesApi ? 'anthropic' : 'openai';
+  const model = inline ? 'openai/gpt-5' : provider === 'anthropic' ? 'anthropic/agent/agent_test/env_test' : 'openai/agent/agent_test';
+  const agent = { instructions: 'Keep replies short.', reasoning: { effort: 'low' } };
+  const environment = { type: 'none' };
+  const body = { model, ...(inline && chatProviderRequest({ openai: { agent, environment } }, model)) };
   const name = provider === 'anthropic' ? 'create_managed_agent_session' : 'create_openai_agent_session';
   const activity = { id: 'managed_session', type: provider === 'anthropic' ? 'streaik_anthropic_tool' : 'streaik_openai_agent_tool',
     call_id: 'managed_session', name, input: {}, output: { session_reference: 'protected-test-token' }, provider_executed: true };
@@ -633,7 +636,10 @@ for (const endpoint of nativeChatEndpoints) test(`managed handoff and steering r
     return sse(frames);
   });
   const transport = gateway.chatTransport(endpoint);
-  const parts = await send(transport, model);
+  const parts = await send(transport, model, { body });
+  assert.deepEqual(posted[0][optionKey], inline ? { agent, environment } : undefined);
+  assert.equal(posted[0].agent, undefined);
+  assert.equal(posted[0].environment, undefined);
   assert.equal(parts.find(part => part.type === 'tool-input-available')?.toolName, name);
   assert.equal(parts.find(part => part.type === 'tool-output-available')?.output.session_reference, 'protected-test-token');
   assert.equal(parts.find(part => part.type === 'text-delta')?.delta, 'native reply');
@@ -642,7 +648,7 @@ for (const endpoint of nativeChatEndpoints) test(`managed handoff and steering r
     { type: 'dynamic-tool', toolName: name, toolCallId: activity.id, providerExecuted: true, state: 'output-available', input: {}, output: activity.output },
     { type: 'text', text: 'native reply' },
   ] }, ...messages.slice(-1)];
-  await send(transport, model, { messages: history });
+  await send(transport, model, { messages: history, body });
   assert.equal(posted[1][optionKey].session_reference, 'protected-test-token');
   assert.ok(!JSON.stringify(posted[1].messages ?? posted[1].input).includes('managed_session'));
   const id = crypto.randomUUID();
