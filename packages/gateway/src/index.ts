@@ -195,6 +195,8 @@ export function readModelCatalog(payload: unknown): CatalogModel[] {
   return [...result.values()].sort((a, b) => a.provider.localeCompare(b.provider) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
 }
 
+export const roboticsModel = 'google/gemini-robotics-er-2-streaming-preview';
+
 export function pickChatCatalogModels(models: readonly CatalogModel[]): CatalogModel[] {
   const result = new Map<string, CatalogModel>();
   for (const model of models) {
@@ -204,7 +206,7 @@ export function pickChatCatalogModels(models: readonly CatalogModel[]): CatalogM
     // Trust explicit gateway classifications. Only infer text support for legacy records.
     const legacyText = (type == null || type === 'model') && !tags.includes('realtime') &&
       isTextModel(provider, id.slice(provider.length + 1), type);
-    if ((type === 'language' || legacyText) && id !== genieWorldModel) result.set(id, model);
+    if ((type === 'language' || legacyText) && id !== genieWorldModel && id !== roboticsModel) result.set(id, model);
   }
   return [...result.values()];
 }
@@ -224,6 +226,7 @@ export type SocketVoiceProvider = 'google' | 'spacexsi';
 
 export function socketVoiceProvider(id: string): SocketVoiceProvider | undefined {
   if (id === 'spacexsi/grok-voice-latest') return 'spacexsi';
+  if (id === roboticsModel) return 'google';
   if (/^google\/gemini-[a-z0-9.-]+$/.test(id) && /-(?:live|native-audio)(?:-|$)/.test(id) &&
     !/-(?:transcribe|transcription|tts|stt|asr)(?:-|$)/.test(id)) return 'google';
 }
@@ -238,6 +241,7 @@ export function isVoiceCatalogModel(model: CatalogModel) {
 export function realtimeProtocolForModel(model: CatalogModel): VoiceProtocol | 'world' | undefined {
   if (!model.tags.includes('realtime')) return;
   if (model.id === genieWorldModel && model.type === 'language') return 'world';
+  if (model.id === roboticsModel && model.type === 'language') return 'google';
   if (model.type === 'audio') return voiceProtocolForModel(model.id);
 }
 

@@ -37,6 +37,8 @@ type Options = {
 };
 export type VoiceSession = Awaited<ReturnType<typeof startVoiceConversation>> & {
   sendText?: (text: string) => void; setMuted?: (muted: boolean) => void; interrupt?: () => void;
+  setMicrophone?: (enabled: boolean, changed: (active: boolean) => void) => Promise<void>;
+  sendVideo?: (frame: HTMLVideoElement) => Promise<void>;
 };
 
 /** Each adapter owns provider IDs and event ordering; it only emits normal chat rows and validated function calls. */

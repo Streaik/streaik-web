@@ -1418,9 +1418,19 @@ test('Gemini Live and Grok Voice switch in the same composer and save portable t
   const spacexsiFavicon = /^https:\/\/t0\.gstatic\.com\/faviconV2\?.*&url=https%3A%2F%2Fx\.ai%2F&size=128$/;
   const googleUrl = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContentConstrained';
   const spacexsiUrl = 'wss://api.x.ai/v1/realtime?model=grok-voice-latest';
-  const received = { googleAudio: false, spacexsiAudio: false, geminiHistoryInGrok: false };
+  const received = { googleAudio: false, googleVideo: 0, spacexsiAudio: false, geminiHistoryInGrok: false };
   await page.addInitScript(() => {
-    Object.defineProperty(navigator.mediaDevices, 'getUserMedia', { value: async () => {
+    Object.defineProperty(navigator.mediaDevices, 'getUserMedia', { value: async (options: MediaStreamConstraints) => {
+      if (options.video) {
+        const canvas = Object.assign(document.createElement('canvas'), { width: 160, height: 120 });
+        const draw = () => canvas.getContext('2d')!.fillRect(0, 0, 160, 120);
+        const stream = canvas.captureStream(10);
+        const timer = setInterval(draw, 100);
+        const track = stream.getVideoTracks()[0];
+        const stop = track.stop.bind(track);
+        track.stop = () => { clearInterval(timer); stop(); };
+        return stream;
+      }
       const context = new AudioContext();
       const destination = context.createMediaStreamDestination();
       const oscillator = context.createOscillator();
@@ -1434,7 +1444,7 @@ test('Gemini Live and Grok Voice switch in the same composer and save portable t
     } });
   });
   await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [{ id: model },
-    { id: google, type: 'audio', tags: ['realtime'] }, { id: spacexsi, type: 'audio', tags: ['realtime'] },
+    { id: google, type: 'audio', tags: ['realtime', 'video'] }, { id: spacexsi, type: 'audio', tags: ['realtime'] },
     { id: 'google/gemini-3.5-transcribe-live', type: 'transcription', tags: ['realtime'] },
   ] } }));
   await page.route(`**/gateway/api/realtime/token/${google}`, route => {
@@ -1464,6 +1474,7 @@ test('Gemini Live and Grok Voice switch in the same composer and save portable t
     socket.onMessage(data => {
       const message = JSON.parse(String(data));
       if (message.setup) send({ setupComplete: {} });
+      if (message.realtimeInput?.video?.mimeType === 'image/jpeg') received.googleVideo++;
       if (message.realtimeInput?.audio && !received.googleAudio) {
         received.googleAudio = typeof message.realtimeInput.audio.data === 'string' && message.realtimeInput.audio.mimeType === 'audio/pcm;rate=16000';
         send({ serverContent: { inputTranscription: { text: 'Gemini question' }, outputTranscription: { text: 'Gemini answer' },
@@ -1513,6 +1524,18 @@ test('Gemini Live and Grok Voice switch in the same composer and save portable t
   await dialog.getByRole('combobox', { name: 'Voice', exact: true }).selectOption('Puck');
   await dialog.getByRole('button', { name: 'Save', exact: true }).click();
   await start.click(); await expect(stop).toBeVisible();
+  const camera = page.getByRole('button', { name: 'Enable camera', exact: true });
+  const microphone = page.getByRole('button', { name: 'Enable microphone', exact: true });
+  await expect(camera).toHaveAttribute('aria-pressed', 'false');
+  await expect(microphone).toHaveAttribute('aria-pressed', 'false');
+  expect(received.googleVideo).toBe(0);
+  await camera.click();
+  await expect(page.getByLabel('Live camera preview')).toBeVisible();
+  await expect.poll(() => received.googleVideo).toBeGreaterThan(0);
+  expect(received.googleAudio).toBe(false);
+  await page.getByRole('button', { name: 'Disable camera', exact: true }).click();
+  await expect(page.getByLabel('Live camera preview')).toHaveCount(0);
+  await microphone.click();
   const geminiReply = page.locator('.chat-message[data-role="assistant"]').filter({ has: page.getByText('Gemini answer', { exact: true }) });
   await expect(geminiReply.locator('.chat-speaker')).toHaveText('gemini-2.5-flash-native-audio-preview');
   await expect(geminiReply.locator('.chat-provider-logo')).toBeVisible();
@@ -1529,7 +1552,7 @@ test('Gemini Live and Grok Voice switch in the same composer and save portable t
   await expect(grokReply.locator('.chat-speaker')).toHaveText('grok-voice-latest');
   await expect(grokReply.locator('.chat-provider-logo')).toHaveAttribute('src', spacexsiFavicon);
   await stop.click(); await expect(start).toBeVisible();
-  expect(received).toEqual({ googleAudio: true, spacexsiAudio: true, geminiHistoryInGrok: true });
+  expect(received).toMatchObject({ googleAudio: true, spacexsiAudio: true, geminiHistoryInGrok: true });
   await chooseChatModel(page);
   await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeVisible();
   await settings();

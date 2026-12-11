@@ -1,4 +1,4 @@
-import { gatewayTranscriptionEndpoints, isLiveTranscriptionModel, isSpeechCatalogModel, isVoiceCatalogModel, pickChatCatalogModels, supportsFileTranscription } from '@streaik/gateway';
+import { gatewayTranscriptionEndpoints, isLiveTranscriptionModel, isSpeechCatalogModel, isVoiceCatalogModel, pickChatCatalogModels, realtimeProtocolForModel, supportsFileTranscription } from '@streaik/gateway';
 import type { CatalogModel } from '@streaik/gateway';
 import { matchRoutes } from 'react-router';
 import type { ChatView } from './ChatNavigation';
@@ -71,7 +71,7 @@ export function modelLaunchPath(model: CatalogModel, directChat = false) {
     return;
   }
   if (model.type === 'speech') return pagePaths.speech;
-  if (isVoiceCatalogModel(model) || pickChatCatalogModels([model]).length || directChat && (!model.type || model.type === 'language')) return '/';
+  if (realtimeProtocolForModel(model) === 'google' || isVoiceCatalogModel(model) || pickChatCatalogModels([model]).length || directChat && (!model.type || model.type === 'language')) return '/';
   if (isSpeechCatalogModel(model)) return pagePaths.speech;
 }
 

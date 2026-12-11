@@ -71,12 +71,18 @@ export function normalizeSpaceXSIVoice(value: unknown): SpaceXSIVoiceSettings {
 
 type FunctionTool = { type: string; name: string; description?: string; parameters: object };
 export type SocketVoiceSetup = { provider: SocketVoiceProvider; tokenOptions: object; session: object; input: VoiceFormat;
-  output: VoiceFormat; manual: boolean; history: readonly VoiceHistoryItem[]; initialHistory?: boolean; toolNames: ReadonlySet<string> };
+  output: VoiceFormat; manual: boolean; history: readonly VoiceHistoryItem[]; initialHistory?: boolean; textOnly?: boolean; toolNames: ReadonlySet<string> };
 
 export function socketVoiceSetup(provider: SocketVoiceProvider, model: string, settings: { google?: GoogleVoiceSettings; spacexsi?: SpaceXSIVoiceSettings } | undefined,
   history: readonly VoiceHistoryItem[], instructions: string | undefined, tools: readonly FunctionTool[], allowBuiltIns: boolean): SocketVoiceSetup {
   const common = { provider, history, toolNames: new Set(tools.map(tool => tool.name)) };
   if (provider === 'google') {
+    if (model === roboticsModel) {
+      const session = { model: `models/${model.slice('google/'.length)}`, generationConfig: { responseModalities: ['TEXT'] },
+        inputAudioTranscription: {}, systemInstruction: instructions ? { parts: [{ text: instructions }] } : undefined };
+      return { ...common, toolNames: new Set<string>(), tokenOptions: { uses: 1, bidiGenerateContentSetup: session }, session,
+        input: pcm16, output: pcm24, textOnly: true, manual: false };
+    }
     const config = normalizeGoogleVoice(settings?.google);
     const setup = config.bidiGenerateContentSetup ?? defaultGoogleVoiceSetup;
     const nativeTools = [...(allowBuiltIns ? setup.tools ?? [] : []), ...(tools.length ? [{ functionDeclarations:
@@ -98,3 +104,4 @@ export function socketVoiceSetup(provider: SocketVoiceProvider, model: string, s
       audio: { input: { format: input, transcription: { model: 'grok-transcribe' } }, output: { format: output } },
       tools: tools.length ? tools : undefined } };
 }
+import { roboticsModel } from '@streaik/gateway';

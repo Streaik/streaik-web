@@ -51,7 +51,7 @@ import type { VoiceCallbacks, VoiceSession } from './voiceConversation';
 import { startSocketVoiceConversation } from './socketVoiceConversation';
 import { socketVoiceSetup } from './socketVoiceSettings';
 import { pageRouteMenu } from './routeMenu';
-import { createGateway } from '@streaik/gateway';
+import { createGateway, roboticsModel } from '@streaik/gateway';
 import { loadDisabledRoutes, resolveRouteOptions } from './routePreferences';
 import type { RouteKind, RouteOption } from './routePreferences';
 import { directAgentRoutes, directModelRoutes } from './directRoutes';
@@ -2248,7 +2248,8 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const modelId = agentMode ? hostedSelection?.id ?? browserModel?.id : selected[0]?.id;
   const socketVoice = voiceProtocol === 'google' || voiceProtocol === 'spacexsi' || voiceProtocol === 'opperai' || voiceProtocol === 'palabraai';
   const builtInVoiceSettings = voiceProtocol === 'live' || voiceProtocol === 'realtime' || voiceProtocol === 'google' || voiceProtocol === 'spacexsi' ? voiceProtocol : undefined;
-  const canUseVoice = microphone && (socketVoice ? capture.socket : capture.peer);
+  const canUseVoice = voiceProtocol === 'google' ? globalThis.isSecureContext === true && typeof WebSocket !== 'undefined'
+    && (modelId === roboticsModel || typeof AudioContext !== 'undefined') : microphone && (socketVoice ? capture.socket : capture.peer);
   const voiceAgents = (agents?.entries ?? []).filter(({ definition }) => !!browserAgentModel(definition, textCatalog));
   const totalCost = useMemo(() => conversationCost(messages), [messages]);
   const contextUsage = preferences.showContextSize ? latestContextUsage(messages, agentMode ? browserModel ? [browserModel] : [] : selected) : undefined;
@@ -2487,7 +2488,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     : agentMode || messages.length || !chatReady ? 'The linked prompt was not sent automatically. Send it manually when ready.' : undefined;
   const launchNotice = useLaunchPrompt(chatLaunch,
     connection.ready && !!result && !result.error && !resolvingLaunch && !routesLocked && !restoringSkills && !connectingMcp,
-    prompt => { void submitChat([{ type: 'text', text: prompt }]); }, launchBlocked, voiceProtocol ? undefined : setLinkedDraft);
+    prompt => { void submitChat([{ type: 'text', text: prompt }]); }, launchBlocked, voiceProtocol && voiceProtocol !== 'google' ? undefined : setLinkedDraft);
 
   function closeChatVoice() {
     const run = chatVoiceRun.current;
@@ -2592,7 +2593,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
 
   async function startVoice() {
     if (!modelId || !voiceProtocol || !canSend || voiceRun.current) return;
-    setVoiceNotice(''); setToolNotice(''); setVoiceMuted(false);
+    setVoiceNotice(''); setToolNotice(''); setVoiceMuted(voiceProtocol === 'google');
     const preferencesVoice = preferences.realtimeSettings;
     const liveClient = voiceProtocol === 'live' && preferencesVoice?.live?.mode === 'client';
     const agent = voiceAgents.find(entry => entry.key === preferencesVoice?.live?.clientAgent)?.definition;
@@ -2849,7 +2850,14 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
               submit: submitWorld, stop: stopTurn } : undefined}
             voice={voiceRun.current || (voiceProtocol && !chatVoiceRun.current) ? { phase: voicePhase, start: () => { void startVoice(); }, stop: stopTurn,
               manualTurn: () => voiceRun.current?.session?.manualTurn(), sendText: voiceRun.current?.session?.sendText,
-              muted: voiceMuted, mute: voiceRun.current?.session?.setMuted ? () => {
+              muted: voiceMuted, optIn: voiceProtocol === 'google', microphoneAvailable: microphone && capture.socket,
+              video: voiceProtocol === 'google' && selected[0]?.tags.includes('video') ? voiceRun.current?.session?.sendVideo : undefined,
+              mute: voiceRun.current?.session?.setMicrophone ? () => {
+                const run = voiceRun.current;
+                setVoiceNotice('');
+                void run?.session?.setMicrophone?.(voiceMuted, active => { if (voiceRun.current === run) setVoiceMuted(!active); })
+                  .catch(error => { if (voiceRun.current === run) setVoiceNotice(errorMessage(error, 'Microphone access is unavailable.')); });
+              } : voiceRun.current?.session?.setMuted ? () => {
                 voiceRun.current?.session?.setMuted?.(!voiceMuted); setVoiceMuted(!voiceMuted);
               } : undefined, interrupt: voiceRun.current?.session?.interrupt } : chatVoiceRun.current || (modelId && voiceTranscriber)
               ? { emptyOnly: true, phase: voicePhase, preview: voicePreview, start: startChatVoice, stop: stopTurn } : undefined}

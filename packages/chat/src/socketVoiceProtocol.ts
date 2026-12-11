@@ -81,15 +81,15 @@ export function createSocketVoiceProtocol(setup: SocketVoiceSetup, events: Voice
     if (event.setupComplete != null) ready();
     if (event.error) throw new Error('Gemini Live rejected a voice session event. Check the selected model and settings.');
     const content = obj(event.serverContent);
-    if (content.interrupted === true) io.interrupt();
+    if (content.interrupted === true) { io.interrupt(); assistant = undefined; }
     const input = text(obj(content.inputTranscription).text);
     if (input) transcript(user ??= row('user'), input, true);
     const output = text(obj(content.outputTranscription).text);
-    if (output) transcript(assistant ??= row('assistant'), output, true);
+    if (output && !content.interrupted) transcript(assistant ??= row('assistant'), output, true);
     for (const raw of list(obj(content.modelTurn).parts)) {
       const part = obj(raw), inline = obj(part.inlineData), mime = text(inline.mimeType), data = text(inline.data);
-      if (mime?.startsWith('audio/pcm') && data && !stopping && !content.interrupted) io.play(data, mime);
-      if (!output && part.thought !== true && typeof part.text === 'string') transcript(assistant ??= row('assistant'), part.text, true);
+      if (!setup.textOnly && mime?.startsWith('audio/pcm') && data && !stopping && !content.interrupted) io.play(data, mime);
+      if (!content.interrupted && !output && part.thought !== true && typeof part.text === 'string') transcript(assistant ??= row('assistant'), part.text, true);
     }
     tools(list(obj(event.toolCall).functionCalls));
     const cancelled = list(obj(event.toolCallCancellation).ids);
@@ -158,6 +158,24 @@ export function createSocketVoiceProtocol(setup: SocketVoiceSetup, events: Voice
   return {
     open() { io.send(google ? { setup: setup.session } : { type: 'session.update', session: setup.session }); },
     receive(raw: unknown) { if (google) gemini(obj(raw)); else spacexsi(obj(raw)); },
+    sendText(value: string) {
+      if (!google || !active || stopping || batch || prompted || !value.trim() || value.length > 16_000)
+        throw new Error('Wait for the current Live turn to finish before sending another message.');
+      io.send(setup.textOnly ? { clientContent: { turns: [{ role: 'user', parts: [{ text: value }] }], turnComplete: true } }
+        : { realtimeInput: { text: value } });
+      transcript(row('user'), value, false);
+      prompted = true;
+    },
+    video(data: string) {
+      if (google && active && !stopping) io.send({ realtimeInput: { video: { data, mimeType: 'image/jpeg' } } });
+    },
+    endAudio() {
+      if (!google || !active || !bytesSent) return;
+      if (setup.manual && hearing) io.send({ realtimeInput: { activityEnd: {} } });
+      else if (!setup.manual) io.send({ realtimeInput: { audioStreamEnd: true } });
+      hearing = false;
+      bytesSent = 0;
+    },
     audio(data: string, byteLength: number) {
       if (!active || stopping || batch || (setup.manual && prompted)) return;
       if (google) {
@@ -189,9 +207,9 @@ export function createSocketVoiceProtocol(setup: SocketVoiceSetup, events: Voice
       io.interrupt();
       if (batch) events.cancelTools?.(batch.messageId);
       if (google && active && !batch) {
-        if (setup.manual && hearing) io.send({ realtimeInput: { activityEnd: {} } });
-        else if (!setup.manual) io.send({ realtimeInput: { audioStreamEnd: true } });
-        return true;
+        const drain = !!bytesSent && (!setup.manual || hearing) || prompted;
+        this.endAudio();
+        return drain;
       }
       return !google && active && !batch && (!!responseId || prompted);
     },

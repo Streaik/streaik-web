@@ -98,6 +98,10 @@ export function writeSpeechPreferences(scope: string | undefined, value: SpeechP
 }
 
 export function speechOptionsForModel(route: SpeechRoute, model: string, settings: SpeechPreferences): Omit<SpeechRequest, 'model' | 'text'> {
+  if (model === 'google/lyria-3-clip-preview' || model === 'google/lyria-3.5') {
+    const configured = route === '/v1/audio/speech' ? settings.native : settings.general;
+    return { instructions: configured.instructions, outputFormat: model === 'google/lyria-3.5' && configured.outputFormat === 'wav' ? 'wav' : 'mp3' };
+  }
   if (route === 'websocket' && model === 'palabraai/tts') {
     const { voice, language } = settings.general;
     return { voice, language };

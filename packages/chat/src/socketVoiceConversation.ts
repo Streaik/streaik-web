@@ -1,4 +1,5 @@
 import type { Gateway } from '@streaik/gateway';
+import { googleLiveVideo } from './googleLiveVideo';
 import { capturePcm } from './liveTranscription';
 import { stopTracks } from './microphone';
 import { encodeVoiceAudio, voicePlayback, voiceSampleRate } from './socketVoiceAudio';
@@ -11,11 +12,12 @@ export async function startSocketVoiceConversation(gateway: Gateway, model: stri
   signal.throwIfAborted();
   const label = setup.provider === 'google' ? 'Gemini Live' : 'Grok Voice';
   const lifetime = new AbortController();
-  const audio = new AudioContext();
-  const playback = voicePlayback(audio, setup.output);
-  const resumed = audio.resume();
+  const audio = setup.textOnly ? undefined : new AudioContext();
+  const playback = audio ? voicePlayback(audio, setup.output) : undefined;
+  const resumed = audio?.resume() ?? Promise.resolve();
   void resumed.catch(() => {});
   let stream: MediaStream | undefined, socket: WebSocket | undefined, capture: Awaited<ReturnType<typeof capturePcm>> | undefined;
+  let microphoneRequest: AbortController | undefined;
   let stopped = false, stopping = false, ready = false;
   let closeTimer: ReturnType<typeof setTimeout> | undefined;
   const startup = setTimeout(() => finish(new Error(`${label} did not connect in time.`)), 30_000);
@@ -33,18 +35,23 @@ export async function startSocketVoiceConversation(gateway: Gateway, model: stri
       if (payload.length > 256_000) throw new Error('A voice session message exceeded the size limit.');
       socket.send(payload);
     },
-    ready: opened, play: playback.play, interrupt: playback.interrupt,
+    ready: opened, play: (data, mime) => playback?.play(data, mime), interrupt: () => playback?.interrupt(),
   });
+  function releaseMicrophone() {
+    microphoneRequest?.abort(); microphoneRequest = undefined;
+    capture?.close(); capture = undefined;
+    if (stream) { stopTracks(stream); stream = undefined; }
+  }
   function finish(error?: Error) {
     if (stopped) return;
     stopped = true;
     clearTimeout(startup); clearTimeout(closeTimer);
     signal.removeEventListener('abort', abort);
-    capture?.close();
-    if (stream) stopTracks(stream);
-    playback.interrupt();
-    if (audio.state !== 'closed') void audio.close().catch(() => {});
-    if (socket) { socket.onopen = socket.onmessage = socket.onerror = socket.onclose = null; socket.close(); }
+    window.removeEventListener('pagehide', abort);
+    releaseMicrophone();
+    playback?.interrupt();
+    if (audio && audio.state !== 'closed') void audio.close().catch(() => {});
+    if (socket) { socket.onopen = socket.onmessage = socket.onerror = socket.onclose = null; socket.close(1000); }
     const reason = error ?? new DOMException('Aborted', 'AbortError');
     closed(reason);
     lifetime.abort(reason);
@@ -56,12 +63,15 @@ export async function startSocketVoiceConversation(gateway: Gateway, model: stri
     if (!stopped) try { action(); } catch (error) { finish(error instanceof Error ? error : failure()); }
   }
   signal.addEventListener('abort', abort, { once: true });
+  window.addEventListener('pagehide', abort, { once: true });
   try {
     await Promise.race([cancelled, (async () => {
-      const microphone = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true } });
-      if (lifetime.signal.aborted) { stopTracks(microphone); lifetime.signal.throwIfAborted(); }
-      stream = microphone;
-      if (!stream.getAudioTracks().length) throw new DOMException('No microphone was found.', 'NotFoundError');
+      if (setup.provider !== 'google') {
+        const microphone = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true } });
+        if (lifetime.signal.aborted) { stopTracks(microphone); lifetime.signal.throwIfAborted(); }
+        stream = microphone;
+        if (!stream.getAudioTracks().length) throw new DOMException('No microphone was found.', 'NotFoundError');
+      }
       const credential = await gateway.realtimeVoiceCredential(model, setup.tokenOptions, lifetime.signal);
       lifetime.signal.throwIfAborted();
       try { socket = new WebSocket(credential.url, credential.protocols); } catch { throw failure(); }
@@ -78,7 +88,7 @@ export async function startSocketVoiceConversation(gateway: Gateway, model: stri
       });
       await Promise.all([handshake, resumed]);
       lifetime.signal.throwIfAborted();
-      capture = await capturePcm(stream, voiceSampleRate(setup.input), lifetime.signal, lifetime.signal,
+      if (stream) capture = await capturePcm(stream, voiceSampleRate(setup.input), lifetime.signal, lifetime.signal,
         pcm => run(() => { if (ready && !stopping) adapter.audio(encodeVoiceAudio(pcm, setup.input), pcm.byteLength); }));
       lifetime.signal.throwIfAborted();
       ready = true;
@@ -88,7 +98,37 @@ export async function startSocketVoiceConversation(gateway: Gateway, model: stri
     if (!stopped) finish(error instanceof Error ? error : failure());
     throw error;
   }
+  const google = setup.provider === 'google';
   return {
+    sendText: google ? adapter.sendText : undefined,
+    sendVideo: google ? googleLiveVideo(adapter.video, () => ready && !stopping && !stopped && socket?.readyState === WebSocket.OPEN
+      && socket.bufferedAmount < 256_000) : undefined,
+    setMicrophone: google ? async (enabled, changed) => {
+      if (stopped || stopping || !ready) return;
+      function disable() {
+        releaseMicrophone(); changed(false);
+        run(() => adapter.endAudio());
+      }
+      if (!enabled) { disable(); return; }
+      if (microphoneRequest || stream) return;
+      const request = microphoneRequest = new AbortController();
+      const micSignal = AbortSignal.any([lifetime.signal, request.signal]);
+      changed(true);
+      try {
+        const microphone = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true } });
+        if (micSignal.aborted) { stopTracks(microphone); return; }
+        stream = microphone;
+        const track = stream.getAudioTracks()[0];
+        if (!track) throw new Error('No microphone was found.');
+        track.addEventListener('ended', () => { if (!micSignal.aborted) disable(); }, { once: true });
+        const next = await capturePcm(stream, voiceSampleRate(setup.input), micSignal, micSignal,
+          pcm => run(() => { if (!stopping && !micSignal.aborted) adapter.audio(encodeVoiceAudio(pcm, setup.input), pcm.byteLength); }));
+        if (micSignal.aborted) { next.close(); return; }
+        capture = next;
+      } catch {
+        if (!micSignal.aborted) { disable(); throw new Error('Microphone access is unavailable.'); }
+      }
+    } : undefined,
     manualTurn: () => run(adapter.manualTurn),
     toolResult: (id, value) => run(() => adapter.toolResult(id, value)),
     continueTools: (choice, end) => run(() => adapter.continueTools(choice, end)),
@@ -96,8 +136,7 @@ export async function startSocketVoiceConversation(gateway: Gateway, model: stri
     stop: () => run(() => {
       if (stopping) return;
       stopping = true;
-      capture?.close(); capture = undefined;
-      if (stream) { stopTracks(stream); stream = undefined; }
+      releaseMicrophone();
       if (adapter.stop()) closeTimer = setTimeout(() => finish(), 1200); else finish();
     }),
   };
