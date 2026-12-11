@@ -165,8 +165,8 @@ export const fluent: ThemeAdapter = {
     <Switch {...props} onChange={(_event, data) => onCheckedChange?.(data.checked)} />
   </Frame>,
   Select: FluentSelect,
-  Textarea: ({ scheme, preferences, className, ...props }) => <Frame env={{ scheme, preferences }} block>
-    <Textarea {...props} textarea={{ className }} resize="vertical" />
+  Textarea: ({ scheme, preferences, className, style, ...props }) => <Frame env={{ scheme, preferences }} block>
+    <Textarea {...props} style={{ width: '100%', ...style }} textarea={{ className }} resize="vertical" />
   </Frame>,
   Settings: ({ scheme, preferences, onChange, translate }) => <div className="appearance-row">
     <label htmlFor="fluent-preset">{translate('Fluent preset')}</label>

@@ -1,6 +1,80 @@
 import { expect, test } from '@playwright/test';
 import { selectKeyProvider } from './provider-key-picker';
 
+test('client Wait is in API Chat context and joins a browser job without a second approval', async ({ page }) => {
+  await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [{ id: 'openai/gpt-6-astra' }] } }));
+  const requests: { tools: { name: string; async?: boolean }[]; messages: { metadata?: Record<string, unknown> }[] }[] = [];
+  const name = 'get_current_date_time';
+  const waitName = 'wait_for_tasks';
+  const items = [
+    { type: 'function_call', call_id: 'call_clock', name, async: true, arguments: '{"task_handle":"clock"}' },
+    { type: 'function_call', call_id: 'call_wait', name: waitName, arguments: '{"task_handles":["clock"]}' },
+  ];
+  await page.route('**/gateway/api/chat', async route => {
+    const round = requests.push(route.request().postDataJSON());
+    const frames = round === 1 ? [
+      { type: 'start', messageId: 'clock-turn' }, { type: 'start-step' },
+      ...items.flatMap((item, index) => [
+        { type: 'tool-input-available', toolCallId: item.call_id, toolName: item.name, input: JSON.parse(item.arguments), dynamic: true },
+        { type: 'tool-approval-request', toolCallId: item.call_id, approvalId: `approval-${index}` },
+      ]),
+      { type: 'message-metadata', messageMetadata: { streaikNativeAsyncTurn: { id: 'native-round-1', items } } },
+      { type: 'finish-step' }, { type: 'finish', finishReason: 'tool-calls' },
+    ] : [
+      { type: 'start', messageId: 'clock-turn' }, { type: 'start-step' }, { type: 'text-start', id: 'answer' },
+      { type: 'text-delta', id: 'answer', delta: 'Browser clock received.' }, { type: 'text-end', id: 'answer' },
+      { type: 'finish-step' }, { type: 'finish', finishReason: 'stop' },
+    ];
+    await route.fulfill({ headers: { 'content-type': 'text/event-stream', 'x-vercel-ai-ui-message-stream': 'v1' },
+      body: frames.map(frame => `data: ${JSON.stringify(frame)}\n\n`).join('') + 'data: [DONE]\n\n' });
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Account menu', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+  await settings.getByRole('tab', { name: 'API keys', exact: true }).click();
+  const keys = settings.getByRole('tabpanel', { name: 'API keys', exact: true });
+  await keys.getByRole('button', { name: 'Add API key', exact: true }).click();
+  await selectKeyProvider(keys, 'OpenAI');
+  await keys.getByLabel('API key', { exact: true }).fill('test-openai-key');
+  await keys.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(keys.getByRole('status')).toHaveText('Provider key saved.');
+  await settings.getByRole('button', { name: 'Close', exact: true }).click();
+  const model = page.getByRole('button', { name: 'Model', exact: true });
+  await expect(model).toBeEnabled();
+  if (await model.textContent() !== 'gpt-6-astra') {
+    await model.click();
+    await page.getByRole('option', { name: 'gpt-6-astra', exact: true }).click();
+  }
+  await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
+  await settings.getByRole('tab', { name: /^Tools(?: \(\d+\))?$/ }).click();
+  await settings.getByRole('region', { name: 'Wait', exact: true }).getByLabel('Wait', { exact: true }).check();
+  const clock = settings.getByRole('region', { name: 'Date time', exact: true });
+  await clock.getByLabel('Date time', { exact: true }).check();
+  await settings.getByRole('tab', { name: 'Configuration', exact: true }).click();
+  await settings.getByRole('switch', { name: `Async: ${name}`, exact: true }).check();
+  await settings.getByRole('button', { name: 'Close', exact: true }).click();
+
+  await page.getByRole('button', { name: 'View context', exact: true }).click();
+  const context = page.getByRole('dialog', { name: 'Context', exact: true });
+  await context.getByRole('tab', { name: 'Tools (2)', exact: true }).click();
+  await expect(context.getByRole('heading', { name: waitName, exact: true })).toBeVisible();
+  await context.getByRole('button', { name: 'Close', exact: true }).click();
+  const composer = page.getByRole('textbox', { name: 'Message' });
+  await composer.fill('Run the browser clock.');
+  await composer.press('Enter');
+  const approval = page.getByRole('dialog', { name: 'Approve tool execution' });
+  await expect(approval).toBeVisible();
+  expect(requests).toHaveLength(1);
+  expect(requests[0].tools.find(tool => tool.name === name)?.async).toBe(true);
+  expect(requests[0].tools.find(tool => tool.name === waitName)?.async).toBeUndefined();
+  await approval.getByRole('button', { name: 'Approve and run' }).click();
+  await expect(page.getByText('Browser clock received.', { exact: true })).toBeVisible();
+  expect(requests).toHaveLength(2);
+  const replay = requests[1].messages.at(-1)?.metadata?.streaikNativeAsyncReplay as { items: { type: string; call_id: string }[] };
+  expect(replay.items.filter(item => item.type === 'function_call_output').map(item => item.call_id)).toEqual(['call_clock', 'call_wait']);
+});
+
 test('hosted Skill Discovery fields share a desktop row and fit on mobile', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('streaik.theme', 'bootstrap'));
   await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [{ id: 'openai/gpt-4.1-mini' }] } }));

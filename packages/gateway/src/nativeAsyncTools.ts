@@ -14,7 +14,7 @@ const handle = 'task_handle';
 
 export function asyncDialect(endpoint: string | undefined, model: string | undefined): AsyncDialect | undefined {
   if (endpoint === '/v1/responses' && model?.startsWith('openai/')) return 'responses';
-  if (endpoint === '/v1/messages' && model?.startsWith('anthropic/')) return 'messages';
+  if (endpoint === '/v1/messages' && model?.startsWith('anthropic/') && model !== 'anthropic/agent' && !model.startsWith('anthropic/agent/')) return 'messages';
 }
 
 export const asyncWaitName = (dialect: AsyncDialect) => dialect === 'messages' ? 'wait' : 'wait_for_tasks';
