@@ -295,12 +295,34 @@ export function toolPartName(part: ChatMessage['parts'][number]) {
   return part.type === 'dynamic-tool' ? part.toolName : part.type.startsWith('tool-') ? part.type.slice(5) : undefined;
 }
 
+function googleReplayMedia(message: ChatMessage, model: string | undefined) {
+  const media = new Set<ChatMessage['parts'][number]>();
+  if (message.role !== 'assistant' || !model?.startsWith('google/')) return media;
+  let replay = false;
+  // The gateway ends each round with the native snapshot, after the media cards.
+  for (let index = message.parts.length - 1; index >= 0; index--) {
+    const part = message.parts[index];
+    if (part.type === 'step-start') { replay = false; continue; }
+    if (part.type === 'reasoning') {
+      const snapshot = part.providerMetadata?.google?.googleInteractionsReplay;
+      if (snapshot && typeof snapshot === 'object' && 'model' in snapshot && 'media' in snapshot &&
+          snapshot.model === model.slice('google/'.length) && snapshot.media === true) replay = true;
+    }
+    if (!replay || !('toolCallId' in part) || part.state !== 'output-available' || !part.providerExecuted ||
+        part.approval || part.toolMetadata?.streaikHosted !== true) continue;
+    const kind = /^(image|audio|video|document)_generation$/.exec(toolPartName(part) ?? '')?.[1];
+    if (kind && part.toolCallId.endsWith(`/${kind}`)) media.add(part);
+  }
+  return media;
+}
+
 // Never replay unfinished calls or results from local plugins that are no longer enabled.
 // Native routes use ordinary tool results, not signed API-chat approval records.
 export function filterLocalToolReplay(messages: ChatMessage[], definitions: readonly ToolDefinition[], apiChat = true, enabledSkillIds?: ReadonlySet<string>,
-  enabledMcpResourceServers?: ReadonlySet<string>, nativeMcp = false, skillDiscoveryCalls?: ReadonlySet<string>): ChatMessage[] {
+  enabledMcpResourceServers?: ReadonlySet<string>, nativeMcp = false, skillDiscoveryCalls?: ReadonlySet<string>, model?: string): ChatMessage[] {
   const allowed = new Set(definitions.map(({ name }) => name));
   return messages.flatMap(message => {
+    const replayMedia = googleReplayMedia(message, apiChat ? model : undefined);
     let changed = false;
     const parts = message.parts.flatMap((part): ChatMessage['parts'] => {
       const name = toolPartName(part);
@@ -315,6 +337,7 @@ export function filterLocalToolReplay(messages: ChatMessage[], definitions: read
         return [];
       }
       if (part.providerExecuted && !part.approval && part.toolMetadata?.streaikHosted === true) {
+        if (replayMedia.has(part)) return [part];
         changed = true;
         return [];
       }

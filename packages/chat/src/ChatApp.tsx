@@ -1203,7 +1203,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
           const native = message.metadata?.[nativeAsyncReplayKey] as NativeAsyncReplay | undefined;
           if (apiRoute && body.clientAsync && native?.model === model && message.role === 'assistant') return [message];
           return filterLocalToolReplay([message], tools, isApiChat(route), enabledSkillIds, resourceServers,
-            route?.endpoint === '/v1/responses', skillDiscoveryCalls);
+            route?.endpoint === '/v1/responses', skillDiscoveryCalls, model);
         });
         // Older results can intentionally fall out of scope. Only a result from
         // the batch we are continuing must survive this filter.

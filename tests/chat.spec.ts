@@ -3760,17 +3760,37 @@ function attachmentStream(events: object[]) {
   ].map(event => `data: ${JSON.stringify(event)}\n\n`).join('') + 'data: [DONE]\n\n' };
 }
 
-test('Nano Banana image-only provider activity renders an image without another chat request', async ({ page }) => {
+test('Nano Banana saves its generated image and native replay metadata across reload', async ({ page }) => {
   const model = 'google/gemini-nano-banana-3';
   await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [{ id: model, type: 'language' }] } }));
   let requests = 0;
   const call = { toolCallId: 'chatcmpl-banana/0/image', dynamic: true, providerExecuted: true };
+  const output = { content: [{ type: 'image', mimeType: 'image/png', data: attachmentPixel }] };
+  const providerMetadata = { google: { googleInteractionsReplay: { model: 'gemini-nano-banana-3', media: true, steps: [
+    { type: 'thought', signature: 'image-turn-signature' }, { type: 'model_output', content: [
+      { type: 'image', mime_type: 'image/png', streaik_replay_media: { mime_type: 'image/png', digest: 'fixture-digest' } },
+    ] },
+  ] } } };
   await page.route('**/gateway/api/chat', route => {
     ++requests;
-    expect(route.request().postDataJSON().model).toBe(model);
+    const body = route.request().postDataJSON();
+    expect(body.model).toBe(model);
+    if (requests > 1) {
+      const history = body.messages.find((message: { role: string }) => message.role === 'assistant').parts;
+      expect(history).toEqual(expect.arrayContaining([
+        expect.objectContaining({ type: 'dynamic-tool', toolCallId: call.toolCallId, providerExecuted: true, state: 'output-available',
+          toolMetadata: { streaikHosted: true }, output }),
+        expect.objectContaining({ type: 'reasoning', text: '', providerMetadata }),
+      ]));
+      expect(history.some((part: { type: string }) => part.type === 'file')).toBe(false);
+      return route.fulfill({ ...attachmentStream([]), body: sse('Follow-up received.', 2, model) });
+    }
     return route.fulfill(attachmentStream([
-      { type: 'tool-input-available', toolName: 'image_generation', title: 'Generate image', input: {}, ...call },
-      { type: 'tool-output-available', ...call, output: { content: [{ type: 'image', mimeType: 'image/png', data: attachmentPixel }] } },
+      { type: 'tool-input-available', toolName: 'image_generation', title: 'Generate image', input: {}, ...call,
+        toolMetadata: { streaikHosted: true } },
+      { type: 'tool-output-available', ...call, output },
+      { type: 'reasoning-start', id: 'banana-replay' },
+      { type: 'reasoning-end', id: 'banana-replay', providerMetadata },
     ]));
   });
   await page.goto('/');
@@ -3784,6 +3804,13 @@ test('Nano Banana image-only provider activity renders an image without another 
   await expect(image).toHaveAttribute('src', imageFile.url);
   await expect.poll(() => image.evaluate((element: HTMLImageElement) => element.naturalWidth)).toBe(1);
   expect(requests).toBe(1);
+  await expect(page).toHaveURL(/\/c\/[0-9a-f-]{36}$/);
+  await page.reload();
+  await expect(image).toHaveAttribute('src', imageFile.url);
+  await showSettings(page); await addKey(page, 'Google', 'google-fixture-key'); await closeSettings(page);
+  await composer.fill('Thanks!'); await composer.press('Enter');
+  await expect(page.getByText('Follow-up received.', { exact: true })).toBeVisible();
+  expect(requests).toBe(2);
 });
 
 test('chat output attachments show an image-only reply and download the image with the keyboard', async ({ page }) => {
