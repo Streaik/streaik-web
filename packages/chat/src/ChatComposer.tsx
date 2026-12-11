@@ -333,6 +333,17 @@ export function ChatComposer(props: ComposerProps) {
         placeholder={t(image ? 'Describe a new image' : video ? 'Describe a new video' : speech ? 'Enter text to generate speech'
           : world ? world.phase ? 'Send a message to steer the world' : 'Describe a world to generate' : 'Ask anything')} rows={media ? 3 : 2}
         value={composerText} readOnly={capture || dictating || preparing || media && busy}
+        onPaste={event => {
+          if (!active || speech || world || event.currentTarget.readOnly || !event.clipboardData) return;
+          const { files, items } = event.clipboardData;
+          const pasted = files.length ? [...files] : Array.from(items).flatMap(item => {
+            const file = item.kind === 'file' ? item.getAsFile() : null;
+            return file ? [file] : [];
+          });
+          if (!pasted.length) return;
+          event.preventDefault();
+          void addFiles(pasted);
+        }}
         onScroll={event => {
           if (!realtimeDictation) return;
           const { scrollTop, scrollHeight, clientHeight } = event.currentTarget;

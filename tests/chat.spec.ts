@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import type { Locator, Page } from '@playwright/test';
+import type { JSHandle, Locator, Page } from '@playwright/test';
 import type { TokenRates } from '@streaik/gateway';
 import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
@@ -3219,7 +3219,7 @@ test('composer attaches picked files, dropped files and links, with opt-in local
   await composer.dispatchEvent('drop', { dataTransfer: transfer });
   await expect(composer).not.toHaveAttribute('data-file-drag');
   await composer.getByRole('button', { name: 'Remove discard.txt' }).click();
-  await expect(composer.getByText('As text')).toBeVisible();
+  await expect(composer.getByText('As text', { exact: true })).toBeVisible();
   await expect(composer.getByText('Try as text', { exact: true })).toBeVisible();
   await composer.getByRole('textbox', { name: 'Message', exact: true }).fill('Summarize these documents.');
   await composer.getByRole('button', { name: 'Send' }).click();
@@ -3237,6 +3237,90 @@ test('composer attaches picked files, dropped files and links, with opt-in local
   await expect(copy.locator('svg')).toBeVisible();
   await copy.click();
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('Summarize these documents.');
+});
+
+async function writeClipboardImage(page: Page) {
+  await page.evaluate(async () => {
+    const canvas = new OffscreenCanvas(2, 2);
+    canvas.getContext('2d')!.fillRect(0, 0, 2, 2);
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': canvas.convertToBlob() })]);
+  });
+}
+
+function dispatchFilePaste(prompt: Locator, clipboardData: JSHandle<DataTransfer>) {
+  return prompt.evaluate((element, data) => element.dispatchEvent(new ClipboardEvent('paste', {
+    bubbles: true, cancelable: true, clipboardData: data,
+  })), clipboardData);
+}
+
+test('clipboard attachments in Chat preserve the prompt, multiple files, and upload restrictions', async ({ page }) => {
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await mockModels(page);
+  await page.goto('/');
+  await showSettings(page); await addKey(page); await closeSettings(page);
+  await chooseChatModel(page);
+  const composer = page.getByRole('form', { name: 'Message composer' });
+  const prompt = composer.getByRole('textbox', { name: 'Message', exact: true });
+  const requests: string[] = [];
+  page.on('request', request => { if (request.method() === 'POST' && request.url().endsWith('/api/chat')) requests.push(request.url()); });
+
+  await page.evaluate(() => navigator.clipboard.writeText('Keep this draft'));
+  await prompt.press('ControlOrMeta+v');
+  await expect(prompt).toHaveValue('Keep this draft');
+  await expect(composer.getByRole('list', { name: 'Attachments', exact: true })).toHaveCount(0);
+
+  await writeClipboardImage(page);
+  await prompt.press('ControlOrMeta+v');
+  await expect(composer.getByRole('button', { name: /^Remove .*\.png$/ })).toBeVisible();
+  const transfer = await page.evaluateHandle(() => {
+    const data = new DataTransfer();
+    data.items.add(new File(['%PDF'], 'draft.pdf', { type: 'application/pdf' }));
+    data.items.add(new File(['Notes'], 'notes.txt', { type: 'text/plain' }));
+    data.setData('text/plain', 'This clipboard representation must not replace the prompt');
+    return data;
+  });
+  try {
+    expect(await dispatchFilePaste(prompt, transfer)).toBe(false);
+    await expect(composer.getByRole('list', { name: 'Attachments', exact: true }).getByRole('listitem')).toHaveCount(3);
+    for (const name of ['draft.pdf', 'notes.txt']) await composer.getByRole('button', { name: `Remove ${name}` }).click();
+    const settings = await showSettings(page, 'Attachments');
+    await settings.getByRole('switch', { name: 'File uploads' }).uncheck();
+    await closeSettings(page);
+    await composer.getByRole('button', { name: /^Remove .*\.png$/ }).click();
+    expect(await dispatchFilePaste(prompt, transfer)).toBe(false);
+    await expect(composer.getByRole('alert')).toHaveText('Chat file uploads are turned off.');
+    await expect(composer.getByRole('list', { name: 'Attachments', exact: true })).toHaveCount(0);
+    await expect(prompt).toHaveValue('Keep this draft');
+    expect(requests).toEqual([]);
+  } finally { await transfer.dispose(); }
+});
+
+test('clipboard attachments in Images and Videos follow each composer’s media rules', async ({ page }) => {
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await mockModels(page);
+  await page.goto('/');
+  for (const [view, label, warning] of [
+    ['Images', 'Image', 'Choose an image file.'],
+    ['Videos', 'Video', 'Choose a non-empty image, video, or audio file.'],
+  ]) {
+    await page.getByRole('button', { name: view, exact: true }).click();
+    const composer = page.getByRole('form', { name: `${label} composer` });
+    const prompt = composer.getByRole('textbox', { name: `${label} prompt` });
+    await prompt.fill('Keep this media prompt');
+    await writeClipboardImage(page);
+    await prompt.press('ControlOrMeta+v');
+    await expect(composer.getByRole('button', { name: /^Remove .*\.png$/ })).toBeVisible();
+    const transfer = await page.evaluateHandle(() => {
+      const data = new DataTransfer();
+      data.items.add(new File(['%PDF'], 'draft.pdf', { type: 'application/pdf' }));
+      return data;
+    });
+    try { expect(await dispatchFilePaste(prompt, transfer)).toBe(false); }
+    finally { await transfer.dispose(); }
+    await expect(composer.getByRole('alert')).toHaveText(warning);
+    await expect(composer.getByRole('list', { name: 'Attachments', exact: true }).getByRole('listitem')).toHaveCount(1);
+    await expect(prompt).toHaveValue('Keep this media prompt');
+  }
 });
 
 test('chat file preferences persist and keep an invalid queued file removable', async ({ page }) => {
