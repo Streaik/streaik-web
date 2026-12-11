@@ -3,18 +3,26 @@ import { useId, useRef, useState } from 'react';
 import type { ChatSaveKind, ChatSaveResult } from './chatConfigurationSave';
 import { useAppTranslation } from './i18n';
 
-export function ChatConfigurationSaveCard({ onSave }: {
+export type ChatConfigurationSaveCardProps = {
+  allowPlugin: boolean;
   onSave?: (kind: ChatSaveKind, name: string) => Promise<ChatSaveResult>;
-}) {
+};
+
+export function ChatConfigurationSaveCard({ allowPlugin, onSave }: ChatConfigurationSaveCardProps) {
   const { t } = useAppTranslation();
   const id = useId();
-  const [kind, setKind] = useState<ChatSaveKind>('plugin');
+  const [kind, setKind] = useState<ChatSaveKind>(allowPlugin ? 'plugin' : 'agent');
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
   const saving = useRef(false);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState<{ name: string } & ChatSaveResult>();
   const clearStatus = () => { setError(''); setSaved(undefined); };
+
+  if (!allowPlugin && kind === 'plugin') {
+    setKind('agent');
+    clearStatus();
+  }
 
   async function save() {
     const trimmed = name.trim();
@@ -38,8 +46,8 @@ export function ChatConfigurationSaveCard({ onSave }: {
     <h3 id={id}>{t('Save')}</h3>
     <div className="chat-configuration-save-row">
       <Select label={t('Save as')} value={kind} disabled={!onSave || busy} options={[
-        { value: 'plugin', label: t('Plugin') }, { value: 'agent', label: t('Agent') },
-      ]} onValueChange={value => { setKind(value === 'agent' ? 'agent' : 'plugin'); clearStatus(); }} />
+        ...(allowPlugin ? [{ value: 'plugin', label: t('Plugin') }] : []), { value: 'agent', label: t('Agent') },
+      ]} onValueChange={value => { setKind(allowPlugin && value === 'plugin' ? 'plugin' : 'agent'); clearStatus(); }} />
       <input className="ui-input agent-input" type="text" aria-label={t('Name')} placeholder={t('Name…')}
         value={name} disabled={!onSave || busy} aria-describedby={error ? `${id}-error` : undefined}
         onChange={event => { setName(event.currentTarget.value); clearStatus(); }}

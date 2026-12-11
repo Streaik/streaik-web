@@ -4,7 +4,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 're
 import type { RefObject } from 'react';
 import { ChatIcon } from './ChatIcon';
 import { ChatConfigurationSaveCard } from './ChatConfigurationSaveCard';
-import type { ChatSaveKind, ChatSaveResult } from './chatConfigurationSave';
+import type { ChatConfigurationSaveCardProps } from './ChatConfigurationSaveCard';
 import { AgentWorkflowCard } from './AgentWorkflowCard';
 import type { AgentWorkflowSettings } from './AgentWorkflowCard';
 import { AgentSelectField, AgentSwitch } from './AgentToolControls';
@@ -128,10 +128,10 @@ function ChatToolExecutionCard({ title, value = defaultChatSearch, models, onCha
   </section>;
 }
 
-export function ChatSettingsDialog({ dialog, value, onChange, onSaveConfiguration, gateway, hostedSkillsSupported, hostedPluginsSupported, browserToolsSupported, localToolsSupported, localPluginCapabilities, hasHistory, locked, localSkills, remoteSkills, agentPlugins, pluginMcp, pluginSettingsRequest, providerModels, decisionModels, searchAvailable, toolRows, hostedConfigTools, namespaceSupported, toolOptionsSupported, toolUsageSupported, voice, modelContext, workflow, activeCounts, structures }: {
+export function ChatSettingsDialog({ dialog, value, onChange, saveConfiguration, gateway, hostedSkillsSupported, hostedPluginsSupported, browserToolsSupported, localToolsSupported, localPluginCapabilities, hasHistory, locked, localSkills, remoteSkills, agentPlugins, pluginMcp, pluginSettingsRequest, providerModels, decisionModels, searchAvailable, toolRows, hostedConfigTools, namespaceSupported, toolOptionsSupported, toolUsageSupported, voice, modelContext, workflow, activeCounts, structures }: {
   dialog: DialogRef; value: ChatPreferences; onChange: (preferences: ChatPreferences) => void;
   structures?: readonly Structure[];
-  onSaveConfiguration?: (kind: ChatSaveKind, name: string) => Promise<ChatSaveResult>;
+  saveConfiguration?: ChatConfigurationSaveCardProps;
   hostedSkillsSupported: boolean; hostedPluginsSupported: boolean;
   localPluginCapabilities: LocalPluginCapabilities;
   gateway: boolean; browserToolsSupported: boolean; localToolsSupported: boolean; hasHistory: boolean; locked: boolean; localSkills: LocalSkills; remoteSkills: RemoteSkills;
@@ -230,9 +230,9 @@ export function ChatSettingsDialog({ dialog, value, onChange, onSaveConfiguratio
     <DialogTabs id={id} label={t('Chat settings sections')} tabs={tabs} value={tab} onChange={next => { setCredential(undefined); setTab(next); }} />
     <div id={`${id}-general-panel`} role="tabpanel" aria-labelledby={`${id}-general-tab`} hidden={tab !== 'general'}>
       <div className="chat-preference-cards">
-        <section className="chat-tool-card">
-          <h3>{t('Chat')}</h3>
-          {structures && <div className="structure-preferences">
+        {structures && <section className="chat-tool-card" aria-labelledby={`${id}-ai`}>
+          <h3 id={`${id}-ai`}>{t('Artificial Intelligence')}</h3>
+          <div className="structure-preferences">
             <label>{t('Structure')}<select className="ui-input" disabled={locked}
               value={structures.some(item => item.id === value.structureId) ? value.structureId : ''}
               onChange={event => onChange({ ...value, structureId: event.currentTarget.value || undefined })}>
@@ -249,13 +249,16 @@ export function ChatSettingsDialog({ dialog, value, onChange, onSaveConfiguratio
               <option value="none">{t('Default')}</option><option value="low">{t('Low')}</option>
               <option value="medium">{t('Medium')}</option><option value="high">{t('High')}</option>
             </select></label>
-          </div>}
+          </div>
+        </section>}
+        <section className="chat-tool-card" aria-labelledby={`${id}-chat`}>
+          <h3 id={`${id}-chat`}>{t('Chat')}</h3>
           <label htmlFor={`${id}-delay`}>{t('Delay ({{delay, number}} ms)', { delay: value.delay })}</label>
           <input id={`${id}-delay`} type="range" min={0} max={1000} step={10} value={value.delay}
             onChange={event => onChange({ ...value, delay: event.currentTarget.valueAsNumber })} />
         </section>
         {workflow && <AgentWorkflowCard {...workflow} disabled={locked} />}
-        {open && <ChatConfigurationSaveCard onSave={onSaveConfiguration} />}
+        {open && saveConfiguration && <ChatConfigurationSaveCard {...saveConfiguration} />}
       </div>
     </div>
     {hasModelContext && <div id={`${id}-model-context-panel`} role="tabpanel" aria-labelledby={`${id}-model-context-tab`} hidden={tab !== 'model-context'}>

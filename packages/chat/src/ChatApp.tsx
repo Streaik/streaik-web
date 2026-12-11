@@ -1491,11 +1491,10 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const skillsTool = view === 'chat' ? agentSkillsTool(chatAgent?.tools) : undefined;
   const attachedSkills = skillsTool?.execution === 'server' ? undefined : skillsTool?.skills;
   const pluginSkills = useMemo(() => embeddedPluginSkills(browserPlugins), [browserPlugins]);
-  const chatSkills = useMemo(() => {
-    const result = browserChatSkills({ mode: skillMode, skills: attachedSkills, local: localSkills.skills,
-      catalog: providerSkills, selectedIds: preferences.remoteSkillIds, gateway: skillsOnline ? gateway : undefined, hostedPreferences: useHostedSkills });
-    return { ...result, local: [...result.local, ...pluginSkills] };
-  }, [skillMode, attachedSkills, localSkills.skills, providerSkills, preferences.remoteSkillIds, skillsOnline, gateway, useHostedSkills, pluginSkills]);
+  const standaloneSkills = useMemo(() => browserChatSkills({ mode: skillMode, skills: attachedSkills, local: localSkills.skills,
+    catalog: providerSkills, selectedIds: preferences.remoteSkillIds, gateway: skillsOnline ? gateway : undefined, hostedPreferences: useHostedSkills }),
+  [skillMode, attachedSkills, localSkills.skills, providerSkills, preferences.remoteSkillIds, skillsOnline, gateway, useHostedSkills]);
+  const chatSkills = useMemo(() => ({ ...standaloneSkills, local: [...standaloneSkills.local, ...pluginSkills] }), [standaloneSkills, pluginSkills]);
   function disableAgentPlugin(id: string) {
     if (preferences.enabledAgentPluginIds.includes(id)) onPreferences({ ...preferences, enabledAgentPluginIds: preferences.enabledAgentPluginIds.filter(item => item !== id) });
   }
@@ -2325,9 +2324,14 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     (isApiChat(route) || route.endpoint === '/v1/responses' && model.provider === 'openai' ||
       route.endpoint === '/v1/messages' && model.provider === 'anthropic'));
   const providerTools = voiceProtocol ? [] : chatProviderTools(preferences.providerSettings, providerModels, !!toolSearchAgent);
+  // A plugin and its bundled skills and servers do not count toward saving as a Plugin.
+  const standaloneMcp = new Set([...connectedMcp.map(({ record }) => record.endpoint), ...hostedServers.map(server => server.server_url)]);
+  const standaloneSkillCount = standaloneSkills.local.filter(skill => skill.enabled).length + standaloneSkills.archives.length +
+    (selectedHostedSkills()?.preview.length ?? 0);
+  const saveConnectionCount = standaloneMcp.size + standaloneSkillCount;
   const activeSettingsCounts = {
-    modelContext: new Set([...allBrowserMcp.map(({ record }) => record.endpoint), ...hostedServers.map(server => server.server_url)]).size,
-    skills: chatSkills.local.filter(skill => skill.enabled).length + chatSkills.archives.length + (selectedHostedSkills()?.preview.length ?? 0),
+    modelContext: new Set([...standaloneMcp, ...pluginMcp.connected.map(({ record }) => record.endpoint)]).size,
+    skills: standaloneSkillCount + pluginSkills.length,
     plugins: browserPlugins.length + (selectedPlugins?.preview.length ?? 0),
   };
   const wait = preferences.wait;
@@ -2916,7 +2920,10 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
       <ChatSettingsDialog dialog={chatSettings} value={preferences} onChange={onPreferences} gateway={gatewayRoute} hostedSkillsSupported={hostedSkillsSupported}
         structures={!hostedRoute && !realtimeProtocol ? structures.items : undefined}
         activeCounts={activeSettingsCounts}
-        onSaveConfiguration={canSaveChatConfiguration ? saveChatConfiguration : undefined}
+        saveConfiguration={saveConnectionCount > 0 || activeSettingsCounts.plugins > 0 ? {
+          allowPlugin: saveConnectionCount >= 2,
+          onSave: canSaveChatConfiguration ? saveChatConfiguration : undefined,
+        } : undefined}
         agentPlugins={agentPlugins} pluginMcp={pluginMcp} pluginSettingsRequest={pluginSettingsRequest} hostedPluginsSupported={gatewayPlugins}
         workflow={hostedRoute ? { value: workflow, onChange: value => { setWinnerKey(undefined); setWorkflow(value); },
           agents: agentChat.selection, lead: workflowLead, onLead: setWorkflowLead, issue: workflowRequest?.issue } : undefined}
