@@ -288,7 +288,8 @@ const Message = memo(function Message({ message, showMessageTokens, showProvider
           renderMarkdown={text => <Suspense fallback={<div className="chat-user-text">{text}</div>}><AssistantMarkdown text={text} /></Suspense>} />;
         return user ? <div key={group.start} className="chat-user-text">{group.text}</div>
           : <Suspense key={group.start} fallback={<div className="chat-user-text">{group.text}</div>}>
-            <AssistantMarkdown text={group.text} previews csvNames={csv?.filenames.get(group.start)} menuAvailable={!!menuContainer} />
+            <AssistantMarkdown text={group.text} previews structuredOutput={!pendingReply && message.metadata?.structuredOutput === true}
+              csvNames={csv?.filenames.get(group.start)} menuAvailable={!!menuContainer} />
           </Suspense>;
       })}
       {attachments && <AssistantImages files={attachments} />}
@@ -967,7 +968,11 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
         const last = request.messages.at(-1);
         const previous = request.trigger === 'submit-message' && last?.role === 'assistant' ? last : undefined;
         const usedIds = new Set(request.messages.map(message => message.id));
-        request = { ...request, messages: withoutEditorMarkdown(withoutDecisionActivity(request.messages)) };
+        request = { ...request, messages: withoutEditorMarkdown(withoutDecisionActivity(request.messages)).map(message => {
+          if (message.metadata?.structuredOutput !== true) return message;
+          const { structuredOutput: _displayOnly, ...metadata } = message.metadata;
+          return { ...message, metadata };
+        }) };
         const agentSelection = (request.body as { agentSelection?: AgentSelectionDecision } | undefined)?.agentSelection;
         let activity: ReturnType<typeof decisionActivity> | undefined;
         if (agentSelection) {
@@ -990,7 +995,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
         const { route: initialRoute, decision, routeDecision, hostedModelSelection, context, resourceServerIds, skillDiscoveryCalls, skillContinuation, providerSettings: initialSettings, clientToolSearch, hosted, loadHostedSkills, loadHostedPlugins, ...body } = (request.body ?? {}) as {
           model?: string; route?: ChatRoute; decision?: TurnDecision; routeDecision?: ModelRouter; context?: RequestContext; tools?: ChatRequestTool[];
           hostedModelSelection?: HostedModelSelection;
-          providerSettings?: ProviderChatSettings; hosted?: HostedTurn; reasoning?: ChatReasoning; toolChoice?: ChatToolChoice;
+          providerSettings?: ProviderChatSettings; hosted?: HostedTurn; reasoning?: ChatReasoning; structure?: StructureFormat; toolChoice?: ChatToolChoice;
           clientToolSearch?: boolean; loadHostedSkills?: HostedChatSkills['load']; hostedMcp?: HostedMcpTool[]; clientAsync?: boolean;
           loadHostedPlugins?: HostedChatPlugins['load'];
           agentMcpCredentials?: Turn['agentMcpCredentials'];
@@ -1131,7 +1136,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
                 }
               }
               controller.enqueue(chunk);
-            } })), body.model, previous, usedIds, api);
+            } })), body.model, previous, usedIds, { accumulateCost: api });
             return activity ? withDecisionActivity({ stream: reply }, activity, body.model) : reply;
           } catch (error) {
             request.abortSignal?.throwIfAborted();
@@ -1157,7 +1162,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
                 }
                 controller.enqueue(chunk);
               },
-            })) : source, hostedModelSelection ? undefined : model, previous, usedIds);
+            })) : source, hostedModelSelection ? undefined : model, previous, usedIds, { structuredOutput: !!body.structure });
             const replay = previous?.metadata?.[nativeAsyncReplayKey];
             const retained = body.clientAsync && replay ? stream.pipeThrough(new TransformStream({ transform(chunk, controller) {
                 const carriesMetadata = chunk.type === 'start' || chunk.type === 'finish' || chunk.type === 'message-metadata';
@@ -1789,7 +1794,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
         const runtime = connection.agentExecution;
         output = await runLocalTool(tool, part.input, { catalog: turn.catalog, signal: controller.signal,
             history: tool.plugin.requiresHistory ? readHistory?.() ?? [] : [],
-            structureAgent: pluginReady && pluginId === structurePluginId ? structureAgent : undefined,
+            saveStructure: pluginReady && pluginId === structurePluginId && structures.ready && !structures.failed ? structures.save : undefined,
             agentEditor: pluginReady && pluginId === agentEditorPluginId ? agents?.local : undefined,
             agentRuntime: pluginReady && pluginId === agentRuntimePluginId && runtime && agents ? {
               read: agents.local.read,

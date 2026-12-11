@@ -10,7 +10,7 @@ import { csvInstructions } from './csvReply.ts';
 import { define, string } from './localToolSpec.ts';
 import type { LocalToolSpec, PluginContext, Property, ToolDefinition } from './localToolSpec.ts';
 import { skillEditorTools } from './skillEditorTools.ts';
-import { structurePluginId } from './structure.ts';
+import { isJsonObject, structurePluginId } from './structure.ts';
 import { structureTools } from './structurePlugin.ts';
 import { activateSkill, discoveredSkillTools, readSkillResource, skillTools } from './skillTools.ts';
 import { clientReadResourceName, readResourceTool } from './mcpChatContext.ts';
@@ -270,7 +270,7 @@ export function activeChatTools(route: ChatRoute, enabled: readonly LocalPluginI
 export async function runLocalTool(tool: Extract<ChatTool, { source: 'local' }>, input: unknown, context: PluginContext): Promise<LocalResult> {
   try {
     context.signal?.throwIfAborted();
-    if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Expected tool arguments as a JSON object.');
+    if (!isJsonObject(input)) throw new Error('Expected tool arguments as a JSON object.');
     const schema = tool.definition.inputSchema;
     const values = Object.fromEntries(Object.entries(input));
     for (const key of schema.required ?? []) {
@@ -283,6 +283,7 @@ export async function runLocalTool(tool: Extract<ChatTool, { source: 'local' }>,
           (!value.trim() && property.minLength !== 0) ||
           (property.enum && !property.enum.some(item => keyword(item) === keyword(value)))
         : property.type === 'boolean' ? typeof value !== 'boolean'
+        : property.type === 'object' ? !isJsonObject(value)
         : typeof value !== 'number' || !Number.isFinite(value) || (property.minimum === undefined ? value <= 0 : value < property.minimum) ||
           (property.type === 'integer' && !Number.isSafeInteger(value))) throw new Error(`Invalid argument: ${key}.`);
     }

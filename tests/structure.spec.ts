@@ -1,5 +1,26 @@
 import { expect, test } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import { selectKeyProvider } from './provider-key-picker';
+
+async function addKey(page: Page) {
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+  await page.getByRole('button', { name: 'Account menu', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
+  await settings.getByRole('tab', { name: 'API keys', exact: true }).click();
+  const keys = settings.getByRole('tabpanel', { name: 'API keys', exact: true });
+  await keys.getByRole('button', { name: 'Add API key', exact: true }).click();
+  await selectKeyProvider(keys, 'OpenAI');
+  await keys.getByLabel('API key', { exact: true }).fill('test-openai-key');
+  await keys.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(keys.getByRole('status')).toHaveText('Provider key saved.');
+  await settings.getByRole('button', { name: 'Close', exact: true }).click();
+}
+
+const stream = (frames: object[]) => ({ headers: { 'content-type': 'text/event-stream', 'x-vercel-ai-ui-message-stream': 'v1' },
+  body: frames.map(frame => `data: ${JSON.stringify(frame)}\n\n`).join('') + 'data: [DONE]\n\n' });
+const textFrames = (delta: string, id = 'text') => [
+  { type: 'text-start', id }, { type: 'text-delta', id, delta }, { type: 'text-end', id }, { type: 'finish', finishReason: 'stop' },
+];
 
 test('Structure is pinnable from More and passes saved schemas and Effort to API Chat', async ({ page }) => {
   test.setTimeout(60_000);
@@ -9,31 +30,22 @@ test('Structure is pinnable from More and passes saved schemas and Effort to API
   } };
   await page.route('**/gateway/v1/models*', route => route.fulfill({ json: { data: [{ id: model }] } }));
   const turns: Record<string, unknown>[] = [];
+  const raw = '{"subject":"printer"}';
+  const ordinary = '{"subject":"ordinary"}';
+  const incomplete = '{"subject":"truncated"';
+  let replay: { metadata?: object; parts: { text?: string }[] } | undefined;
   await page.route('**/gateway/api/chat', async route => {
     const body = route.request().postDataJSON();
-    const draft = JSON.stringify(body).includes('Make a ticket');
-    const reply = draft ? JSON.stringify(generated) : body.response_format ? '{"subject":"printer"}' : 'Hello';
+    const prompt = body.messages.at(-1)?.parts[0]?.text ?? '';
+    const reply = prompt.includes('Make a ticket') ? JSON.stringify(generated) : prompt.includes('Truncate') ? incomplete
+      : body.response_format ? raw : ordinary;
+    if (prompt === 'Show plain JSON') replay = body.messages.find((message: NonNullable<typeof replay>) => message.parts.some(part => part.text === raw));
     if (body.response_format) turns.push(body);
-    const frames = [{ type: 'start', messageId: 'answer' }, { type: 'text-start', id: 'answer' },
-      { type: 'text-delta', id: 'answer', delta: reply }, { type: 'text-end', id: 'answer' }, { type: 'finish', finishReason: 'stop' }];
-    await route.fulfill({ headers: { 'content-type': 'text/event-stream', 'x-vercel-ai-ui-message-stream': 'v1' },
-      body: frames.map(frame => `data: ${JSON.stringify(frame)}\n\n`).join('') + 'data: [DONE]\n\n' });
+    await route.fulfill(stream([{ type: 'start', messageId: 'answer' }, ...textFrames(reply)]));
   });
   await page.goto('/');
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
-  async function addKey() {
-    await page.getByRole('button', { name: 'Account menu', exact: true }).click();
-    await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
-    await settings.getByRole('tab', { name: 'API keys', exact: true }).click();
-    const keys = settings.getByRole('tabpanel', { name: 'API keys', exact: true });
-    await keys.getByRole('button', { name: 'Add API key', exact: true }).click();
-    await selectKeyProvider(keys, 'OpenAI');
-    await keys.getByLabel('API key', { exact: true }).fill('test-openai-key');
-    await keys.getByRole('button', { name: 'Save', exact: true }).click();
-    await expect(keys.getByRole('status')).toHaveText('Provider key saved.');
-    await settings.getByRole('button', { name: 'Close', exact: true }).click();
-  }
-  await addKey();
+  await addKey(page);
   const chatSettings = page.getByRole('button', { name: 'Chat settings', exact: true });
   const closeChatSettings = settings.getByRole('button', { name: 'Close chat settings' });
   await chatSettings.click();
@@ -82,7 +94,7 @@ test('Structure is pinnable from More and passes saved schemas and Effort to API
 
   await page.goto('/');
   // The schema survives a reload; a BYOK session key intentionally does not.
-  await addKey();
+  await addKey(page);
   await expect(page.getByRole('button', { name: 'Model', exact: true })).toBeEnabled();
   await chatSettings.click();
   await settings.getByRole('combobox', { name: 'Structure', exact: true }).selectOption({ label: 'ticket' });
@@ -95,10 +107,98 @@ test('Structure is pinnable from More and passes saved schemas and Effort to API
   expect(turns[0].response_format).toEqual({ ...generated, description: 'Support ticket' });
   expect(turns[0].reasoning).toBe('high');
 
+  const block = page.locator('.chat-json-block');
+  await expect(block.getByRole('tab', { name: 'JSON', selected: true })).toBeVisible();
+  await expect(block.getByRole('searchbox', { name: 'Search JSON' })).toBeVisible();
+  await block.getByRole('tab', { name: 'Code' }).click();
+  await expect(block.getByRole('tabpanel', { name: 'Code' }).locator('code')).toHaveText(raw);
+  await chatSettings.click();
+  await settings.getByRole('combobox', { name: 'Structure', exact: true }).selectOption('');
+  await closeChatSettings.click();
+  await composer.fill('Show plain JSON');
+  await composer.press('Enter');
+  await expect(page.getByText(ordinary, { exact: true })).toBeVisible();
+  await expect(block).toHaveCount(1);
+  expect(replay?.parts).toContainEqual(expect.objectContaining({ text: raw }));
+  expect(replay?.metadata).not.toHaveProperty('structuredOutput');
+
+  await chatSettings.click();
+  await settings.getByRole('combobox', { name: 'Structure', exact: true }).selectOption({ label: 'ticket' });
+  await closeChatSettings.click();
+  await composer.fill('Truncate this output');
+  await composer.press('Enter');
+  await expect(page.getByText(incomplete, { exact: true })).toBeVisible();
+  await expect(block).toHaveCount(1);
+
   await page.goto('/structure');
   await card.getByRole('button', { name: 'Delete' }).click();
   await page.getByRole('dialog', { name: 'Delete structure' }).getByRole('button', { name: 'Delete', exact: true }).click();
   await expect(card).toHaveCount(0);
+});
+
+test('the chat Structure tool saves an object directly and JSON fences use the searchable preview', async ({ page }) => {
+  const model = 'openai/gpt-6-luna';
+  const input = { name: 'invoice', description: 'An invoice to process', strict: true, schema: {
+    type: 'object', properties: { number: { type: 'string' } }, required: ['number'], additionalProperties: false,
+  } };
+  const json = '{"number":"INV-1"}';
+  const markdown = ['Saved the invoice structure.', `\`\`\`JSON\n${json}\n\`\`\``, '```json\n{"bad":}\n```', '```json\n{"open":true}'].join('\n\n');
+  const name = 'local_structure_create';
+  const toolCallId = 'create-invoice';
+  type Request = { tools?: { name: string; inputSchema: object }[]; messages: { parts: { output?: unknown; toolCallId?: string }[] }[] };
+  const requests: Request[] = [];
+  await page.route('**/gateway/v1/models*', route => route.fulfill({ json: { data: [{ id: model }] } }));
+  await page.route('**/gateway/api/chat', route => {
+    const request: Request = route.request().postDataJSON();
+    if (request.messages.some(message => message.parts.some(part => part.toolCallId === toolCallId))) {
+      requests.push(request);
+      return route.fulfill(stream(textFrames(markdown)));
+    }
+    // The separate conversation naming request does not advertise this tool.
+    if (!request.tools?.some(tool => tool.name === name)) return route.fulfill(stream(textFrames('Invoice chat')));
+    requests.push(request);
+    return route.fulfill(stream([{ type: 'start', messageId: 'invoice-reply' }, { type: 'start-step' },
+      { type: 'tool-input-available', toolCallId, toolName: name, input, dynamic: true, providerExecuted: false },
+      { type: 'tool-approval-request', toolCallId, approvalId: 'invoice-review', signature: 'fixture-signature' },
+      { type: 'finish-step' }, { type: 'finish', finishReason: 'tool-calls' },
+    ]));
+  });
+  await page.goto('/');
+  await addKey(page);
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+  const openChatSettings = page.getByRole('button', { name: 'Chat settings', exact: true });
+  const closeChatSettings = settings.getByRole('button', { name: 'Close chat settings' });
+  await openChatSettings.click();
+  await settings.getByRole('tab', { name: /^Tools(?: \(\d+\))?$/ }).click();
+  await settings.getByRole('tab', { name: 'Local', exact: true }).click();
+  await settings.getByRole('switch', { name: 'Structure', exact: true }).click();
+  await closeChatSettings.click();
+  const composer = page.getByRole('textbox', { name: 'Message', exact: true });
+  await composer.fill('Create an invoice structure');
+  await composer.press('Enter');
+  const review = page.getByRole('dialog', { name: 'Approve tool execution', exact: true });
+  await review.getByRole('button', { name: 'Approve and run', exact: true }).click();
+  await expect(page.getByText('Saved the invoice structure.', { exact: true })).toBeVisible();
+  expect(requests[0].tools?.find(tool => tool.name === name)?.inputSchema).toMatchObject({ properties: { schema: { type: 'object' } } });
+  expect(requests[1].messages.flatMap(message => message.parts).find(part => part.output)?.output).toMatchObject({
+    structuredContent: { success: true, id: expect.any(String), name: input.name, description: input.description },
+  });
+
+  const block = page.locator('.chat-json-block');
+  const search = block.getByRole('searchbox', { name: 'Search JSON' });
+  await expect(block.getByRole('tab', { name: 'JSON', selected: true })).toBeVisible();
+  await search.fill('INV-1');
+  await expect(block).toContainText('INV-1');
+  await block.getByRole('tab', { name: 'Code', exact: true }).click();
+  await expect(block.getByRole('tabpanel', { name: 'Code' }).locator('code')).toHaveText(json);
+  await expect(page.locator('pre > code.language-json', { hasText: '{"bad":}' })).toBeVisible();
+  await expect(page.locator('pre > code.language-json', { hasText: '{"open":true}' })).toBeVisible();
+
+  await openChatSettings.click();
+  await expect(settings.getByRole('combobox', { name: 'Structure', exact: true }).locator('option', { hasText: input.name })).toHaveCount(1);
+  await page.goto('/structure');
+  const item = page.getByRole('article', { name: input.name, exact: true });
+  await expect(item.getByText(input.description)).toBeVisible();
 });
 
 test.describe('Dutch', () => {

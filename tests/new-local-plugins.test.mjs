@@ -50,7 +50,7 @@ test('Google Multi Speaker synthesizes a saved transcript with scalar voice sele
   assert.equal(calls.length, 1);
 });
 
-test('new local plugins are independent, capability-gated, and all browser-owned schemas use scalar arguments', () => {
+test('new local plugins are independent and capability-gated, with object arguments only for Structure schemas', () => {
   assert.deepEqual(active([]), []);
   for (const id of plugins) {
     const expected = localPlugins.find(plugin => plugin.id === id).tools.map(tool => tool.definition.name);
@@ -63,9 +63,12 @@ test('new local plugins are independent, capability-gated, and all browser-owned
   assert.equal(localPluginAvailability(agentRuntimePluginId, capabilities), 'enabled');
   assert.deepEqual(active(plugins, disabled), tools.filter(tool => tool.plugin.id !== agentRuntimePluginId));
   assert.deepEqual(active(plugins, unavailable), []);
-  for (const plugin of localPlugins) for (const { definition: { inputSchema } } of plugin.tools) {
+  for (const plugin of localPlugins) for (const { definition: { name, inputSchema } } of plugin.tools) {
     assert.equal(inputSchema.additionalProperties, false);
-    for (const property of Object.values(inputSchema.properties)) assert.match(property.type, /^(string|integer|number|boolean)$/);
+    for (const [key, property] of Object.entries(inputSchema.properties)) {
+      if (key === 'schema' && (name === 'local_structure_create' || name === 'local_structure_validate')) assert.equal(property.type, 'object');
+      else assert.match(property.type, /^(string|integer|number|boolean)$/);
+    }
   }
 });
 

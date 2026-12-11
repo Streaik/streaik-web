@@ -1,4 +1,5 @@
 import { define, string } from './localToolSpec.ts';
+import type { Property } from './localToolSpec.ts';
 import { structureRoleId } from './structure.ts';
 import type { StructureFormat } from './structure.ts';
 import { runTextAppAgent } from './textAppAgents.ts';
@@ -27,17 +28,33 @@ async function checkStructureJson(text: string) {
   } catch { return { errors: ['Invalid JSON.'] }; }
 }
 
+const structureFields = {
+  name: string('Name of the structure: 1–64 ASCII letters, digits, underscores or hyphens.', { minLength: 1, maxLength: 64 }),
+  description: string('A short description of what the structure is for.'),
+  schema: { type: 'object', description: 'Generate the JSON Schema as an object, not a JSON string. Use an object root and only internal references.' },
+  strict: { type: 'boolean', description: 'Enable strict output. Set additionalProperties to false and require all properties on each object; use null for optional values.' },
+} satisfies Record<string, Property>;
+const requiredFields = ['name', 'description', 'schema'];
+
+async function checkToolStructure({ name, description, schema, strict }: Record<string, unknown>) {
+  const format = { type: 'json_schema', name, description, schema, strict };
+  if (JSON.stringify(format).length > 128 * 1024) return { valid: false as const, errors: ['The structure is too large.'] };
+  const { validateStructure } = await import('./structureValidation.ts');
+  return validateStructure(format);
+}
+
 export const structureTools = [
-  define('local_structure_draft', 'Draft a Responses-format structure with the Structured Output Agent. Does not save it.', {
-    prompt: string('Describe the desired fields and types.', { minLength: 1, maxLength: 8000 }),
-  }, ['prompt'], async ({ prompt }, { structureAgent, signal }) => {
-    if (!structureAgent) throw new Error('The Structured Output Agent is unavailable.');
-    return structureAgent('draft', String(prompt), undefined, signal ?? new AbortController().signal);
-  }),
-  define('local_structure_validate', 'Validate a Responses-format structure without saving it.', {
-    format: string('The full Responses text.format object as JSON.', { maxLength: 128 * 1024 }),
-  }, ['format'], async ({ format }) => {
-    const result = await checkStructureJson(String(format));
-    return { valid: !!result.format, errors: result.errors };
+  define('local_structure_create', 'When the user asks to create or save a structure, generate its schema, validate it, and save a new item to the user’s Structure library.',
+    structureFields, requiredFields, async (input, { saveStructure, signal }) => {
+      if (!saveStructure) throw new Error('The Structure library is unavailable.');
+      const result = await checkToolStructure(input);
+      if (!result.valid) throw new Error(result.errors.join('\n'));
+      signal?.throwIfAborted();
+      const { id, format: { name, description } } = await saveStructure(result.format);
+      return { success: true, id, name, description };
+    }),
+  define('local_structure_validate', 'Validate a structure without saving it.', structureFields, requiredFields, async input => {
+    const result = await checkToolStructure(input);
+    return { valid: result.valid, errors: result.valid ? [] : result.errors };
   }),
 ];

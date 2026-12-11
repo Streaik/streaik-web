@@ -66,10 +66,11 @@ export function messageTime(timestamp: unknown): number | undefined {
 }
 
 export function withReplyMetadata(stream: ReplyStream, model: string | undefined, previous?: ChatMessage, usedIds?: ReadonlySet<string>,
-  accumulateCost = false): ReplyStream {
+  { accumulateCost = false, structuredOutput = false }: { accumulateCost?: boolean; structuredOutput?: boolean } = {}): ReplyStream {
   let timestamp: string | undefined;
   let fallback: ChatMessageMetadata | undefined;
   let continuation: ChatMessageMetadata | undefined;
+  const displayMetadata = structuredOutput ? { structuredOutput: true } : undefined;
   return stream.pipeThrough(new TransformStream<ReplyChunk, ReplyChunk>({
     transform(chunk, controller) {
       if (chunk.type === 'start') {
@@ -81,7 +82,7 @@ export function withReplyMetadata(stream: ReplyStream, model: string | undefined
         const supplied = chunk.messageMetadata as ChatMessageMetadata | undefined;
         timestamp = messageTime(continuation?.timestamp) !== undefined ? continuation?.timestamp
           : messageTime(supplied?.timestamp) !== undefined ? supplied?.timestamp : undefined;
-        fallback = { model: supplied?.model || continuation?.model || model, timestamp: timestamp ?? new Date().toISOString() };
+        fallback = { model: supplied?.model || continuation?.model || model, timestamp: timestamp ?? new Date().toISOString(), ...displayMetadata };
         controller.enqueue({ ...chunk, messageMetadata: { ...supplied, ...fallback } });
         return;
       }
@@ -89,14 +90,14 @@ export function withReplyMetadata(stream: ReplyStream, model: string | undefined
       if (!fallback && !['error', 'abort', 'finish'].includes(chunk.type)) {
         continuation = previous?.metadata;
         timestamp = messageTime(continuation?.timestamp) !== undefined ? continuation?.timestamp : undefined;
-        fallback = { model: continuation?.model || model, timestamp: timestamp ?? new Date().toISOString() };
+        fallback = { model: continuation?.model || model, timestamp: timestamp ?? new Date().toISOString(), ...displayMetadata };
         controller.enqueue({ type: 'start', messageMetadata: fallback });
       }
       if ((chunk.type === 'finish' || chunk.type === 'message-metadata') && chunk.messageMetadata && fallback) {
         const supplied = chunk.messageMetadata as ChatMessageMetadata;
         if (!timestamp && messageTime(supplied.timestamp) !== undefined) timestamp = supplied.timestamp;
         fallback = { ...fallback, model: supplied.model || fallback.model };
-        const metadata = { ...supplied, model: fallback.model, timestamp: timestamp ?? fallback.timestamp };
+        const metadata = { ...supplied, model: fallback.model, timestamp: timestamp ?? fallback.timestamp, ...displayMetadata };
         // Agents API Chat reports cost per HTTP round. Keep the reply's running cost,
         // but keep the latest usage snapshot for the context meter (inputs include prior history).
         if (accumulateCost && chunk.type === 'finish') {

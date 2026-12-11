@@ -43,6 +43,7 @@ export function useStructures(scope?: string) {
     const item = { id, format };
     if (scope) await transact('readwrite', store => store.put(item, [scope, id]));
     setItems(previous => [...previous.filter(entry => entry.id !== id), item]);
+    return item;
   }
 
   async function remove(id: string) {
