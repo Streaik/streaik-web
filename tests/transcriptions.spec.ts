@@ -25,7 +25,7 @@ async function expectIconOnly(control: Locator) {
   await expect(control.locator('svg')).toBeVisible();
 }
 
-type FixtureModel = { id: string; type: string; tags?: string[] };
+type FixtureModel = { id: string; type: string; tags?: string[]; pricing?: { input: string; output: string } };
 async function connectFixture(page: Page, provider: string, models: FixtureModel[]) {
   await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: models } }));
   await page.route('**/gateway/v1/skills?*', route => route.fulfill({ json: { data: [], has_more: false } }));
@@ -1340,12 +1340,13 @@ test('GPT Live Transcribe retries a failed renewal, switches audio once, and sav
   }
 });
 
-test('Google Live Transcribe waits for setup, streams PCM, and saves only finalized microphone input', async ({ page }) => {
+test('Gemini Transcribe Live 1 waits for setup, streams PCM, and saves the final Smart edit and cost', async ({ page }) => {
   await mockAudio(page);
-  const setup = { model: 'models/gemini-3.5-transcribe-live', generationConfig: { responseModalities: ['TEXT'] },
+  const model = 'google/gemini-transcribe-live-1';
+  const setup = { model: 'models/gemini-transcribe-live-1', generationConfig: { responseModalities: ['TEXT'] },
     inputAudioTranscription: { languageCodes: ['nl-NL'], customVocabulary: ['Streaik', 'Gemini'], mode: 'SMART' } };
   const token = 'auth_tokens/temporary-google-token';
-  await page.route(`**/gateway/api/realtime/token/${googleModel}`, async route => {
+  await page.route(`**/gateway/api/realtime/token/${model}`, async route => {
     expect(await route.request().headerValue('x-google-key')).toBe('fixture-provider-key');
     expect(route.request().postDataJSON()).toEqual({ sessionConfig: { providerOptions: { google: { uses: 1, bidiGenerateContentSetup: setup } } } });
     await route.fulfill({ json: { token, url: googleSocket, expiresAt: Math.floor(Date.now() / 1000) + 60 } });
@@ -1353,7 +1354,7 @@ test('Google Live Transcribe waits for setup, streams PCM, and saves only finali
   let acknowledge: (() => void) | undefined, frames = 0, ended = false, closed = false;
   await page.routeWebSocket(`${googleSocket}?access_token=${encodeURIComponent(token)}`, socket => {
     socket.onClose(() => { closed = true; });
-    const send = (serverContent: object) => socket.send(JSON.stringify({ serverContent }));
+    const send = (serverContent: object, usageMetadata?: object) => socket.send(JSON.stringify({ serverContent, usageMetadata }));
     socket.onMessage(raw => {
       const message = JSON.parse(String(raw));
       if (message.setup) {
@@ -1364,21 +1365,22 @@ test('Google Live Transcribe waits for setup, streams PCM, and saves only finali
         expect(Buffer.from(message.realtimeInput.audio.data, 'base64').length).toBeGreaterThan(0);
         if (++frames === 1) {
           send({ inputTranscription: { text: 'Eerste zin.' } });
+          send({ turnComplete: true }, { promptTokenCount: 100, responseTokenCount: 10, totalTokenCount: 110 });
           send({ interimInputTranscription: { text: 'Concept' }, outputTranscription: { text: 'Not the microphone' },
             modelTurn: { parts: [{ text: 'Not a transcript' }] } });
         }
       } else if (message.realtimeInput?.audioStreamEnd) {
         ended = true;
-        send({ turnComplete: true }); // Google can deliver the final input transcript after this event.
-        send({ inputTranscription: { text: 'Tweede zin.' } });
+        send({ inputTranscription: { text: 'Tweede zin.', languageCode: 'nl-NL' } });
+        send({ turnComplete: true }, { promptTokenCount: 200, responseTokenCount: 20, totalTokenCount: 220 });
       } else throw new Error('Unexpected message in transcription-only session.');
     });
   });
   await openTranscriptions(page, 'Google', [
     { id: 'google/gemini-2.5-flash-native-audio-preview', type: 'audio', tags: ['realtime'] },
-    { id: googleModel, type: 'transcription', tags: ['realtime'] },
+    { id: model, type: 'transcription', tags: ['realtime'], pricing: { input: '0.0000025', output: '0.000015' } },
   ]);
-  await chooseModel(page, googleModel);
+  await chooseModel(page, model);
   await expect(start(page)).toBeEnabled();
   await expect(page.getByRole('button', { name: 'Dictate', exact: true })).toBeDisabled();
   await page.getByRole('button', { name: 'Transcription settings' }).click();
@@ -1395,10 +1397,23 @@ test('Google Live Transcribe waits for setup, streams PCM, and saves only finali
   await expect(preview(page)).not.toContainText('Not the microphone');
   await stop(page).click();
   await expect(page.locator('html')).toHaveAttribute('data-track', 'stopped');
-  await expect(preview(page)).toContainText('Eerste zin. Tweede zin.');
+  await expect(preview(page)).toContainText('Tweede zin.');
+  await expect(preview(page)).not.toContainText('Eerste zin.');
   await expect.poll(() => ended && closed).toBe(true);
   await page.getByRole('tab', { name: 'Finished', exact: true }).click();
-  await expect(page.getByRole('tabpanel', { name: 'Finished' }).getByText('Eerste zin. Tweede zin.', { exact: true })).toBeVisible();
+  await expect(page.getByRole('tabpanel', { name: 'Finished' }).getByText('Tweede zin.', { exact: true })).toBeVisible();
+  const saved = () => page.evaluate(() => new Promise<unknown>((resolve, reject) => {
+    const open = indexedDB.open('streaik-transcriptions', 1);
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const read = open.result.transaction('transcripts').objectStore('transcripts').getAll();
+      read.onsuccess = () => { resolve(read.result.find(row => row.model === 'google/gemini-transcribe-live-1')?.transcript.providerMetadata); open.result.close(); };
+      read.onerror = () => { reject(read.error); open.result.close(); };
+    };
+  }));
+  await expect.poll(saved).toEqual({ gateway: { cost: expect.closeTo(0.0012, 10) } });
+  await page.reload();
+  await expect.poll(saved).toEqual({ gateway: { cost: expect.closeTo(0.0012, 10) } });
 });
 
 test('Google Live Transcribe rejects untrusted socket targets, cleans up on cancel, and retains confirmed text on disconnect', async ({ page }) => {

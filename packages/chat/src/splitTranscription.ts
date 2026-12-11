@@ -49,10 +49,14 @@ export async function* splitTranscription(file: File, maxBytes: number, overlap:
 
 export function mergeTranscriptionChunks(results: readonly ChunkResult[]): Transcript {
   const merged: Transcript = { text: '', segments: [] };
+  let cost = 0, priced = results.length > 0;
   let previousEnd = 0;
   let coveredUntil = 0;
   const normalize = (word: string) => word.toLowerCase().replace(/^\p{P}+|\p{P}+$/gu, '');
   for (const { transcript, offset, end } of results) {
+    const partCost = transcript.providerMetadata?.gateway?.cost;
+    if (partCost === undefined) priced = false;
+    else cost += partCost;
     const next = transcript.text.trim() ? transcript.text.trim().split(/\s+/u) : [];
     const hasOverlap = offset < previousEnd;
     let overlap = 0;
@@ -72,5 +76,6 @@ export function mergeTranscriptionChunks(results: readonly ChunkResult[]): Trans
     merged.durationInSeconds = end;
   }
   merged.segments.sort((a, b) => a.startSecond - b.startSecond);
+  if (priced && Number.isFinite(cost)) merged.providerMetadata = { gateway: { cost } };
   return merged;
 }

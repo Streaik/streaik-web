@@ -317,7 +317,7 @@ export default function TranscriptionsView({ gateway, scope, library, storageMod
           if (abort.signal.aborted) return;
           final = transcript;
           setPreview({ model, text: final.text, partial });
-        } });
+        } }, undefined, liveModel.pricing);
     } catch (error) {
       if (!abort.signal.aborted) setError(errorMessage(error, 'Could not complete microphone transcription.'));
     } finally {

@@ -7,12 +7,13 @@ export const isTranscriptionEndpoint = (value: unknown): value is GatewayTranscr
 
 export type TranscriptSegment = { text: string; startSecond: number; endSecond: number; speaker?: string };
 export type Transcript = { text: string; segments: TranscriptSegment[]; durationInSeconds?: number; language?: string;
+  providerMetadata?: { gateway?: { cost: number }; google?: Record<string, unknown> };
   /** Provider-reported session counters observed in the browser, not gateway billing. */
   realtimeUsage?: { source: 'browser'; finalAudioMs?: number; totalAudioMs?: number } };
 type TranscriptionValue = string | number | boolean | TranscriptionConfig | readonly string[];
 export type TranscriptionConfig = { [key: string]: TranscriptionValue | undefined };
 export type TranscriptionOptions = { providerOptions?: Readonly<Record<string, TranscriptionConfig>>; language?: string; prompt?: string; diarization?: boolean };
-export type GoogleLiveTranscriptionConfig = { languageCodes?: string[]; customVocabulary?: string[]; mode?: 'VERBATIM' | 'SMART' };
+export type GoogleLiveTranscriptionConfig = { languageCodes?: string[]; customVocabulary?: string[]; mode?: 'VERBATIM' | 'SMART'; sourceText?: string };
 export type LiveTranscriptionOptions = { language?: string; google?: GoogleLiveTranscriptionConfig };
 export type NativeSocketTranscriptionProvider = 'elevenlabs' | 'soniox' | 'mistral' | 'deepl' | 'palabraai';
 export type NativeSocketTranscriptionCredential = { provider: NativeSocketTranscriptionProvider; url: string; secret: string };
@@ -51,7 +52,7 @@ const deepLModel = /^deepl\/voice-realtime(?:\/translate-to\/([a-z]{2,3}(?:-[a-z
 export const deepLTargetLanguage = (model: string) => deepLModel.exec(model)?.[1]?.toLowerCase();
 
 function googleLiveTranscription(model: string) {
-  return model === 'google/gemini-3.5-transcribe-live';
+  return model === 'google/gemini-3.5-transcribe-live' || model === 'google/gemini-transcribe-live-1';
 }
 
 export function isLiveTranscriptionModel(model: string) {
@@ -90,9 +91,10 @@ export function openAITranscriptionSession(model: string, language?: string) {
 }
 
 export function googleLiveTranscriptionSetup(model: string, config?: GoogleLiveTranscriptionConfig | string) {
-  const { languageCodes = [], mode = 'VERBATIM', customVocabulary } = typeof config === 'string' ? { languageCodes: [config] } : config ?? {};
+  const { languageCodes = [], mode = 'VERBATIM', customVocabulary, sourceText } = typeof config === 'string' ? { languageCodes: [config] } : config ?? {};
   return { model: `models/${model.slice('google/'.length)}`, generationConfig: { responseModalities: ['TEXT'] },
-    inputAudioTranscription: { languageCodes, mode, ...(customVocabulary?.length ? { customVocabulary } : {}) } };
+    inputAudioTranscription: { languageCodes, mode, ...(customVocabulary?.length ? { customVocabulary } : {}),
+      ...(mode === 'SMART' && sourceText ? { sourceText } : {}) } };
 }
 
 export function supportsFileTranscription(route: GatewayTranscriptionEndpoint, model: string) {
@@ -203,9 +205,20 @@ export function readTranscript(payload: unknown, native = false): Transcript {
   if (typeof text !== 'string') throw new GatewayError('The gateway returned an unreadable transcript.');
   // Vercel segments are contract-locked. Speakers come only from native output or provider metadata.
   const metadata = object(providerMetadata);
-  const providerSegments = native ? [] : segments(object(metadata.gladia).utterances ?? object(metadata.openai).segments, true);
+  const google = object(metadata.google);
+  const offset = (value: unknown) => typeof value === 'string' && /^\d+(?:\.\d+)?s$/.test(value) ? Number(value.slice(0, -1)) : NaN;
+  const words = Array.isArray(google.annotations) ? google.annotations.flatMap(annotation => {
+    const word = object(annotation), startSecond = offset(word.start_offset), endSecond = offset(word.end_offset);
+    if (word.type !== 'word_info' || typeof word.text !== 'string' || !Number.isFinite(startSecond) || !Number.isFinite(endSecond) || endSecond < startSecond) return [];
+    return [{ text: word.text, startSecond, endSecond, ...(typeof word.speaker === 'string' && { speaker: word.speaker }) }];
+  }) : [];
+  const providerSegments = native ? [] : words.length ? words : segments(object(metadata.gladia).utterances ?? object(metadata.openai).segments, true);
+  const cost = object(metadata.gateway).cost;
+  const saved = { ...(typeof cost === 'number' && Number.isFinite(cost) && cost >= 0 && { gateway: { cost } }),
+    ...(Array.isArray(google.annotations) && { google }) };
   return { text, segments: providerSegments.length ? providerSegments : segments(raw, native),
-    durationInSeconds: typeof duration === 'number' ? duration : undefined, language: typeof language === 'string' ? language : undefined };
+    durationInSeconds: typeof duration === 'number' ? duration : undefined, language: typeof language === 'string' ? language : undefined,
+    ...(Object.keys(saved).length && { providerMetadata: saved }) };
 }
 
 export function readNativeTranscript(text: string, format: string): Transcript {

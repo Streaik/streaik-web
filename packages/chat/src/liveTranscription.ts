@@ -4,6 +4,7 @@ import { assemblyAITranscript, deepgramTranscript } from './binaryTranscription'
 import { chatTranscriptionTurns, commitOnSilence } from './chatTranscriptionTurns';
 import type { TranscriptionTurns } from './chatTranscriptionTurns';
 import { getMicrophone, stopTracks } from './microphone';
+import { googleLiveTranscriptionMeter } from './googleLiveTranscriptionPricing';
 import { nativeTranscriptionProtocol, nativeTranscriptionSampleRate } from './nativeSocketTranscription';
 
 type Update = (transcript: Transcript, partial: string) => void;
@@ -41,7 +42,8 @@ function pcmBase64(bytes: ArrayBuffer) {
 }
 
 export async function runMicrophone(gateway: Gateway, model: string, options: Parameters<Gateway['liveTranscriptionCredential']>[1],
-  callbacks: Omit<Stop, 'ready'> & { ready: (setMuted: (muted: boolean) => void) => void }, turns?: TranscriptionTurns) {
+  callbacks: Omit<Stop, 'ready'> & { ready: (setMuted: (muted: boolean) => void) => void }, turns?: TranscriptionTurns,
+  pricing?: { input: number; output: number }) {
   const { signal } = callbacks;
   const stream = await getMicrophone(signal);
   const release = () => stopTracks(stream);
@@ -63,7 +65,8 @@ export async function runMicrophone(gateway: Gateway, model: string, options: Pa
       }) };
     if (credential.provider === 'openai') throw new GatewayError('Unexpected microphone session provider.');
     if (credential.provider === 'google') {
-      await google(stream, credential.url, googleLiveTranscriptionSetup(model, typeof options === 'string' ? options : options?.google ?? options?.language), events);
+      await google(stream, credential.url, googleLiveTranscriptionSetup(model, typeof options === 'string' ? options : options?.google ?? options?.language), events,
+        model === 'google/gemini-transcribe-live-1' && !turns ? pricing : undefined);
     } else if (credential.provider === 'deepgram') {
       const url = new URL(credential.url);
       if (turns) url.searchParams.set('endpointing', '500');
@@ -611,7 +614,8 @@ async function openAI(stream: MediaStream, secret: string, events: OpenAIEvents,
   }
 }
 
-async function google(stream: MediaStream, url: string, setup: ReturnType<typeof googleLiveTranscriptionSetup>, events: Capture) {
+async function google(stream: MediaStream, url: string, setup: ReturnType<typeof googleLiveTranscriptionSetup>, events: Capture,
+  pricing?: Parameters<typeof googleLiveTranscriptionMeter>[0]) {
   const failure = new AbortController();
   const signal = AbortSignal.any([events.signal, failure.signal]);
   const startup = AbortSignal.any([signal, AbortSignal.timeout(25_000)]);
@@ -621,6 +625,11 @@ async function google(stream: MediaStream, url: string, setup: ReturnType<typeof
   const changes = new EventTarget();
   const decoder = new TextDecoder();
   const confirmed: string[] = [];
+  const smart = setup.inputAudioTranscription.mode === 'SMART';
+  const meter = pricing && googleLiveTranscriptionMeter(pricing);
+  let language: string | undefined;
+  const transcript = (cost?: number): Transcript => ({ text: confirmed.join(' '), segments: [], ...(language && { language }),
+    ...(cost !== undefined && { providerMetadata: { gateway: { cost } } }) });
   let partial = '', setupReady = false, sentAudio = false, stopping = false, closedCleanly = false;
   let capture: Awaited<ReturnType<typeof capturePcm>> | undefined;
   const close = () => ws.close();
@@ -640,16 +649,19 @@ async function google(stream: MediaStream, url: string, setup: ReturnType<typeof
     if (!setupReady || signal.aborted) return;
     if (events.turnEvent) { events.turnEvent(part); return; }
     const content = record(part.serverContent);
-    const final = record(content.inputTranscription).text;
+    meter?.observe(part);
+    const finalPart = record(content.inputTranscription);
+    const final = typeof finalPart.text === 'string' ? finalPart.text : smart && content.inputTranscription ? '' : undefined;
     const interim = record(content.interimInputTranscription).text;
-    // VERBATIM finals are new segments, not replacements of the full transcript.
     // Never consume modelTurn or outputTranscription as microphone input.
-    if (typeof final === 'string') {
-      if (final.trim()) confirmed.push(final.trim());
+    if (final !== undefined) {
+      if (smart) confirmed.splice(0, confirmed.length, final);
+      else if (final.trim()) confirmed.push(final.trim());
+      if (typeof finalPart.languageCode === 'string') language = finalPart.languageCode;
       partial = '';
     }
     if (typeof interim === 'string') partial = interim.trim();
-    if (typeof final === 'string' || typeof interim === 'string') events.update({ text: confirmed.join(' '), segments: [] }, partial);
+    if (final !== undefined || typeof interim === 'string') events.update(transcript(), partial);
   };
   events.signal.addEventListener('abort', close, { once: true });
   ws.addEventListener('message', message);
@@ -674,6 +686,7 @@ async function google(stream: MediaStream, url: string, setup: ReturnType<typeof
     if (!sentAudio) return;
     signal.throwIfAborted();
     stopping = true;
+    meter?.end();
     ws.send(JSON.stringify({ realtimeInput: { audioStreamEnd: true } }));
     // Input transcripts can arrive independently of turnComplete. Allow a bounded drain even if a turn already ended.
     const drain = AbortSignal.timeout(2500);
@@ -681,6 +694,8 @@ async function google(stream: MediaStream, url: string, setup: ReturnType<typeof
       if (!drain.aborted || signal.aborted) throw error;
     });
     if (partial) throw new GatewayError('Google did not finish the last microphone segment.');
+    const cost = meter?.finish();
+    if (cost !== undefined) events.update(transcript(cost), '');
   } finally {
     capture?.close();
     events.signal.removeEventListener('abort', close);

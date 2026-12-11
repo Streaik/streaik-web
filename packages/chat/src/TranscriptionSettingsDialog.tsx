@@ -99,9 +99,26 @@ function GladiaFields({ options, set }: FileFieldsProps) {
   </>;
 }
 
-function GoogleFields({ options, set }: FileFieldsProps) {
+function GoogleFields({ model, options, set }: FileFieldsProps) {
   const f = useFields();
   const generation = configObject(options.generation_config);
+  if (model === 'google/gemini-transcribe-1') {
+    const config = configObject(generation.transcription_config);
+    const mode = configObject(config.mode);
+    const smart = (mode.type ?? config.mode) === 'smart';
+    const update = (patch: TranscriptionConfig) => set('generation_config', { ...generation, transcription_config: { ...config, ...patch } });
+    return <>
+      <ListField label="Language codes" value={listValue(config.language_codes)} onChange={language_codes => update({ language_codes })} />
+      <ListField label="Custom vocabulary" value={listValue(config.custom_vocabulary)} onChange={custom_vocabulary => update({ custom_vocabulary })} />
+      {f.choice('Transcription mode', smart ? 'smart' : mode.type ?? config.mode, ['verbatim', 'smart'], type => update({ mode: type }), 'verbatim')}
+      {smart ? f.text('Source text', mode.source_text, source_text => update({ mode: { ...mode, type: 'smart', source_text } }), 65536) : <>
+        {f.toggle('Word timestamps', listValue(mode.timestamp_granularities).includes('word'), enabled =>
+          update({ mode: { ...mode, type: 'verbatim', timestamp_granularities: enabled ? ['word'] : undefined } }))}
+        {f.toggle('Identify speakers', mode.diarization_mode === 'speaker', enabled =>
+          update({ mode: { ...mode, type: 'verbatim', diarization_mode: enabled ? 'speaker' : undefined } }))}
+      </>}
+    </>;
+  }
   return <>
     {f.number('Temperature', generation.temperature, temperature => set('generation_config', { ...generation, temperature }), 0, 2, 0.01)}
     {f.number('Max output tokens', generation.max_output_tokens, max_output_tokens => set('generation_config', { ...generation, max_output_tokens }), 1, 65536, 1)}
@@ -167,6 +184,7 @@ export function TranscriptionSettingsDialog({ initial, onSave, onClose, route, f
               <ListField label="Language codes" value={value.googleLive.languageCodes} onChange={languageCodes => updateGoogle({ languageCodes })} />
               <ListField label="Custom vocabulary" value={value.googleLive.customVocabulary} onChange={customVocabulary => updateGoogle({ customVocabulary })} />
               {f.choice('Transcription mode', value.googleLive.mode, ['VERBATIM', 'SMART'], mode => updateGoogle({ mode: mode === 'SMART' || mode === 'VERBATIM' ? mode : undefined }), 'VERBATIM')}
+              {value.googleLive.mode === 'SMART' && f.text('Source text', value.googleLive.sourceText, sourceText => updateGoogle({ sourceText }), 65536)}
             </> : f.text(fileProvider === provider ? 'Real-time transcription language' : 'Language', value.liveLanguages[provider], language =>
               setValue(current => ({ ...current, liveLanguages: { ...current.liveLanguages, [provider]: language } })))}
           </div></section>}
