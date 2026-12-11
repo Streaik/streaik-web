@@ -448,8 +448,9 @@ function HostedToolCard({ name, title, options, description, provider }: {
   </section>;
 }
 
-export function ViewContextDialog({ context, showSystem, showUser, tools, hostedMcp, hostedSkills, hostedPlugins, onClose }: {
+export function ViewContextDialog({ context, showSystem, showUser, tools, clientWait, hostedMcp, hostedSkills, hostedPlugins, onClose }: {
   context?: RequestContext; showSystem: boolean; showUser: boolean; tools: readonly ChatTool[]; hostedMcp: readonly HostedMcpTool[];
+  clientWait?: { name: string; description?: string; inputSchema: unknown };
   hostedSkills?: readonly HostedSkillPreview[]; hostedPlugins?: readonly HostedPluginPreview[]; onClose: () => void;
 }) {
   const { t } = useAppTranslation();
@@ -461,7 +462,7 @@ export function ViewContextDialog({ context, showSystem, showUser, tools, hosted
   const skills = context?.skills?.skills ?? [];
   const hasHostedSkills = !!hostedSkills?.length;
   const hasHostedPlugins = !!hostedPlugins?.length;
-  const toolCount = tools.length + hostedMcp.length + Number(hasHostedSkills) + Number(hasHostedPlugins);
+  const toolCount = tools.length + hostedMcp.length + Number(!!clientWait) + Number(hasHostedSkills) + Number(hasHostedPlugins);
   const tabs: [ContextTab, string][] = [];
   if (showSystem) tabs.push(['system', t('System')]);
   if (instructions) tabs.push(['instructions', t('Instructions')]);
@@ -509,6 +510,12 @@ export function ViewContextDialog({ context, showSystem, showUser, tools, hosted
           {remote?.outputSchema && <ToolSchema title={t('Output schema')} value={remote.outputSchema} />}
         </section>;
       })}
+        {clientWait && <section className="chat-tool-card">
+          <h3>{clientWait.name}</h3>
+          <div className="chat-tool-badges"><span className="chat-tool-badge">{t('Client')}</span></div>
+          <p>{clientWait.description}</p>
+          <ToolSchema title={t('Input schema')} value={clientWait.inputSchema} />
+        </section>}
         {hostedMcp.map((tool, index) => {
           if (tool.type === 'mcp') {
             const { type, headers: _headers, authorization: _authorization, ...options } = tool;

@@ -6,7 +6,7 @@ import type { ChatMessage, NativeChatEndpoint } from './index.ts';
 type Item = Record<string, unknown>;
 export type AsyncDialect = 'responses' | 'messages';
 export type NativeAsyncTurn = { id: string; stop?: string; items: Item[] };
-export type NativeAsyncReplay = { model: string; dialect: AsyncDialect; items: Item[] };
+export type NativeAsyncReplay = { model: string; dialect: AsyncDialect; items: Item[]; agent?: string };
 export const nativeAsyncKey = 'streaikNativeAsyncTurn';
 export const nativeAsyncReplayKey = 'streaikNativeAsyncReplay';
 export const asyncWaitSeconds = 600;
@@ -111,7 +111,7 @@ export function prepareNativeAsyncReplay(messages: ChatMessage[], endpoint: Nati
   const replacements = new Map<string, Item[]>();
   const prepared: ChatMessage[] = messages.map(message => {
     const raw = asRecord(message.metadata?.[nativeAsyncReplayKey]);
-    if (!dialect || message.role !== 'assistant' || raw?.model !== model || raw.dialect !== dialect || !Array.isArray(raw.items)) return message;
+    if (!dialect || message.role !== 'assistant' || raw?.agent !== undefined || raw?.model !== model || raw.dialect !== dialect || !Array.isArray(raw.items)) return message;
     const items = raw.items.map(asRecord).filter((item): item is Item => !!item);
     if (!items.length) return message;
     const marker = `streaik-async:${crypto.randomUUID()}`;

@@ -12,12 +12,12 @@ export class ClientAsyncTools {
   private readonly jobs = new Map<string, Job>();
   private readonly ids = new Set<string>();
   readonly dialect: AsyncDialect;
-  constructor(dialect: AsyncDialect, history: readonly ChatMessage[]) {
+  constructor(dialect: AsyncDialect, history: readonly ChatMessage[], model?: string, agent?: string) {
     this.dialect = dialect;
     if (dialect !== 'responses') return;
     for (const message of history) {
       const replay = object(message.metadata?.[nativeAsyncReplayKey]);
-      if (replay?.dialect !== dialect || !Array.isArray(replay.items)) continue;
+      if (replay?.dialect !== dialect || replay.agent !== agent || model && replay.model !== model || !Array.isArray(replay.items)) continue;
       for (const item of replay.items) {
         if (item?.type !== 'function_call' || item.async !== true || typeof item.arguments !== 'string') continue;
         try {
@@ -46,7 +46,7 @@ export class ClientAsyncTools {
       return { input, key: id };
     }
     const { [field]: key, ...original } = args;
-    if (typeof key !== 'string' || !key.length || key.length > 128 || /\s/u.test(key)) throw new Error('Invalid async task handle.');
+    if (typeof key !== 'string' || !key.length || key.length > 128 || /[\s\p{Cc}]/u.test(key)) throw new Error('Invalid async task handle.');
     return { input: original, key };
   }
 
@@ -61,7 +61,8 @@ export class ClientAsyncTools {
     this.ids.add(id);
     const job: Job = { id, done: Promise.resolve() };
     this.jobs.set(key, job);
-    job.done = Promise.resolve().then(() => run(AbortSignal.any([this.signal, AbortSignal.timeout(600_000)]))).then(output => {
+    const deadline = AbortSignal.any([this.signal, AbortSignal.timeout(600_000)]);
+    job.done = Promise.resolve().then(() => abortableJob(run, deadline)).then(output => {
       job.result = { output, failed: object(output)?.isError === true };
     }, () => { job.result = { output: 'The tool did not complete.', failed: true }; });
     return this.dialect === 'messages' ? this.result(id, `Tool call ${id} is still running.`, 'running') : undefined;
@@ -115,6 +116,31 @@ export class ClientAsyncTools {
     if (this.dialect === 'responses') return [...turn.items, ...results];
     return [...(turn.items.length ? [{ role: 'assistant', content: turn.items }] : []), ...(results.length ? [{ role: 'user', content: results }] : [])];
   }
+
+  appendReplay(prior: Item[], turn: NativeAsyncTurn, results: Item[]) {
+    const previous = prior.at(-1);
+    if (this.dialect === 'messages' && !turn.items.length && previous?.role === 'user' && Array.isArray(previous.content)) {
+      // Omitting an empty assistant response would otherwise merge two user turns
+      // with both running and final results for the same tool call.
+      const finals = new Set(results.map(result => result.tool_use_id));
+      return [...prior.slice(0, -1), { ...previous, content: [
+        ...previous.content.filter(block => block.status !== 'running' || !finals.has(block.tool_use_id)), ...results,
+      ] }];
+    }
+    return [...prior, ...this.replay(turn, results)];
+  }
+}
+
+async function abortableJob(run: (signal: AbortSignal) => Promise<unknown>, signal: AbortSignal) {
+  signal.throwIfAborted();
+  let abort: () => void = () => {};
+  try {
+    const canceled = new Promise<never>((_, reject) => {
+      abort = () => reject(signal.reason);
+      signal.addEventListener('abort', abort, { once: true });
+    });
+    return await Promise.race([Promise.resolve().then(() => { signal.throwIfAborted(); return run(signal); }), canceled]);
+  } finally { signal.removeEventListener('abort', abort); }
 }
 
 async function waitUntil(work: Promise<unknown>, signal: AbortSignal, milliseconds: number) {
