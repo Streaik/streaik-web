@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readUIMessageStream } from 'ai';
-import { createGateway, nativeAsyncKey, nativeAsyncReplayKey, waitInputSchema } from '../packages/gateway/src/index.ts';
+import { asyncDialect, createGateway, nativeAsyncKey, nativeAsyncReplayKey, waitInputSchema } from '../packages/gateway/src/index.ts';
 import { ClientAsyncTools } from '../packages/chat/src/clientAsyncTools.ts';
 import { normalizeToolConfiguration, wireToolOptions } from '../packages/chat/src/toolConfiguration.ts';
 
@@ -15,6 +15,12 @@ const sse = frames => new Response(frames.map(frame => `event: ${frame.type}\nda
 test('Async is saved and serialized only when enabled', () => {
   assert.deepEqual(normalizeToolConfiguration({ one: { async: false }, two: { async: true }, three: { async: 'true' } }), { two: { async: true } });
   assert.deepEqual(wireToolOptions({ async: undefined, defer_loading: false }), { defer_loading: false });
+});
+
+test('Wait is not declared on Gemini, Chat Completions, or managed Claude agent routes', () => {
+  assert.equal(asyncDialect('/v1/responses', 'google/gemini-demo'), undefined);
+  assert.equal(asyncDialect('/v1/chat/completions', 'openai/gpt-6-astra'), undefined);
+  assert.equal(asyncDialect('/v1/messages', 'anthropic/agent/example'), undefined);
 });
 
 test('Cancel interrupts an async wait and signals the running tool', async () => {

@@ -88,7 +88,7 @@ import { isCanvasTool } from './canvasTools';
 import { withEditorMarkdown, withoutEditorMarkdown } from './editorMarkdown';
 import { runAnthropicEditor, runApplyPatch } from './fileEditor';
 import type { MarkdownPreview } from './markdownPreview';
-import { agentDateTimeTool, agentMcpAllowsDiscoveredTool, agentMcpServers, agentSkillsTool } from './agentTools';
+import { agentDateTimeTool, agentMcpAllowsDiscoveredTool, agentMcpServers, agentSkillsTool, agentToolList } from './agentTools';
 import { apiChatTools, chatRequestTools, chatToolCapabilities, configureChatTools, toolConfigurationKey } from './chatToolRequest';
 import type { ChatRequestTool } from './chatToolRequest';
 import { isClientToolSearch, searchClientTools, searchGoogleClientTools, searchLocalToolCatalog } from './clientToolSearch';
@@ -1082,7 +1082,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
               if (part.type === 'step-start') return [part];
               if (endpoint === '/v1/responses' && 'toolCallId' in part && isNativeMcpApproval(part)) return [part];
               if (hosted.selection.workflow || message.role !== 'assistant' || !('toolCallId' in part)
-                || !toolComplete(part) && !(asyncReplay && part.state === 'approval-responded')) return [];
+                || !(asyncReplay && part.state === 'approval-responded') && !toolComplete(part)) return [];
               if (!api) {
                 if (!nativeScope || part.toolMetadata?.streaikAgentNative !== nativeScope || part.providerExecuted ||
                     !names.has(toolPartName(part) ?? '')) return [];
@@ -2004,7 +2004,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     })();
     const agentModels = new Set(hostedSelection?.modelIds);
     const asyncModel = hostedRoute ? agentModels.size === 1 ? [...agentModels][0] : undefined : model;
-    const asyncEndpoint = hostedRoute ? hostedRoute.endpoint === '/api/chat' && !hostedSelection?.workflow && !chatAgent?.tools?.length
+    const asyncEndpoint = hostedRoute ? hostedRoute.endpoint === '/api/chat' && !hostedSelection?.workflow && !agentToolList(chatAgent?.tools).length
       ? agentTransportEndpoint(chatAgent?.transport) ?? '/v1/responses' : undefined
       : isApiChat(runRoute) ? model.startsWith('anthropic/') ? '/v1/messages' : '/v1/responses' : runRoute.endpoint;
     const dialect = !apiProgram && !voiceProtocol && toolPolicy.toolChoice !== 'none' && !decision && !hostedModelSelection

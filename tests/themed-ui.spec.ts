@@ -46,11 +46,12 @@ test('the Fluent composer fills its form on desktop and mobile', async ({ page }
 
   for (const width of [1280, 375]) {
     await page.setViewportSize({ width, height: 720 });
+    // Allow for the border around Fluent's native textarea and subpixel rounding.
     await expect.poll(async () => {
       const form = await composer.boundingBox();
       const input = await message.boundingBox();
       return form && input ? Math.abs(form.width - input.width) : Infinity;
-    }, { message: `Textarea should fill the form at ${width}px` }).toBeLessThanOrEqual(1);
+    }, { message: `Textarea should fill the form at ${width}px` }).toBeLessThanOrEqual(3);
     await expect(message).toHaveValue('A draft that stays in place');
   }
 });
@@ -78,14 +79,14 @@ for (const scheme of ['light', 'dark'] as const) {
     await openTheme(page, 'html', scheme, agentsFixture);
     const settings = await openSettings(page);
     const theme = settings.getByRole('tab', { name: 'Theme', exact: true, selected: false });
-    await expect.soft(await tabContrast(theme), 'Inactive Settings tab contrast').toBeGreaterThanOrEqual(4.5);
+    expect.soft(await tabContrast(theme), 'Inactive Settings tab contrast').toBeGreaterThanOrEqual(4.5);
     await theme.click();
-    await expect(await tabContrast(settings.getByRole('tab', { name: 'Theme', exact: true, selected: true }))).toBeGreaterThanOrEqual(4.5);
+    expect(await tabContrast(settings.getByRole('tab', { name: 'Theme', exact: true, selected: true }))).toBeGreaterThanOrEqual(4.5);
     await settings.getByRole('button', { name: 'Close', exact: true }).click();
 
     await page.getByRole('navigation', { name: 'Chat navigation' }).getByRole('button', { name: 'Agents', exact: true }).click();
     const sources = page.getByRole('tablist', { name: 'Agent sources', exact: true });
     const favorites = sources.getByRole('tab', { name: 'Favorites', exact: true, selected: false });
-    await expect(await tabContrast(favorites), 'Inactive Agent sources tab contrast').toBeGreaterThanOrEqual(4.5);
+    expect(await tabContrast(favorites), 'Inactive Agent sources tab contrast').toBeGreaterThanOrEqual(4.5);
   });
 }
