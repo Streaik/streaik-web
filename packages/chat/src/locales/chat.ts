@@ -340,7 +340,7 @@ export const chatMessages = {
   'Skill sources': ['Bronnen van skills', 'Fuentes de skills'],
   'Local': ['Lokaal', 'Local'],
   'Storage': ['Opslag', 'Almacenamiento'],
-  'Cloud': ['Cloud', 'Nube'],
+  'Central': ['Centraal', 'Central'],
   'Cloud storage access was denied. Check permissions and sign in again.': ['Toegang tot cloudopslag is geweigerd. Controleer de machtigingen en meld je opnieuw aan.', 'Se denegó el acceso al almacenamiento en la nube. Comprueba los permisos y vuelve a iniciar sesión.'],
   'Could not obtain a content access token. Check your cloud storage permissions or contact your administrator.': ['Kan geen toegangstoken voor inhoud ophalen. Controleer je machtigingen voor cloudopslag of neem contact op met je beheerder.', 'No se pudo obtener un token de acceso para el contenido. Comprueba tus permisos de almacenamiento en la nube o ponte en contacto con tu administrador.'],
   'This cloud record has changed. Reload before trying again.': ['Dit item in de cloud is gewijzigd. Laad de pagina opnieuw en probeer het nogmaals.', 'Este registro en la nube ha cambiado. Recarga la página antes de volver a intentarlo.'],

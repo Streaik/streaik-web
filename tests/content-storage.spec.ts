@@ -86,15 +86,15 @@ function cloudFixture({ repeatPages = false } = {}) {
   };
 }
 
-test('Entra defaults to Cloud, isolates Local, and reads cloud history from another browser', async ({ page, browser }) => {
+test('Entra defaults to Central, isolates Local, and reads central history from another browser', async ({ page, browser }) => {
   const api = cloudFixture();
   await api.connect(page, 'first');
   await page.goto(`${entra}/models`);
   const settings = await storageSettings(page);
   const storage = settings.getByLabel('Storage', { exact: true });
-  await expect(storage).toHaveText('Cloud');
+  await expect(storage).toHaveText('Central');
   await storage.click();
-  await expect(page.getByRole('listbox').getByRole('option')).toHaveText(['Cloud', 'Local']);
+  await expect(page.getByRole('listbox').getByRole('option')).toHaveText(['Central', 'Local']);
   await page.keyboard.press('Escape');
   await expect(storage).toBeFocused();
   await settings.getByRole('tab', { name: 'Chat', exact: true }).click();
@@ -127,7 +127,7 @@ test('Entra defaults to Cloud, isolates Local, and reads cloud history from anot
     await expect(differentAccount.getByText('This conversation is not available in cloud storage for this account.')).toBeVisible();
   } finally { await Promise.all([second.close(), different.close()]); }
 
-  await selectDropdown(page, storage, 'Cloud');
+  await selectDropdown(page, storage, 'Central');
   await settings.getByRole('button', { name: 'Close', exact: true }).click();
   await page.getByRole('button', { name: 'Toggle navigation' }).click();
   const history = page.getByRole('complementary', { name: 'Chat history' });
@@ -140,7 +140,7 @@ test('Entra defaults to Cloud, isolates Local, and reads cloud history from anot
   await expect(page.getByText('Cloud storage access was denied. Check permissions and sign in again.')).toBeVisible();
   await expect(page.getByText(local.metadata.name, { exact: true })).toHaveCount(0);
   await storageSettings(page);
-  await expect(storage).toHaveText('Cloud');
+  await expect(storage).toHaveText('Central');
 });
 
 test('cloud history leaves the loading screen when pages repeat with fresh cursors', async ({ page }) => {
