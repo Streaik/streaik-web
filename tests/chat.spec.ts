@@ -9468,6 +9468,7 @@ test('model tabs browse the shared catalog without changing the chat picker, dra
   await page.getByLabel('Provider', { exact: true }).selectOption('imagerouter');
   await image.click();
   const modelSearch = page.getByRole('searchbox', { name: 'Search models' });
+  await expect(page.locator('.catalog-filters label')).toHaveText(['Provider']);
   await modelSearch.fill('no-match');
   await expect(page.getByText('No models match these filters.')).toBeVisible();
   await modelSearch.fill('xl imager');
@@ -9692,6 +9693,7 @@ for (const [host, url] of [['BYOK', '/'], ['Entra', 'http://localhost:15174']] a
     const matching = directory.providers.filter(p => p.country === 'US' && p.regions?.includes('World')).length;
     await expect(cards).toHaveCount(Math.min(48, matching));
     const search = page.getByRole('searchbox', { name: 'Search providers' });
+    await expect(page.locator('.catalog-filters label')).toHaveText(['Country of origin', 'AI region']);
     await search.fill('valuab artific');
     const openai = cards.filter({ has: page.getByRole('heading', { name: 'OpenAI', exact: true }) });
     await expect(openai).toBeVisible();

@@ -221,6 +221,76 @@ test('Agent tabs separate hosted and local agents, and chat shares their favorit
   await expect(card(hosted)).toHaveCount(0);
 });
 
+test('Agent overview filters combine multiple owners and any selected tag with search and source tabs', async ({ page }) => {
+  await page.addInitScript(() => {
+    const scope = JSON.stringify([new URL('/gateway/api/chat', location.href).href, 'byok']);
+    const local = [
+      { id: 'local-research', definition: { name: 'Local Research Desk', description: 'Local helper.', instructions: 'Help with research.',
+        owned_by: '  Workspace  ', tags: [' Research '] } },
+      { id: 'local-general', definition: { name: 'Local General Desk', description: 'Local helper.', instructions: 'Help with everyday tasks.',
+        owned_by: 'Workspace', tags: ['General'] } },
+    ];
+    localStorage.setItem(`streaik.agents.v1:${scope}`, JSON.stringify({ version: 1, assignments: {}, overrides: [], local }));
+  });
+  await page.route('**/test-agents/v1/models', route => route.fulfill({ json: { data: [
+    { id: 'central-support', name: 'Central Support Desk', owned_by: 'Hosted Team', tags: ['Support'], providers: ['openai'] },
+    { id: 'central-missing-owner', name: 'Central Help Desk', tags: ['Support'], providers: ['openai'] },
+  ] } }));
+  await start(page);
+  await page.getByRole('navigation', { name: 'Chat navigation' }).getByRole('button', { name: 'Agents', exact: true }).click();
+
+  const owner = page.getByRole('button', { name: 'Owner', exact: true });
+  const tags = page.getByRole('button', { name: 'Tags', exact: true });
+  const option = (name: string) => page.getByRole('menuitemcheckbox', { name, exact: true });
+  const card = (name: string) => page.getByRole('article', { name, exact: true });
+  const clear = page.getByRole('menuitem', { name: 'Clear selection', exact: true });
+  const search = page.getByRole('searchbox', { name: 'Search agents' });
+  const tab = (name: string) => page.getByRole('tablist', { name: 'Agent sources' }).getByRole('tab', { name, exact: true });
+  await expect(card('Central Support Desk')).toBeVisible();
+  await expect(card('Local Research Desk')).toBeVisible();
+  await owner.press('ArrowDown');
+  await option('Hosted Team').press('Enter');
+  await expect(option('Hosted Team')).toHaveAttribute('aria-checked', 'true');
+  await expect(card('Local Research Desk')).toHaveCount(0);
+  await option('Workspace').click();
+  await expect(owner).toHaveAccessibleDescription('2 selected');
+  await page.keyboard.press('Escape');
+  await expect(owner).toBeFocused();
+
+  await tags.click();
+  await option('Research').click();
+  await option('Support').click();
+  await page.keyboard.press('Escape');
+  await expect(card('Local Research Desk')).toBeVisible();
+  await expect(card('Central Support Desk')).toBeVisible();
+  await expect(card('Local General Desk')).toHaveCount(0);
+  await expect(card('Central Help Desk')).toHaveCount(0);
+
+  await tab('Local').click();
+  await expect(card('Central Support Desk')).toHaveCount(0);
+  await expect(card('Local Research Desk')).toBeVisible();
+  await search.fill('general');
+  await expect(page.getByText('No matching agents.', { exact: true })).toBeVisible();
+  await tags.click();
+  await clear.click();
+  await expect(tags).toHaveAccessibleDescription('All tags');
+  await expect(card('Local General Desk')).toBeVisible();
+
+  await search.clear();
+  await tab('Central').click();
+  await owner.click();
+  await clear.click();
+  await expect(owner).toHaveAccessibleDescription('All owners');
+  await expect(card('Central Help Desk')).toBeVisible();
+
+  await page.setViewportSize({ width: 375, height: 800 });
+  await expect(tags).toBeInViewport();
+  const searchBounds = (await search.boundingBox())!;
+  const tagBounds = (await tags.boundingBox())!;
+  expect(tagBounds.y).toBeGreaterThan(searchBounds.y);
+  expect(tagBounds.x + tagBounds.width).toBeLessThanOrEqual(375);
+});
+
 test('BYOK agent discovery uses key provider IDs and Agents toggles affect picker choices only', async ({ page }) => {
   const directory = [
     { id: 'mixed', name: 'Mixed Reviewer', providers: ['openai', 'anthropic'] },

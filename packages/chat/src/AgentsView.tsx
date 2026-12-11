@@ -2,7 +2,7 @@ import * as Menu from '@radix-ui/react-dropdown-menu';
 import { Button, Tooltip, useColorScheme } from '@streaik/themes';
 import type { IconName } from '@streaik/themes';
 import type { AgentBackend, CatalogModel, Gateway, HostedAgent } from '@streaik/gateway';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router';
 import { AgentEditor, ConfirmAgentChange } from './AgentEditor';
@@ -62,6 +62,40 @@ function agentSearchDocument(entry: CatalogAgent) {
     ...(definition.models?.map(({ id }) => id) ?? []), ...(definition.tags ?? [])].join('\n') };
 }
 
+function agentFilterFields(entry: CatalogAgent) {
+  const { owned_by, tags } = entry.source === 'remote' ? entry : entry.definition;
+  return { owner: typeof owned_by === 'string' ? owned_by.trim() : '', tags: (tags ?? []).map(tag => tag.trim()) };
+}
+
+function AgentFilter({ label, all, options, selected, change, container }: {
+  label: string; all: string; options: readonly string[]; selected: string[]; change: (value: string[]) => void;
+  container: HTMLElement | null;
+}) {
+  const { t, i18n } = useAppTranslation();
+  const id = useId();
+  const values = [...new Set([...options, ...selected])].sort((a, b) => a.localeCompare(b, i18n.resolvedLanguage));
+  const summary = selected.length > 1 ? t('{{count}} selected', { count: selected.length }) : selected[0] ?? all;
+  return <div className="catalog-field">
+    <label htmlFor={id}>{label}</label>
+    <Menu.Root modal={false}>
+      <Menu.Trigger id={id} type="button" className="catalog-filter-trigger" aria-describedby={`${id}-value`} disabled={!values.length}>
+        <span id={`${id}-value`} title={summary}>{summary}</span>
+      </Menu.Trigger>
+      {container && <Menu.Portal container={container}>
+        <Menu.Content className="chat-menu agent-filter-menu" aria-label={label} align="start" sideOffset={4} collisionPadding={8} hideWhenDetached>
+          <Menu.Item className="chat-menu-item" disabled={!selected.length} onSelect={() => change([])}>{t('Clear selection')}</Menu.Item>
+          {values.map(value => <Menu.CheckboxItem key={value} className="chat-menu-item agent-filter-option" checked={selected.includes(value)}
+            textValue={value} onSelect={event => event.preventDefault()}
+            onCheckedChange={checked => change(checked ? [...selected, value] : selected.filter(item => item !== value))}>
+            <span className="agent-filter-check" aria-hidden="true"><Menu.ItemIndicator>✓</Menu.ItemIndicator></span>
+            {value}
+          </Menu.CheckboxItem>)}
+        </Menu.Content>
+      </Menu.Portal>}
+    </Menu.Root>
+  </div>;
+}
+
 function AgentCardMenu({ name, actions, container, onAction }: {
   name: string; actions: CardAction[]; container: HTMLDivElement | null; onAction: (action: Action, opener: HTMLElement) => void;
 }) {
@@ -110,6 +144,8 @@ export function AgentsView({ catalog, catalogStatus, toolbar, menuContainer, mcp
   const store = useAgents();
   const scheme = useColorScheme();
   const [query, setQuery] = useState('');
+  const [owners, setOwners] = useState<string[]>([]);
+  const [tags, setTags] = useState<string[]>([]);
   const [tab, setTab] = useState<SourceTab>('all');
   const [action, setAction] = useState<Action>();
   const [importError, setImportError] = useState(false);
@@ -131,9 +167,17 @@ export function AgentsView({ catalog, catalogStatus, toolbar, menuContainer, mcp
     const label = (entry: CatalogAgent) => entry.source === 'remote' ? entry.name : entry.definition.name;
     return [...local, ...hosted].sort((a, b) => label(a).localeCompare(label(b), i18n.resolvedLanguage));
   }, [local, central, i18n.resolvedLanguage]);
+  const filterOptions = useMemo(() => {
+    const fields = entries.map(agentFilterFields);
+    return { owners: fields.map(({ owner }) => owner).filter(Boolean), tags: fields.flatMap(({ tags }) => tags).filter(Boolean) };
+  }, [entries]);
   const { results, message: searchMessage } = useCatalogSearch(entries, query, agentSearchDocument);
-  const visible = results.filter(entry => tab === 'all' || (tab === 'favorites' ? favorites.has(entry.key)
-    : tab === 'central' ? entry.source === 'remote' : entry.source !== 'remote'));
+  const visible = results.filter(entry => {
+    if (!(tab === 'all' || (tab === 'favorites' ? favorites.has(entry.key)
+      : tab === 'central' ? entry.source === 'remote' : entry.source !== 'remote'))) return false;
+    const fields = agentFilterFields(entry);
+    return (!owners.length || owners.includes(fields.owner)) && (!tags.length || fields.tags.some(tag => tags.includes(tag)));
+  });
   useLayoutEffect(() => {
     latestStore.current = store;
     return () => { latestStore.current = undefined; };
@@ -266,10 +310,14 @@ export function AgentsView({ catalog, catalogStatus, toolbar, menuContainer, mcp
       {dropFailures.map(({ file, reason }, index) => <li key={index}>{file}: {t(reason)}</li>)}
     </ul>}
     {transferError && <p className="chat-notice" role="alert">{t(transferError)}</p>}
-    <div className="catalog-search-toolbar">
+    <div className="catalog-filters">
       {!toolbar && addMenu}
-      <input ref={search} className="ui-input agent-input" aria-label={t('Search agents')} type="search" placeholder={t('Search...')}
-        value={query} onChange={(event) => setQuery(event.currentTarget.value)} />
+      <div className="catalog-field catalog-search-field">
+        <input ref={search} aria-label={t('Search agents')} type="search" placeholder={t('Search...')}
+          value={query} onChange={(event) => setQuery(event.currentTarget.value)} />
+      </div>
+      <AgentFilter label={t('Owner')} all={t('All owners')} options={filterOptions.owners} selected={owners} change={setOwners} container={menuContainer} />
+      <AgentFilter label={t('Tags')} all={t('All tags')} options={filterOptions.tags} selected={tags} change={setTags} container={menuContainer} />
     </div>
     <CatalogSourceTabs label={t('Agent sources')} value={tab} onChange={setTab} tabs={[
       { value: 'all', label: t('All') }, { value: 'favorites', label: t('Favorites') },
@@ -279,7 +327,7 @@ export function AgentsView({ catalog, catalogStatus, toolbar, menuContainer, mcp
     {tab !== 'local' && centralStatus === 'error' && <p role="status">{t('Could not load central agents.')}</p>}
     {tab === 'central' && centralStatus === 'offline' && <p role="status">{t('Connect to an agent backend to browse central agents.')}</p>}
     {visible.length === 0 ? (tab === 'central' ? centralStatus === 'ready' : tab === 'local' || centralStatus !== 'loading') &&
-      <p role="status">{t(searchMessage ?? (query.trim() ? 'No matching agents.' : tab === 'favorites' ? 'No favorite agents yet.'
+      <p role="status">{t(searchMessage ?? (query.trim() || owners.length || tags.length ? 'No matching agents.' : tab === 'favorites' ? 'No favorite agents yet.'
         : tab === 'central' ? 'No central agents yet.' : 'No agents yet.'))}</p> :
       <div className="catalog-grid agent-grid">{visible.map((entry) => {
         const { source } = entry;

@@ -35,9 +35,8 @@ const regionOptions = sortedValues(directoryProviders.flatMap(p => p.regions ?? 
 
 function Search({ label, value, change }: { label: string; value: string; change: (value: string) => void }) {
   const { t } = useAppTranslation();
-  const id = useId();
-  return <div className="catalog-field"><label htmlFor={id}>{label}</label>
-    <input id={id} type="search" value={value} placeholder={t('Search...')} onChange={event => change(event.currentTarget.value)} />
+  return <div className="catalog-field catalog-search-field">
+    <input aria-label={label} type="search" value={value} placeholder={t('Search...')} onChange={event => change(event.currentTarget.value)} />
   </div>;
 }
 
