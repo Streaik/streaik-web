@@ -756,7 +756,7 @@ const hostedNativeToolScope = ({ endpoint, key, selection }: HostedTurn) =>
   endpoint !== '/api/chat' && !selection.workflow && key ? JSON.stringify([endpoint, key]) : undefined;
 type VoiceRun = { controller: AbortController; session?: VoiceSession };
 type ChatVoiceRun = { controller: AbortController; output?: ReturnType<typeof createChatVoiceOutput>; queue: string[];
-  hearing: boolean; reply?: { userId: string; settled: boolean; silent: boolean; interrupted?: boolean } };
+  hearing: boolean; setMuted?: (muted: boolean) => void; reply?: { userId: string; settled: boolean; silent: boolean; interrupted?: boolean } };
 type TurnDecision = { choice: ModelDecision; agent?: { context: DecisionAgentContext;
   settings: ReadonlyMap<string, ProviderChatSettings | undefined> } };
 type AgentSelectionDecision = { choice: ModelDecision; names: ReadonlyMap<string, string>;
@@ -2508,10 +2508,13 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     chatVoiceRun.current = run;
     const { signal } = run.controller;
     setVoiceNotice('');
+    setVoiceMuted(false);
     setVoicePhase('connecting');
     // Stop aborts capture rather than flushing it: an uncompleted draft isn't a user message.
     void runMicrophone(gateway, voiceTranscriber.id, transcriptionVoiceOptions(voiceTranscriber), {
-      signal, stop: signal, ready: () => { if (!signal.aborted) setVoicePhase('active'); }, update: () => {},
+      signal, stop: signal, ready: setMuted => {
+        if (!signal.aborted) { run.setMuted = setMuted; setVoicePhase('active'); }
+      }, update: () => {},
     }, {
       preview: text => {
         run.hearing = !!text;
@@ -2593,7 +2596,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
 
   async function startVoice() {
     if (!modelId || !voiceProtocol || !canSend || voiceRun.current) return;
-    setVoiceNotice(''); setToolNotice(''); setVoiceMuted(voiceProtocol === 'google');
+    setVoiceNotice(''); setToolNotice(''); setVoiceMuted(false);
     const preferencesVoice = preferences.realtimeSettings;
     const liveClient = voiceProtocol === 'live' && preferencesVoice?.live?.mode === 'client';
     const agent = voiceAgents.find(entry => entry.key === preferencesVoice?.live?.clientAgent)?.definition;
@@ -2687,10 +2690,21 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
           transcription: preferencesVoice?.realtime?.transcription !== null, exposeInput: true,
           toolNames: new Set(functions.map(tool => tool.name)), events });
       }
-      if (current()) { run.session = voice; setVoicePhase('active'); }
+      if (current()) {
+        run.session = voice;
+        setVoiceMuted(!!voice.setMicrophone);
+        setVoicePhase('active');
+        if (microphone && capture.socket && voice.setMicrophone) setNativeMicrophone(run, true);
+      }
     } catch (error) {
       if (current()) { setVoiceNotice(errorMessage(error, 'Could not start the voice session.')); closed(); }
     }
+  }
+
+  function setNativeMicrophone(run: VoiceRun, enabled: boolean) {
+    setVoiceNotice('');
+    void run.session?.setMicrophone?.(enabled, active => { if (voiceRun.current === run) setVoiceMuted(!active); })
+      .catch(error => { if (voiceRun.current === run) setVoiceNotice(errorMessage(error, 'Microphone access is unavailable.')); });
   }
 
   useEffect(() => {
@@ -2850,17 +2864,18 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
               submit: submitWorld, stop: stopTurn } : undefined}
             voice={voiceRun.current || (voiceProtocol && !chatVoiceRun.current) ? { phase: voicePhase, start: () => { void startVoice(); }, stop: stopTurn,
               manualTurn: () => voiceRun.current?.session?.manualTurn(), sendText: voiceRun.current?.session?.sendText,
-              muted: voiceMuted, optIn: voiceProtocol === 'google', microphoneAvailable: microphone && capture.socket,
-              video: voiceProtocol === 'google' && selected[0]?.tags.includes('video') ? voiceRun.current?.session?.sendVideo : undefined,
+              muted: voiceMuted, microphoneAvailable: voiceRun.current?.session?.setMicrophone ? microphone && capture.socket : undefined,
+              video: selected[0]?.tags.includes('video') ? voiceRun.current?.session?.sendVideo : undefined,
               mute: voiceRun.current?.session?.setMicrophone ? () => {
                 const run = voiceRun.current;
-                setVoiceNotice('');
-                void run?.session?.setMicrophone?.(voiceMuted, active => { if (voiceRun.current === run) setVoiceMuted(!active); })
-                  .catch(error => { if (voiceRun.current === run) setVoiceNotice(errorMessage(error, 'Microphone access is unavailable.')); });
+                if (run) setNativeMicrophone(run, voiceMuted);
               } : voiceRun.current?.session?.setMuted ? () => {
                 voiceRun.current?.session?.setMuted?.(!voiceMuted); setVoiceMuted(!voiceMuted);
               } : undefined, interrupt: voiceRun.current?.session?.interrupt } : chatVoiceRun.current || (modelId && voiceTranscriber)
-              ? { emptyOnly: true, phase: voicePhase, preview: voicePreview, start: startChatVoice, stop: stopTurn } : undefined}
+              ? { emptyOnly: true, phase: voicePhase, preview: voicePreview, start: startChatVoice, stop: stopTurn,
+                muted: voiceMuted, mute: chatVoiceRun.current?.setMuted ? () => {
+                  chatVoiceRun.current?.setMuted?.(!voiceMuted); setVoiceMuted(!voiceMuted);
+                } : undefined } : undefined}
             convert={preferences.convertAttachmentsToText} attachmentPreferences={preferences.chatAttachments}
             badges={worldProtocol ? undefined : badges} usage={{ context: contextUsage, cost: totalCost }} dictation={!worldProtocol && dictateChat ? dictation : undefined}
              mcp={!worldProtocol && view === 'chat' && !hostedRoute && mcpServers.available ? { count: new Set([...mcpSelection.entries, ...agentMcp.entries, ...pluginMcp.connected].map(entry => entry.record.id)).size,

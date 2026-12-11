@@ -41,5 +41,5 @@ export function LiveCameraPreview({ frame, failed }: { frame: (video: HTMLVideoE
     return () => { window.removeEventListener('pagehide', release); release(); };
   }, [frame]);
   return <video ref={video} muted playsInline aria-label={t('Live camera preview')} width={160} height={120}
-    style={{ display: 'block', maxWidth: '100%', objectFit: 'contain', borderRadius: '0.5rem' }} />;
+    style={{ display: 'block', marginInlineStart: 'auto', maxWidth: '100%', objectFit: 'contain', borderRadius: '0.5rem' }} />;
 }

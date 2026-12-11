@@ -47,7 +47,7 @@ type ComposerProps = { busy: boolean; canSend: boolean; dictation?: ComposerDict
     onStop: () => void; menuContainer: HTMLDivElement | null; active?: boolean; canSendWhileBusy?: boolean;
     voice?: { phase?: 'connecting' | 'active' | 'closing'; start: () => void; stop: () => void; manualTurn?: () => void;
       emptyOnly?: boolean; preview?: string; sendText?: (text: string) => void; mute?: () => void; muted?: boolean; interrupt?: () => void;
-      video?: (frame: HTMLVideoElement) => Promise<void>; optIn?: boolean; microphoneAvailable?: boolean };
+      video?: (frame: HTMLVideoElement) => Promise<void>; microphoneAvailable?: boolean };
     world?: { phase?: 'connecting' | 'active' | 'closing'; ready: boolean; submit: (text: string) => string | undefined; stop: () => void };
     reasoning?: { value: ReasoningLevel; onChange: (value: ReasoningLevel) => void } } |
   { image: { draft: ImageDraft; onChange: (value: ImageDraft) => void; onSend: () => void; onSettings: () => void }; video?: undefined; speech?: undefined; onStop: () => void; menuContainer: HTMLDivElement | null } |
@@ -86,6 +86,8 @@ export function ChatComposer(props: ComposerProps) {
   const frame = voice?.phase === 'active' && active ? voice.video : undefined;
   useEffect(() => { setCamera(false); }, [frame]);
   const voiceLabel = t(voice?.phase === 'connecting' ? 'Cancel voice session' : voice?.phase ? 'Stop voice session' : 'Start voice session');
+  const micLabel = t(voice?.muted ? 'Unmute microphone' : 'Mute microphone');
+  const cameraLabel = t(camera ? 'Disable camera' : 'Enable camera');
   const plusLabel = t(speech ? 'Import text files' : mcp ? 'Add to message' : 'Add attachments');
   const id = useId();
   const linkedDraft = !image && !video && !speech ? props.linkedDraft : undefined;
@@ -405,7 +407,7 @@ export function ChatComposer(props: ComposerProps) {
             title={t('View context')} aria-haspopup="dialog" onClick={props.onViewContext}><ChatIcon name="info" /></Button>
         </>}
         <div className="chat-composer-submit">
-          {props.dictation !== undefined && <Button className="chat-composer-icon" type="button" aria-label={dictateLabel}
+          {props.dictation !== undefined && (!voice || voice.emptyOnly && !voice.phase) && <Button className="chat-composer-icon" type="button" aria-label={dictateLabel}
             title={connectingDictation ? `${t('Connecting microphone…')} · ${dictateLabel}` : dictateLabel}
             aria-pressed={dictating} aria-busy={connectingDictation || dictation.phase === 'finishing' || undefined} variant={dictating ? 'primary' : 'subtle'}
             disabled={dictation.phase === 'finishing' || !props.dictation || busy || preparing || !!voice?.phase} onClick={() => { if (!pending.current) void dictation.toggle(); }}>
@@ -420,11 +422,12 @@ export function ChatComposer(props: ComposerProps) {
                 strokeLinecap="round" aria-hidden="true" focusable="false"><path d="M4 10v4m4-7v10m4-14v18m4-14v10m4-7v4" /></svg>}
             </Button>
           </> : voiceAction ? <>{voice.phase === 'active' && <>
-            {voice.mute && <Button type="button" variant="subtle" aria-pressed={voice.optIn ? !voice.muted : !!voice.muted}
-              disabled={voice.optIn && !voice.microphoneAvailable} onClick={voice.mute}>
-              {t(voice.optIn ? voice.muted ? 'Enable microphone' : 'Disable microphone' : voice.muted ? 'Unmute microphone' : 'Mute microphone')}</Button>}
-            {frame && <Button type="button" variant="subtle" aria-pressed={camera} disabled={!navigator.mediaDevices?.getUserMedia}
-              onClick={() => setCamera(value => !value)}>{t(camera ? 'Disable camera' : 'Enable camera')}</Button>}
+            {voice.mute && <Button className="chat-composer-icon" type="button" variant={voice.muted ? 'primary' : 'subtle'}
+              aria-label={micLabel} title={micLabel} disabled={voice.microphoneAvailable === false} onClick={voice.mute}>
+              <ChatIcon name={voice.muted ? 'micOff' : 'mic'} />
+            </Button>}
+            {frame && <Button className="chat-composer-icon" type="button" variant={camera ? 'primary' : 'subtle'} aria-label={cameraLabel}
+              title={cameraLabel} disabled={!navigator.mediaDevices?.getUserMedia} onClick={() => setCamera(value => !value)}><ChatIcon name="videos" /></Button>}
             {voice.interrupt && <Button type="button" variant="subtle" onClick={voice.interrupt}>{t('Interrupt')}</Button>}
             {voice.sendText && draft.trim() && !fileCount && <Button type="submit" variant="subtle">{t('Send')}</Button>}
           </>}<Button key="voice" className="chat-send" type="button" variant="primary" aria-label={voiceLabel} title={voiceLabel}
