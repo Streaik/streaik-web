@@ -4206,6 +4206,80 @@ async function enableVault(page: Page, password = 'mcp-vault-fixture-password') 
   await closeSettings(page);
 }
 
+test('Hosted Model Context forwards manual API headers without browser discovery', async ({ page }) => {
+  await mockModels(page);
+  let browserCalls = 0;
+  await page.route('**/mcp-gateway-only-fixture', route => {
+    browserCalls++;
+    return route.abort('blockedbyclient');
+  });
+  const requests: { tools: unknown[]; messages: unknown[] }[] = [];
+  await page.route('**/gateway/api/chat', route => {
+    requests.push(route.request().postDataJSON());
+    return route.fulfill({ headers: { 'content-type': 'text/event-stream', 'x-vercel-ai-ui-message-stream': 'v1' },
+      body: sse(`Hosted without browser ${requests.length}`, requests.length) });
+  });
+  await page.goto('/');
+  await showSettings(page); await addKey(page); await closeSettings(page);
+  await chooseChatModel(page);
+  await enableVault(page);
+  const endpoint = new URL('/mcp-gateway-only-fixture', page.url()).href;
+  const title = 'Gateway-only MCP fixture';
+  const openMcp = async () => {
+    await page.getByRole('button', { name: 'Add to message', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Model Context', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Model Context', exact: true });
+    await dialog.getByRole('tab', { name: 'Installed', exact: true }).click();
+    return dialog;
+  };
+  const context = await openMcp();
+  const closeContext = () => context.getByRole('button', { name: 'Close', exact: true }).click();
+  await context.getByRole('button', { name: 'Add by URL', exact: true }).click();
+  const editor = page.getByRole('dialog', { name: 'Add MCP server' });
+  await editor.getByLabel('Name', { exact: true }).fill(title);
+  await editor.getByLabel('URL', { exact: true }).fill(endpoint);
+  await editor.getByRole('button', { name: 'Add header' }).click();
+  await editor.getByLabel('Header name').fill('X-API-Key');
+  await editor.getByLabel('Header value').fill('gateway-mcp-fixture-key');
+  await editor.getByRole('button', { name: 'Save', exact: true }).click();
+  await closeContext();
+
+  const setExecution = async (execution: 'Hosted' | 'Client') => {
+    await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
+    const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+    await settings.getByRole('tab', { name: /^Model Context(?: \(\d+\))?$/ }).click();
+    await selectOptionByName(page, settings.getByRole('combobox', { name: 'Execution', exact: true }), execution);
+    await settings.getByRole('button', { name: 'Close', exact: true }).click();
+  };
+  await setExecution('Hosted');
+  await openMcp();
+  const toggle = context.getByRole('switch', { name: title, exact: true });
+  await toggle.check();
+  await expect(context.getByText('Selected for Hosted.', { exact: false })).toBeVisible();
+  await closeContext();
+  const composer = page.getByRole('textbox', { name: 'Message', exact: true });
+  const send = async (turn: number) => {
+    await composer.fill(`Call Hosted MCP ${turn}`); await composer.press('Enter');
+    await expect(page.getByText(`Hosted without browser ${turn}`, { exact: true })).toBeVisible();
+    expect(requests[turn - 1].tools).toEqual([{ name: 'mcp', inputSchema: { type: 'object', mcp: {
+      server_label: title, server_url: endpoint, headers: { 'x-api-key': 'gateway-mcp-fixture-key' },
+    } } }]);
+    expect(JSON.stringify(requests[turn - 1].messages)).not.toContain('gateway-mcp-fixture-key');
+  };
+  await send(1);
+  expect(browserCalls).toBe(0);
+
+  await setExecution('Client');
+  await openMcp();
+  await expect(context.getByText('Could not connect. Turn the server off and back on to retry.')).toBeVisible();
+  await closeContext();
+  expect(browserCalls).toBeGreaterThan(0);
+  const clientCalls = browserCalls;
+  await setExecution('Hosted');
+  await send(2);
+  expect(browserCalls).toBe(clientCalls);
+});
+
 test('BYOK dedicated vault credentials and public MCP reach both Gateway transports', async ({ page }) => {
   const site = 'http://localhost:15175';
   const appEndpoint = `${site}/byok-mcp-fixture/openai-images`;

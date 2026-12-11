@@ -251,12 +251,14 @@ function InstalledServers({ store, options, selection, locked, onEdit, active, b
   const disabled = locked || !store.available;
   const servers = results.map(record => {
     const entry = selection?.entries.find(entry => entry.record === record);
-    const browserOnly = record.auth === 'oauth' && selection?.provider;
+    const mode = selection?.mode(record) ?? 'client';
+    const browserOnly = record.auth === 'oauth' && mode !== 'client';
     const ready = !browserOnly && !!store.connection(record);
-    const connecting = ready && !selection?.provider && entry?.state === 'loading';
+    const connecting = ready && mode === 'client' && entry?.state === 'loading';
     const hostname = new URL(record.endpoint).hostname.replace(/\.$/, '');
     const loopback = hostname === 'localhost' || hostname.endsWith('.localhost') || hostname === '[::1]' || /^127(?:\.\d{1,3}){3}$/.test(hostname);
-    const status = browserOnly ? t('OAuth connections use Client mode.') : !ready ? t('Credentials needed') : entry && selection?.provider ? loopback
+    const status = browserOnly ? t('OAuth connections use Client mode.') : !ready ? t('Credentials needed') : entry && mode === 'hosted'
+      ? t('Selected for Hosted. The Gateway connects when you send a message.') : entry && mode === 'provider' ? loopback
       ? t('Selected for Provider. A remote provider cannot reach localhost; use Client or a local Gateway with Hosted.')
       : t('Selected for Provider. The provider connects when you send a message.')
       : connecting ? t('Connecting…')

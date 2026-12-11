@@ -1,5 +1,4 @@
 import type { McpOptions, McpRemoteHeader } from '@streaik/chat';
-import { probeAnonymousMcp } from '@streaik/chat/mcp';
 import type { EntraAuth } from './auth';
 
 const resourceMetadata = '/.well-known/oauth-protected-resource';
@@ -33,16 +32,13 @@ export function withEntraMcpAuth(config: McpOptions | undefined, auth: Auth, cli
   if (!config?.base) return config;
   const base = config.base;
   const headersFor = createEntraMcpHeaders(base, auth, clientId);
-  // Root-level custom and built-in IDs share the same URL shape. Require the existing bearer challenge.
   const managedManualEndpoint = (endpoint: string) => isEntraMcpEndpoint(base, endpoint);
-  const descriptorHeadersForEndpoint = (endpoint: string, signal?: AbortSignal, probeAnonymous?: boolean) =>
-    auth.getAccount() ? headersFor(endpoint, signal, true, probeAnonymous) : undefined;
+  const descriptorHeadersForEndpoint = (endpoint: string, signal?: AbortSignal) =>
+    auth.getAccount() ? headersFor(endpoint, signal, true) : undefined;
   return { ...config, headersForRemote: (headers, endpoint) => acceptsManagedEntraMcpToken(headers)
     ? { ready: !!auth.getAccount(), headers: signal => headersFor(endpoint, signal), managedEntra: true, challengeOnly: true, autoConnect: true,
-        // Headerless installs can be public or older protected entries. A successful anonymous
-        // discovery of this installed endpoint distinguishes them without probing OAuth metadata.
-        descriptorHeaders: (signal, anonymousDiscovery, probeAnonymous) => !headers.length && anonymousDiscovery ? {}
-          : headersFor(endpoint, signal, !headers.length, !headers.length && probeAnonymous) } : undefined,
+        // Older headerless entries can be public or protected. Only consult the trusted auth endpoint.
+        descriptorHeaders: signal => headersFor(endpoint, signal, !headers.length) } : undefined,
     descriptorHeadersForEndpoint, managedManualEndpoint };
 }
 
@@ -67,7 +63,7 @@ export function createEntraMcpHeaders(base: URL, auth: Auth, clientId: string) {
   const cache = new Map<string, { token: string; expiresAt: number }>();
   let current = -1;
 
-  return async (endpoint: string, signal?: AbortSignal, allowPublic = false, probeAnonymous = false): Promise<HeadersInit> => {
+  return async (endpoint: string, signal?: AbortSignal, allowPublic = false): Promise<HeadersInit> => {
     const revision = auth.sessionVersion();
     if (revision !== current) { cache.clear(); current = revision; }
     function active() {
@@ -82,12 +78,7 @@ export function createEntraMcpHeaders(base: URL, auth: Auth, clientId: string) {
     const saved = cache.get(endpoint);
     if (saved && saved.expiresAt > Date.now()) return { Authorization: `Bearer ${saved.token}` };
 
-    if (probeAnonymous && await probeAnonymousMcp(endpoint, signal)) {
-      active();
-      return {};
-    }
-    active();
-    const resource = await json(origin + resourceMetadata + url.pathname, { signal }, allowPublic && !probeAnonymous);
+    const resource = await json(origin + resourceMetadata + url.pathname, { signal }, allowPublic);
     active();
     // Public servers on the Entra host have no protected-resource document.
     if (!resource) return {};

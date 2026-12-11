@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import type { agentMcpServers } from './agentTools';
+import type { ChatExecution } from './chatModelContext';
 import { agentCatalogMcpAuth } from './mcp';
 import type { McpOptions } from './mcp';
 import type { McpServerRecord } from './mcpConfiguration';
@@ -21,7 +22,7 @@ function catalogId(endpoint: string, used: Set<string>) {
 }
 
 export function useAgentMcp(store: McpServers, declarations: ReturnType<typeof agentMcpServers>, options: McpOptions | undefined,
-  { enabled, provider, browser, revision, hosted }: { enabled: boolean; provider: boolean; browser: boolean; revision?: number; hosted?: ReadonlySet<string> }) {
+  { enabled, execution, revision, hosted }: { enabled: boolean; execution: ChatExecution; revision?: number; hosted?: ReadonlySet<string> }) {
   const { installed, candidates } = useMemo(() => {
     const endpoints = new Set(declarations.flatMap(({ endpoint }) => endpoint ? [endpoint] : []));
     const installed = store.records.filter(record => endpoints.delete(record.endpoint));
@@ -42,22 +43,22 @@ export function useAgentMcp(store: McpServers, declarations: ReturnType<typeof a
         const result = agentCatalogMcpAuth(options, item, endpoint);
         if (result.state === 'credentials') manual.add(endpoint);
         // An ephemeral browser connection is not permission to forward credentials to a provider.
-        if (browser && !hosted?.has(endpoint) && item && result.state === 'connect') records.push({
+        if (execution === 'client' && !hosted?.has(endpoint) && item && result.state === 'connect') records.push({
           id: catalogId(endpoint, ids), endpoint, title: item.title, source: 'registry', registryName: item.name,
           declarations: result.declarations, auth: result.auth, extraNames: [],
         });
       }
     }
     return { records, manual };
-  }, [browser, candidates, enabled, hosted, options, registry.byEndpoint, registry.lookupLoading, revision, store.available, store.records]);
+  }, [execution, candidates, enabled, hosted, options, registry.byEndpoint, registry.lookupLoading, revision, store.available, store.records]);
 
-  const selection = useMcpSelection(store, enabled ? [...installed, ...records] : [], provider);
+  const selection = useMcpSelection(store, enabled ? [...installed, ...records] : [], execution);
   const needsCredentials = (endpoint?: string) => !!endpoint && (manual.has(endpoint) ||
     store.records.some(record => record.endpoint === endpoint && store.auth(record) !== 'app' && !store.connection(record)));
   const requiresVault = (endpoint: string) => manual.has(endpoint) ||
     store.records.some(record => record.endpoint === endpoint && store.auth(record) === 'vault');
   return { ...selection, needsCredentials, requiresVault,
-    loading: registry.lookupLoading || (!provider && selection.loading),
+    loading: registry.lookupLoading || selection.loading,
     retry() {
       if (registry.lookupFailed || candidates.some(({ endpoint }) => !registry.byEndpoint.has(endpoint))) registry.refresh();
       selection.retry();

@@ -153,32 +153,24 @@ test('does not return a wrapped bearer if the signed-in account changes during e
 
 const managedServer = { id: 'images', title: 'Images', endpoint, declarations: [], source: 'registry', auth: 'app', extraNames: [] };
 
-test('Hosted descriptor preflight proves RESTCountries anonymous even without prior browser discovery', async t => {
+test('Hosted Entra descriptors only use auth metadata and token exchange, never the MCP endpoint', async t => {
   const countries = new URL('github-rest-countries', base).href;
   const ambiguous = new URL('ambiguous', base).href;
   const metadata = url => `${base.origin}/.well-known/oauth-protected-resource${new URL(url).pathname}`;
-  const methods = [];
-  const requests = mockFetch(t, async (request, init) => {
-    if (request === metadata(countries)) assert.fail('Do not fetch missing, CORS-blocked metadata for confirmed anonymous MCP');
-    if (request === metadata(ambiguous)) return new Response(null, { status: 404 });
-    if (!(request instanceof Request)) return;
-    assert.equal(request.method, 'POST');
-    assert.equal(init.headers.get('authorization'), null);
-    const { method, id } = await request.json();
-    methods.push(method);
-    if (request.url === ambiguous) throw new TypeError('Network failure');
-    if (request.url === endpoint) return new Response(null, { status: 401, headers: { 'WWW-Authenticate': 'Bearer' } });
-    assert.equal(request.url, countries);
-    return Response.json({ jsonrpc: '2.0', id, result: { supportedVersions: ['2026-07-28'], capabilities: {} } });
+  const requests = mockFetch(t, request => {
+    if (request === metadata(countries)) return new Response(null, { status: 404 });
+    if (request === metadata(ambiguous)) throw new TypeError('Network failure');
+    assert.ok([resourceDocument, issuerDocument, `${issuer}/token`].includes(request), 'Unexpected MCP request');
   });
   const { auth, calls } = mockAuth();
   const options = withEntraMcpAuth({ base }, auth, 'spa-client-id');
-  assert.deepEqual(await mcpAppDescriptorHeaders(options, { ...managedServer, endpoint: countries }, undefined, false, true), {});
-  assert.deepEqual(await options.descriptorHeadersForEndpoint(countries, undefined, true), {});
-  assert.deepEqual(await options.descriptorHeadersForEndpoint(endpoint, undefined, true), { Authorization: 'Bearer mcp1.entra-0' });
-  await assert.rejects(options.descriptorHeadersForEndpoint(ambiguous, undefined, true), /Could not authenticate/);
-  assert.deepEqual(methods, Array(4).fill('server/discover'));
-  assert.equal(requests.filter(([request]) => request === resourceDocument).length, 1);
+  assert.deepEqual(await mcpAppDescriptorHeaders(options, { ...managedServer, endpoint: countries }), {});
+  assert.deepEqual(await options.descriptorHeadersForEndpoint(countries), {});
+  assert.deepEqual(await options.descriptorHeadersForEndpoint(endpoint), { Authorization: 'Bearer mcp1.entra-0' });
+  await assert.rejects(options.descriptorHeadersForEndpoint(ambiguous), /Network failure/);
+  await assert.rejects(mcpAppDescriptorHeaders(options, { ...managedServer, endpoint: countries, declarations: bearerForm }), /Could not authenticate/);
+  assert.deepEqual(requests.map(([request]) => request), [metadata(countries), metadata(countries), resourceDocument, issuerDocument,
+    `${issuer}/token`, metadata(ambiguous), metadata(countries)]);
   assert.deepEqual(calls, ['images']);
 });
 
