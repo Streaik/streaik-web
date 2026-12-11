@@ -118,7 +118,7 @@ function ChatToolExecutionCard({ title, value = defaultChatSearch, models, onCha
       {models && <AgentSelectField label={t('Model')} value={value.model ?? ''} disabled={locked} search={selectSearch(t('Search models'))}
         options={[{ value: '', label: t('Default') }, ...[...modelOptions].map(([value, label]) => ({ value, label }))]}
         onValueChange={model => onChange({ ...value, model: model || undefined })} />}
-      {approval && <McpApprovalField approval={value.require_approval} disabled={locked || value.execution !== 'hosted'}
+      {approval && <McpApprovalField compactLabel approval={value.require_approval} disabled={locked || value.execution !== 'hosted'}
         onChange={require_approval => onChange({ ...value, require_approval })} />}
     </div>}
     {readOnly && available && value.enabled && <div className="hosted-tool-read-only">

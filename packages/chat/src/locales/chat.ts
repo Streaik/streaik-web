@@ -428,10 +428,12 @@ export const chatMessages = {
   'Compatibility': ['Compatibiliteit', 'Compatibilidad'],
   'e.g. Requires internet access (optional)': ['bijv. internettoegang vereist (optioneel)', 'p. ej., requiere acceso a internet (opcional)'],
   'Allowed tools': ['Toegestane tools', 'Herramientas permitidas'],
+  'Allowed': ['Toegestaan', 'Permitidas'],
   'No tools': ['Geen tools', 'Ninguna herramienta'],
   'Selected tools': ['Geselecteerde tools', 'Herramientas seleccionadas'],
   'Allowed callers': ['Toegestane aanroepers', 'Invocadores permitidos'],
   'Require approval': ['Goedkeuring vereisen', 'Requerir aprobación'],
+  'Approval': ['Goedkeuring', 'Aprobación'],
   'Select Always to review hosted tool results before sharing them with the model.': [
     'Kies Altijd om resultaten van gehoste tools te beoordelen voordat je ze met het model deelt.',
     'Selecciona Siempre para revisar los resultados de las herramientas alojadas antes de compartirlos con el modelo.',

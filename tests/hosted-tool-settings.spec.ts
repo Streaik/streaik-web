@@ -157,7 +157,7 @@ test('hosted Skill Discovery fields share a desktop row and fit on mobile', asyn
   const discovery = hostedPanel.getByRole('region', { name: 'Skill Discovery', exact: true });
   await discovery.getByLabel('Skill Discovery', { exact: true }).check();
   const execution = discovery.getByRole('combobox', { name: 'Execution', exact: true });
-  const approval = discovery.getByRole('combobox', { name: 'Require approval', exact: true });
+  const approval = discovery.getByRole('combobox', { name: 'Approval', exact: true });
   const selector = discovery.getByRole('button', { name: 'Model', exact: true });
   await expect(approval).toBeVisible();
   await expect(approval).toBeDisabled();
@@ -188,7 +188,7 @@ test('hosted Skill Discovery fields share a desktop row and fit on mobile', asyn
   await expect(discovery.getByLabel('Read-only', { exact: true })).toBeChecked();
   const dateTime = hostedPanel.getByRole('region', { name: 'Date time', exact: true });
   await dateTime.getByLabel('Date time', { exact: true }).check();
-  const dateTimeApproval = dateTime.getByRole('combobox', { name: 'Require approval', exact: true });
+  const dateTimeApproval = dateTime.getByRole('combobox', { name: 'Approval', exact: true });
   await expect(dateTimeApproval).toBeVisible();
   await expect(dateTimeApproval).toBeDisabled();
   await dateTime.getByRole('combobox', { name: 'Execution', exact: true }).selectOption('hosted');

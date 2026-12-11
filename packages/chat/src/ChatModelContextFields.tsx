@@ -40,7 +40,7 @@ export function ChatModelContextFields({ servers, registry, descriptions, route,
       const { id, endpoint, title } = record;
       const options = value?.servers?.[endpoint];
       return <McpServerCard key={id} title={title} registryEntry={byEndpoint.get(endpoint)} description={descriptions.get(endpoint)} inDialog>
-        <McpToolAccessFields allowedTools={{ available: discovery?.tools.map(tool => tool.remoteName) ?? options?.allowedTools ?? [],
+        <McpToolAccessFields compactLabels allowedTools={{ available: discovery?.tools.map(tool => tool.remoteName) ?? options?.allowedTools ?? [],
           names: options?.allowedTools, disabled: locked || !discovery, onChange: allowedTools => changeServer(endpoint, { allowedTools }),
         }} readOnly={hosted || provider ? {
           checked: options?.readOnly === true, onChange: locked ? undefined : checked => changeServer(endpoint, { readOnly: checked || undefined }),

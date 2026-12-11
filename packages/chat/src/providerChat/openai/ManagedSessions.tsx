@@ -51,7 +51,6 @@ export function ManagedSessions({ value, onChange }: OptionsEditor) {
     <Card title="Agent">
       <Toggle label="Use agent" checked={!!value.agent} onChange={on => onChange(setOption(value, 'agent', on ? {} : undefined))} />
       {!!value.agent && <>
-        <Text label="Model" value={agent.model} onChange={next => setAgent('model', next)} />
         <Text label="Instructions" multiline value={agent.instructions} onChange={next => setAgent('instructions', next)} />
         <FieldGrid>
           <Choice label="Reasoning effort" value={reasoning.effort} choices={efforts}

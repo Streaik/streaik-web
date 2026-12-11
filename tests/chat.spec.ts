@@ -4633,7 +4633,7 @@ for (const path of ['/v1/messages', '/v1/chat/completions'] as const) test(`Chat
     await settings.getByRole('tab', { name: /^Model Context(?: \(\d+\))?$/ }).click();
   };
   const execution = settings.getByRole('combobox', { name: 'Execution', exact: true });
-  const approval = settings.getByRole('combobox', { name: 'Require approval', exact: true });
+  const approval = settings.getByRole('combobox', { name: 'Approval', exact: true });
   await openModelContext();
   await selectOptionByName(page, execution, 'Hosted');
   await expect(approval).toBeEnabled();
@@ -4730,8 +4730,8 @@ test('chat Model Context opts into Gateway-hosted MCP and preserves per-route ap
   const tab = settings.getByRole('tab', { name: /^Model Context(?: \(\d+\))?$/ });
   const panel = settings.getByRole('tabpanel', { name: /^Model Context(?: \(\d+\))?$/ });
   const execution = panel.getByRole('combobox', { name: 'Execution', exact: true });
-  const approval = panel.getByRole('combobox', { name: 'Require approval', exact: true });
-  const allowed = panel.getByRole('button', { name: 'Allowed tools', exact: true });
+  const approval = panel.getByRole('combobox', { name: 'Approval', exact: true });
+  const allowed = panel.getByRole('button', { name: 'Allowed', exact: true });
   const contextMethod = panel.getByRole('button', { name: 'Method', exact: true });
   const contextSearch = panel.getByRole('switch', { name: 'Search', exact: true });
   const readOnly = panel.getByRole('switch', { name: 'Read-only', exact: true });
@@ -4776,7 +4776,7 @@ test('chat Model Context opts into Gateway-hosted MCP and preserves per-route ap
   await expect(contextSearch).toHaveCount(0);
   await expect(panel.getByRole('switch', { name: /^(Tool|Resource) search$/ })).toHaveCount(0);
   await toolsTab.click();
-  await expect(toolsPanel.getByRole('heading', { level: 3 })).toHaveText(['Date time', 'Tool search', 'Resource search', 'Skill Discovery']);
+  await expect(toolsPanel.getByRole('heading', { level: 3 })).toHaveText(['Date time', 'Wait', 'Tool search', 'Resource search', 'Skill Discovery']);
   await expect(searchExecution(resourceCard)).toHaveCount(0);
   await resourceCard.getByRole('switch').check();
   await expect(searchExecution(resourceCard)).toHaveText('Client');
@@ -5928,6 +5928,7 @@ test('OpenAI chat settings pair fields when wide and persist native include togg
   await showOpenAI();
   const agent = openAI.locator('section').filter({ has: page.getByRole('heading', { name: 'Agent', exact: true }) });
   await agent.getByRole('switch', { name: 'Use agent', exact: true }).check();
+  await expect(agent.getByRole('textbox', { name: 'Model', exact: true })).toHaveCount(0);
   await agent.getByLabel('Instructions', { exact: true }).fill('Keep replies short.');
   const environment = openAI.locator('section').filter({ has: page.getByRole('heading', { name: 'Environment', exact: true }) });
   await environment.getByRole('switch', { name: 'Configure environment', exact: true }).check();
