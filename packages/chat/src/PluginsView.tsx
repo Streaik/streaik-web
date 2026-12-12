@@ -37,12 +37,15 @@ export function PluginsView({ store, skills, installedMcp, toolbar, menuContaine
   const zip = useRef<HTMLInputElement>(null);
   const folder = useRef<HTMLInputElement>(null);
   const job = useRef<AbortController | null>(null);
+  const hasPlugins = store.items.length > 0;
+  if (!hasPlugins && query) setQuery('');
+
   useEffect(() => () => { job.current?.abort(); job.current = null; }, []);
   useLayoutEffect(() => {
     if (action || !opener.current) return;
     const target = opener.current; opener.current = null;
     if (target.isConnected) target.focus();
-    else search.current?.focus();
+    else (search.current ?? add.current)?.focus();
   }, [action]);
 
   function open(next: Action, target: HTMLElement) { opener.current = target; setAction(next); setError(''); }
@@ -89,21 +92,21 @@ export function PluginsView({ store, skills, installedMcp, toolbar, menuContaine
     onDrop={event => { if (event.dataTransfer.types.includes('Files')) { event.preventDefault(); dragDepth.current = 0; setDragging(false); if (!action) ingest(Array.from(event.dataTransfer.files)); } }}>
     {toolbar && createPortal(plus, toolbar)}
     <header className="catalog-overview-header"><h1 id="plugins-title">{t('Plugins')}</h1><ProtocolLinks protocol="plugins" /></header>
-    <div className="catalog-search-toolbar">{!toolbar && plus}
-      <input ref={search} className="ui-input agent-input" type="search" aria-label={t('Search plugins')} placeholder={t('Search...')}
-        value={query} onChange={event => setQuery(event.currentTarget.value)} />
-      <input ref={zip} hidden type="file" accept=".zip,application/zip" multiple aria-label={t('Plugin ZIP')} onChange={event => {
-        const files = Array.from(event.currentTarget.files ?? []); event.currentTarget.value = ''; ingest(files);
-      }} />
-      <input ref={folder} hidden type="file" {...{ webkitdirectory: '' }} aria-label={t('Plugin folder')} onChange={event => {
-        const files = Array.from(event.currentTarget.files ?? []); event.currentTarget.value = ''; ingest(files, true);
-      }} />
-    </div>
+    {(!toolbar || hasPlugins) && <div className="catalog-search-toolbar">{!toolbar && plus}
+      {hasPlugins && <input ref={search} className="ui-input agent-input" type="search" aria-label={t('Search plugins')} placeholder={t('Search...')}
+        value={query} onChange={event => setQuery(event.currentTarget.value)} />}
+    </div>}
+    <input ref={zip} hidden type="file" accept=".zip,application/zip" multiple aria-label={t('Plugin ZIP')} onChange={event => {
+      const files = Array.from(event.currentTarget.files ?? []); event.currentTarget.value = ''; ingest(files);
+    }} />
+    <input ref={folder} hidden type="file" {...{ webkitdirectory: '' }} aria-label={t('Plugin folder')} onChange={event => {
+      const files = Array.from(event.currentTarget.files ?? []); event.currentTarget.value = ''; ingest(files, true);
+    }} />
     {(store.notice || notice || busy) && <p role="status" className="chat-notice">{busy ? t('Working…') : [store.notice && t(store.notice), notice].filter(Boolean).join(' ')}</p>}
     {error && <p className="chat-error" role="alert">{t(error)}</p>}
     {!store.ready && !store.notice && <p role="status">{t('Loading local plugins…')}</p>}
-    {store.ready && !results.length && <p>{t(query.trim() ? 'No matching plugins.' : 'No plugins installed.')}</p>}
-    <div className="catalog-grid">{results.map(plugin => <article className="catalog-card agent-card" key={plugin.id} aria-label={plugin.manifest.name}>
+    {store.ready && hasPlugins && !results.length && <p>{t('No matching plugins.')}</p>}
+    {results.length > 0 && <div className="catalog-grid">{results.map(plugin => <article className="catalog-card agent-card" key={plugin.id} aria-label={plugin.manifest.name}>
       <header className="agent-card-header"><div className="catalog-card-title"><CatalogMark provider="" name={plugin.manifest.name} />
         <div><h2>{plugin.manifest.name}</h2>{plugin.manifest.version && <p>{plugin.manifest.version}</p>}</div></div>
         <div className="agent-card-actions">
@@ -122,7 +125,7 @@ export function PluginsView({ store, skills, installedMcp, toolbar, menuContaine
         <details><summary>{t('Package diagnostics')}</summary><ul>{plugin.diagnostics.map((issue, index) => <li key={index}>{t(issue)}</li>)}
           {plugin.servers.filter(([, server]) => server.type !== 'streamable-http').map(([name, server]) => <li key={name}>{t('{{name}}: {{transport}} is not supported in the browser.', { name, transport: server.type })}</li>)}
         </ul></details>}
-    </article>)}</div>
+    </article>)}</div>}
     {(action?.kind === 'new' || action?.kind === 'edit') && <PluginEditor plugin={action.kind === 'edit' ? action.plugin : undefined}
       skills={skills} installedMcp={installedMcp} close={() => setAction(undefined)} save={async value => {
         const id = action.kind === 'edit' ? action.plugin.id : undefined;

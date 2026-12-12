@@ -128,8 +128,15 @@ test('creates, edits, exports and imports a self-contained plugin ZIP', async ({
   await expect(page.getByRole('article', { name: 'digest' })).toBeVisible();
 
   await page.goto('/plugins');
+  const add = page.getByRole('button', { name: 'Add plugin', exact: true });
+  const search = page.getByRole('searchbox', { name: 'Search plugins', exact: true });
+  await expect(add).toBeEnabled();
+  await expect(search).toHaveCount(0);
+  await expect(page.getByText('No plugins installed.', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Agent Plugins official website', exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Agent Plugins specification', exact: true })).toBeVisible();
   await expect(page.getByText('Drop a plugin ZIP here or use the add menu.')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Add plugin', exact: true }).click();
+  await add.click();
   await page.getByRole('menuitem', { name: 'New', exact: true }).click();
   const create = page.getByRole('dialog', { name: 'Plugin', exact: true });
   await expect(create.getByRole('tab').locator('svg')).toHaveCount(0);
@@ -178,6 +185,7 @@ test('creates, edits, exports and imports a self-contained plugin ZIP', async ({
   const card = page.getByRole('article', { name: 'team-digest' });
   await expect(card).toContainText('Skills: 1');
   await expect(card).toContainText('MCP servers: 1');
+  await expect(search).toBeVisible();
   await card.getByRole('button', { name: 'Edit', exact: true }).click();
   const edit = page.getByRole('dialog', { name: 'Plugin', exact: true });
   await edit.getByLabel('Version', { exact: true }).fill('1.2.0');
@@ -277,6 +285,16 @@ test('edits imported endpoints and attachments without dropping unexposed packag
   expect(imported.manifest.extensions).toEqual(extensions);
   expect(Object.fromEntries(imported.servers)).toEqual({ remote: { ...server, url: 'https://example.test/mcp/v2' }, legacy: sse, local: stdio });
   expect(imported.files.map(file => file.path)).not.toContain('instructions.txt');
+
+  const search = page.getByRole('searchbox', { name: 'Search plugins', exact: true });
+  await search.fill('port');
+  await card.getByRole('button', { name: 'Delete', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Delete plugin' }).getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(search).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Add plugin', exact: true })).toBeFocused();
+  await page.getByLabel('Plugin ZIP').setInputFiles({ name: 'portable.zip', mimeType: 'application/zip', buffer: bytes });
+  await expect(card).toBeVisible();
+  await expect(search).toHaveValue('');
 });
 
 const reportToolName = 'get_report';

@@ -71,10 +71,14 @@ export function FilesView({ toolbar, historyIssue }: { toolbar: HTMLDivElement |
   const [issue, setIssue] = useState('');
   const [query, setQuery] = useState('');
   const [tab, setTab] = useState<FileTab>('all');
+  const hasFiles = files.length > 0;
+  if (!hasFiles && query) setQuery('');
+  if (!hasFiles && tab !== 'all') setTab('all');
+
   const term = query.trim().toLocaleLowerCase();
   const visible = files.filter(file => (tab === 'all' || (tab === 'input' ? file.source !== 'output' : file.source === 'output'))
     && (!term || file.name.toLocaleLowerCase().includes(term)));
-  const empty = term ? 'No matching files.' : tab === 'input' ? 'No input files yet.' : tab === 'output' ? 'No output files yet.' : 'No files yet.';
+  const empty = term ? 'No matching files.' : tab === 'input' ? 'No input files yet.' : tab === 'output' ? 'No output files yet.' : undefined;
   const canAdd = !!library?.scope && !library.loading && !saving;
 
   async function upload(files: FileList) {
@@ -115,18 +119,20 @@ export function FilesView({ toolbar, historyIssue }: { toolbar: HTMLDivElement |
         event.currentTarget.value = '';
       }} />
       <header className="catalog-overview-header"><h1 id={title}>{t('Files')}</h1></header>
-      {!!files.length && <div className="catalog-filters"><input type="search" aria-label={t('Search files')} placeholder={t('Search files')}
+      {hasFiles && <div className="catalog-filters"><input type="search" aria-label={t('Search files')} placeholder={t('Search files')}
         value={query} onChange={event => setQuery(event.currentTarget.value)} /></div>}
       {!library?.scope && <p className="catalog-count" role="status">{t('Files are available when local chat history is enabled.')}</p>}
       {library?.loading && <p role="status">{t('Loading files…')}</p>}
       {saving && <p role="status">{t('Saving files…')}</p>}
       {[library?.issue, historyIssue, issue].filter(Boolean).map(message => <p key={message} className="chat-error" role="alert">{t(message!)}</p>)}
-      <TabList className="catalog-tabs" label={t('File sources')} moreLabel={t('More tabs')} value={tab} onValueChange={setTab}
-        items={fileTabs.map(([key, label]) => ({ value: key, id: `${resultsId}-${key}`, panelId: resultsId, label: t(label) }))} />
-      <section id={resultsId} role="tabpanel" aria-labelledby={`${resultsId}-${tab}`} tabIndex={0}>
-        {visible.length ? <div className="catalog-grid">{visible.map(file => <FileCard key={file.id} file={file} />)}</div>
-          : library?.scope && !library.loading && !saving && <p className="catalog-empty" role="status">{t(empty)}</p>}
-      </section>
+      {hasFiles && <>
+        <TabList className="catalog-tabs" label={t('File sources')} moreLabel={t('More tabs')} value={tab} onValueChange={setTab}
+          items={fileTabs.map(([key, label]) => ({ value: key, id: `${resultsId}-${key}`, panelId: resultsId, label: t(label) }))} />
+        <section id={resultsId} role="tabpanel" aria-labelledby={`${resultsId}-${tab}`} tabIndex={0}>
+          {visible.length ? <div className="catalog-grid">{visible.map(file => <FileCard key={file.id} file={file} />)}</div>
+            : empty && library?.scope && !library.loading && !saving && <p className="catalog-empty" role="status">{t(empty)}</p>}
+        </section>
+      </>}
     </section>
   </main>;
 }

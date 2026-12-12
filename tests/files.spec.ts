@@ -41,16 +41,22 @@ test('Files accepts uploads and drops, downloads original bytes, and reuses file
   await openFiles(page);
   await expect(page).toHaveURL(/\/files$/);
   await expect(page.getByRole('heading', { name: 'Files', exact: true })).toBeVisible();
+  const add = page.getByRole('button', { name: 'Add files', exact: true });
+  const search = page.getByRole('searchbox', { name: 'Search files', exact: true });
+  const tabs = page.getByRole('tablist', { name: 'File sources', exact: true });
+  await expect(add).toBeEnabled();
+  await expect(search).toHaveCount(0);
+  await expect(tabs).toHaveCount(0);
+  await expect(page.getByText('No files yet.', { exact: true })).toHaveCount(0);
   const adding = page.waitForEvent('filechooser');
-  await page.getByRole('button', { name: 'Add files', exact: true }).click();
+  await add.click();
   await (await adding).setFiles([
     { name: 'uploaded.txt', mimeType: 'text/plain', buffer: Buffer.from('Text for speech') },
     { name: 'seed.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') },
   ]);
   await expect(card(page, 'uploaded.txt').getByText('Uploaded file', { exact: true })).toBeVisible();
-  await expect(page.getByRole('searchbox', { name: 'Search files', exact: true })).toBeVisible();
+  await expect(search).toBeVisible();
   await expect(page.getByText('Add files or drop them here. Files stay in this browser.', { exact: true })).toHaveCount(0);
-  const tabs = page.getByRole('tablist', { name: 'File sources', exact: true });
   await tabs.getByRole('tab', { name: 'Input', exact: true }).click();
   const input = page.getByRole('tabpanel', { name: 'Input', exact: true });
   await expect(input.getByRole('article', { name: 'uploaded.txt', exact: true })).toBeVisible();
@@ -235,15 +241,25 @@ test('Files shows scoped chat attachments and MCP resources and follows chat del
   await expect(form.getByRole('button', { name: 'Remove result.md' })).toBeVisible();
 
   await openFiles(page);
+  await tabs.getByRole('tab', { name: 'Output', exact: true }).click();
+  await search.fill('result');
   await nav(page).getByRole('button', { name: 'Toggle navigation' }).click();
   const history = page.getByRole('complementary', { name: 'Chat history' });
   await history.getByRole('button', { name: 'Files chat', exact: true }).hover();
   await history.getByRole('button', { name: 'More actions for Files chat' }).click();
   await page.getByRole('menuitem', { name: 'Delete', exact: true }).click();
   await expect(card(page, 'result.md')).toHaveCount(0);
-  await expect(page.getByText('No files yet.', { exact: true })).toBeVisible();
+  await expect(tabs).toHaveCount(0);
+  await expect(search).toHaveCount(0);
+  await expect(page.getByText('No files yet.', { exact: true })).toHaveCount(0);
+  const adding = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: 'Add files', exact: true }).click();
+  await (await adding).setFiles({ name: 'new.txt', mimeType: 'text/plain', buffer: Buffer.from('New file') });
+  await expect(tabs.getByRole('tab', { name: 'All', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(search).toHaveValue('');
+  await expect(card(page, 'new.txt')).toBeVisible();
   await page.reload();
-  await expect(page.getByText('No files yet.', { exact: true })).toBeVisible();
+  await expect(page.getByRole('tabpanel', { name: 'All', exact: true }).getByRole('article')).toHaveText(/new\.txt/);
 });
 
 test('Plugins is hidden by default and can be opened, pinned, and unpinned from More pages', async ({ page }) => {
