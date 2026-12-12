@@ -604,20 +604,23 @@ test('a fresh hosted Responses selection does not replay state from a matching s
   assert.equal(posted[1].streaik_mcp_history, undefined);
 });
 
-for (const inline of [false, true]) for (const endpoint of nativeChatEndpoints) test(`${inline ? 'inline' : 'saved'} managed handoff and steering reuse ${endpoint}`, async () => {
-  const provider = !inline && endpoint === messagesApi ? 'anthropic' : 'openai';
-  const model = inline ? 'openai/gpt-5' : provider === 'anthropic' ? 'anthropic/agent/agent_test/env_test' : 'openai/agent/agent_test';
+for (const source of ['saved', 'inline', 'kimi']) for (const endpoint of nativeChatEndpoints) test(`${source} managed handoff and steering reuse ${endpoint}`, async () => {
+  const inline = source === 'inline';
+  const provider = source === 'kimi' ? 'moonshot' : !inline && endpoint === messagesApi ? 'anthropic' : 'openai';
+  const model = inline ? 'openai/gpt-5' : provider === 'anthropic' ? 'anthropic/agent/agent_test/env_test'
+    : provider === 'moonshot' ? 'moonshot/agent/project/agent_test' : 'openai/agent/agent_test';
   const agent = { instructions: 'Keep replies short.', reasoning: { effort: 'low' } };
   const environment = { type: 'none' };
   const body = { model, ...(inline && chatProviderRequest({ openai: { agent, environment } }, model)) };
-  const name = provider === 'anthropic' ? 'create_managed_agent_session' : 'create_openai_agent_session';
-  const activity = { id: 'managed_session', type: provider === 'anthropic' ? 'streaik_anthropic_tool' : 'streaik_openai_agent_tool',
-    call_id: 'managed_session', name, input: {}, output: { session_reference: 'protected-test-token' }, provider_executed: true };
+  const name = provider === 'anthropic' ? 'create_managed_agent_session' : provider === 'moonshot' ? 'kimi_agent_session' : 'create_openai_agent_session';
+  const activity = { id: 'managed_session', type: provider === 'anthropic' ? 'streaik_anthropic_tool' : provider === 'moonshot' ? 'streaik_moonshot_tool' : 'streaik_openai_agent_tool',
+    [provider === 'moonshot' ? 'tool_use_id' : 'call_id']: 'managed_session', name, input: {}, output: { session_reference: 'protected-test-token' }, provider_executed: true };
   const posted = [];
-  const sessionOptions = body => provider === 'openai' ? body : body.streaik_anthropic_managed_agents;
-  const gateway = createGateway(root, ({ provider }) => ({ [`X-${provider}-Key`]: keys[provider] }), async (url, init) => {
+  const sessionOptions = body => provider === 'openai' ? body : provider === 'moonshot' ? body.moonshot?.hosted_agents : body.streaik_anthropic_managed_agents;
+  const key = keys[provider] ?? 'fixture-moonshot';
+  const gateway = createGateway(root, ({ provider }) => ({ [`X-${provider}-Key`]: key }), async (url, init) => {
     assert.equal(url, new URL(endpoint.slice(1), root).href);
-    assert.equal(new Headers(init.headers).get(`x-${provider}-key`), keys[provider]);
+    assert.equal(new Headers(init.headers).get(`x-${provider}-key`), key);
     const body = JSON.parse(init.body);
     posted.push(body);
     if (sessionOptions(body)?.session_input) return Response.json({ accepted: true });
@@ -625,7 +628,7 @@ for (const inline of [false, true]) for (const endpoint of nativeChatEndpoints) 
     const frames = (await response(endpoint, model).text()).split('\n').filter(line => line.startsWith('data: '))
       .map(line => line.slice(6)).map(line => line === '[DONE]' ? line : JSON.parse(line));
     if (endpoint === chat) frames.unshift({ id: 'c1', object: 'chat.completion.chunk', created: 1, model,
-      choices: [{ index: 0, delta: { streaik_openai_agent_tools: [activity] } }] });
+      choices: [{ index: 0, delta: { [provider === 'moonshot' ? 'streaik_moonshot_tools' : 'streaik_openai_agent_tools']: [activity] } }] });
     else if (endpoint === responses) frames.splice(1, 0,
       { type: 'response.output_item.added', output_index: 10, item: activity },
       { type: 'response.output_item.done', output_index: 10, item: activity });
@@ -648,9 +651,14 @@ for (const inline of [false, true]) for (const endpoint of nativeChatEndpoints) 
     { type: 'dynamic-tool', toolName: name, toolCallId: activity.id, providerExecuted: true, state: 'output-available', input: {}, output: activity.output },
     { type: 'text', text: 'native reply' },
   ] }, ...messages.slice(-1)];
+  if (provider === 'moonshot') {
+    assert.equal(parts.find(part => part.type === 'start')?.messageMetadata?.model, model);
+    history.splice(-1, 0, { id: 'steered', role: 'user', metadata: { steeredModel: model }, parts: [{ type: 'text', text: 'provider already accepted this' }] });
+  }
   await send(transport, model, { messages: history, body });
   assert.equal(sessionOptions(posted[1]).session_reference, 'protected-test-token');
   assert.ok(!JSON.stringify(posted[1].messages ?? posted[1].input).includes('managed_session'));
+  assert.ok(!JSON.stringify(posted[1].messages ?? posted[1].input).includes('provider already accepted this'));
   const id = crypto.randomUUID();
   assert.equal(await gateway.steerManagedAgent(endpoint, model, 'protected-test-token', id, 'Steer this', new AbortController().signal), true);
   const { session_reference, session_input } = sessionOptions(posted[2]);

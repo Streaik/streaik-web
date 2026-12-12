@@ -22,7 +22,7 @@ import { isOpenAIMultiAgent, openAIResponsesCapture, prepareOpenAIResponsesHisto
 import { anthropicToolSearchCapture, prepareAnthropicToolSearchHistory } from './anthropicToolSearchHistory.ts';
 import { normalizeDirectAnthropicCallers, prepareAnthropicProgramHistory } from './anthropicProgramHistory.ts';
 import { asyncDialect, captureNativeAsync, configureNativeAsync, nativeAsyncKey, prepareNativeAsyncReplay } from './nativeAsyncTools.ts';
-import { managedAgentProvider, managedSessionReference, nativeManagedAgentRelay, openAIManagedAgentOptions, scopeManagedHistory } from './managedAgentHistory.ts';
+import { managedAgentOptions, managedAgentProvider, managedAgentRequestOptions, managedSessionReference, nativeManagedAgentRelay, scopeManagedHistory } from './managedAgentHistory.ts';
 import { copilotContinuation, copilotCreationTool, copilotModel, readCopilotCreation, withoutCopilotActivities } from './copilotHistory.ts';
 
 function copilotOptions(messages: ChatMessage[], metadata: unknown) {
@@ -201,7 +201,7 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
       const copilot = target.gateway && !selection && model === copilotModel;
       const copilotRequest = copilot ? copilotOptions(messages, providerMetadata) : undefined;
       const managedProvider = target.gateway ? managedAgentProvider(model, providerMetadata) : undefined;
-      const managed = managedProvider ? nativeManagedAgentRelay(managedProvider) : undefined;
+      const managed = managedProvider ? nativeManagedAgentRelay(managedProvider, model) : undefined;
       const sessionReference = managed && managedSessionReference(messages, model, managedProvider);
       const cleanHistory = withoutCopilotActivities(scopeManagedHistory(messages, model, false));
       const mcpRoute = endpoint === '/v1/responses' && !managed
@@ -281,13 +281,12 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
         if (selection) body = withResponsesModelSelection(body, selection);
         if (copilotRequest && typeof body === 'string') body = JSON.stringify({ ...JSON.parse(body), copilot: copilotRequest });
         if (managedProvider && typeof body === 'string') {
-          const options = managedProvider === 'openai' ? openAIManagedAgentOptions(providerMetadata)
-            : asRecord(asRecord(asRecord(providerMetadata)?.anthropic)?.managed_agents);
+          const options = managedAgentOptions(managedProvider, providerMetadata);
           if (options?.session_reference != null && sessionReference && options.session_reference !== sessionReference)
             throw new GatewayError('Conflicting managed-agent session references.');
           if (options || sessionReference) {
             const session = { ...options, ...(sessionReference && { session_reference: sessionReference }) };
-            body = JSON.stringify({ ...JSON.parse(body), ...(managedProvider === 'openai' ? session : { streaik_anthropic_managed_agents: session }) });
+            body = JSON.stringify({ ...JSON.parse(body), ...managedAgentRequestOptions(managedProvider, session) });
           }
         }
         if (!beta && !anthropic && !hostedActivity && !agentOutput && !managed) return target.fetch(input, body === init.body ? init : { ...init, body });

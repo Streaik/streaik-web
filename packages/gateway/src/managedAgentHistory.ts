@@ -4,7 +4,7 @@ import { createParser } from 'eventsource-parser';
 import { asRecord } from './directMetrics.ts';
 import type { ChatMessage } from './index.ts';
 
-const names = { openai: 'create_openai_agent_session', anthropic: 'create_managed_agent_session' } as const;
+const names = { openai: 'create_openai_agent_session', anthropic: 'create_managed_agent_session', moonshot: 'kimi_agent_session' } as const;
 type Provider = keyof typeof names;
 type Part = ChatMessage['parts'][number];
 type Chunk = InferUIMessageChunk<ChatMessage>;
@@ -24,6 +24,19 @@ export function managedAgentProvider(model?: string, providerMetadata?: unknown)
     if (/^openai\/agent\/[\w-]+$/.test(model) || options?.agent != null || options?.session_reference != null) return 'openai';
   }
   if (/^anthropic\/agent\/agent_[\w-]+\/env_[\w-]+$/.test(model ?? '')) return 'anthropic';
+  if (model?.startsWith('moonshot/agent/') && model.length > 'moonshot/agent/'.length) return 'moonshot';
+}
+
+export function managedAgentOptions(provider: Provider, metadata: unknown) {
+  if (provider === 'openai') return openAIManagedAgentOptions(metadata);
+  return asRecord(asRecord(asRecord(metadata)?.[provider])?.[provider === 'moonshot' ? 'hosted_agents' : 'managed_agents']);
+}
+
+export function managedAgentRequestOptions(provider: Provider, options: Record<string, unknown>, vercel = false) {
+  if (vercel) return { providerMetadata: { [provider]: provider === 'openai' ? options
+    : provider === 'moonshot' ? { hosted_agents: options } : { managed_agents: options } } };
+  if (provider === 'moonshot') return { moonshot: { hosted_agents: options } };
+  return provider === 'openai' ? options : { streaik_anthropic_managed_agents: options };
 }
 
 function sessionTool(part: Part) {
@@ -56,18 +69,18 @@ export function scopeManagedHistory(messages: ChatMessage[], model: string | und
 
 // The native gateway exposes provider activities as protocol extensions. They
 // are not client function calls and should not be parsed or replayed by an SDK.
-export function nativeManagedAgentRelay(provider: Provider) {
+export function nativeManagedAgentRelay(provider: Provider, model?: string) {
   const pending: Chunk[] = [];
   const opened = new Set<string>();
   const finished = new Set<string>();
   const skippedBlocks = new Set<number>();
   let write = (chunk: Chunk) => { pending.push(chunk); };
-  const activityType = provider === 'openai' ? 'streaik_openai_agent_tool' : 'streaik_anthropic_tool';
-  const activityKey = provider === 'openai' ? 'streaik_openai_agent_tools' : 'streaik_anthropic_tools';
+  const activityType = provider === 'openai' ? 'streaik_openai_agent_tool' : provider === 'moonshot' ? 'streaik_moonshot_tool' : 'streaik_anthropic_tool';
+  const activityKey = provider === 'openai' ? 'streaik_openai_agent_tools' : provider === 'moonshot' ? 'streaik_moonshot_tools' : 'streaik_anthropic_tools';
 
   function observe(item: Record<string, unknown>) {
     const { name, input, output, provider_executed } = item;
-    const id = item.call_id ?? item.id;
+    const id = item.call_id ?? (provider === 'moonshot' ? item.tool_use_id : undefined) ?? item.id;
     if (provider_executed !== true || typeof id !== 'string' || typeof name !== 'string') return;
     const tool = { toolCallId: id, dynamic: true, providerExecuted: true } as const;
     if (!opened.has(id)) {
@@ -94,7 +107,7 @@ export function nativeManagedAgentRelay(provider: Provider) {
           if (item?.type === activityType) { observe(item); return; }
           const block = asRecord(frame.content_block);
           if (frame.type === 'content_block_start' && typeof frame.index === 'number' &&
-              (block?.type === activityType || provider === 'anthropic' && block?.type === 'server_tool_use')) {
+              (block?.type === activityType || provider !== 'openai' && block?.type === 'server_tool_use')) {
             skippedBlocks.add(frame.index);
             if (block.type === activityType) observe(block);
             else observe({ ...block, provider_executed: true });
@@ -122,7 +135,7 @@ export function nativeManagedAgentRelay(provider: Provider) {
     },
     merge(stream: ReadableStream<Chunk>, originalMessages: ChatMessage[]) {
       return createUIMessageStream<ChatMessage>({ originalMessages, execute({ writer }) {
-        writer.write({ type: 'start' });
+        writer.write({ type: 'start', ...(provider === 'moonshot' && model && { messageMetadata: { model } }) });
         write = chunk => writer.write(chunk);
         for (const chunk of pending.splice(0)) write(chunk);
         writer.merge(stream);

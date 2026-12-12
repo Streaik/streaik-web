@@ -315,6 +315,7 @@ export async function expectEventStream(response: Response) {
   return response;
 }
 
+import { managedAgentProvider, managedAgentRequestOptions } from './managedAgentHistory.ts';
 export { managedAgentProvider, managedSessionReference, scopeManagedHistory } from './managedAgentHistory.ts';
 
 export function createGateway(baseUrl: URL | undefined, credentials: Credentials, fetcher: typeof fetch = globalThis.fetch) {
@@ -664,8 +665,8 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
     },
     async steerManagedAgent(endpoint: GatewayChatEndpoint, model: string, sessionReference: string, submissionId: string,
       text: string | undefined, signal: AbortSignal) {
-      const provider = qualifiedModelProvider(model);
-      if ((provider !== 'openai' && provider !== 'anthropic') || !gatewayChatEndpoints.includes(endpoint))
+      const provider = managedAgentProvider(model) ?? (qualifiedModelProvider(model) === 'openai' ? 'openai' : undefined);
+      if (!provider || !gatewayChatEndpoints.includes(endpoint))
         throw new GatewayError('Choose a managed agent supported by this gateway route.');
       const url = root && new URL(endpoint.slice(1), root).href;
       const options = { session_reference: sessionReference, session_input: { submission_id: submissionId,
@@ -673,8 +674,7 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
       const response = await request(url, { kind: 'chat', provider }, {
         method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json' }, signal,
         body: JSON.stringify({ model, ...(endpoint === '/v1/responses' ? { input: [] } : { messages: [] }),
-          ...(endpoint === '/api/chat' ? { providerMetadata: { [provider]: provider === 'openai' ? options : { managed_agents: options } } }
-            : provider === 'openai' ? options : { streaik_anthropic_managed_agents: options }),
+          ...managedAgentRequestOptions(provider, options, endpoint === '/api/chat'),
         }),
       });
       const result = await response.json() as { accepted?: unknown } | null;

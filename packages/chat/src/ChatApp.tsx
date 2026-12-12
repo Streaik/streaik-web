@@ -2434,9 +2434,13 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   }
 
   function activeSteeringTarget() {
-    if (!turn || turn.hosted || turn.route.mode !== 'gateway' || !turn.catalog.some(model => model.id === turn.model && model.tags.includes('steering')) ||
-        !managedAgentProvider(turn.model)) return;
-    const reference = managedSessionReference(latestMessages.current, turn.model);
+    if (!turn || turn.hosted || turn.route.mode !== 'gateway' || !turn.catalog.some(model => model.id === turn.model && model.tags.includes('steering'))) return;
+    const provider = managedAgentProvider(turn.model);
+    if (!provider) return;
+    // Kimi emits a receipt on every accepted turn. A historical receipt can
+    // refer to an older run while the current request is still opening.
+    const history = provider === 'moonshot' ? latestMessages.current.slice(-1) : latestMessages.current;
+    const reference = managedSessionReference(history, turn.model, provider);
     if (reference) return { reference, endpoint: turn.route.endpoint, model: turn.model };
   }
 
