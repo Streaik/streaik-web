@@ -9687,9 +9687,17 @@ test.describe('touch sidebar', () => {
 });
 
 for (const [host, url] of [['BYOK', '/'], ['Entra', 'http://localhost:15174']] as const) {
-  test(`${host} provider directory is read-only and browsable without a connection`, async ({ page }) => {
+  test(`${host} provider directory is read-only and browsable without models`, async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     let discovery = 0;
+    // The Entra sample requires sign-in before it renders the shell.
+    if (host === 'Entra') await page.route(`${url}/src/auth.ts`, route => route.fulfill({ contentType: 'application/javascript', body: `
+      export const readMcpScopes = () => undefined;
+      export async function createEntraAuth() {
+        const account = { homeAccountId: 'directory-fixture', environment: 'test', tenantId: 'test', username: 'test@example.test' };
+        return { getAccount: () => account, headers: () => ({ Authorization: 'Bearer fixture-entra' }),
+          signIn: async () => account, signOut: async () => {} };
+      }` }));
     await page.route('**/gateway/v1/models', route => { discovery++; return route.fulfill({ json: { data: [] } }); });
     await page.goto(url);
     const appName = host === 'BYOK' ? 'Streaik' : 'Northwind & Co';
@@ -9729,6 +9737,17 @@ for (const [host, url] of [['BYOK', '/'], ['Entra', 'http://localhost:15174']] a
       await expect(link).toHaveAttribute('href', /^https:\/\//);
       await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
     }
+    const details = openai.getByRole('button', { name: 'Details: OpenAI' });
+    await details.click();
+    const dialog = page.getByRole('dialog', { name: 'OpenAI', exact: true });
+    await expect(dialog.getByRole('tab')).toHaveText(['General']);
+    const general = dialog.getByRole('tabpanel', { name: 'General', exact: true });
+    await expect(general).toContainText('Country of origin: United States');
+    await expect(general.getByRole('link', { name: 'OpenAI docs' })).toHaveAttribute('rel', 'noopener noreferrer');
+    await expect(general.getByRole('status')).toHaveText('No models available for this provider.');
+    await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(dialog).toBeHidden();
+    await expect(details).toBeFocused();
     await search.fill('no-provider-match');
     await expect(page.getByText('No providers match these filters.')).toBeVisible();
     await country.selectOption('');
@@ -9741,9 +9760,55 @@ for (const [host, url] of [['BYOK', '/'], ['Entra', 'http://localhost:15174']] a
     await expect(cards).toHaveCount(0);
     await all.click();
     await expect(cards).toHaveCount(48);
-    expect(discovery).toBe(0);
+    expect(discovery).toBe(host === 'BYOK' ? 0 : 1);
   });
 }
+
+test('provider details show only that provider’s read-only model cards and keep tabs usable on narrow screens', async ({ page }) => {
+  const listing = Promise.withResolvers<void>();
+  await page.route('**/gateway/v1/models', async route => {
+    await listing.promise;
+    await route.fulfill({ json: { data: [
+      { id: 'openai/chat', type: 'language' }, { id: 'openai/live', type: 'language', tags: ['realtime'] },
+      { id: 'openai/picture', type: 'image' }, { id: 'openai/voice', type: 'speech' },
+      { id: 'openai/vector', type: 'embedding' }, { id: 'openai/misc', type: 'new-modality' },
+      { id: 'anthropic/unrelated', type: 'transcription' },
+    ] } });
+  });
+  await page.goto('/providers');
+  await showSettings(page); await addKey(page); await closeSettings(page);
+  await page.getByRole('searchbox', { name: 'Search providers' }).fill('OpenAI');
+  const details = page.getByRole('button', { name: 'Details: OpenAI' });
+  await details.click();
+  const dialog = page.getByRole('dialog', { name: 'OpenAI', exact: true });
+  const tabs = dialog.getByRole('tablist', { name: 'Provider details' });
+  await expect(dialog.getByRole('status')).toHaveText('Loading models…');
+  await expect(tabs.getByRole('tab')).toHaveText(['General']);
+  listing.resolve();
+  const language = tabs.getByRole('tab', { name: 'Language (2)', exact: true });
+  await expect(language).toBeVisible();
+  await expect(tabs.getByRole('tab', { name: 'General' })).toHaveAttribute('aria-selected', 'true');
+  await expect(dialog.getByText(/transcription|unrelated/i)).toHaveCount(0);
+  await language.click();
+  const models = dialog.getByRole('tabpanel', { name: 'Language (2)', exact: true });
+  await expect(models.getByRole('article')).toHaveCount(2);
+  await expect(models.getByRole('button')).toHaveCount(0);
+  await expect(models.getByRole('link')).toHaveCount(0);
+  const realtime = tabs.getByRole('tab', { name: 'Realtime (1)', exact: true });
+  await realtime.click();
+  await expect(dialog.getByRole('tabpanel', { name: 'Realtime (1)', exact: true }).getByRole('article')).toContainText('openai/live');
+
+  await page.setViewportSize({ width: 390, height: 720 });
+  await realtime.press('End');
+  const other = dialog.getByRole('tabpanel', { name: 'Other (1)', exact: true });
+  await expect(tabs.getByRole('tab', { name: 'Other (1)', exact: true })).toBeFocused();
+  await expect(other.getByRole('article')).toContainText('openai/misc');
+  expect(await other.evaluate(panel => panel.scrollWidth <= panel.clientWidth)).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await details.click();
+  await expect(dialog.getByRole('tabpanel', { name: 'General', exact: true })).toBeVisible();
+});
 
 test('BYOK Available providers follow the model catalog, not just saved keys', async ({ page }) => {
   await page.route('**/gateway/v1/models', async route => {

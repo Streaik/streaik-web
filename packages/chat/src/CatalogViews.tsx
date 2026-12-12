@@ -1,14 +1,17 @@
 import { Button, TabList, Tooltip } from '@streaik/themes';
 import type { IconName } from '@streaik/themes';
 import type { CatalogModel } from '@streaik/gateway';
-import { useId, useState } from 'react';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import { directoryProviders, modelSearchDocument, providerCategories, providerName, providerSearchDocument } from './aiCatalog';
+import type { CatalogProvider } from './aiCatalog';
 import { CatalogMark } from './CatalogMark';
 import { CatalogSourceTabs } from './CatalogSourceTabs';
 import { ChatIcon } from './ChatIcon';
 import { modelLaunchHref } from './chatLocation';
+import { DialogTabs } from './DialogTabs';
+import type { DialogTab } from './DialogTabs';
 import { FavoriteButton } from './FavoriteButton';
 import { modelFavoriteKey } from './favorites';
 import { browserNumberFormat, useAppTranslation } from './i18n';
@@ -29,6 +32,19 @@ const types = new Map<string, readonly [label: string, icon: IconName]>([
   ['audio', ['Audio', 'audio']], ['moderation', ['Moderation', 'moderation']], ['other', otherType],
 ]);
 const modelType = (model: CatalogModel) => model.type && types.has(model.type) ? model.type : 'other';
+function groupModelCapabilities(models: readonly CatalogModel[]) {
+  const groups = new Map<string, CatalogModel[]>();
+  for (const model of models) {
+    const type = modelType(model);
+    const keys = type !== 'realtime' && model.tags.includes('realtime') ? [type, 'realtime'] : [type];
+    for (const key of keys) {
+      const group = groups.get(key);
+      if (group) group.push(model);
+      else groups.set(key, [model]);
+    }
+  }
+  return groups;
+}
 const sortedValues = (values: string[], label = (value: string) => value, language?: string) =>
   [...new Set(values.filter(Boolean))].sort((a, b) => label(a).localeCompare(label(b), language));
 const regionOptions = sortedValues(directoryProviders.flatMap(p => p.regions ?? []));
@@ -67,13 +83,13 @@ function TokenBadge({ icon, count, label }: { icon: IconName; count: number; lab
   </span></Tooltip>;
 }
 
-function ModelCard({ model, directChat, favoriteKey, favorite, onToggleFavorite }: {
-  model: CatalogModel; directChat?: boolean; favoriteKey: string; favorite: boolean; onToggleFavorite: (key: string) => void;
+function ModelCard({ model, actions }: {
+  model: CatalogModel; actions?: { directChat?: boolean; favoriteKey: string; favorite: boolean; onToggleFavorite: (key: string) => void };
 }) {
   const { t } = useAppTranslation();
   const provider = providerName(model.provider);
   const [label, icon] = types.get(modelType(model)) ?? otherType;
-  const href = directChat === false ? undefined : modelLaunchHref(model, directChat);
+  const href = actions && actions.directChat !== false ? modelLaunchHref(model, actions.directChat) : undefined;
   const useLabel = t('Use {{model}}', { model: model.name });
   return <article className="catalog-card">
     <header className="catalog-card-title">
@@ -90,12 +106,12 @@ function ModelCard({ model, directChat, favoriteKey, favorite, onToggleFavorite 
       {model.maxTokens ? <TokenBadge icon="outputLimit" count={model.maxTokens}
         label={t('Maximum output: {{count, number}} tokens', { count: model.maxTokens })} /> : null}
     </div>
-    <footer className="catalog-card-footer">
+    {actions && <footer className="catalog-card-footer">
       {href && <Tooltip content={useLabel} visualOnly>
         <Link className="chat-row-button" to={href} aria-label={useLabel}><ChatIcon name="language" /></Link>
       </Tooltip>}
-      <FavoriteButton item={{ key: favoriteKey, name: model.name }} pressed={favorite} onToggle={onToggleFavorite} />
-    </footer>
+      <FavoriteButton item={{ key: actions.favoriteKey, name: model.name }} pressed={actions.favorite} onToggle={actions.onToggleFavorite} />
+    </footer>}
   </article>;
 }
 
@@ -112,16 +128,8 @@ export function ModelsView({ models, status, refresh, supportsDirect, favorites,
   const options = sortedValues((models ?? []).map(model => model.provider), providerName);
   const selectedProvider = options.includes(provider) ? provider : '';
   const matching = results.filter(model => !selectedProvider || model.provider === selectedProvider);
-  const groups = new Map<string, CatalogModel[]>([['all', matching]]);
-  for (const model of matching) {
-    const type = modelType(model);
-    const keys = type !== 'realtime' && model.tags.includes('realtime') ? [type, 'realtime'] : [type];
-    for (const key of keys) {
-      const group = groups.get(key);
-      if (group) group.push(model);
-      else groups.set(key, [model]);
-    }
-  }
+  const groups = groupModelCapabilities(matching);
+  groups.set('all', matching);
   const available = new Set((models ?? []).map(modelType));
   // Keep the realtime tab discoverable even if the current provider has none.
   available.add('realtime');
@@ -150,8 +158,8 @@ export function ModelsView({ models, status, refresh, supportsDirect, favorites,
           <CardGrid key={JSON.stringify([selected, search.trim(), selectedProvider])} items={groups.get(selected) ?? []}
             render={model => {
               const key = modelFavoriteKey(model);
-              return <ModelCard key={key} model={model} directChat={supportsDirect?.(model)}
-                favoriteKey={key} favorite={favorites.has(key)} onToggleFavorite={onToggleFavorite} />;
+              return <ModelCard key={key} model={model} actions={{ directChat: supportsDirect?.(model),
+                favoriteKey: key, favorite: favorites.has(key), onToggleFavorite }} />;
             }}
             empty={t(models.length ? 'No models match these filters.' : 'The gateway did not return any models.')} />}
       </section>
@@ -168,6 +176,64 @@ function publicLink(value: string | undefined) {
   return undefined;
 }
 
+function ProviderBadges({ provider }: { provider: CatalogProvider }) {
+  const { t } = useAppTranslation();
+  const category = providerCategories.get(provider.category ?? '');
+  if (!category && !provider.regions?.length) return null;
+  return <div className="catalog-badges">
+    {category && <span>{t(category)}</span>}
+    {provider.regions?.map(area => <Tooltip key={area} content={t('AI region')}><span>{t(area)}</span></Tooltip>)}
+  </div>;
+}
+
+function ProviderLinks({ provider }: { provider: CatalogProvider }) {
+  const { t, i18n } = useAppTranslation();
+  return providerLinks.map(([key, icon, label]) => {
+    const href = publicLink(provider.urls?.[key]);
+    const name = t('{{provider}} {{link}}', { provider: provider.name, link: t(label).toLocaleLowerCase(i18n.resolvedLanguage ?? 'en') });
+    return href && <Tooltip key={key} content={name}><a href={href} target="_blank" rel="noopener noreferrer" aria-label={name}><ChatIcon name={icon} /></a></Tooltip>;
+  });
+}
+
+function ProviderDetailsDialog({ provider, country, models, status, onClose }: {
+  provider: CatalogProvider; country?: string; models: readonly CatalogModel[]; status?: string; onClose: () => void;
+}) {
+  const { t } = useAppTranslation();
+  const id = useId();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [tab, setTab] = useState('general');
+  const groups = groupModelCapabilities(models.filter(model => model.provider.toLowerCase() === provider.id));
+  const tabs: DialogTab<string>[] = [['general', t('General')]];
+  for (const [key, [label, icon]] of types) {
+    const group = groups.get(key);
+    if (group?.length) tabs.push([key, `${t(label)} (${number.format(group.length)})`, icon]);
+  }
+  const active = groups.has(tab) ? tab : 'general';
+  useLayoutEffect(() => { if (dialog.current && !dialog.current.open) dialog.current.showModal(); }, []);
+
+  return <dialog ref={dialog} className="chat-settings provider-details-dialog" aria-labelledby={`${id}-title`} onClose={onClose}>
+    <header className="chat-settings-header">
+      <div className="catalog-card-title"><CatalogMark provider={provider.id} name={provider.name} /><h2 id={`${id}-title`}>{provider.name}</h2></div>
+      <Button type="button" variant="subtle" className="chat-close" aria-label={t('Close')} onClick={() => dialog.current?.close()}>
+        <ChatIcon name="close" />
+      </Button>
+    </header>
+    <DialogTabs id={id} label={t('Provider details')} tabs={tabs} value={active} onChange={setTab} className="catalog-tabs" />
+    {tabs.map(([key]) => <section key={key} className="provider-details-panel" id={`${id}-${key}-panel`}
+      role="tabpanel" aria-labelledby={`${id}-${key}-tab`} tabIndex={0} hidden={active !== key}>
+      {active === key && (key === 'general' ? <div className="provider-details-general">
+        <div className="catalog-id">{provider.id}</div>
+        {provider.description && <p>{provider.description}</p>}
+        {country && <p>{t('Country of origin')}: {country}</p>}
+        <ProviderBadges provider={provider} />
+        <div className="catalog-links"><ProviderLinks provider={provider} /></div>
+        {!groups.size && <p className="catalog-empty" role="status">{status || t('No models available for this provider.')}</p>}
+      </div> : <CardGrid items={groups.get(key) ?? []} render={model => <ModelCard key={modelFavoriteKey(model)} model={model} />}
+        empty={t('No models available for this provider.')} />)}
+    </section>)}
+  </dialog>;
+}
+
 export function ProvidersView({ models, status }: { models: readonly CatalogModel[]; status?: string }) {
   const { t, i18n } = useAppTranslation();
   const language = i18n.resolvedLanguage ?? 'en';
@@ -178,6 +244,7 @@ export function ProvidersView({ models, status }: { models: readonly CatalogMode
   const [country, setCountry] = useState('');
   const [region, setRegion] = useState('');
   const [tab, setTab] = useState<'all' | 'available'>('all');
+  const [details, setDetails] = useState<CatalogProvider>();
   const { results, message: searchMessage } = useCatalogSearch(directoryProviders, search, providerSearchDocument);
   const available = tab === 'available' ? new Set(models.map(model => model.provider.toLowerCase())) : undefined;
   const filtered = results.filter(provider => (!available || available.has(provider.id))
@@ -201,16 +268,17 @@ export function ProvidersView({ models, status }: { models: readonly CatalogMode
               <h2>{provider.name}</h2>{provider.country && <p>{countryName(provider.country)}</p>}
             </div></div>
             {provider.description && <p className="catalog-description">{provider.description}</p>}
-            <div className="catalog-badges">
-              {provider.category && providerCategories.has(provider.category) && <span>{t(providerCategories.get(provider.category)!)}</span>}
-              {provider.regions?.map(area => <Tooltip key={area} content={t('AI region')}><span>{t(area)}</span></Tooltip>)}
+            <ProviderBadges provider={provider} />
+            <div className="catalog-links">
+              <Tooltip content={t('Details')} visualOnly>
+                <button type="button" className="chat-row-button" aria-label={t('Details: {{provider}}', { provider: provider.name })}
+                  aria-haspopup="dialog" onClick={() => setDetails(provider)}><ChatIcon name="info" /></button>
+              </Tooltip>
+              <ProviderLinks provider={provider} />
             </div>
-            <div className="catalog-links">{providerLinks.map(([key, icon, label]) => {
-              const href = publicLink(provider.urls?.[key]);
-              const name = t('{{provider}} {{link}}', { provider: provider.name, link: t(label).toLocaleLowerCase(language) });
-              return href && <Tooltip key={key} content={name}><a href={href} target="_blank" rel="noopener noreferrer" aria-label={name}><ChatIcon name={icon} /></a></Tooltip>;
-            })}</div>
           </article>} />}
     </CatalogSourceTabs>
+    {details && <ProviderDetailsDialog key={details.id} provider={details} country={details.country && countryName(details.country)}
+      models={models} status={status} onClose={() => setDetails(undefined)} />}
   </div>;
 }

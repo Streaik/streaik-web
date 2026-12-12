@@ -471,6 +471,18 @@ body { margin: 0; }
 .catalog-empty { text-align: center; padding-block: .8rem; }
 .catalog-more { display: block; margin: 1rem auto; }
 .catalog-main { container-type: inline-size; }
+.chat-settings.provider-details-dialog {
+  box-sizing: border-box; width: min(50rem, calc(100% - 1.5rem)); height: min(34rem, 90dvh);
+}
+.provider-details-dialog[open] {
+  display: grid; grid-template: auto auto minmax(0, 1fr) / minmax(0, 1fr); gap: .75rem; overflow: hidden;
+}
+.provider-details-dialog .chat-close { flex: none; }
+.provider-details-dialog .provider-details-panel { margin: 0; padding: .2rem; overflow: auto; overflow-wrap: anywhere; }
+.provider-details-dialog .catalog-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); }
+.provider-details-general { display: grid; gap: .75rem; }
+.provider-details-general p { margin: 0; }
+.provider-details-general .catalog-empty { text-align: start; }
 .file-card-heading { display: grid; gap: .25rem; min-width: 0; }
 .files-main[data-file-drag] { outline: 2px dashed var(--focus); outline-offset: -4px; }
 .files-picker-list { list-style: none; margin: 0; padding: 0; max-height: min(19rem, 40dvh); overflow: auto; }
