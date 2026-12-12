@@ -1,4 +1,3 @@
-import * as Menu from '@radix-ui/react-dropdown-menu';
 import { GatewayError, isLiveTranscriptionModel, supportsFileTranscription, transcriptionFileAccept, transcriptionMediaType, transcriptionUploadLimit, usesTranscriptionWebSocket } from '@streaik/gateway';
 import type { CatalogModel, Gateway, GatewayTranscriptionEndpoint, Transcript } from '@streaik/gateway';
 import { Button, TabList, Tooltip } from '@streaik/themes';
@@ -7,12 +6,13 @@ import { createPortal } from 'react-dom';
 import { assignedAgent } from './agentCatalog';
 import { useAgents } from './AgentsProvider';
 import { AssistantSpeaker } from './AssistantSpeaker';
+import { AudioCardHeader } from './AudioCardHeader';
 import { ChatIcon } from './ChatIcon';
 import { useFileLibrary } from './FileLibraryProvider';
 import { FilePicker } from './FilePicker';
 import { ComposerAttachmentMenu } from './ComposerAttachmentMenu';
 import { isRemoteFile } from './fileLibrary';
-import { MessageClock, MessageTime } from './MessageTime';
+import { MessageClock } from './MessageTime';
 import { ModelPicker } from './ModelPicker';
 import type { ModelFavorites } from './ModelPicker';
 import { defaultAgentModelIds } from './modelSelection';
@@ -48,15 +48,7 @@ function TranscriptCard({ item, showProviderLogo, menuContainer, remove, onError
   item: SavedTranscript; showProviderLogo: boolean; menuContainer: HTMLDivElement | null; remove: () => void; onError: () => void;
 }) {
   const { t } = useAppTranslation();
-  const [source, setSource] = useState('');
-  useEffect(() => {
-    if (!item.audio) return;
-    const url = URL.createObjectURL(item.audio);
-    setSource(url);
-    return () => URL.revokeObjectURL(url);
-  }, [item.audio]);
   const { transcript, name, model, timestamp } = item;
-  const meta = [transcript.language, transcript.durationInSeconds !== undefined ? `${wholeSeconds.format(transcript.durationInSeconds)} s` : undefined].filter(Boolean).join(' · ');
   const copyLabel = t('Copy');
   const downloadLabel = t('Download');
   function download() {
@@ -68,26 +60,12 @@ function TranscriptCard({ item, showProviderLogo, menuContainer, remove, onError
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
   return <article className="transcription-card">
-    <header className="transcription-card-header">
-      <div>
-        <h2><AssistantSpeaker model={model} showProviderLogo={showProviderLogo} /></h2>
-        <MessageTime timestamp={timestamp} className="chat-badge transcription-timestamp" />
-      </div>
-      <Menu.Root modal={false}>
-        <Tooltip content={t('More actions')}><Menu.Trigger type="button" className="chat-row-button"
-          aria-label={t('More actions for {{title}}', { title: name })}><ChatIcon name="moreVertical" /></Menu.Trigger></Tooltip>
-        {menuContainer && <Menu.Portal container={menuContainer}>
-          <Menu.Content className="chat-menu" align="end" sideOffset={4} collisionPadding={8} hideWhenDetached>
-            <Menu.Item className="chat-menu-item" data-danger onSelect={remove}>
-              <ChatIcon name="trash" /> {t('Delete')}
-            </Menu.Item>
-          </Menu.Content>
-        </Menu.Portal>}
-      </Menu.Root>
-    </header>
-    {meta && <p className="transcription-meta">{meta}</p>}
-    {source && <audio controls preload="none" src={source} aria-label={t('Play source audio')} />}
-    <div className="transcription-copy transcription-copy-clamped">{transcript.text || t('No speech detected.')}</div>
+    <AudioCardHeader model={model} description={name} timestamp={timestamp} name={name} showProviderLogo={showProviderLogo}
+      menuContainer={menuContainer} onDelete={remove} badges={<>
+        {transcript.language?.trim() && <span className="chat-badge" title={t('Language')}>{transcript.language}</span>}
+        {transcript.durationInSeconds !== undefined && <span className="chat-badge">{wholeSeconds.format(transcript.durationInSeconds)} s</span>}
+      </>} />
+    <div className="audio-card-preview">{transcript.text || t('No speech detected.')}</div>
     {transcript.segments.length > 0 && <details><summary>{t('Segments')}</summary><ol className="transcription-segments">
       {transcript.segments.map((segment, index) => <li key={index}>
         <strong>{segmentSeconds.format(segment.startSecond)}–{segmentSeconds.format(segment.endSecond)} s{segment.speaker ? ` · ${t('Speaker')} ${segment.speaker}` : ''}</strong> {segment.text}
@@ -422,7 +400,7 @@ export default function TranscriptionsView({ gateway, scope, library, storageMod
             label: t(key === 'finished' ? 'Finished' : 'Streaming'), icon: <ChatIcon name={key === 'finished' ? 'check' : 'realtime'} /> }))} />
         <section role="tabpanel" id={`${id}-finished-panel`} aria-labelledby={`${id}-finished`} hidden={tab !== 'finished'}>
           {items.length > 0 && <>
-            <input type="search" className="ui-input transcription-search" aria-label={t('Search transcriptions')}
+            <input type="search" className="ui-input media-library-search" aria-label={t('Search transcriptions')}
               placeholder={t('Search transcriptions…')} value={query} onChange={event => setQuery(event.currentTarget.value)} />
             {results.length ? <MessageClock><div className="transcription-grid">{results.map(item =>
               <TranscriptCard key={item.id} item={item} showProviderLogo={showProviderLogo} menuContainer={menuContainer} remove={() => void remove(item.id)}

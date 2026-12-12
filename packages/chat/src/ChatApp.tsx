@@ -2969,7 +2969,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
           showVoiceModels={preferences.showVoiceModels} favorites={modelFavoriteControls} />
       </Suspense> : view === 'speech' ? <Suspense fallback={<main className="catalog-main"><p role="status">{t('Loading speech…')}</p></main>}>
         <SpeechView key={scope} gateway={gateway} scope={scope} library={contentStorage?.speech} routeOverride={speechOverride} toolbar={mediaToolbar} menuContainer={menuContainer}
-          models={speechPickerModels} selected={selectedSpeech} onSelect={setSpeechSelection} favorites={modelFavoriteControls}
+          models={speechPickerModels} selected={selectedSpeech} onSelect={setSpeechSelection} favorites={modelFavoriteControls} showProviderLogo={preferences.showProviderLogo}
           loading={mediaReady && !mediaModels} router={mediaRouter} status={mediaStatus} blocked={mediaBlocked} dictation={dictation} launch={launch} />
       </Suspense> : view === 'transcriptions' ? <Suspense fallback={<main className="catalog-main"><p role="status">{t('Loading transcriptions…')}</p></main>}>
         <TranscriptionsView gateway={gateway} scope={scope} library={contentStorage?.transcriptions} storageMode={storageMode} route={transcriptions.selected} toolbar={mediaToolbar} catalog={mediaModels?.catalog}

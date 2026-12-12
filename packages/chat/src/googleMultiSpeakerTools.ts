@@ -116,7 +116,7 @@ export const googleMultiSpeakerTools = [
     signal?.throwIfAborted();
     const clipId = crypto.randomUUID();
     const title = file.name.replace(/\.json$/i, '') || 'Google dialogue';
-    await transcriptSpeech.library.save({ ...result, id: clipId, title });
+    await transcriptSpeech.library.save({ ...result, id: clipId, title, text: input[0].content.map(turn => turn.text).join('\n') });
     return { clipId, title, model: result.model, format: result.format, speakers, warnings, savedIn: 'My speech' };
   }),
   editTool('append_turn', 'Append one speaker turn to the end of a transcript.', { speaker, text, style }, ['speaker', 'text'],

@@ -1,18 +1,21 @@
 import { GatewayError } from '@streaik/gateway';
 import type { CatalogModel, Gateway } from '@streaik/gateway';
-import { Button } from '@streaik/themes';
-import { useEffect, useId, useRef, useState } from 'react';
+import { Tooltip } from '@streaik/themes';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { AudioCardHeader } from './AudioCardHeader';
 import { ChatComposer } from './ChatComposer';
+import { ChatIcon } from './ChatIcon';
 import type { ComposerDictation } from './composerDictation';
 import { parseGoogleTranscript, transcriptSpeakers } from './googleSpeech';
 import { useAppTranslation } from './i18n';
+import { MessageClock } from './MessageTime';
 import type { ModelRouter } from './modelDecisions';
 import { ModelPicker } from './ModelPicker';
 import type { ModelFavorites } from './ModelPicker';
 import { contentStorageMessage } from './contentStorage';
 import type { ContentStorage } from './contentStorage';
-import { speechFilename } from './speechLibrary';
+import { speechFilename, speechText } from './speechLibrary';
 import type { SavedSpeech } from './speechLibrary';
 import { pcmSpeechPlayback, progressiveSpeech } from './speechPlayback';
 import { readSpeechPreferences, resolveSpeechRoute, writeSpeechPreferences } from './speechPreferences';
@@ -24,7 +27,10 @@ import type { ModelLaunch } from './useModelLaunch';
 import './images.css';
 import './speech.css';
 
-function SpeechClip({ item, onDelete, onPlay }: { item: SavedSpeech; onDelete: () => Promise<void>; onPlay: () => void }) {
+function SpeechClip({ item, showProviderLogo, menuContainer, onDelete, onPlay }: {
+  item: SavedSpeech; showProviderLogo: boolean; menuContainer: HTMLDivElement | null;
+  onDelete: () => Promise<void>; onPlay: () => void;
+}) {
   const { t } = useAppTranslation();
   const [url, setUrl] = useState('');
   const [deleting, setDeleting] = useState(false);
@@ -33,23 +39,27 @@ function SpeechClip({ item, onDelete, onPlay }: { item: SavedSpeech; onDelete: (
     setUrl(next);
     return () => URL.revokeObjectURL(next);
   }, [item.audio]);
-  return <li className="speech-clip">
-    <strong title={item.title}>{item.title}</strong>
-    <small>{item.model}</small>
+  return <li className="catalog-card speech-clip">
+    <AudioCardHeader model={item.model} timestamp={item.timestamp} name={item.title} showProviderLogo={showProviderLogo}
+      menuContainer={menuContainer} deleting={deleting} onDelete={() => {
+        setDeleting(true);
+        void onDelete().finally(() => setDeleting(false));
+      }} />
+    <p className="audio-card-preview">{speechText(item)}</p>
     {url && item.audio.type.startsWith('audio/') && <audio controls preload="none" src={url} aria-label={item.title} onPlay={onPlay} />}
-    <div className="speech-clip-actions">
-      {url && <a href={url} download={speechFilename(item)}>{t('Download')}</a>}
-      <Button type="button" variant="subtle" disabled={deleting} aria-label={t('Delete {{name}}', { name: item.title })}
-        onClick={async () => { setDeleting(true); try { await onDelete(); } finally { setDeleting(false); } }}>{t('Delete')}</Button>
-    </div>
+    {url && <div className="speech-clip-actions">
+      <Tooltip content={t('Download')}><a className="chat-row-button" href={url} download={speechFilename(item)} aria-label={t('Download')}>
+        <ChatIcon name="download" />
+      </a></Tooltip>
+    </div>}
   </li>;
 }
 
-export default function SpeechView({ gateway, scope, library, routeOverride, toolbar, menuContainer, models, selected, onSelect, loading: loadingModels, router, status, blocked, dictation, launch, favorites }: {
+export default function SpeechView({ gateway, scope, library, routeOverride, toolbar, menuContainer, models, selected, onSelect, loading: loadingModels, router, status, blocked, dictation, launch, favorites, showProviderLogo }: {
   gateway: Gateway; scope?: string; library?: ContentStorage['speech']; routeOverride?: SpeechRoute; toolbar: HTMLDivElement | null;
   models: readonly CatalogModel[]; selected: CatalogModel[]; onSelect: (ids: string[]) => void;
   menuContainer: HTMLDivElement | null; loading: boolean; router?: ModelRouter; status?: string; blocked: boolean; dictation: ComposerDictation; launch?: ModelLaunch;
-  favorites: ModelFavorites;
+  favorites: ModelFavorites; showProviderLogo: boolean;
 }) {
   const { t } = useAppTranslation();
   const id = useId();
@@ -57,6 +67,11 @@ export default function SpeechView({ gateway, scope, library, routeOverride, too
   const [settings, setSettings] = useState(() => readSpeechPreferences(scope));
   const [showSettings, setShowSettings] = useState(false);
   const [items, setItems] = useState<SavedSpeech[]>([]);
+  const [query, setQuery] = useState('');
+  const sortedItems = useMemo(() => [...items].sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp)), [items]);
+  const term = query.trim().toLocaleLowerCase();
+  const results = useMemo(() => term ? sortedItems.filter(item => speechText(item).toLocaleLowerCase().includes(term)) : sortedItems,
+    [sortedItems, term]);
   const [loading, setLoading] = useState(!!library);
   const [historyError, setHistoryError] = useState('');
   const [error, setError] = useState('');
@@ -139,9 +154,10 @@ export default function SpeechView({ gateway, scope, library, routeOverride, too
       signal.throwIfAborted();
       playback.current?.finish();
       const { warnings, ...audioResult } = result;
-      const transcript = parseGoogleTranscript(text);
-      const title = transcript?.[0].content[0]?.text ?? text;
-      const item = { ...audioResult, id: crypto.randomUUID(), title: Array.from(title.trim().replace(/\s+/g, ' ')).slice(0, 72).join('') };
+      const turns = parseGoogleTranscript(text)?.[0].content;
+      const title = turns?.[0]?.text ?? text;
+      const item = { ...audioResult, id: crypto.randomUUID(), text: turns?.map(turn => turn.text).join('\n') || text,
+        title: Array.from(title.trim().replace(/\s+/g, ' ')).slice(0, 72).join('') };
       setWarnings(warnings);
       setItems(current => [item, ...current]);
       setDraft('');
@@ -172,6 +188,7 @@ export default function SpeechView({ gateway, scope, library, routeOverride, too
     try {
       if (library) await library.remove(item.id);
       setItems(current => current.filter(entry => entry.id !== item.id));
+      if (items.length === 1) setQuery('');
     } catch (error) { setError(contentStorageMessage(error, 'Could not delete the speech clip.')); }
   }
 
@@ -188,12 +205,17 @@ export default function SpeechView({ gateway, scope, library, routeOverride, too
       {error && <p className="chat-attachment-notice" role="alert">{t(error)}</p>}
       {warnings.map(message => <p key={message} className="chat-attachment-notice" role="status">{t(message)}</p>)}
       <audio className="speech-live" ref={audio} hidden={!preview} controls preload="auto" aria-label={t('Live speech playback')} />
-      <section className="images-library" aria-labelledby={`${id}-library`}>
-        <h2 id={`${id}-library`}>{t('My speech')}</h2>
+      <section className="images-library" aria-label={t('My speech')}>
         {loading && <p className="chat-attachment-notice" role="status">{t('Loading speech…')}</p>}
         {historyError && <p className="chat-attachment-notice" role="alert">{t(historyError)}</p>}
-        {!!items.length && <ul className="speech-clips">{[...items].sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp)).map(item =>
-          <SpeechClip key={item.id} item={item} onDelete={() => remove(item)} onPlay={() => { playback.current?.close(); pcmPlayback.current?.close(); }} />)}</ul>}
+        {items.length > 0 && <>
+          <input type="search" className="ui-input media-library-search" aria-label={t('Search speech')} placeholder={t('Search...')}
+            value={query} onChange={event => setQuery(event.currentTarget.value)} />
+          {results.length ? <MessageClock><ul className="speech-clips">{results.map(item =>
+            <SpeechClip key={item.id} item={item} showProviderLogo={showProviderLogo} menuContainer={menuContainer}
+              onDelete={() => remove(item)} onPlay={() => { playback.current?.close(); pcmPlayback.current?.close(); }} />)}</ul></MessageClock>
+            : <p role="status">{t('No matches found.')}</p>}
+        </>}
       </section>
     </div>
     {showSettings && <SpeechSettingsDialog initial={settings} models={selected} route={route}

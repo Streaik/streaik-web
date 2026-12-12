@@ -159,8 +159,7 @@ export default function ImagesView({ gateway, scope, library, route, toolbar, me
       {phase && <span className="images-progress" role="status">{t(phase === 'choosing' ? 'Choosing a model…' : 'Generating images…')}</span>}
       {error && <p className="chat-attachment-notice" role="alert">{t(error)}</p>}
       {warnings.map(message => <p key={message} className="chat-attachment-notice" role="status">{message}</p>)}
-      <section className="images-library" aria-labelledby={`${heading}-library`}>
-        <h2 id={`${heading}-library`}>{t('My images')}</h2>
+      <section className="images-library" aria-label={t('My images')}>
         {loading && <p className="chat-attachment-notice" role="status">{t('Loading images…')}</p>}
         {historyError && <p className="chat-attachment-notice" role="alert">{t(historyError)}</p>}
         {(entries.length > 0 || pendingImages > 0) && <ul className="images-grid">

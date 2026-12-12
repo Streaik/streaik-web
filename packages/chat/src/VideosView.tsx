@@ -132,8 +132,7 @@ export default function VideosView({ gateway, scope, library, toolbar, menuConta
       {library.startError && <p className="chat-attachment-notice" role="alert">{t(library.startError)}{library.partialStart && <>
         {' '}{t('Started {{started}} of {{total}} video jobs. Sending again starts the full batch.', library.partialStart)}
       </>}</p>}
-      <section className="images-library" aria-labelledby={`${heading}-library`}>
-        <h2 id={`${heading}-library`}>{t('My videos')}</h2>
+      <section className="images-library" aria-label={t('My videos')}>
         {library.loading && <p role="status">{t('Loading videos…')}</p>}
         {library.storageError && <p className="chat-attachment-notice" role="alert">{t(library.storageError)}</p>}
         {(library.busy || library.jobs.length > 0) && <ul className="videos-grid">

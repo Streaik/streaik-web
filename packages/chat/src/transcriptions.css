@@ -6,16 +6,11 @@
 .transcription-queue li { min-width: 0; display: flex; justify-content: space-between; align-items: center; gap: .5rem; overflow-wrap: anywhere; }
 .transcription-queue small { display: block; color: var(--muted); }
 .transcription-queue button { border: 0; background: transparent; color: inherit; cursor: pointer; }
-.transcription-search { box-sizing: border-box; margin-block: .75rem; color: inherit; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
 .transcription-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); gap: 1rem; }
 .transcription-card { display: grid; align-content: start; gap: .7rem; min-width: 0; padding: 1rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
-.transcription-card-header { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: .5rem; }
-.transcription-card h2, .transcription-meta { margin: 0; overflow-wrap: anywhere; }
-.transcription-timestamp { margin-block-start: .25rem; font-size: .8rem; }
-.transcription-meta, .transcription-partial { color: var(--muted); }
-.transcription-card audio { max-width: 100%; }
+.transcription-preview h2 { margin: 0; overflow-wrap: anywhere; }
+.transcription-partial { color: var(--muted); }
 .transcription-copy { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 24rem; overflow: auto; }
-.transcription-copy-clamped { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; max-height: none; overflow: hidden; }
 .transcription-preview { min-height: 9rem; }
 .transcription-segments { overflow: auto; max-height: 16rem; padding-inline-start: 1.5rem; overflow-wrap: anywhere; }
 .transcription-card-actions { display: flex; flex-wrap: wrap; gap: .4rem; }

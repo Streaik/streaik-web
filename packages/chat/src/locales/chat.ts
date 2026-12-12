@@ -791,6 +791,7 @@ export const chatMessages = {
   'Generating speech…': ['Spraak genereren…', 'Generando voz…'],
   'Live speech playback': ['Spraak live afspelen', 'Reproducción de voz en directo'],
   'My speech': ['Mijn spraakbestanden', 'Mis archivos de voz'],
+  'Search speech': ['Spraak zoeken', 'Buscar voz'],
   'Loading speech…': ['Spraak laden…', 'Cargando voz…'],
   'Could not generate speech.': ['Spraak genereren is mislukt.', 'No se pudo generar la voz.'],
   'Could not load saved speech.': ['Opgeslagen spraak laden is mislukt.', 'No se pudo cargar la voz guardada.'],

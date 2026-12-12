@@ -6464,6 +6464,7 @@ test('Images uses explicit routes and persists compatible records only for the c
   const imagesPage = page.getByRole('button', { name: 'Images', exact: true });
   const top = page.getByRole('form', { name: 'Image composer', exact: true });
   const gallery = page.getByRole('region', { name: 'My images' });
+  await expect(page.getByRole('heading', { name: 'My images', exact: true })).toHaveCount(0);
   const generated = gallery.getByRole('img', { name: 'Generated image' });
   const choose = async (endpoint: string) => {
     await openRoute(page);
@@ -7456,7 +7457,12 @@ test('Speech imports local text, routes via Decisions, and saves playable histor
     expect(route.request().postDataJSON()).toEqual({ model: openaiSpeech, text: 'Read this.\n\nFrom a file.', voice: 'cedar', outputFormat: 'wav' });
     await route.fulfill({ json: { audio: { base64: wav.toString('base64'), format: 'wav', mediaType: 'audio/wav' } } });
   });
+  await page.route(openAiFavicon, route => route.fulfill(iconResponse));
   await prepareSpeech(page);
+  const library = page.getByRole('region', { name: 'My speech' });
+  const search = library.getByRole('searchbox', { name: 'Search speech' });
+  await expect(search).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'My speech', exact: true })).toHaveCount(0);
   await openRoute(page, 'Gateway');
   await expect(page.getByRole('menuitemradio', { name: '/api/speech', exact: true })).toHaveAttribute('aria-checked', 'true');
   await expect(page.getByRole('menuitemradio', { name: '/api/speech/stream', exact: true })).toBeVisible();
@@ -7483,7 +7489,17 @@ test('Speech imports local text, routes via Decisions, and saves playable histor
   await expect(input).toHaveValue('Read this.\n\nFrom a file.');
   expect(calls).toBe(0);
   await composer.getByRole('button', { name: 'Send', exact: true }).click();
-  await expect(page.getByRole('link', { name: 'Download' })).toHaveAttribute('download', 'Read this. From a file.wav');
+  const download = library.getByRole('link', { name: 'Download' });
+  await expect(download).toHaveAttribute('download', 'Read this. From a file.wav');
+  await expect(download).toHaveText('');
+  await expect(library.locator('.catalog-mark img')).toBeVisible();
+  await expect(library.locator('.audio-card-preview')).toHaveCSS('-webkit-line-clamp', '3');
+  await expect(search).toHaveAttribute('placeholder', 'Search...');
+  await search.fill('no matching text');
+  await expect(library.getByRole('status')).toHaveText('No matches found.');
+  await expect(download).toHaveCount(0);
+  await search.fill('FROM A FILE');
+  await expect(download).toBeVisible();
   await expect(input).toHaveValue('');
   expect(calls).toBe(1);
   await openRoute(page, 'Gateway');
@@ -7501,10 +7517,16 @@ test('Speech imports local text, routes via Decisions, and saves playable histor
   await expect(page.getByRole('menuitemradio', { name: '/v1/audio/speech', exact: true })).toHaveAttribute('aria-checked', 'true');
   await page.keyboard.press('Escape');
   const saved = page.locator('.speech-clip audio');
+  await expect(saved).toBeVisible();
+  expect(await saved.evaluate(audio => (audio as HTMLAudioElement).paused)).toBe(true);
   await saved.evaluate(audio => (audio as HTMLAudioElement).play());
   await expect.poll(() => saved.evaluate(audio => (audio as HTMLAudioElement).duration)).toBeGreaterThan(0);
-  await page.getByRole('button', { name: 'Delete Read this. From a file.' }).click();
+  await library.getByRole('button', { name: 'More actions for Read this. From a file.' }).press('Enter');
+  const deleteSpeech = page.getByRole('menuitem', { name: 'Delete', exact: true });
+  await expect(deleteSpeech).toBeFocused();
+  await deleteSpeech.press('Enter');
   await expect(saved).toHaveCount(0);
+  await expect(search).toHaveCount(0);
   await page.reload();
   await expect(page.getByRole('link', { name: 'Download' })).toHaveCount(0);
 });
@@ -7549,6 +7571,9 @@ test('Speech drops a Google transcript as a standalone draft and remembers edite
   await composer.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(page.getByRole('link', { name: 'Download' })).toHaveAttribute('download', 'Hello Jane!.wav');
   await page.reload();
+  const search = page.getByRole('searchbox', { name: 'Search speech' });
+  await search.fill('hi joe');
+  await expect(page.locator('.speech-clip .audio-card-preview')).toHaveText('Hello Jane! Hi Joe!');
   await showSettings(page);
   await addKey(page, 'Google', 'test-google-key');
   await closeSettings(page);

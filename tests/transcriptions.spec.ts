@@ -689,7 +689,7 @@ test('all file routes, drag and drop, interrupted SSE, and scoped finished cards
     expect(request.postDataJSON()).toMatchObject({ model: batchModel, audio: file.buffer.toString('base64') });
     if (path === '/api/transcriptions') {
       expect(request.postDataJSON().mediaType).toBe('audio/wav');
-      return route.fulfill({ json: { text: 'JSON transcript', segments: [{ text: 'JSON transcript', startSecond: 0, endSecond: 1 }],
+      return route.fulfill({ json: { text: 'JSON transcript', language: 'en', segments: [{ text: 'JSON transcript', startSecond: 0, endSecond: 1 }],
         providerMetadata: { openai: { segments: [{ text: 'JSON transcript', start: 0, end: 1, speaker: 'A' }] } } } });
     }
     expect(request.postDataJSON().inputAudioFormat).toEqual({ type: 'audio/wav' });
@@ -705,6 +705,9 @@ test('all file routes, drag and drop, interrupted SSE, and scoped finished cards
   const upload = async () => { await composer.locator('input[type=file]').setInputFiles(file); await send.click(); };
   await upload();
   await expect(page.getByText('JSON transcript', { exact: true }).first()).toBeVisible();
+  const metadata = page.getByRole('tabpanel', { name: 'Finished' }).locator('.audio-card-badges');
+  await expect(metadata.getByText('en', { exact: true })).toBeVisible();
+  await expect(metadata.locator('time')).toBeVisible();
   await page.getByText('Segments', { exact: true }).click();
   await expect(page.getByText('0.0–1.0 s · Speaker A')).toBeVisible();
 
@@ -734,11 +737,13 @@ test('all file routes, drag and drop, interrupted SSE, and scoped finished cards
   await expect(cards).toHaveCount(3);
   const card = cards.filter({ hasText: 'Final stream transcript' });
   const heading = card.getByRole('heading', { name: 'gpt-4o-transcribe', exact: true });
-  await expect(heading.locator('.chat-provider-logo')).toBeVisible();
+  await expect(heading).toBeVisible();
+  await expect(card.locator('header .catalog-mark img')).toBeVisible();
   const badge = card.locator('header time.chat-badge');
   await expect(badge).toHaveText('5 minutes ago');
   await expect(badge).toHaveAttribute('datetime', '2026-01-02T03:04:00.000Z');
-  await expect(card.locator('.transcription-copy')).toHaveCSS('-webkit-line-clamp', '3');
+  await expect(card.locator('.audio-card-preview')).toHaveCSS('-webkit-line-clamp', '3');
+  await expect(card.locator('audio')).toHaveCount(0);
   const copy = card.getByRole('button', { name: 'Copy', exact: true });
   const download = card.getByRole('button', { name: 'Download', exact: true });
   const more = card.locator('header').getByRole('button', { name: 'More actions for interview.wav', exact: true });
@@ -785,14 +790,14 @@ test('Finished searches transcript text, models, and filenames, including when n
   await expect(tabs.getByRole('tab', { name: 'Streaming', exact: true }).locator('svg[aria-hidden="true"]')).toHaveCount(1);
   const search = finished.getByRole('searchbox', { name: 'Search transcriptions', exact: true });
   const cards = finished.getByRole('article');
-  const transcripts = cards.locator('.transcription-copy');
+  const transcripts = cards.locator('.audio-card-preview');
   await expect(search).toHaveCount(0);
   await expect(finished.getByRole('status')).toHaveCount(0);
 
   await upload('interview.wav');
   await expect(search).toHaveAttribute('placeholder', 'Search transcriptions…');
   await expect(cards.getByRole('heading', { name: batchModel, exact: true })).toBeVisible();
-  await expect(cards.locator('.chat-provider-logo')).toHaveCount(0);
+  await expect(cards.locator('.catalog-mark img')).toHaveCount(0);
   await search.fill('budget');
   await expect(finished.getByRole('status')).toHaveText('No matching transcriptions.');
   await expect(cards).toHaveCount(0);
@@ -1513,7 +1518,9 @@ test('Dictate warns, records only on confirmation, submits on Stop, and keeps a 
   await expect(page.locator('html')).toHaveAttribute('data-track', 'stopped');
   await expect(page.getByRole('list', { name: 'Audio attachments' }).getByRole('alert')).toBeVisible();
   await page.getByRole('button', { name: 'Send', exact: true }).click();
-  await expect(page.getByRole('tabpanel', { name: 'Finished' }).getByText('Finished dictation', { exact: true })).toBeVisible();
+  const recordedCard = page.getByRole('tabpanel', { name: 'Finished' }).getByRole('article');
+  await expect(recordedCard.getByText('Finished dictation', { exact: true })).toBeVisible();
+  await expect(recordedCard.locator('audio')).toHaveCount(0);
   expect(uploads).toBe(2);
 
   await page.getByRole('button', { name: 'Images', exact: true }).click();

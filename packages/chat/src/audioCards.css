@@ -1,0 +1,7 @@
+.audio-card-header { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: .5rem; }
+.audio-card-header .catalog-card-title { align-items: start; min-width: 0; }
+.audio-card-identity { display: grid; gap: .25rem; min-width: 0; overflow-wrap: anywhere; }
+.audio-card-identity p { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.audio-card-badges { display: flex; align-items: center; flex-wrap: wrap; gap: .25rem .4rem; font-size: .8rem; }
+.audio-card-preview { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; overflow: hidden; }
+.media-library-search { box-sizing: border-box; margin-block: .75rem; color: inherit; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
