@@ -2990,7 +2990,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
            refresh={connection.ready && result ? reload : undefined} /> : view === 'skills'
           ? <SkillsView store={localSkills} gateway={gateway} remote={remoteSkills} providerKeyIds={connection.skillUploadProviderIds}
             models={skillModels} toolbar={catalogToolbar} menuContainer={menuContainer} />
-          : view === 'structure' ? <StructureView store={structures} toolbar={catalogToolbar} agent={structureAgent} />
+          : view === 'structure' ? <StructureView store={structures} toolbar={catalogToolbar} menuContainer={menuContainer} agent={structureAgent} />
           : view === 'plugins' ? <PluginsView store={agentPlugins} skills={localSkills.skills} installedMcp={mcpServers.records}
             toolbar={catalogToolbar} menuContainer={menuContainer} onChanged={disableAgentPlugin} />
           : <ProvidersView models={catalog} status={connection.ready && (route.mode === 'direct' ? !!direct : hasGateway)

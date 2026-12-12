@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { selectKeyProvider } from './provider-key-picker';
+import { zipFixture } from './office-text-fixtures';
 
 async function addKey(page: Page) {
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
@@ -64,14 +65,22 @@ test('Structure is pinnable from More and passes saved schemas and Effort to API
   await expect(page).toHaveURL(/\/structure$/);
   await expect(page.getByRole('heading', { name: 'Structure', level: 1 })).toBeVisible();
   await expect(page.getByRole('tab')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Add structure' }).click();
+  const add = page.getByRole('button', { name: 'Add structure', exact: true });
+  const search = page.getByRole('searchbox', { name: 'Search structure' });
+  await expect(search).toHaveCount(0);
+  await expect(page.getByText('No structures yet.', { exact: true })).toHaveCount(0);
+  await add.click();
+  await expect(page.getByRole('menuitem')).toHaveText(['New', 'Import']);
+  await page.getByRole('menuitem', { name: 'New', exact: true }).click();
   let editor = page.getByRole('dialog', { name: 'New structure' });
   await editor.getByRole('textbox', { name: 'AI', exact: true }).fill('Make a ticket');
   await editor.getByRole('button', { name: 'Draft', exact: true }).click();
   await expect(editor.getByLabel('Name', { exact: true })).toHaveValue('ticket');
   await editor.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(page.getByRole('article', { name: 'ticket', exact: true })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Add structure' }).click();
+  await expect(add).toBeFocused();
+  await add.click();
+  await page.getByRole('menuitem', { name: 'New', exact: true }).click();
   await editor.getByLabel('Name', { exact: true }).fill('ticket');
   await editor.getByRole('button', { name: 'Field', exact: true }).click();
   await editor.getByRole('textbox', { name: 'Field', exact: true }).fill('subject');
@@ -82,9 +91,10 @@ test('Structure is pinnable from More and passes saved schemas and Effort to API
   await page.reload();
   const card = page.getByRole('article', { name: 'ticket', exact: true });
   await expect(card).toBeVisible();
-  const search = page.getByRole('searchbox', { name: 'Search structure' });
   await search.fill('missing');
   await expect(card).toHaveCount(0);
+  await expect(page.getByText('No matches.', { exact: true })).toBeVisible();
+  await expect(search).toBeVisible();
   await search.clear();
   await card.getByRole('button', { name: 'Edit' }).click();
   editor = page.getByRole('dialog', { name: 'Edit structure' });
@@ -134,6 +144,55 @@ test('Structure is pinnable from More and passes saved schemas and Effort to API
   await card.getByRole('button', { name: 'Delete' }).click();
   await page.getByRole('dialog', { name: 'Delete structure' }).getByRole('button', { name: 'Delete', exact: true }).click();
   await expect(card).toHaveCount(0);
+  await expect(search).toHaveCount(0);
+  await expect(page.getByText('No structures yet.', { exact: true })).toHaveCount(0);
+});
+
+test('Structure imports multiple files from its menu and uses an imported schema in chat', async ({ page }) => {
+  const model = 'openai/gpt-6-luna';
+  const schema = { type: 'object', properties: { answer: { type: 'string' } }, required: ['answer'], additionalProperties: false };
+  const metadata = { name: 'chat_answer', strict: true, description: 'A chat answer', schema };
+  const turns: unknown[] = [];
+  await page.route('**/gateway/v1/models*', route => route.fulfill({ json: { data: [{ id: model }] } }));
+  await page.route('**/gateway/api/chat', route => {
+    const { response_format } = route.request().postDataJSON();
+    if (response_format) turns.push(response_format);
+    return route.fulfill(stream(textFrames('{"answer":"ready"}')));
+  });
+  await page.goto('/structure');
+  const add = page.getByRole('button', { name: 'Add structure', exact: true });
+  await expect(add).toBeEnabled();
+  await add.press('Enter');
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByRole('menuitem', { name: 'Import', exact: true }).click();
+  const archive = await zipFixture({ 'My exported schema.json': JSON.stringify(schema) });
+  await (await chooser).setFiles([
+    { name: 'broken.json', mimeType: 'application/json', buffer: Buffer.from('{') },
+    { name: 'chat-completions.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({
+      response_format: { type: 'json_schema', json_schema: metadata },
+    })) },
+    { name: 'aihappey-structuredOutputs.zip', mimeType: 'application/zip', buffer: archive },
+  ]);
+  const overview = page.getByRole('region', { name: 'Structure', exact: true });
+  await expect(overview.getByRole('alert')).toHaveText('Could not import broken.json: Invalid JSON.');
+  await expect(overview.getByRole('article', { name: 'chat_answer' })).toBeVisible();
+  await expect(overview.getByRole('article', { name: 'My_exported_schema' })).toBeVisible();
+  await expect(overview.getByRole('searchbox')).toBeVisible();
+  await expect(overview.getByRole('status')).toHaveCount(0);
+  await page.reload();
+  await expect(overview.getByRole('article')).toHaveCount(2);
+  await expect(overview.getByRole('alert')).toHaveCount(0);
+
+  await page.goto('/');
+  await addKey(page);
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+  await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
+  await settings.getByRole('combobox', { name: 'Structure', exact: true }).selectOption({ label: metadata.name });
+  await settings.getByRole('button', { name: 'Close chat settings' }).click();
+  const composer = page.getByRole('textbox', { name: 'Message', exact: true });
+  await composer.fill('Answer with the imported structure.');
+  await composer.press('Enter');
+  await expect.poll(() => turns).toEqual([{ type: 'json_schema', ...metadata }]);
 });
 
 test('the chat Structure tool saves an object directly and JSON fences use the searchable preview', async ({ page }) => {

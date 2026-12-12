@@ -1,3 +1,4 @@
+import * as Menu from '@radix-ui/react-dropdown-menu';
 import { Button, Tooltip } from '@streaik/themes';
 import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -6,6 +7,8 @@ import { ChatIcon } from './ChatIcon';
 import { useAppTranslation } from './i18n';
 import { isJsonObject } from './structure';
 import type { JsonSchema, Structure, StructureFormat } from './structure';
+import { readStructureFile } from './structureImport';
+import type { StructureImportError } from './structureImport';
 import type { StructureAgent } from './structurePlugin';
 import { validateStructure } from './structureValidation';
 import type { Structures } from './useStructures';
@@ -154,23 +157,91 @@ function StructureDialog({ item, deleting, store, agent, close }: { item?: Struc
   </dialog>;
 }
 
-export function StructureView({ store, toolbar, agent }: { store: Structures; toolbar: HTMLElement | null; agent?: StructureAgent }) {
+export function StructureView({ store, toolbar, menuContainer, agent }: {
+  store: Structures; toolbar: HTMLElement | null; menuContainer: HTMLElement | null; agent?: StructureAgent;
+}) {
   const { t } = useAppTranslation();
   const [query, setQuery] = useState('');
   const [editor, setEditor] = useState<{ item?: Structure; deleting?: boolean }>();
+  const [importing, setImporting] = useState(false);
+  const [errors, setErrors] = useState<StructureImportError[]>([]);
+  const file = useRef<HTMLInputElement>(null);
+  const addButton = useRef<HTMLButtonElement>(null);
+  const createOnMenuClose = useRef(false);
+  const activeImport = useRef<AbortController | null>(null);
+  const hasItems = store.ready && !store.failed && store.items.length > 0;
+  useEffect(() => { if (!hasItems) setQuery(''); }, [hasItems]);
+  useEffect(() => () => { activeImport.current?.abort(); activeImport.current = null; }, []);
+
+  async function importFiles(files: File[]) {
+    if (!files.length || activeImport.current || !store.ready || store.failed) return;
+    const operation = new AbortController();
+    activeImport.current = operation;
+    const { signal } = operation;
+    setImporting(true);
+    setErrors([]);
+    let saved = false;
+    const problems: StructureImportError[] = [];
+    try {
+      for (const file of files) {
+        if (signal.aborted) return;
+        const results = await readStructureFile(file, signal).catch(() => [{ file: file.name, reason: 'Could not read the file.' }]);
+        for (const result of results) {
+          if (signal.aborted) return;
+          if ('reason' in result) problems.push(result);
+          else {
+            try { await store.save(result.format); saved = true; }
+            catch { problems.push({ file: result.file, reason: 'Could not save structure.' }); }
+          }
+        }
+      }
+      if (!signal.aborted) {
+        if (saved) setQuery('');
+        setErrors(problems);
+      }
+    } finally {
+      if (activeImport.current === operation) { activeImport.current = null; setImporting(false); }
+    }
+  }
+
   const search = query.trim().toLocaleLowerCase();
   const items = store.items.filter(({ format }) => [format.name, format.description].some(text => text?.toLocaleLowerCase().includes(search)))
     .sort((a, b) => a.format.name.localeCompare(b.format.name));
-  const add = <Button type="button" variant="primary" className="agent-create" disabled={!store.ready || store.failed}
-    aria-label={t('Add structure')} title={t('Add structure')} aria-haspopup="dialog" onClick={() => setEditor({})}><ChatIcon name="add" /></Button>;
+  const add = <Menu.Root modal={false}>
+    <Menu.Trigger asChild><Button ref={addButton} type="button" variant="primary" className="agent-create" disabled={!store.ready || store.failed}
+      aria-label={t('Add structure')} title={t('Add structure')}><ChatIcon name="add" /></Button></Menu.Trigger>
+    <Menu.Portal container={menuContainer}><Menu.Content className="chat-menu" align="end" sideOffset={4} collisionPadding={8}
+      onCloseAutoFocus={event => {
+        if (!createOnMenuClose.current) return;
+        createOnMenuClose.current = false;
+        event.preventDefault();
+        addButton.current?.focus();
+        setErrors([]); setEditor({});
+      }}>
+      <Menu.Item className="chat-menu-item" onSelect={() => { createOnMenuClose.current = true; }}>
+        <ChatIcon name="add" />{t('New')}
+      </Menu.Item>
+      <Menu.Item className="chat-menu-item" disabled={importing} onSelect={() => file.current?.click()}>
+        <ChatIcon name="attachment" />{t('Import')}
+      </Menu.Item>
+    </Menu.Content></Menu.Portal>
+  </Menu.Root>;
   return <section className="catalog-content" aria-labelledby="structure-title">
     {toolbar && createPortal(add, toolbar)}
     <header className="catalog-overview-header"><h1 id="structure-title">{t('Structure')}</h1></header>
-    <div className="catalog-search-toolbar">
-      {!toolbar && add}<input className="ui-input agent-input" type="search" aria-label={t('Search structure')} placeholder={t('Search...')}
-        value={query} onChange={event => setQuery(event.currentTarget.value)} />
-    </div>
-    {!store.ready ? <p role="status">{t('Loading…')}</p> : store.failed ? <p role="alert">{t('Could not open browser storage.')}</p> :
+    {(!toolbar || hasItems) && <div className="catalog-search-toolbar">
+      {!toolbar && add}{hasItems && <input className="ui-input agent-input" type="search" aria-label={t('Search structure')} placeholder={t('Search...')}
+        value={query} onChange={event => setQuery(event.currentTarget.value)} />}
+    </div>}
+    <input ref={file} type="file" hidden multiple accept=".json,.zip,application/json,application/zip" onChange={event => {
+      const files = Array.from(event.currentTarget.files ?? []);
+      event.currentTarget.value = '';
+      void importFiles(files);
+    }} />
+    {!!errors.length && <p role="alert" className="chat-error structure-feedback">
+      {errors.map(({ file, reason }) => t('Could not import {{file}}: {{reason}}', { file, reason: t(reason) })).join('\n')}
+    </p>}
+    {store.failed ? <p role="alert">{t('Could not open browser storage.')}</p> : hasItems && (
       items.length ? <div className="catalog-grid agent-grid">{items.map(item => <article className="catalog-card agent-card" aria-label={item.format.name} key={item.id}>
         <header className="agent-card-header"><div className="catalog-card-title"><CatalogMark provider="" name={item.format.name} />
           <h2>{item.format.name}</h2></div></header>
@@ -181,7 +252,7 @@ export function StructureView({ store, toolbar, agent }: { store: Structures; to
           <Tooltip content={t('Delete')} visualOnly><button type="button" className="chat-row-button" aria-label={t('Delete')}
             aria-haspopup="dialog" onClick={() => setEditor({ item, deleting: true })}><ChatIcon name="trash" /></button></Tooltip>
         </footer>
-      </article>)}</div> : <p role="status">{t(search ? 'No matches.' : 'No structures yet.')}</p>}
+      </article>)}</div> : <p role="status">{t('No matches.')}</p>)}
     {editor && <StructureDialog {...editor} {...{ store, agent }} close={() => setEditor(undefined)} />}
   </section>;
 }

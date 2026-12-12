@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { BlobWriter, TextReader, ZipWriter } from '@zip.js/zip.js';
+import { parseStructureFile, readStructureFile } from '../packages/chat/src/structureImport.ts';
 import { validateStructure } from '../packages/chat/src/structureValidation.ts';
 import { createStructureAgent } from '../packages/chat/src/structurePlugin.ts';
 import { structurePluginId, structureRoleId } from '../packages/chat/src/structure.ts';
@@ -26,6 +28,55 @@ test('validates and preserves the native format and nested schema keywords', () 
   ]) assert.equal(validateStructure(invalid).valid, false);
 });
 
+test('Structure import detects API formats and preserves the schema and its metadata', () => {
+  const filename = 'Output résumé.json';
+  const schema = { ...format.schema, $defs: { answer: { type: 'string' } }, properties: { answer: { $ref: '#/$defs/answer' } } };
+  const { type, ...metadata } = { ...format, schema };
+  const completions = { type, json_schema: metadata };
+  for (const input of [{ type, ...metadata }, { text: { verbosity: 'low', format: { type, ...metadata } } },
+    completions, { response_format: completions }]) {
+    assert.deepEqual(parseStructureFile(JSON.stringify(input), filename), { file: filename, format: { type, ...metadata } });
+  }
+  const messages = { type, schema };
+  for (const input of [messages, { output_config: { effort: 'low', format: messages } }, { output_format: messages }, schema]) {
+    assert.deepEqual(parseStructureFile(JSON.stringify(input), filename), { file: filename, format: { type, name: 'Output_resume', schema } });
+  }
+  assert.deepEqual(parseStructureFile(JSON.stringify({ name: 'Old label', json_schema: JSON.stringify(schema) }), filename),
+    { file: filename, format: { type, name: 'Old_label', schema } });
+  const nonStrict = { ...metadata, strict: false, schema: { type: 'object', properties: { optional: { type: 'string' } } } };
+  assert.deepEqual(parseStructureFile(JSON.stringify({ type, json_schema: nonStrict }), filename),
+    { file: filename, format: { type, ...nonStrict } });
+});
+
+test('Structure import rejects malformed, incompatible and invalid schemas without changing them', () => {
+  for (const [input, reason] of [
+    ['{', /Invalid JSON/],
+    [{ response_format: { type: 'json_object' } }, /Expected a JSON Schema/],
+    [{ ...format, schema: { type: 'array' } }, /root schema/],
+    [{ ...format, schema: { ...format.schema, required: [] } }, /required must list every property/],
+    [{ ...format, schema: { ...format.schema, $ref: 'https://example.test/schema' } }, /must be internal/],
+  ]) {
+    const result = parseStructureFile(typeof input === 'string' ? input : JSON.stringify(input), 'bad.json');
+    assert.equal(result.file, 'bad.json');
+    assert.match(result.reason, reason);
+  }
+});
+
+test('Structure import reads AI Happey ZIP exports and isolates failed entries', async () => {
+  for (const prefix of ['', 'structuredOutputs/']) {
+    const zip = new ZipWriter(new BlobWriter());
+    const options = { useWebWorkers: false };
+    await zip.add(`${prefix}Meeting notes.json`, new TextReader(JSON.stringify(format.schema)), options);
+    await zip.add(`${prefix}Invalid.json`, new TextReader('{'), options);
+    await zip.add('agents/unrelated.json', new TextReader(JSON.stringify(format)), options);
+    const file = new File([await zip.close()], 'aihappey-export.zip');
+    assert.deepEqual(await readStructureFile(file, new AbortController().signal), [
+      { file: `aihappey-export.zip/${prefix}Meeting notes.json`, format: { type: 'json_schema', name: 'Meeting_notes', schema: format.schema } },
+      { file: `aihappey-export.zip/${prefix}Invalid.json`, reason: 'Invalid JSON.' },
+    ]);
+  }
+});
+
 test('the Structure editor can still draft with its assigned app agent', async () => {
   const drafts = [];
   const request = { model: 'openai/fixture', instructions: 'Fixture role instructions', context: {}, transport: {
@@ -35,7 +86,7 @@ test('the Structure editor can still draft with its assigned app agent', async (
         out.enqueue({ type: 'text-delta', delta: JSON.stringify(format) });
         out.enqueue({ type: 'finish', finishReason: 'stop' });
         out.close();
-      } });
+} });
     },
   } };
   const structureAgent = createStructureAgent(request);
