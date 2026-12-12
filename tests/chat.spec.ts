@@ -4808,7 +4808,7 @@ test('chat Model Context opts into Gateway-hosted MCP and preserves per-route ap
   await context.getByRole('button', { name: 'Close', exact: true }).click();
 
   await openContext();
-  await expect(panel.getByRole('heading')).toHaveText(['Policy', 'Inventory fixture']);
+  await expect(panel.getByRole('heading')).toHaveText(['Inventory fixture']);
   await expect(allowed).toBeVisible();
   await expect(execution).toHaveText('Default');
   await expect(approval).toBeDisabled();
@@ -4840,14 +4840,13 @@ test('chat Model Context opts into Gateway-hosted MCP and preserves per-route ap
   await openContext();
   await readOnly.check();
   await closeSettingsDialog();
-  await submit('Use read-only browser policy', 'MCP reply 2');
+  await submit('Use read-only in the browser', 'MCP reply 2');
   expect(requests[1].tools?.map(({ name }) => name)).toEqual([expect.stringMatching(/_lookup$/), 'read_resource']);
 
   await openContext();
   await selectOptionByName(page, execution, 'Hosted');
   await expect(panel.getByRole('heading', { name: 'Policy', exact: true })).toHaveCount(0);
-  await expect(readOnly).not.toBeChecked();
-  await readOnly.check();
+  await expect(readOnly).toBeChecked();
   await expect(panel.getByText('Select Always to review hosted tool results before sharing them with the model.')).toHaveCount(0);
   await expect(contextMethod).toHaveCount(0);
   await expect(contextSearch).toHaveCount(0);

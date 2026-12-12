@@ -23,7 +23,6 @@ test('Plugin Save embeds local, downloaded and pinned skills with their files an
       { type: 'skill_reference', skill_id: 'azure/latest', version: 'latest' }] },
       { type: 'mcp', server_label: 'notes', server_url: url, allowed_tools: ['list_notes'], execution: 'server',
         headers: { 'X-Tenant': 'public', 'X-Api-Key': 'private', Authorization: 'private' } }],
-    modelContext: { policy: { destructiveHint: false } },
     localSkills: [local('local-notes', true), local('disabled', false)],
     remoteSkillIds: ['azure/default', 'azure/pinned'],
     gateway: { listSkillVersions: async id => ({ data: [{ version: '7' }] }), downloadSkill: async (id, version) => {
@@ -66,7 +65,7 @@ test('Agent Save retains provider options, MCP settings and versioned links, emb
     tools: [{ type: 'skills', skills: [originalLink] }, { type: 'mcp', server_label: 'notes', server_url: url,
       authorization: 'private', headers: { 'X-Tenant': 'public', 'X-Api-Key': 'private' } }, { type: 'function', name: 'browser-only' }],
     localSkills: [local('local-notes', true)], remoteSkillIds: ['azure/latest', 'azure/pinned'],
-    modelContext: { execution: 'hosted', policy: { destructiveHint: false }, servers: { [url]: {
+    modelContext: { execution: 'hosted', servers: { [url]: {
       requireApproval: 'always', readOnly: true, allowedTools: ['list_notes'], allowedCallers: ['direct'], deferLoading: false,
     } } },
   }));
@@ -76,7 +75,7 @@ test('Agent Save retains provider options, MCP settings and versioned links, emb
   assert.equal(saved.models[0].providerHeaders['anthropic-version'], '2023-06-01');
   assert.equal(saved.models[0].providerMetadata.temperature, 0.4);
   assert.equal(saved.models[1].providerMetadata.generation_config.temperature, 0.2);
-  assert.equal(saved.mcpClient.policy.destructiveHint, false);
+  assert.equal(Object.hasOwn(saved, 'mcpClient'), false);
   assert.deepEqual(saved.tools.find(tool => tool.type === 'mcp'), { type: 'mcp', server_label: 'notes', server_url: url, execution: 'server',
     headers: { 'X-Tenant': 'public' }, require_approval: 'always', allowed_tools: { read_only: true, tool_names: ['list_notes'] },
     allowed_callers: ['direct'], defer_loading: false });

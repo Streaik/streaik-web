@@ -1,7 +1,7 @@
 import { isAgentDefinition, isObject } from './agentDefinition.ts';
 import type { AgentDefinition } from './agentDefinition.ts';
 import { persistentAgentDefinition } from './agentProviderSettings.ts';
-import { migrateAgentMcpCapabilities } from './agentMcpClient.ts';
+import { migrateAgentMcpClient } from './agentMcpClient.ts';
 
 export const selectAgentRoleId = 'select-agent';
 
@@ -74,7 +74,7 @@ export function readAgentData(raw: string | null): AgentData {
       || !Object.values(data.assignments).every((value) => value === null || isAgentKey(value))) {
     throw new Error('Unsupported local agent data.');
   }
-  const migrate = (records: AgentRecord[]) => records.map(record => ({ ...record, definition: migrateAgentMcpCapabilities(record.definition) }));
+  const migrate = (records: AgentRecord[]) => records.map(record => ({ ...record, definition: migrateAgentMcpClient(record.definition) }));
   return migrateSelectAgent({ version: 1, local: migrate(data.local), overrides: migrate(data.overrides), assignments: data.assignments as AgentData['assignments'] });
 }
 

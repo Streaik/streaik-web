@@ -2,6 +2,7 @@ import type { NativeChatEndpoint } from '@streaik/gateway';
 import { agentModels, agentTransportEndpoint, isAgentDefinition, isModel, isObject } from './agentDefinition.ts';
 import type { AgentDefinition, AgentModel, JsonObject, JsonValue } from './agentDefinition.ts';
 import { agentMcpServers, withoutLegacyAgentMcpFlags } from './agentTools.ts';
+import { migrateAgentMcpClient } from './agentMcpClient.ts';
 
 export type AgentTab = 'general' | 'models' | 'details' | 'realtime' | 'model-context' | 'tools' | 'tool-configuration' | 'skills' | 'plugins';
 type IconScheme = 'light' | 'dark';
@@ -12,7 +13,6 @@ export type AgentDraft = {
   name: string; description: string; instructions: string; argumentHint: string; models: readonly AgentModel[];
   owner: string; route?: NativeChatEndpoint; tags: readonly string[]; icons: readonly IconDraft[];
   transcription?: AgentModel; speech: SpeechDraft;
-  mcpClient?: JsonValue;
   tools?: JsonValue;
 };
 
@@ -53,6 +53,7 @@ export function agentIconSources(icons: JsonValue | undefined, scheme: IconSchem
 }
 
 export function createAgentDraft(agent?: AgentDefinition): AgentDraft {
+  if (agent) agent = migrateAgentMcpClient(agent);
   const speech = object(agent?.speech);
   const format = object(speech?.outputFormat);
   return {
@@ -60,7 +61,7 @@ export function createAgentDraft(agent?: AgentDefinition): AgentDraft {
     argumentHint: text(agent?.argumentHint), models: agentModels(agent), owner: text(agent?.owned_by),
     route: agentTransportEndpoint(agent?.transport),
     tags: agent?.tags ?? [], icons: readIconDrafts(agent?.icons), transcription: readModel(agent?.transcription),
-    mcpClient: agent?.mcpClient, tools: agent?.tools,
+    tools: agent?.tools,
     speech: { model: readModel(speech?.model), voice: text(speech?.voice), instructions: text(speech?.instructions),
       language: text(speech?.language), speed: numberText(speech?.speed), mime: text(format?.type), rate: numberText(format?.rate) },
   };
@@ -107,6 +108,7 @@ function patchSpeech(draft: SpeechDraft, initial: SpeechDraft, source?: JsonValu
 }
 
 export function saveAgentDraft(draft: AgentDraft, agent?: AgentDefinition) {
+  if (agent) agent = migrateAgentMcpClient(agent);
   const initial = createAgentDraft(agent);
   const definition: Record<string, JsonValue> = { ...agent, name: draft.name === initial.name && agent ? agent.name : draft.name.trim(),
     description: draft.description, instructions: draft.instructions };
@@ -116,7 +118,6 @@ export function saveAgentDraft(draft: AgentDraft, agent?: AgentDefinition) {
   if (draft.argumentHint !== initial.argumentHint) assign(definition, 'argumentHint', draft.argumentHint.trim() || undefined);
   delete definition.skills;
   delete definition.mcpServers;
-  if (draft.mcpClient !== initial.mcpClient) assign(definition, 'mcpClient', draft.mcpClient);
   if (draft.tools !== initial.tools) {
     const original = agentMcpServers(initial.tools);
     if (agentMcpServers(draft.tools).some(({ key, server, endpoint }) => !endpoint && !original.some(entry => entry.key === key && entry.server.server_url === server.server_url))) {

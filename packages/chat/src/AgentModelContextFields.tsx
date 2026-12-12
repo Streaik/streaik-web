@@ -4,7 +4,7 @@ import type { RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import type { AgentDraft } from './agentDraft';
 import type { JsonValue } from './agentDefinition';
-import { agentMcpClientSettings, formMcpCapabilities, setAgentMcpPolicy } from './agentMcpClient';
+import { formMcpCapabilities } from './agentMcpClient';
 import { isObject } from './agentDefinition';
 import { agentMcpServers, agentMcpToolFilter, agentMcpToolNames, editAgentMcpAllowedTools, patchAgentMcp } from './agentTools';
 import { AgentExecutionField, AgentSwitch } from './AgentToolControls';
@@ -12,7 +12,7 @@ import { ChatIcon } from './ChatIcon';
 import { useAppTranslation } from './i18n';
 import type { McpCatalogServer, McpOptions } from './mcp';
 import { AgentMcpCatalogDialog, CopyServerUrl, McpEndpointEditor, McpServerCard } from './McpServersView';
-import { McpPolicyCard, McpToolAccessFields } from './McpToolControls';
+import { McpToolAccessFields } from './McpToolControls';
 import { useMcpRegistry } from './useMcpRegistry';
 import type { McpSelection, McpServers } from './useMcpServers';
 
@@ -31,7 +31,6 @@ function AgentMcpServerFields({ entry, change, installed, discovery, registryEnt
   const filter = agentMcpToolFilter(server);
   const readOnly = filter?.read_only;
   const custom = readOnly === false || Object.keys(filter ?? {}).some(key => key !== 'read_only' && key !== 'tool_names');
-  const hosted = server.execution === 'server' || server.execution === 'provider';
   const elicitation = isObject(server.capabilities) ? server.capabilities.elicitation : undefined;
   const connected = status?.state === 'ready';
   const discoveredNames = connected ? status.discovery.tools.map(tool => tool.remoteName) : [];
@@ -62,9 +61,9 @@ function AgentMcpServerFields({ entry, change, installed, discovery, registryEnt
       <AgentExecutionField execution={server.execution} allowProvider onChange={execution => change({ execution })} />
       <McpToolAccessFields compactLabels allowedTools={{ available: discoveredNames, names, custom, disabled: !connected,
         onChange: next => change({ allowed_tools: editAgentMcpAllowedTools(server, { names: next }) }),
-      }} readOnly={hosted ? {
+      }} readOnly={{
         checked: readOnly === true, onChange: checked => change({ allowed_tools: editAgentMcpAllowedTools(server, { readOnly: checked }) }),
-      } : undefined} approval={{ approval: server.require_approval, onChange: require_approval => change({ require_approval }) }} />
+      }} approval={{ approval: server.require_approval, onChange: require_approval => change({ require_approval }) }} />
       <div className="agent-mcp-switches">
         <AgentSwitch label={t('Namespace')} checked={server.namespace === true} onChange={checked => change({ namespace: checked || undefined })} />
         {server.execution !== 'provider' && <AgentSwitch label={t('Elicitation')} checked={isObject(elicitation) && isObject(elicitation.form)}
@@ -83,7 +82,6 @@ export function AgentModelContextFields({ draft, patch, store, discovery, option
   const registry = useMcpRegistry(options, dialog?.type === 'catalog');
   const servers = agentMcpServers(draft.tools);
   const endpoints = new Set(servers.flatMap(({ endpoint }) => endpoint ?? []));
-  const { policy } = agentMcpClientSettings(draft.mcpClient);
   const addLabel = t('Add by URL');
   const catalogLabel = t('Catalog');
   const close = () => setDialog(undefined);
@@ -97,7 +95,6 @@ export function AgentModelContextFields({ draft, patch, store, discovery, option
   }
 
   return <>
-    <McpPolicyCard policy={policy} onChange={(flag, checked) => patch({ mcpClient: setAgentMcpPolicy(draft.mcpClient, flag, checked) })} />
     {servers.map(entry => <AgentMcpServerFields key={entry.key} entry={entry} change={fields => change(entry.key, fields)} installed={store} discovery={discovery}
       registryEntry={entry.endpoint ? registry.byEndpoint.get(entry.endpoint) : undefined}
       onEdit={() => setDialog({ type: 'url', entry })} onRemove={() => change(entry.key)} />)}

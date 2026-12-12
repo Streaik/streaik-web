@@ -425,7 +425,7 @@ export function ChatApp({ appName = 'Streaik', gateway, connection, agents, prov
     setStoredRoutes({ key: routeKey, disabled });
     if (routeKey) try { localStorage.setItem(routeKey, JSON.stringify(disabled)); } catch { /* Keep the session preference. */ }
   }
-  const [profile, setProfile] = useState(() => ({ scope, preferences: loadChatPreferences(scope) }));
+  const [profile, setProfile] = useState(() => ({ scope, preferences: loadChatPreferences(scope, mcpServers.records) }));
   const decisions = useDecisionRoute(scope);
   const images = useImageRoute(scope);
   const transcriptions = useTranscriptionRoute(scope);
@@ -435,7 +435,7 @@ export function ChatApp({ appName = 'Streaik', gateway, connection, agents, prov
   // Reload preferences on profile changes without remounting the user settings dialog.
   let preferences = profile.preferences;
   if (profile.scope !== scope) {
-    preferences = loadChatPreferences(scope);
+    preferences = loadChatPreferences(scope, mcpServers.records);
     setProfile({ scope, preferences });
   }
   function updatePreferences(next: ChatPreferences) {

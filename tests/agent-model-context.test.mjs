@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createAgentDraft, saveAgentDraft } from '../packages/chat/src/agentDraft.ts';
-import { setAgentMcpPolicy } from '../packages/chat/src/agentMcpClient.ts';
 import { agentMcpAllowsDiscoveredTool, agentMcpServers, editAgentMcpAllowedTools, patchAgentMcp } from '../packages/chat/src/agentTools.ts';
 import { agentHostedMcp, withMcpHeaders } from '../packages/chat/src/chatModelContext.ts';
 import { apiChatHostedMcp, withResponsesHostedMcp } from '../packages/gateway/src/hostedMcp.ts';
@@ -27,16 +26,6 @@ test('Hosted agent MCP uses the gateway contract on both routes without forwardi
   assert.equal(tools[0].headers, undefined);
 });
 
-test('policy edits keep unrelated MCP client fields without introducing capabilities', () => {
-  const mcpClient = { futureClient: 1, policy: { readOnlyHint: true } };
-  const source = { ...base, mcpClient, tools: [{ type: 'tool_search' }] };
-  const draft = createAgentDraft(source);
-  const policy = setAgentMcpPolicy(draft.mcpClient, 'destructiveHint', false);
-  assert.deepEqual(saveAgentDraft({ ...draft, mcpClient: policy }, source), {
-    ...source, mcpClient: { ...mcpClient, policy: { readOnlyHint: true, destructiveHint: false } },
-  });
-});
-
 test('agent MCP saves under tools, strips legacy flags, and only omits approval when Default is selected', () => {
   const search = { type: 'tool_search', execution: 'server' };
   const mcp = { type: 'mcp', server_label: 'Inventory', server_url: endpoint, disabled: true, required: true,
@@ -59,7 +48,7 @@ test('agent MCP saves under tools, strips legacy flags, and only omits approval 
 });
 
 test('agent MCP read-only and the selected names can be edited independently and saved', () => {
-  for (const execution of ['server', 'provider']) {
+  for (const execution of ['client', 'server', 'provider']) {
     const source = { ...base, tools: [{ type: 'mcp', server_label: 'Inventory', server_url: endpoint, execution, require_approval: 'always' }] };
     const draft = createAgentDraft(source);
     const edit = (tools, patch) => patchAgentMcp(tools, 'Inventory', {

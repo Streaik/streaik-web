@@ -1,5 +1,5 @@
 import type { ChatRoute, HostedMcpTool } from '@streaik/gateway';
-import { agentMcpPolicy, formMcpCapabilities } from './agentMcpClient.ts';
+import { formMcpCapabilities } from './agentMcpClient.ts';
 import type { agentMcpServers } from './agentTools.ts';
 import type { ChatSearchPreferences } from './chatPreferences.ts';
 import type { McpTool } from './mcp.ts';
@@ -9,8 +9,6 @@ import { hostedToolConfigurationKey, toolOptions, wireToolOptions } from './tool
 import type { ToolCaller, ToolConfiguration } from './toolConfiguration.ts';
 
 export type ChatExecution = 'client' | 'hosted' | 'provider';
-export type McpPolicyFlag = keyof typeof agentMcpPolicy;
-export type McpPolicy = Partial<Record<McpPolicyFlag, boolean>>;
 export type ChatMcpServerOptions = {
   allowedTools?: readonly string[]; readOnly?: true; requireApproval?: 'always' | 'never';
   allowedCallers?: readonly ToolCaller[]; deferLoading?: boolean; async?: true;
@@ -25,54 +23,41 @@ function formCapabilities(value: unknown) {
 }
 export type ChatModelContext = {
   execution?: ChatExecution;
-  policy?: McpPolicy;
   servers?: Record<string, ChatMcpServerOptions>;
 };
 
-// New policy settings must not change the tools available to existing browser chats.
-export const browserMcpPolicy: Required<McpPolicy> = {
-  openWorldHint: true, destructiveHint: true, readOnlyHint: false, idempotentHint: false,
-};
-export const mcpPolicyFlags = Object.keys(agentMcpPolicy) as McpPolicyFlag[];
-
-export function normalizeChatModelContext(value: unknown): ChatModelContext | undefined {
+export function normalizeChatModelContext(value: unknown, installedEndpoints: readonly string[] = []): ChatModelContext | undefined {
   if (!isObject(value)) return;
-  const policy = isObject(value.policy) ? value.policy : {};
-  const flags = mcpPolicyFlags.flatMap(flag => typeof policy[flag] === 'boolean' && policy[flag] !== browserMcpPolicy[flag]
-    ? [[flag, policy[flag]] as const] : []);
-  const servers = Object.entries(isObject(value.servers) ? value.servers : {}).slice(0, maxMcpServers).flatMap(([endpoint, options]) => {
+  const legacyReadOnly = isObject(value.policy) && value.policy.readOnlyHint === true;
+  const saved = isObject(value.servers) ? value.servers : {};
+  // Attachments are session-only. Prioritize installed endpoints to retain the previous restriction on reattachment.
+  const endpoints = new Set([...(legacyReadOnly ? installedEndpoints : []), ...Object.keys(saved)]);
+  const servers = [...endpoints].flatMap(endpoint => {
+    const options = isObject(saved[endpoint]) ? saved[endpoint] : {};
     if (mcpEndpoint(endpoint) !== endpoint || !isObject(options)) return [];
-    const { allowedTools, readOnly, requireApproval } = options;
+    const { allowedTools, requireApproval } = options;
     const allowed = Array.isArray(allowedTools) ? [...new Set(allowedTools.filter((name): name is string =>
       typeof name === 'string' && /^[\w-]{1,64}$/.test(name)))].slice(0, 64) : undefined;
     const approval = requireApproval === 'always' || requireApproval === 'never' ? requireApproval : undefined;
     const { allowed_callers, defer_loading } = toolOptions({ allowed_callers: options.allowedCallers, defer_loading: options.deferLoading });
     const capabilities = formCapabilities(options.capabilities);
-    const server: ChatMcpServerOptions = { ...(allowed && { allowedTools: allowed }), ...(readOnly === true && { readOnly }),
+    const server: ChatMcpServerOptions = { ...(allowed && { allowedTools: allowed }), ...(legacyReadOnly || options.readOnly === true ? { readOnly: true } : {}),
       ...(approval && { requireApproval: approval }),
       ...(allowed_callers?.length && { allowedCallers: allowed_callers }), ...(defer_loading !== undefined && { deferLoading: defer_loading }),
       ...(capabilities ? { capabilities } : options.async === true && { async: true }) };
     return Object.keys(server).length ? [[endpoint, server] as const] : [];
-  });
+  }).slice(0, maxMcpServers);
   const { execution } = value;
   const settings: ChatModelContext = {
     ...(execution === 'client' || execution === 'hosted' || execution === 'provider' ? { execution } : {}),
-    ...(flags.length > 0 && { policy: Object.fromEntries(flags) }),
     ...(servers.length > 0 && { servers: Object.fromEntries(servers) }),
   };
   return Object.keys(settings).length ? settings : undefined;
 }
 
 export function browserMcpAllows(tool: McpTool, settings?: ChatModelContext) {
-  const allowed = settings?.servers?.[tool.server.endpoint]?.allowedTools;
-  if (allowed && !allowed.includes(tool.remoteName)) return false;
-  const { annotations } = tool;
-  const policy = { ...browserMcpPolicy, ...settings?.policy };
-  const readOnly = annotations?.readOnlyHint === true;
-  return (!policy.readOnlyHint || readOnly)
-    && (readOnly || ((!policy.idempotentHint || annotations?.idempotentHint === true)
-      && (policy.destructiveHint || annotations?.destructiveHint !== true)))
-    && (policy.openWorldHint || annotations?.openWorldHint !== true);
+  const options = settings?.servers?.[tool.server.endpoint];
+  return options?.allowedTools?.includes(tool.remoteName) !== false && (!options?.readOnly || tool.annotations?.readOnlyHint === true);
 }
 
 export function hostedMcpRoute(route: ChatRoute) {

@@ -18,6 +18,7 @@ import type { ChatExecution, ChatModelContext } from './chatModelContext.ts';
 import { normalizeFavoriteKeys } from './favorites.ts';
 import { defaultChatAttachmentPreferences, normalizeChatAttachmentPreferences } from './chatAttachmentPolicy.ts';
 import type { ChatAttachmentPreferences } from './chatAttachmentPolicy.ts';
+import { isObject } from './mcpConfiguration.ts';
 
 export const pinnableViews = ['models', 'providers', 'files', 'plugins', 'structure'] as const;
 export type PinnableView = (typeof pinnableViews)[number];
@@ -102,12 +103,12 @@ type StoredPreferences = Partial<Omit<ChatPreferences, 'toolOutput' | 'mcp' | 'p
 
 const booleanPreference = (value: unknown, fallback: boolean) => typeof value === 'boolean' ? value : fallback;
 
-export function normalizeChatPreferences(value: StoredPreferences | null | undefined): ChatPreferences {
+export function normalizeChatPreferences(value: StoredPreferences | null | undefined, installedEndpoints?: readonly string[]): ChatPreferences {
   const delay = value?.delay;
   const plugins = value?.plugins;
   const pinned = value?.pinnedViews;
   const timeout = value?.mcp?.toolTimeoutMinutes;
-  const modelContext = normalizeChatModelContext(value?.modelContext);
+  const modelContext = normalizeChatModelContext(value?.modelContext, installedEndpoints);
   const search: ChatSearchPreferences = {};
   for (const kind of chatSearchKinds) {
     const saved = value?.search?.[kind];
@@ -181,11 +182,14 @@ export function normalizeChatPreferences(value: StoredPreferences | null | undef
 
 const preferencesKey = (scope: string) => `streaik-chat-preferences:${scope}`;
 
-export function loadChatPreferences(scope?: string): ChatPreferences {
+export function loadChatPreferences(scope?: string, installed?: readonly { endpoint: string }[]): ChatPreferences {
   if (scope) {
     try {
       const stored = JSON.parse(localStorage.getItem(preferencesKey(scope)) ?? 'null');
-      return normalizeChatPreferences({ ...stored, transcriptionSplit: stored?.transcriptionSplit ?? legacyTranscriptionSplit(scope) });
+      const preferences = normalizeChatPreferences({ ...stored, transcriptionSplit: stored?.transcriptionSplit ?? legacyTranscriptionSplit(scope) },
+        installed?.map(server => server.endpoint));
+      if (isObject(stored?.modelContext) && Object.hasOwn(stored.modelContext, 'policy')) saveChatPreferences(scope, preferences);
+      return preferences;
     }
     catch { /* Preferences still work for this session when storage is unavailable. */ }
   }

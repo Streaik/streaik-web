@@ -3,12 +3,10 @@ import { isObject } from './agentDefinition.ts';
 import type { AgentDefinition, AgentModel, JsonObject, JsonValue } from './agentDefinition.ts';
 import { editPlugin, importPluginZip, parsePluginManifest, pluginAttachments, pluginMcpSchema, pluginSchema, validatePluginServer } from './agentPlugins.ts';
 import type { AgentPlugin, InstalledPlugin, PluginServer } from './agentPlugins.ts';
-import { agentMcpClientSettings } from './agentMcpClient.ts';
 import { persistentAgentDefinition, withAgentProviderOptions } from './agentProviderSettings.ts';
 import { agentSkillEntries, downloadAgentSkill, inlineAgentSkillZip, inlineSkillBundle, isAgentSkillReference, isCentralSkillId, isInlineAgentSkill } from './agentSkills.ts';
 import type { CentralSkillGateway } from './agentSkills.ts';
-import { agentMcpServers, agentSkillsTool, agentToolList } from './agentTools.ts';
-import { browserMcpPolicy } from './chatModelContext.ts';
+import { agentMcpServers, agentSkillsTool, agentToolList, editAgentMcpAllowedTools } from './agentTools.ts';
 import type { ChatExecution, ChatModelContext } from './chatModelContext.ts';
 import { hostedPluginSelection } from './chatHostedPlugins.ts';
 import type { McpServerRecord } from './mcpConfiguration.ts';
@@ -57,8 +55,7 @@ function hasAdditionalHostedTools(input: ChatConfiguration) {
 export function hasChatConfiguration(input: ChatConfiguration) {
   return input.plugins.length > 0 || input.pluginArchives.length > 0 || input.remoteSkillIds.length > 0 ||
     input.localSkills.some(skill => skill.enabled) || agentSkillEntries(agentSkillsTool(input.tools)?.skills).length > 0 ||
-    agentMcpServers(input.tools).length > 0 || input.mcpRecords.length > 0 || !!input.modelContext?.policy ||
-    !!input.baseAgent?.mcpClient || hasAdditionalHostedTools(input);
+    agentMcpServers(input.tools).length > 0 || input.mcpRecords.length > 0 || hasAdditionalHostedTools(input);
 }
 
 function skillInputs(input: ChatConfiguration) {
@@ -201,7 +198,7 @@ export async function pluginFromChat(name: string, input: ChatConfiguration) {
     servers.set(key, server);
   }
   const mcp = mcpInputs(input);
-  let omitted = !!input.modelContext?.policy || !!input.baseAgent?.mcpClient || hasAdditionalHostedTools(input) ||
+  let omitted = hasAdditionalHostedTools(input) ||
     input.skillExecution === 'hosted' && skills.size > 0 || agentSkillsTool(input.tools)?.execution === 'server' ||
     mcp.length > 0 && (input.modelContext?.execution === 'hosted' || input.modelContext?.execution === 'provider');
   for (const { key, endpoint, server, headers, options, credentials } of mcp) {
@@ -246,10 +243,12 @@ export async function agentFromChat(name: string, input: ChatConfiguration): Pro
   for (const { key, endpoint, server, options } of mcpInputs(input)) {
     if (!endpoint) throw new Error('An MCP server has no portable endpoint.');
     const { allowedTools, readOnly, requireApproval, allowedCallers, deferLoading, async: asynchronous, capabilities } = options ?? {};
+    const allowed = readOnly || allowedTools !== undefined ? editAgentMcpAllowedTools(server, {
+      ...(readOnly && { readOnly }), ...(allowedTools !== undefined && { names: allowedTools }),
+    }) : server.allowed_tools;
     tools.push({ ...server, type: 'mcp', server_label: key, server_url: endpoint,
       ...(server.execution !== 'server' && input.modelContext?.execution && { execution: input.modelContext.execution === 'client' ? 'client' : 'server' }),
-      ...(readOnly ? { allowed_tools: { read_only: true, ...(allowedTools !== undefined && { tool_names: allowedTools }) } }
-        : allowedTools !== undefined && { allowed_tools: allowedTools }),
+      ...(allowed !== undefined && { allowed_tools: allowed }),
       ...(requireApproval && { require_approval: requireApproval }), ...(allowedCallers && { allowed_callers: allowedCallers }),
       ...(deferLoading !== undefined && { defer_loading: deferLoading }), ...(asynchronous === true && { async: true }),
       ...(input.modelContext?.execution === 'hosted' && capabilities && { capabilities }) });
@@ -261,9 +260,6 @@ export async function agentFromChat(name: string, input: ChatConfiguration): Pro
   }
   const installed = await hostedPluginSelection(input.plugins, [])?.load();
   if (installed) tools.push({ type: 'plugins', execution: input.pluginExecution === 'hosted' ? 'server' : 'client', plugins: installed.plugins });
-  const { client, policy } = agentMcpClientSettings(base?.mcpClient);
-  const mcpClient = input.modelContext?.policy || !base && input.mcpRecords.length ?
-    { ...client, policy: { ...browserMcpPolicy, ...policy, ...input.modelContext?.policy } } : client;
   const models = savedModels(input);
   const empty: JsonObject & Pick<AgentDefinition, 'model'> = {};
   const { model: legacy, mcpServers: _legacyMcp, ...definition } = base ?? empty;
@@ -271,5 +267,5 @@ export async function agentFromChat(name: string, input: ChatConfiguration): Pro
   return persistentAgentDefinition({ ...definition, ...(model !== undefined && { model }), name, description: base?.description?.trim() ? base.description : input.description,
     instructions: base?.instructions?.trim() ? base.instructions : input.instructions,
     ...(models.length && { models }), ...(input.transport && !base?.transport && { transport: input.transport }),
-    ...(mcpClient && { mcpClient }), tools });
+    tools });
 }

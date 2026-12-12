@@ -1,10 +1,10 @@
 import { ChatExecutionField } from './ChatExecutionField';
-import { browserMcpPolicy, formMcpCapabilities, normalizeChatModelContext, supportsProviderMcp } from './chatModelContext';
+import { formMcpCapabilities, normalizeChatModelContext, supportsProviderMcp } from './chatModelContext';
 import type { ChatMcpServerOptions, ChatModelContext, hostedMcpRoute } from './chatModelContext';
 import { useAppTranslation } from './i18n';
 import type { McpOptions } from './mcp';
 import { McpServerCard } from './McpServersView';
-import { McpPolicyCard, McpToolAccessFields } from './McpToolControls';
+import { McpToolAccessFields } from './McpToolControls';
 import { useMcpRegistry } from './useMcpRegistry';
 import { Switch } from '@streaik/themes';
 import type { McpSelection } from './useMcpServers';
@@ -25,7 +25,6 @@ export function ChatModelContextFields({ servers, registry, descriptions, route,
   const hosted = !!route && value?.execution === 'hosted';
   const providerSupported = supportsProviderMcp(route);
   const provider = providerSupported && value?.execution === 'provider';
-  const policy = { ...browserMcpPolicy, ...value?.policy };
   const change = (patch: Partial<ChatModelContext>) => onChange(normalizeChatModelContext({ ...value, ...patch }));
   const changeServer = (endpoint: string, patch: Partial<ChatMcpServerOptions>) => change({
     servers: { ...value?.servers, [endpoint]: { ...value?.servers?.[endpoint], ...patch } },
@@ -36,16 +35,15 @@ export function ChatModelContextFields({ servers, registry, descriptions, route,
       <ChatExecutionField value={hosted || provider || value?.execution === 'client' ? value?.execution : undefined}
         disabled={locked} hostedSupported={!!route} providerSupported={providerSupported} onChange={execution => change({ execution })} />
     </section>
-    {!hosted && !provider && <McpPolicyCard policy={policy} onChange={locked ? undefined : (flag, checked) => change({ policy: { ...policy, [flag]: checked } })} />}
     {servers.map(({ record, discovery }) => {
       const { id, endpoint, title } = record;
       const options = value?.servers?.[endpoint];
       return <McpServerCard key={id} title={title} registryEntry={byEndpoint.get(endpoint)} description={descriptions.get(endpoint)} inDialog>
         <McpToolAccessFields compactLabels allowedTools={{ available: discovery?.tools.map(tool => tool.remoteName) ?? options?.allowedTools ?? [],
           names: options?.allowedTools, disabled: locked || !discovery, onChange: allowedTools => changeServer(endpoint, { allowedTools }),
-        }} readOnly={hosted || provider ? {
+        }} readOnly={{
           checked: options?.readOnly === true, onChange: locked ? undefined : checked => changeServer(endpoint, { readOnly: checked || undefined }),
-        } : undefined} approval={{ approval: options?.requireApproval, disabled: locked || !(provider || (hosted && providerSupported)),
+        }} approval={{ approval: options?.requireApproval, disabled: locked || !(provider || (hosted && providerSupported)),
           onChange: requireApproval => changeServer(endpoint, { requireApproval }),
         }} />
         {hosted && <div className="chat-tool-switches"><Switch label={t('Elicitation')} disabled={locked}

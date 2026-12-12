@@ -1,7 +1,7 @@
 import { isAgentDefinition, isObject } from './agentDefinition.ts';
 import type { AgentDefinition, JsonObject, JsonValue } from './agentDefinition.ts';
 import { mcpEndpoint } from './mcpConfiguration.ts';
-import { migrateAgentMcpCapabilities } from './agentMcpClient.ts';
+import { migrateAgentMcpClient } from './agentMcpClient.ts';
 
 export const maxAgentFileBytes = 80 * 1024 * 1024;
 
@@ -80,6 +80,9 @@ function normalizeAgentFile(value: JsonObject): JsonObject {
         if (field == null) continue;
         if (typeof field === 'boolean' && (key === 'defer_loading' || key === 'namespace')) fields[key] = field;
         else if (Array.isArray(field) && field.every(item => typeof item === 'string') && (key === 'allowed_callers' || key === 'allowed_tools')) fields[key] = field;
+        else if (key === 'allowed_tools' && isObject(field) && Object.entries(field).every(([name, option]) =>
+          option == null && (name === 'read_only' || name === 'tool_names') || name === 'read_only' && typeof option === 'boolean' ||
+          name === 'tool_names' && Array.isArray(option) && option.every(item => typeof item === 'string'))) fields[key] = field as JsonObject;
         else throw new Error('Invalid MCP options in the agent file.');
       }
       tools.push({ type: 'mcp', server_label: label, server_url: server.url, ...fields, ...(headers && { headers: headers as JsonObject }) });
@@ -87,5 +90,5 @@ function normalizeAgentFile(value: JsonObject): JsonObject {
   }
   append('skills', entries(skills, 'skills').map(skill));
   append('plugins', entries(plugins, 'plugins').map(archive));
-  return migrateAgentMcpCapabilities(tools.length || definition.tools !== undefined ? { ...definition, tools } : definition);
+  return migrateAgentMcpClient(tools.length || definition.tools !== undefined ? { ...definition, tools } : definition);
 }

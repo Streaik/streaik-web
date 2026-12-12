@@ -477,8 +477,7 @@ test('agent Model Context saves portable settings and catalog selections only on
   const editor = await create(page, 'Model Context sample');
   await editor.getByRole('tab', { name: 'Model Context', exact: true }).click();
   const panel = editor.getByRole('tabpanel', { name: 'Model Context', exact: true });
-  await expect(panel.getByRole('heading')).toHaveText(['Policy']);
-  await panel.getByRole('switch', { name: 'Open world', exact: true }).check();
+  await expect(panel.getByRole('heading', { name: 'Policy', exact: true })).toHaveCount(0);
 
   const entryActions = panel.locator('.agent-mcp-actions').getByRole('button');
   await expect(entryActions.first()).toHaveAccessibleName('Add by URL');
@@ -498,10 +497,11 @@ test('agent Model Context saves portable settings and catalog selections only on
   const allowed = server.getByRole('button', { name: 'Allowed', exact: true });
   const approval = server.getByRole('combobox', { name: 'Approval', exact: true });
   await expect(execution).toHaveText('Default');
-  await expect(readOnly).toHaveCount(0);
+  await expect(readOnly).not.toBeChecked();
+  await readOnly.check();
   await execution.click();
   await page.getByRole('option', { name: 'Hosted', exact: true }).click();
-  await readOnly.check();
+  await expect(readOnly).toBeChecked();
   await namespace.check();
   await elicitation.check();
   await expect(allowed).toHaveText('All tools');
@@ -531,7 +531,8 @@ test('agent Model Context saves portable settings and catalog selections only on
   await editor.getByRole('button', { name: 'Save', exact: true }).click();
   const item = card(page, 'Model Context sample');
   await expect(item).toBeVisible();
-  expect(await saved()).toMatchObject({ mcpClient: { policy: { openWorldHint: true } }, tools: [{
+  expect(await saved()).not.toHaveProperty('mcpClient');
+  expect(await saved()).toMatchObject({ tools: [{
     type: 'mcp', server_label: 'Catalog Inventory', server_url: endpoint, namespace: true, require_approval: 'always', execution: 'server',
     allowed_tools: { read_only: true }, capabilities: { elicitation: { form: {} } }, allowed_callers: ['direct'], defer_loading: true,
   }] });
@@ -549,7 +550,8 @@ test('agent Model Context saves portable settings and catalog selections only on
   await reopenedReadOnly.uncheck();
   await reopenedExecution.click();
   await page.getByRole('option', { name: 'Default', exact: true }).click();
-  await expect(reopenedReadOnly).toHaveCount(0);
+  await expect(reopenedReadOnly).toBeVisible();
+  await expect(reopenedReadOnly).not.toBeChecked();
   const reopenedApproval = reopened.getByRole('combobox', { name: 'Approval', exact: true });
   await expect(reopenedApproval).toHaveText('Always');
   await reopenedApproval.click();

@@ -1,20 +1,6 @@
 import type { ComponentProps } from 'react';
-import { agentMcpPolicy } from './agentMcpClient';
 import { AgentSelectField, AgentSwitch } from './AgentToolControls';
-import { mcpPolicyFlags } from './chatModelContext';
-import type { McpPolicyFlag } from './chatModelContext';
 import { useAppTranslation } from './i18n';
-
-export function McpPolicyCard({ policy, onChange }: {
-  policy?: Partial<Record<McpPolicyFlag, unknown>>; onChange?: (flag: McpPolicyFlag, checked: boolean) => void;
-}) {
-  const { t } = useAppTranslation();
-  return <section className="agent-field-group">
-    <h3>{t('Policy')}</h3>
-    <div className="agent-mcp-columns">{mcpPolicyFlags.map(flag => <AgentSwitch key={flag} label={t(agentMcpPolicy[flag])} checked={policy?.[flag] === true}
-      onChange={onChange && (checked => onChange(flag, checked))} />)}</div>
-  </section>;
-}
 
 const toolValue = (name: string) => `tool:${name}`;
 
