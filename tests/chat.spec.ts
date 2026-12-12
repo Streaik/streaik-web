@@ -4640,6 +4640,7 @@ for (const path of ['/v1/messages', '/v1/chat/completions'] as const) test(`Chat
     expect(body.tools).toEqual([
       wrap('mcp', { server_label: 'Native fixture', server_url: url, require_approval: 'never' }),
       wrap('resource_search', {}),
+      wrap('resource_read', {}),
     ]);
     return route.fulfill({ contentType: 'text/event-stream', body: nativeToolSse(path, model, [], 'Native Hosted MCP reply') });
   });
@@ -4682,6 +4683,9 @@ for (const path of ['/v1/messages', '/v1/chat/completions'] as const) test(`Chat
   await expect(approval).toHaveText('Never');
   await expect(settings.getByText('This route cannot resume hosted MCP approvals.', { exact: false })).toHaveCount(0);
   await settings.getByRole('tab', { name: /^Tools(?: \(\d+\))?$/ }).click();
+  const readResources = settings.getByRole('region', { name: 'Read resources', exact: true });
+  await readResources.getByRole('switch').check();
+  await selectOptionByName(page, readResources.getByRole('combobox', { name: 'Execution' }), 'Hosted');
   const resourceSearch = settings.getByRole('region', { name: 'Resource search', exact: true });
   await resourceSearch.getByRole('switch').check();
   await selectOptionByName(page, resourceSearch.getByRole('combobox', { name: 'Execution' }), 'Hosted');
@@ -4773,6 +4777,7 @@ test('chat Model Context opts into Gateway-hosted MCP and preserves per-route ap
   const hostedLabel = /^Hosted(?: \(\d+\))?$/;
   const toolsPanel = settings.getByRole('tabpanel', { name: hostedLabel });
   const toolCard = toolsPanel.getByRole('region', { name: 'Tool search', exact: true });
+  const readCard = toolsPanel.getByRole('region', { name: 'Read resources', exact: true });
   const resourceCard = toolsPanel.getByRole('region', { name: 'Resource search', exact: true });
   const toolSearch = toolCard.getByRole('switch');
   const searchExecution = (card: Locator) => card.getByRole('combobox', { name: 'Execution', exact: true });
@@ -4799,6 +4804,7 @@ test('chat Model Context opts into Gateway-hosted MCP and preserves per-route ap
   await editor.getByRole('button', { name: 'Save', exact: true }).click();
   await context.getByRole('switch', { name: 'Inventory fixture', exact: true }).check();
   await expectMcpConnected(context, 'Inventory fixture');
+  expect(methods).toEqual(['server/discover', 'tools/list']);
   await context.getByRole('button', { name: 'Close', exact: true }).click();
 
   await openContext();
@@ -4810,7 +4816,10 @@ test('chat Model Context opts into Gateway-hosted MCP and preserves per-route ap
   await expect(contextSearch).toHaveCount(0);
   await expect(panel.getByRole('switch', { name: /^(Tool|Resource) search$/ })).toHaveCount(0);
   await toolsTab.click();
-  await expect(toolsPanel.getByRole('heading', { level: 3 })).toHaveText(['Date time', 'Wait', 'Tool search', 'Resource search', 'Skill Discovery']);
+  await expect(toolsPanel.getByRole('heading', { level: 3 })).toHaveText(['Date time', 'Wait', 'Tool search', 'Read resources', 'Resource search', 'Skill Discovery']);
+  await expect(readCard.getByRole('switch')).not.toBeChecked();
+  await readCard.getByRole('switch').check();
+  await expect(searchExecution(readCard)).toHaveText('Client');
   await expect(searchExecution(resourceCard)).toHaveCount(0);
   await resourceCard.getByRole('switch').check();
   await expect(searchExecution(resourceCard)).toHaveText('Client');
@@ -4846,6 +4855,8 @@ test('chat Model Context opts into Gateway-hosted MCP and preserves per-route ap
   await selectOptionByName(page, approval, 'Always');
   await selectOptionByName(page, allowed, 'lookup');
   await page.keyboard.press('Escape');
+  await toolsTab.click();
+  await selectOptionByName(page, searchExecution(readCard), 'Hosted');
   await configTab.click();
   await expect(callers).toBeVisible();
   await expect(serverSearch).not.toBeChecked();
@@ -4896,7 +4907,7 @@ test('chat Model Context opts into Gateway-hosted MCP and preserves per-route ap
   await expect(review).toContainText('abc');
   expect(requests).toHaveLength(3);
   const descriptor = { server_label: 'Inventory fixture', server_url: endpoint, allowed_tools: { read_only: true, tool_names: ['lookup'] }, allowed_callers: ['direct'] };
-  const searches = [{ type: 'tool_search', model: selector }, { type: 'resource_search' }];
+  const searches = [{ type: 'tool_search', model: selector }, { type: 'resource_search' }, { type: 'resource_read' }];
   const expectedTools = [expect.objectContaining({ name: 'local_chart_instructions', defer_loading: true }),
     { name: 'mcp', inputSchema: { type: 'object', mcp: { ...descriptor, defer_loading: true, require_approval: 'always' } } },
     ...searches.map(({ type: name, ...options }) => ({ name, inputSchema: { type: 'object', [name]: options } }))];
@@ -4948,7 +4959,7 @@ test('chat Model Context opts into Gateway-hosted MCP and preserves per-route ap
   expect(responsesRequests[2].streaik_mcp_history).toEqual({ [nativeResult.id]: 'gateway-history-receipt' });
   expect(responsesRequests[2].input.some(item => item.type?.startsWith('mcp_approval_'))).toBe(false);
   expect(JSON.stringify(responsesRequests[2].input)).not.toContain(hostedActivity.callId);
-  expect(methods).toEqual(['server/discover', 'tools/list', 'resources/list', 'resources/templates/list']);
+  expect(methods).toEqual(['server/discover', 'tools/list', 'server/discover', 'resources/list', 'resources/templates/list']);
 
   await openContext();
   await selectOptionByName(page, execution, 'Client');
@@ -4995,6 +5006,7 @@ for (const execution of ['Client', 'Hosted'] as const) test(`${execution} Tool s
   await chooseChatModel(page);
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
   const searchCard = (name: string) => settings.getByRole('region', { name, exact: true });
+  const readCard = searchCard('Read resources');
   const resourceToggle = searchCard('Resource search').getByRole('switch');
   const toolToggle = searchCard('Tool search').getByRole('switch');
   const remove = (name: string) => page.getByRole('button', { name: `Remove ${name}`, exact: true });
@@ -5028,6 +5040,8 @@ for (const execution of ['Client', 'Hosted'] as const) test(`${execution} Tool s
     await selectOptionByName(page, settings.getByRole('combobox', { name: 'Execution', exact: true }), 'Hosted');
     await settings.getByRole('tab', { name: /^Tools(?: \(\d+\))?$/ }).click();
   }
+  await readCard.getByRole('switch').check();
+  if (execution === 'Hosted') await selectOptionByName(page, readCard.getByRole('combobox', { name: 'Execution' }), 'Hosted');
   for (const name of ['Tool search', 'Resource search']) {
     await searchCard(name).getByRole('switch').check();
     if (execution === 'Hosted') await selectOptionByName(page, searchCard(name).getByRole('combobox', { name: 'Execution' }), 'Hosted');
@@ -5039,7 +5053,7 @@ for (const execution of ['Client', 'Hosted'] as const) test(`${execution} Tool s
   await composer.fill('Search with both catalogs'); await composer.press('Enter');
   await expect(page.getByText('Search reply 1', { exact: true })).toBeVisible();
   expect(requests[0]).toEqual(expect.arrayContaining(execution === 'Client'
-    ? ['client_tool_search', 'client_resource_search', 'read_resource'] : ['tool_search', 'resource_search']));
+    ? ['client_tool_search', 'client_resource_search', 'read_resource'] : ['tool_search', 'resource_search', 'resource_read']));
 
   await remove('Tool search').click();
   await expect(remove('Tool search')).toHaveCount(0);
@@ -5055,10 +5069,11 @@ for (const execution of ['Client', 'Hosted'] as const) test(`${execution} Tool s
   }
   await close(settings);
 
+  // Hosted mode only has server descriptors, so any remaining server could provide resources.
+  if (execution === 'Hosted') await remove('Empty catalogs').click();
+  await remove('Tool catalog').click();
   await remove('Resource catalog').click();
   await expect(remove('Resource search')).toHaveCount(0);
-  await expect(remove('Tool search')).toBeVisible();
-  await remove('Tool catalog').click();
   await expect(remove('Tool search')).toBeVisible();
   await openTools();
   await expect(resourceToggle).toBeDisabled();
@@ -5071,8 +5086,10 @@ for (const execution of ['Client', 'Hosted'] as const) test(`${execution} Tool s
   expect(requests[1].filter(name => /(?:_search|read_resource)$/.test(name))).toEqual([execution === 'Client' ? 'client_tool_search' : 'tool_search']);
 
   context = await openInstalledMcp(page);
-  await context.getByRole('switch', { name: 'Resource catalog', exact: true }).check();
-  await expectMcpConnected(context, 'Resource catalog');
+  const resourceServer = context.getByRole('switch', { name: 'Resource catalog', exact: true });
+  await resourceServer.check();
+  if (execution === 'Client') await expectMcpConnected(context, 'Resource catalog');
+  else await expect(resourceServer).toBeChecked();
   await close(context);
   await openTools();
   await expect(resourceToggle).toBeEnabled();
@@ -9037,6 +9054,7 @@ for (const endpoint of ['/v1/responses', '/v1/messages'] as const) test(`browser
   await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
   await settings.getByRole('tab', { name: /^Tools(?: \(\d+\))?$/ }).click();
+  await settings.getByRole('switch', { name: 'Read resources', exact: true }).check();
   await settings.getByRole('switch', { name: 'Resource search', exact: true }).check();
   const search = settings.getByRole('region', { name: 'Resource search', exact: true });
   await selectOptionByName(page, search.getByRole('button', { name: 'Model', exact: true }), 'Resource override');
@@ -9168,6 +9186,7 @@ for (const { mode, endpoint } of browserToolRoutes) test(`${mode} ${endpoint} ru
   await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
   await settings.getByRole('tab', { name: /^Tools(?: \(\d+\))?$/ }).click();
+  if (testMcp) await settings.getByRole('switch', { name: 'Read resources', exact: true }).check();
   await settings.getByRole('tab', { name: 'Local', exact: true }).click();
   await expect(settings.getByText('Local plugins are available only on Gateway routes.')).toHaveCount(0);
   await settings.getByRole('switch', { name: 'Artificial Intelligence', exact: true }).check();

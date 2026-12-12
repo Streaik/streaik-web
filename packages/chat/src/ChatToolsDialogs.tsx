@@ -53,7 +53,6 @@ import { matchesPlugin } from './agentPlugins';
 import type { HostedPluginPreview } from './chatHostedPlugins';
 import type { AgentPlugins } from './useAgentPlugins';
 import type { usePluginMcp } from './usePluginMcp';
-import { ResourceReadCard } from './ResourceReadCard';
 
 type DialogRef = RefObject<HTMLDialogElement | null>;
 type ChatSettingsTab = 'general' | 'model-context' | 'tools' | 'tool-configuration' | 'skills' | 'plugins' | 'realtime' | ChatProviderId;
@@ -291,7 +290,8 @@ export function ChatSettingsDialog({ dialog, value, onChange, saveConfiguration,
           <ChatToolExecutionCard title={t('Wait')} value={value.wait} locked={locked}
             onChange={wait => onChange({ ...value, wait })} />
           {chatSearchKinds.map(kind => <Fragment key={kind}>
-            {kind === 'resourceSearch' && <ResourceReadCard value={value.resourceRead} onChange={locked ? undefined : resourceRead => onChange({ ...value, resourceRead })} />}
+            {kind === 'resourceSearch' && <ChatToolExecutionCard title={t('Read resources')} value={value.resourceRead} locked={locked}
+              onChange={resourceRead => onChange({ ...value, resourceRead })} />}
             <ChatToolExecutionCard title={t(agentSearchTools[{ toolSearch: 'tool_search', resourceSearch: 'resource_search', skillDiscovery: 'skill_discovery' }[kind] as keyof typeof agentSearchTools])}
             value={value.search[kind]} models={decisionModels} locked={locked} available={searchAvailable[kind]}
             approval={kind !== 'toolSearch'} readOnly={kind === 'skillDiscovery'}

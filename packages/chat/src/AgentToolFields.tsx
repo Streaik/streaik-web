@@ -2,7 +2,7 @@ import { isObject } from './agentDefinition';
 import type { CatalogModel } from '@streaik/gateway';
 import type { AgentDraft } from './agentDraft';
 import { agentBuiltInTools, agentMcpAllows, agentMcpServers, agentMcpToolNames, agentToolKey, agentToolList, agentToolOptions,
-  enableAgentBuiltInTool, patchAgentMcp, patchAgentTool, agentResourceRead, setAgentResourceRead } from './agentTools';
+  enableAgentBuiltInTool, patchAgentMcp, patchAgentTool } from './agentTools';
 import type { AgentToolIdentity } from './agentTools';
 import { AgentExecutionField, AgentSelectField, AgentSwitch } from './AgentToolControls';
 import { useAppTranslation, useSelectSearch } from './i18n';
@@ -13,7 +13,6 @@ import type { ToolConfigurationRow } from './ToolConfigurationEditor';
 import { toolOptions } from './toolConfiguration';
 import type { ToolOptions } from './toolConfiguration';
 import type { McpSelection } from './useMcpServers';
-import { ResourceReadCard } from './ResourceReadCard';
 
 type Props = { draft: AgentDraft; patch: (change: Partial<AgentDraft>) => void };
 const builtInTypes = ['date_time', 'tool_search', 'resource_read', 'resource_search', 'skill_discovery'] as const;
@@ -22,8 +21,6 @@ export function AgentToolsFields({ draft, patch, catalog }: Props & { catalog: r
   const { t } = useAppTranslation();
   const selectSearch = useSelectSearch();
   return builtInTypes.map(type => {
-    if (type === 'resource_read') return <ResourceReadCard key={type} agent value={agentResourceRead(draft.tools)}
-      onChange={settings => patch({ tools: setAgentResourceRead(draft.tools, settings) })} />;
     const tool = agentToolList(draft.tools).find(entry => isObject(entry) && entry.type === type);
     const label = t(agentBuiltInTools[type]);
     const change = (value: Parameters<typeof patchAgentTool>[2]) => patch({ tools: patchAgentTool(draft.tools, { type }, value) });
@@ -36,7 +33,7 @@ export function AgentToolsFields({ draft, patch, catalog }: Props & { catalog: r
         <AgentSwitch label={label} hideLabel checked={!!tool} onChange={enabled => patch({ tools: enableAgentBuiltInTool(draft.tools, type, enabled) })} />
       </header>
       {isObject(tool) && <>
-        <div className="chat-search-fields">{type === 'date_time'
+        <div className="chat-search-fields">{type === 'date_time' || type === 'resource_read'
         ? <AgentSelectField label={t('Execution')} value={tool.execution === 'server' ? 'server' : 'client'}
           options={[{ value: 'client', label: t('Client') }, { value: 'server', label: t('Hosted') }]}
           onValueChange={execution => change({ execution: execution === 'server' ? 'server' : 'client' })} />
@@ -44,7 +41,7 @@ export function AgentToolsFields({ draft, patch, catalog }: Props & { catalog: r
           {(type === 'resource_search' || type === 'skill_discovery') && <AgentSelectField label={t('Model')} value={model}
             options={[{ value: '', label: t('Default') }, ...[...models].map(([value, label]) => ({ value, label }))]}
             search={selectSearch(t('Search models'))} onValueChange={model => change({ model: model || undefined })} />}
-          {type !== 'tool_search' && <McpApprovalField approval={hostedApprovalValue(tool.require_approval)} disabled={tool.execution !== 'server'}
+          {type !== 'tool_search' && type !== 'resource_read' && <McpApprovalField approval={hostedApprovalValue(tool.require_approval)} disabled={tool.execution !== 'server'}
             onChange={require_approval => change({ require_approval })} />}
         </div>
         {type === 'skill_discovery' && <div className="hosted-tool-read-only"><AgentSwitch label={t('Read-only')}

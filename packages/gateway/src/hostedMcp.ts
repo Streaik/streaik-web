@@ -16,14 +16,14 @@ export type HostedMcpTool = {
 } & HostedToolOptions | { type: 'tool_search'; model?: string } | { type: 'wait'; max_wait_seconds?: number }
   | ({ type: 'resource_search'; model?: string } | { type: 'skill_discovery'; model?: string; allowed_tools?: { read_only?: boolean } }
     | { type: 'date_time' }) & HostedToolOptions & BuiltInApproval
-  | { type: 'resource_read'; enabled?: boolean; execution?: 'client' | 'server' };
+  | { type: 'resource_read'; execution?: 'client' };
 
 export function apiChatHostedMcp({ type, ...options }: HostedMcpTool) {
   return { name: type, inputSchema: { type: 'object', [type]: options } };
 }
 
 export function hostedSearchProviders(tools: readonly HostedMcpTool[]) {
-  const resourcesAllowed = !tools.some(tool => tool.type === 'resource_read' && (tool.enabled === false || tool.execution === 'client'));
+  const resourcesAllowed = tools.some(tool => tool.type === 'resource_read' && (tool.execution == null || tool.execution === 'client'));
   return [...new Set(tools.flatMap(tool => {
     if (tool.type === 'resource_search' && !resourcesAllowed) return [];
     const provider = (tool.type === 'tool_search' || tool.type === 'resource_search' || tool.type === 'skill_discovery') && tool.model
@@ -38,8 +38,9 @@ export function apiChatHostedSearchProviders(tools: unknown) {
     const type = tool?.name;
     if (type !== 'resource_read' && type !== 'tool_search' && type !== 'resource_search' && type !== 'skill_discovery') return [];
     const options = asRecord(asRecord(tool?.inputSchema)?.[type]);
-    if (type === 'resource_read') return options ? [{ type, enabled: options.enabled !== false,
-      execution: options.execution === 'client' ? 'client' : undefined }] : [];
+    if (type === 'resource_read') return options && !Object.hasOwn(options, 'enabled') &&
+      (options.execution == null || options.execution === 'client')
+      ? [{ type, execution: options.execution ?? undefined }] : [];
     const model = options?.model;
     return typeof model === 'string' ? [{ type, model }] : [];
   }) : []);

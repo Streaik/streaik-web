@@ -33,9 +33,9 @@ export const chatSearchKinds = ['toolSearch', 'resourceSearch', 'skillDiscovery'
 export type ChatSearchKind = (typeof chatSearchKinds)[number];
 export const hostedApprovalValue = (value: unknown) => value === 'always' || value === 'never' ? value : undefined;
 export type ChatToolExecutionSettings = { enabled: boolean; execution: 'client' | 'hosted'; require_approval?: 'always' | 'never' };
-export type ResourceReadSettings = { enabled?: boolean; execution?: 'client' | 'hosted' };
+export type ResourceReadSettings = Pick<ChatToolExecutionSettings, 'enabled' | 'execution'>;
 export const allowsResourceRead = (settings: ResourceReadSettings | undefined, execution: 'client' | 'hosted') =>
-  settings?.enabled !== false && (!settings?.execution || settings.execution === execution);
+  settings?.enabled === true && settings.execution === execution;
 export type ChatSearchSettings = ChatToolExecutionSettings & { model?: string; allowed_tools?: { read_only?: boolean } };
 export type ChatSearchPreferences = Partial<Record<ChatSearchKind, ChatSearchSettings>>;
 export const defaultChatSearch: ChatSearchSettings = { enabled: false, execution: 'client' };
@@ -131,9 +131,8 @@ export function normalizeChatPreferences(value: StoredPreferences | null | undef
     delay: typeof delay === 'number' && Number.isFinite(delay) ? Math.round(Math.max(0, Math.min(1000, delay)) / 10) * 10 : composerToolDefaults.delay,
     plugins: localPlugins.filter(({ id }) => !hasDedicatedToolSetting(id) && Array.isArray(plugins) && plugins.includes(id)).map(({ id }) => id),
     ...(typeof value?.wait?.enabled === 'boolean' && { wait: { enabled: value.wait.enabled, execution: value.wait.execution === 'hosted' ? 'hosted' : 'client' } }),
-    ...(value?.resourceRead && { resourceRead: {
-      ...(value.resourceRead.enabled === false && { enabled: false }),
-      ...((value.resourceRead.execution === 'hosted' || value.resourceRead.execution === 'client') && { execution: value.resourceRead.execution }),
+    ...(typeof value?.resourceRead?.enabled === 'boolean' && { resourceRead: {
+      enabled: value.resourceRead.enabled, execution: value.resourceRead.execution === 'hosted' ? 'hosted' : 'client',
     } }),
     ...(typeof value?.dateTime?.enabled === 'boolean' && { dateTime: { enabled: value.dateTime.enabled,
       execution: value.dateTime.execution === 'hosted' ? 'hosted' : 'client',

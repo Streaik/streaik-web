@@ -88,7 +88,7 @@ import { isCanvasTool } from './canvasTools';
 import { withEditorMarkdown, withoutEditorMarkdown } from './editorMarkdown';
 import { runAnthropicEditor, runApplyPatch } from './fileEditor';
 import type { MarkdownPreview } from './markdownPreview';
-import { agentDateTimeTool, agentMcpAllowsDiscoveredTool, agentMcpServers, agentResourceRead, agentSkillsTool, agentToolList, resourceReadDescriptor } from './agentTools';
+import { agentDateTimeTool, agentMcpAllowsDiscoveredTool, agentMcpServers, agentResourceRead, agentSkillsTool, agentToolList } from './agentTools';
 import { apiChatTools, chatRequestTools, chatToolCapabilities, configureChatTools, toolConfigurationKey } from './chatToolRequest';
 import type { ChatRequestTool } from './chatToolRequest';
 import { isClientToolSearch, searchClientTools, searchGoogleClientTools, searchLocalToolCatalog } from './clientToolSearch';
@@ -1466,17 +1466,18 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     const search = { ...preferences.search };
     let changed = false;
     for (const kind of ['toolSearch', 'resourceSearch'] as const) {
-      if (kind === 'resourceSearch' && (!clientResourcesAllowed || !hostedResourcesAllowed)) continue;
       const settings = search[kind];
+      if (kind === 'resourceSearch' && settings && !allowsResourceRead(resourceReadSettings, settings.execution)) continue;
       const available = kind === 'toolSearch' ? searchAvailable.toolSearch : searchAvailable.resourceSearch;
       if (available || !settings?.enabled) continue;
       search[kind] = { ...settings, enabled: false };
       changed = true;
     }
     if (changed) onPreferences({ ...preferences, search });
-  }, [searchable, connection.ready, connectingMcp, searchAvailable.toolSearch, searchAvailable.resourceSearch, clientResourcesAllowed, hostedResourcesAllowed, preferences, onPreferences]);
+  }, [searchable, connection.ready, connectingMcp, searchAvailable.toolSearch, searchAvailable.resourceSearch, resourceReadSettings, preferences, onPreferences]);
   const localToolSearch = searchable && toolSearch?.enabled && toolSearch.execution === 'client';
   const deferredResources = searchable && resourceServers.length > 0 && resourceSearch?.enabled && resourceSearch.execution === 'client';
+  // Keep the search descriptor in the approval binding even when Read resources is off.
   const hostedSearch = chatHostedSearch({ toolSearch: searchable && mcpRoute ? toolSearch : undefined,
     resourceSearch: hostedResourceCatalog ? resourceSearch : undefined }, hasHostedServers, preferences.toolRequestConfig);
   const hostedDateTime: HostedMcpTool[] = clockExecution === 'hosted' && gatewayRoute && !voiceProtocol ? [{ type: 'date_time',
@@ -1489,8 +1490,8 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
       ...wireToolOptions(agentMode ? toolOptions(agentDiscovery) : preferences.toolRequestConfig[hostedToolConfigurationKey('skill_discovery')] ?? {}) }] : [];
   const hostedWait: HostedMcpTool[] = gatewayRoute && !agentMode && !realtimeProtocol && view === 'chat' &&
     preferences.wait?.enabled && preferences.wait.execution === 'hosted' ? [{ type: 'wait' }] : [];
-  const hostedReadPolicy = hasHostedServers && resourceReadDescriptor(resourceReadSettings);
-  const hostedMcp = [...hostedDateTime, ...hostedServers, ...hostedSearch, ...hostedDiscovery, ...hostedWait, ...(hostedReadPolicy ? [hostedReadPolicy] : [])];
+  const hostedRead: HostedMcpTool[] = hasHostedServers && hostedResourcesAllowed ? [{ type: 'resource_read' }] : [];
+  const hostedMcp = [...hostedDateTime, ...hostedServers, ...hostedSearch, ...hostedDiscovery, ...hostedWait, ...hostedRead];
   const appAgentContext = useMemo(() => buildRequestContext(appName, language, darkMode, [], [], undefined, sharedTheme,
     { shareSystemContext, shareUserContext }), [appName, language, darkMode, sharedTheme, shareSystemContext, shareUserContext]);
   const appAgentTransport = useMemo(() => route.mode === 'direct' ? direct?.chatTransport(route.endpoint)

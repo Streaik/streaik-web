@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { forAssistant, forUser, mcpResourceCatalog, readResourceTool, resolveResourceRead } from '../packages/chat/src/mcpChatContext.ts';
 import { activeChatTools, filterLocalToolReplay } from '../packages/chat/src/localPlugins.ts';
-import { agentResourceRead, resourceReadDescriptor, setAgentResourceRead } from '../packages/chat/src/agentTools.ts';
+import { agentResourceRead, enableAgentBuiltInTool, patchAgentTool } from '../packages/chat/src/agentTools.ts';
 import { allowsResourceRead, normalizeChatPreferences } from '../packages/chat/src/chatPreferences.ts';
 import { apiChatHostedMcp, apiChatHostedSearchProviders, hostedSearchProviders } from '../packages/gateway/src/hostedMcp.ts';
 
@@ -23,25 +23,32 @@ test('MCP catalogs and manual pickers match AI Happy audience rules', () => {
   assert.equal(mcpResourceCatalog([]), undefined);
 });
 
-test('Read resources defaults on, keeps saved search, and persists the execution selection in agent tools', () => {
-  assert.equal(allowsResourceRead(undefined, 'client'), true);
-  assert.equal(allowsResourceRead(undefined, 'hosted'), true);
+test('Read resources opts in at one location and leaves saved search preferences alone', () => {
+  assert.equal(allowsResourceRead(undefined, 'client'), false);
+  assert.equal(allowsResourceRead(undefined, 'hosted'), false);
+  assert.equal(allowsResourceRead(normalizeChatPreferences({ resourceRead: { enabled: true } }).resourceRead, 'client'), true);
   const saved = normalizeChatPreferences({ resourceRead: { enabled: false, execution: 'hosted' },
     search: { resourceSearch: { enabled: true, execution: 'hosted', model: 'anthropic/selector' } } });
   assert.deepEqual(saved.resourceRead, { enabled: false, execution: 'hosted' });
   assert.equal(saved.search.resourceSearch.enabled, true);
   assert.equal(allowsResourceRead(saved.resourceRead, 'hosted'), false);
   const options = [{ type: 'read_resource', defer_loading: true }];
-  const off = setAgentResourceRead(options, saved.resourceRead);
-  assert.deepEqual(off, [...options, { type: 'resource_read', enabled: false, execution: 'server' }]);
-  assert.deepEqual(agentResourceRead(off), saved.resourceRead);
-  assert.deepEqual(setAgentResourceRead(off, { enabled: true }), options);
-  const policy = resourceReadDescriptor({ execution: 'client' });
+  assert.equal(agentResourceRead(options), undefined);
+  const client = enableAgentBuiltInTool(options, 'resource_read', true);
+  assert.deepEqual(client, [...options, { type: 'resource_read' }]);
+  assert.deepEqual(agentResourceRead(client), { enabled: true, execution: 'client' });
+  const hosted = patchAgentTool(client, { type: 'resource_read' }, { execution: 'server' });
+  assert.deepEqual(agentResourceRead(hosted), { enabled: true, execution: 'hosted' });
+  assert.deepEqual(enableAgentBuiltInTool(hosted, 'resource_read', false), options);
+  assert.equal(agentResourceRead([{ type: 'resource_read', enabled: true }]), undefined);
   const search = { type: 'resource_search', model: 'anthropic/selector' };
-  assert.equal(allowsResourceRead({ execution: 'client' }, 'hosted'), false);
-  assert.deepEqual(hostedSearchProviders([search]), ['anthropic']);
-  assert.deepEqual(hostedSearchProviders([search, policy]), []);
-  assert.deepEqual(apiChatHostedSearchProviders([search, policy].map(apiChatHostedMcp)), []);
+  assert.equal(allowsResourceRead(agentResourceRead(client), 'hosted'), false);
+  for (const [read, providers] of [[[], []], [[{ type: 'resource_read', execution: 'server' }], []],
+    [[{ type: 'resource_read' }], ['anthropic']], [[{ type: 'resource_read', execution: 'client' }], ['anthropic']]]) {
+    const tools = [search, ...read];
+    assert.deepEqual(hostedSearchProviders(tools), providers);
+    assert.deepEqual(apiChatHostedSearchProviders(tools.map(apiChatHostedMcp)), providers);
+  }
 });
 
 test('read_resource resolves only resource-capable selections and drops tool replay after disconnect', () => {
