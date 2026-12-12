@@ -3,6 +3,7 @@ import type { JsonObject, JsonValue } from './agentDefinition.ts';
 import { mcpEndpoint } from './mcpConfiguration.ts';
 import { toolOptions } from './toolConfiguration.ts';
 import type { ToolOptions } from './toolConfiguration.ts';
+import type { ResourceReadSettings } from './chatPreferences.ts';
 
 export const agentSearchTools = { tool_search: 'Tool search', resource_search: 'Resource search', skill_discovery: 'Skill Discovery' } as const;
 export const agentBuiltInTools = { date_time: 'Date time', ...agentSearchTools } as const;
@@ -39,6 +40,25 @@ export function enableAgentBuiltInTool(tools: JsonValue | undefined, type: keyof
 
 export function agentDateTimeTool(tools: JsonValue | undefined) {
   return agentToolList(tools).map(object).find(tool => tool?.type === 'date_time');
+}
+
+export function agentResourceRead(tools: JsonValue | undefined): ResourceReadSettings | undefined {
+  const tool = agentToolList(tools).map(object).find(tool => tool?.type === 'resource_read');
+  if (tool) return { enabled: tool.enabled !== false, execution: tool.execution === 'server' ? 'hosted' : tool.execution === 'client' ? 'client' : undefined };
+}
+
+export function resourceReadDescriptor(settings?: ResourceReadSettings) {
+  if (settings?.enabled === false || settings?.execution) return { type: 'resource_read' as const,
+    ...(settings.enabled === false && { enabled: false }),
+    ...(settings.execution && { execution: settings.execution === 'hosted' ? 'server' as const : 'client' as const }) };
+}
+
+export function setAgentResourceRead(tools: JsonValue | undefined, settings: ResourceReadSettings) {
+  const descriptor = resourceReadDescriptor(settings);
+  const list = agentToolList(tools);
+  const index = list.findIndex(tool => object(tool)?.type === 'resource_read');
+  return index < 0 ? descriptor ? [...list, descriptor] : list
+    : list.flatMap((tool, i) => i !== index ? [tool] : descriptor ? [descriptor] : []);
 }
 
 export function agentMcpServers(value?: JsonValue) {

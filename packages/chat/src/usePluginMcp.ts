@@ -1,19 +1,24 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { pluginRemoteUrl } from './agentPlugins';
 import type { InstalledPlugin } from './agentPlugins';
-import { discoverMcpServer, McpAuthenticationRequired, pluginMcpManagedAuth } from './mcp';
+import { discoverMcpServer, listMcpResources, McpAuthenticationRequired, pluginMcpManagedAuth } from './mcp';
 import type { McpDiscovery, McpOptions, McpServer } from './mcp';
 import { validMcpHeaderName } from './mcpConfiguration';
 import type { McpHeaderRow, McpServerRecord } from './mcpConfiguration';
 
 type Candidate = { key: string; pluginId: string; name: string; record: McpServerRecord; headers?: Record<string, string> };
-type Attempt = { controller: AbortController; candidate: Candidate; options?: McpOptions; authRevision?: number;
-  server: McpServer; credential?: McpHeaderRow; discovery?: McpDiscovery; issue?: 'credentials' | 'unavailable' };
+type Attempt = { controller: AbortController; candidate: Candidate; options?: McpOptions; authRevision?: number; includeResources: boolean;
+  server: McpServer; credential?: McpHeaderRow; discovery?: McpDiscovery; catalogRequest?: AbortController; issue?: 'credentials' | 'unavailable' };
+
+function abortAttempt(attempt: Attempt) {
+  attempt.controller.abort();
+  attempt.catalogRequest?.abort();
+}
 
 export type PluginMcpIssue = { key: string; pluginId: string; name: string; endpoint: string; kind: NonNullable<Attempt['issue']> };
 export type PluginCredentials = Map<string, McpHeaderRow>;
 
-export function usePluginMcp(plugins: readonly InstalledPlugin[], options: McpOptions | undefined, credentials: PluginCredentials, authRevision?: number) {
+export function usePluginMcp(plugins: readonly InstalledPlugin[], options: McpOptions | undefined, credentials: PluginCredentials, authRevision?: number, includeResources = true) {
   const candidates = useMemo(() => plugins.flatMap(plugin => plugin.servers.flatMap(([name, config]): Candidate[] => {
     if (config.type !== 'streamable-http') return [];
     const endpoint = pluginRemoteUrl(config.url);
@@ -27,19 +32,38 @@ export function usePluginMcp(plugins: readonly InstalledPlugin[], options: McpOp
   const [retry, setRetry] = useState(0);
 
   useLayoutEffect(() => () => {
-    for (const { controller } of attempts.current.values()) controller.abort();
+    for (const attempt of attempts.current.values()) abortAttempt(attempt);
     attempts.current.clear();
   }, []);
   useEffect(() => {
     const keys = new Set(candidates.map(({ key }) => key));
     for (const [key, attempt] of attempts.current) if (!keys.has(key) || attempt.credential !== credentials.get(key) ||
-        attempt.options !== options || attempt.authRevision !== authRevision) {
-      attempt.controller.abort(); attempts.current.delete(key);
+        attempt.options !== options || attempt.authRevision !== authRevision || attempt.includeResources !== includeResources && !attempt.discovery) {
+      abortAttempt(attempt); attempts.current.delete(key);
     }
     const publish = () => setResult([...attempts.current.values()]);
     for (const candidate of candidates) {
       const { key, record, headers } = candidate;
-      if (attempts.current.has(key)) continue;
+      const existing = attempts.current.get(key);
+      if (existing) {
+        if (!includeResources && existing.catalogRequest) {
+          existing.catalogRequest.abort();
+          existing.catalogRequest = undefined;
+        } else if (includeResources && existing.discovery?.resourcesDeferred && !existing.catalogRequest) {
+          const catalogRequest = existing.catalogRequest = new AbortController();
+          const discovery = existing.discovery;
+          void listMcpResources(existing.server, catalogRequest.signal).then(
+            catalog => ({ ...discovery, ...catalog, resourcesDeferred: undefined }),
+            () => ({ ...discovery, resourcesDeferred: undefined }),
+          ).then(next => {
+            if (catalogRequest.signal.aborted) return;
+            existing.catalogRequest = undefined;
+            existing.discovery = next;
+            publish();
+          });
+        }
+        continue;
+      }
       const credential = credentials.get(key);
       // Credentials are released only through Streaik's own exact-endpoint / runtime trust policy.
       // No plugin field can opt a server into OBO or supply the trusted host, issuer, or scope.
@@ -48,16 +72,16 @@ export function usePluginMcp(plugins: readonly InstalledPlugin[], options: McpOp
         requestHeaders: () => credential ? { [credential.name]: credential.value } : {},
         portable: { headers, signal: controller.signal, manualAuth: !!credential,
           managedAuth: pluginMcpManagedAuth(options, record.endpoint) } };
-      const attempt: Attempt = { candidate, options, authRevision, credential, controller, server };
+      const attempt: Attempt = { candidate, options, authRevision, credential, controller, server, includeResources };
       attempts.current.set(key, attempt);
-      void discoverMcpServer(server, controller.signal).then(discovery => {
+      void discoverMcpServer(server, controller.signal, includeResources).then(discovery => {
         if (!controller.signal.aborted) { attempt.discovery = discovery; publish(); }
       }, error => {
         if (!controller.signal.aborted) { attempt.issue = error instanceof McpAuthenticationRequired ? 'credentials' : 'unavailable'; publish(); }
       });
     }
     publish();
-  }, [candidates, options, credentials, authRevision, retry]);
+  }, [candidates, options, credentials, authRevision, retry, includeResources]);
 
   const current = candidates.flatMap(candidate => {
     const attempt = result.find(attempt => attempt.candidate.key === candidate.key && !attempt.controller.signal.aborted &&
@@ -67,10 +91,13 @@ export function usePluginMcp(plugins: readonly InstalledPlugin[], options: McpOp
   const connected = current.flatMap(({ candidate, discovery }) => discovery ? [{ record: candidate.record, discovery }] : []);
   const issues: PluginMcpIssue[] = current.flatMap(({ candidate: { key, pluginId, name, record }, issue }) => issue
     ? [{ key, pluginId, name, endpoint: record.endpoint, kind: issue }] : []);
-  return { connected, issues, loading: current.length < candidates.length || current.some(attempt => !attempt.discovery && !attempt.issue),
+  return { connected, issues, loading: current.length < candidates.length || current.some(attempt =>
+      !attempt.discovery && !attempt.issue || includeResources && attempt.discovery?.resourcesDeferred),
     connection: (record: McpServerRecord) => current.find(attempt => attempt.candidate.record === record && attempt.discovery)?.server,
     retry(key: string) {
-      attempts.current.get(key)?.controller.abort(); attempts.current.delete(key);
+      const attempt = attempts.current.get(key);
+      if (attempt) abortAttempt(attempt);
+      attempts.current.delete(key);
       setRetry(value => value + 1);
     },
     configure(key: string, name: string, value: string) {

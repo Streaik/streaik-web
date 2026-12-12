@@ -1,6 +1,6 @@
 import { Button, Select, Switch } from '@streaik/themes';
 import type { CatalogModel, ChatModel, HostedMcpTool, RemoteSkill } from '@streaik/gateway';
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 import { ChatIcon } from './ChatIcon';
 import { ChatConfigurationSaveCard } from './ChatConfigurationSaveCard';
@@ -53,6 +53,7 @@ import { matchesPlugin } from './agentPlugins';
 import type { HostedPluginPreview } from './chatHostedPlugins';
 import type { AgentPlugins } from './useAgentPlugins';
 import type { usePluginMcp } from './usePluginMcp';
+import { ResourceReadCard } from './ResourceReadCard';
 
 type DialogRef = RefObject<HTMLDialogElement | null>;
 type ChatSettingsTab = 'general' | 'model-context' | 'tools' | 'tool-configuration' | 'skills' | 'plugins' | 'realtime' | ChatProviderId;
@@ -150,7 +151,7 @@ export function ChatSettingsDialog({ dialog, value, onChange, saveConfiguration,
   const id = useId();
   const mcpKeys = new Map<string, string>();
   const hostedRows = hostedConfigTools.flatMap((tool): ToolConfigurationRow[] => {
-    if (tool.type === 'tool_search' || tool.type === 'wait') return [];
+    if (tool.type === 'tool_search' || tool.type === 'wait' || tool.type === 'resource_read') return [];
     if (tool.type === 'mcp') {
       const key = `hosted-mcp:${tool.server_url}`;
       mcpKeys.set(key, tool.server_url);
@@ -289,10 +290,13 @@ export function ChatSettingsDialog({ dialog, value, onChange, saveConfiguration,
             onChange={dateTime => onChange({ ...value, dateTime })} />
           <ChatToolExecutionCard title={t('Wait')} value={value.wait} locked={locked}
             onChange={wait => onChange({ ...value, wait })} />
-          {chatSearchKinds.map(kind => <ChatToolExecutionCard key={kind} title={t(agentSearchTools[{ toolSearch: 'tool_search', resourceSearch: 'resource_search', skillDiscovery: 'skill_discovery' }[kind] as keyof typeof agentSearchTools])}
+          {chatSearchKinds.map(kind => <Fragment key={kind}>
+            {kind === 'resourceSearch' && <ResourceReadCard value={value.resourceRead} onChange={locked ? undefined : resourceRead => onChange({ ...value, resourceRead })} />}
+            <ChatToolExecutionCard title={t(agentSearchTools[{ toolSearch: 'tool_search', resourceSearch: 'resource_search', skillDiscovery: 'skill_discovery' }[kind] as keyof typeof agentSearchTools])}
             value={value.search[kind]} models={decisionModels} locked={locked} available={searchAvailable[kind]}
             approval={kind !== 'toolSearch'} readOnly={kind === 'skillDiscovery'}
-            onChange={settings => onChange({ ...value, search: { ...value.search, [kind]: settings } })} />)}
+            onChange={settings => onChange({ ...value, search: { ...value.search, [kind]: settings } })} />
+          </Fragment>)}
         </div>
       </div>
       <div id={`${id}-tools-local-panel`} role="tabpanel" aria-labelledby={`${id}-tools-local-tab`} hidden={toolSection !== 'local'}>
@@ -447,7 +451,7 @@ export function ChatSettingsDialog({ dialog, value, onChange, saveConfiguration,
           onChange({ ...value, enabledAgentPluginIds: [], ...(hostedPluginsSupported && { agentPluginExecution: undefined }) });
         }
         else onChange({ ...value, ...(tab === 'tool-configuration' ? toolConfigurationDefaults : composerToolDefaults),
-           ...(tab === 'tools' && { dateTime: undefined, wait: undefined, search: {} }),
+           ...(tab === 'tools' && { dateTime: undefined, wait: undefined, resourceRead: undefined, search: {} }),
           ...(tab === 'skills' && hostedSkillsSupported && { skillExecution: undefined }) });
       }}>{t(providerTab ? 'Reset provider settings' : 'Defaults')}</Button>
       <Button variant={draft || voiceDraft ? 'subtle' : undefined} onClick={() => dialog.current?.close()}>{t(draft || voiceDraft ? 'Cancel' : 'Close')}</Button>
@@ -492,7 +496,7 @@ export function ViewContextDialog({ context, showSystem, showUser, tools, client
   const skills = context?.skills?.skills ?? [];
   const hasHostedSkills = !!hostedSkills?.length;
   const hasHostedPlugins = !!hostedPlugins?.length;
-  const toolCount = tools.length + hostedMcp.length + Number(!!clientWait) + Number(hasHostedSkills) + Number(hasHostedPlugins);
+  const toolCount = tools.length + hostedMcp.filter(tool => tool.type !== 'resource_read').length + Number(!!clientWait) + Number(hasHostedSkills) + Number(hasHostedPlugins);
   const tabs: [ContextTab, string][] = [];
   if (showSystem) tabs.push(['system', t('System')]);
   if (instructions) tabs.push(['instructions', t('Instructions')]);
@@ -553,6 +557,7 @@ export function ViewContextDialog({ context, showSystem, showUser, tools, client
               description={options.server_description} options={options} provider={options.execution === 'server'} />;
           }
           const { type, ...options } = tool;
+          if (type === 'resource_read') return null;
           return <HostedToolCard key={`hosted:${type}`} name={type} title={t(type === 'wait' ? 'Wait' : agentBuiltInTools[type])} options={options} />;
         })}
         {hasHostedSkills && <HostedToolCard name="skills" title={t('Skills')} options={{ skills: hostedSkills }} />}

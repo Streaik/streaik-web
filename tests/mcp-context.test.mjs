@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { forAssistant, forUser, mcpResourceCatalog, readResourceTool, resolveResourceRead } from '../packages/chat/src/mcpChatContext.ts';
 import { activeChatTools, filterLocalToolReplay } from '../packages/chat/src/localPlugins.ts';
+import { agentResourceRead, resourceReadDescriptor, setAgentResourceRead } from '../packages/chat/src/agentTools.ts';
+import { allowsResourceRead, normalizeChatPreferences } from '../packages/chat/src/chatPreferences.ts';
+import { apiChatHostedMcp, apiChatHostedSearchProviders, hostedSearchProviders } from '../packages/gateway/src/hostedMcp.ts';
 
 test('MCP catalogs and manual pickers match AI Happy audience rules', () => {
   const make = (name, annotations) => ({ name, uri: `fixture:${name}`, annotations, _meta: { secret: 'not for the model' } });
@@ -18,6 +21,27 @@ test('MCP catalogs and manual pickers match AI Happy audience rules', () => {
   assert.deepEqual(catalog.mcpResourceCatalog.servers[0].resourceTemplates.map(item => item.uriTemplate), ['fixture:{key}']);
   assert.doesNotMatch(JSON.stringify(catalog), /secret|mcp\.example/);
   assert.equal(mcpResourceCatalog([]), undefined);
+});
+
+test('Read resources defaults on, keeps saved search, and persists the execution selection in agent tools', () => {
+  assert.equal(allowsResourceRead(undefined, 'client'), true);
+  assert.equal(allowsResourceRead(undefined, 'hosted'), true);
+  const saved = normalizeChatPreferences({ resourceRead: { enabled: false, execution: 'hosted' },
+    search: { resourceSearch: { enabled: true, execution: 'hosted', model: 'anthropic/selector' } } });
+  assert.deepEqual(saved.resourceRead, { enabled: false, execution: 'hosted' });
+  assert.equal(saved.search.resourceSearch.enabled, true);
+  assert.equal(allowsResourceRead(saved.resourceRead, 'hosted'), false);
+  const options = [{ type: 'read_resource', defer_loading: true }];
+  const off = setAgentResourceRead(options, saved.resourceRead);
+  assert.deepEqual(off, [...options, { type: 'resource_read', enabled: false, execution: 'server' }]);
+  assert.deepEqual(agentResourceRead(off), saved.resourceRead);
+  assert.deepEqual(setAgentResourceRead(off, { enabled: true }), options);
+  const policy = resourceReadDescriptor({ execution: 'client' });
+  const search = { type: 'resource_search', model: 'anthropic/selector' };
+  assert.equal(allowsResourceRead({ execution: 'client' }, 'hosted'), false);
+  assert.deepEqual(hostedSearchProviders([search]), ['anthropic']);
+  assert.deepEqual(hostedSearchProviders([search, policy]), []);
+  assert.deepEqual(apiChatHostedSearchProviders([search, policy].map(apiChatHostedMcp)), []);
 });
 
 test('read_resource resolves only resource-capable selections and drops tool replay after disconnect', () => {
@@ -37,4 +61,9 @@ test('read_resource resolves only resource-capable selections and drops tool rep
     state: 'output-available', input, output: 'approved content' }] }];
   assert.deepEqual(filterLocalToolReplay(messages, [readResourceTool], false, undefined, new Set(['fixture'])), messages);
   assert.deepEqual(filterLocalToolReplay(messages, [readResourceTool], false, undefined, new Set(['another'])), []);
+  const replay = (history, ids = ['fixture']) => filterLocalToolReplay(history, [], false, undefined, new Set(ids), false, undefined, undefined,
+    new Set(['read_resource']));
+  assert.deepEqual(replay(messages), messages);
+  assert.deepEqual(replay(messages, []), []);
+  assert.deepEqual(replay([{ ...messages[0], parts: [{ ...messages[0].parts[0], state: 'input-available', output: undefined }] }]), []);
 });

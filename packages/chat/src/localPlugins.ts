@@ -323,7 +323,8 @@ function googleReplayMedia(message: ChatMessage, model: string | undefined) {
 // Never replay unfinished calls or results from local plugins that are no longer enabled.
 // Native routes use ordinary tool results, not signed API-chat approval records.
 export function filterLocalToolReplay(messages: ChatMessage[], definitions: readonly ToolDefinition[], apiChat = true, enabledSkillIds?: ReadonlySet<string>,
-  enabledMcpResourceServers?: ReadonlySet<string>, nativeMcp = false, skillDiscoveryCalls?: ReadonlySet<string>, model?: string): ChatMessage[] {
+  enabledMcpResourceServers?: ReadonlySet<string>, nativeMcp = false, skillDiscoveryCalls?: ReadonlySet<string>, model?: string,
+  resourceReplayNames?: ReadonlySet<string>): ChatMessage[] {
   const allowed = new Set(definitions.map(({ name }) => name));
   return messages.flatMap(message => {
     const replayMedia = googleReplayMedia(message, apiChat ? model : undefined);
@@ -373,7 +374,8 @@ export function filterLocalToolReplay(messages: ChatMessage[], definitions: read
         sharesSkill && (typeof skillId !== 'string' || !enabledSkillIds?.has(skillId))) &&
         !skillDiscoveryCalls?.has(part.toolCallId);
       if (outsideSkillScope || disconnectedResource || unapproved || (!complete && !part.providerExecuted) || part.state === 'approval-requested' ||
-        (part.providerExecuted && part.approval) || (registeredNames.has(name) && !allowed.has(name))) {
+        (part.providerExecuted && part.approval) || (registeredNames.has(name) && !allowed.has(name) &&
+          !(isResource && complete && !part.providerExecuted && typeof sourceId === 'string' && resourceReplayNames?.has(name)))) {
         changed = true;
         return [];
       }

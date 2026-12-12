@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { discoverMcpServer, isMcpRuntime, mcpAppAuth, mcpAppDescriptorHeaders, McpAuthenticationRequired, mcpOAuthEligible, mcpRecordAuth, probeMcpOAuth } from './mcp';
+import { discoverMcpServer, isMcpRuntime, listMcpResources, mcpAppAuth, mcpAppDescriptorHeaders, McpAuthenticationRequired, mcpOAuthEligible, mcpRecordAuth, probeMcpOAuth } from './mcp';
 import type { McpDiscovery, McpOptions, McpServer } from './mcp';
 import { createMcpOAuthConnections } from './mcpOAuth';
 import { maxMcpServers, mcpHeaderFields, parseMcpCredentials, parseMcpServer, resolveMcpHeaders } from './mcpConfiguration';
@@ -202,12 +202,12 @@ export type McpServers = ReturnType<typeof useMcpServers>;
 type Selection = { record: McpServerRecord } & ({ state: 'loading' | 'error' | 'selected' } | { state: 'ready'; discovery: McpDiscovery });
 
 /** Selection belongs to the conversation, not the installed-server library. */
-export function useMcpSelection(store: McpServers, automatic?: readonly McpServerRecord[], execution: ChatExecution = 'client', hosted?: ReadonlySet<string>) {
+export function useMcpSelection(store: McpServers, automatic?: readonly McpServerRecord[], execution: ChatExecution = 'client', hosted?: ReadonlySet<string>, includeResources = true) {
   const [selected, setSelected] = useState<ReadonlyMap<string, Selection>>(() => new Map());
-  const requests = useRef(new Map<string, AbortController>());
+  const requests = useRef(new Map<string, { controller: AbortController; includeResources: boolean }>());
   useEffect(() => {
     const active = requests.current;
-    return () => { active.forEach(controller => controller.abort()); active.clear(); };
+    return () => { active.forEach(({ controller }) => controller.abort()); active.clear(); };
   }, []);
 
   const mode = (record: McpServerRecord): ChatExecution => hosted?.has(record.endpoint) ? 'hosted' : execution;
@@ -222,18 +222,27 @@ export function useMcpSelection(store: McpServers, automatic?: readonly McpServe
     for (const entry of invalid) {
       const { record } = entry;
       if (store.vault?.state === 'locked' && store.records.includes(record) && store.auth(record) === 'vault') {
-        requests.current.get(record.id)?.abort();
+        requests.current.get(record.id)?.controller.abort();
         requests.current.delete(record.id);
         if (entry.state !== 'selected') setSelected(previous => new Map(previous).set(record.id, { record, state: 'selected' }));
       } else clear(record.id);
     }
     for (const entry of current) {
       const descriptorOnly = mode(entry.record) !== 'client';
-      if (descriptorOnly && (entry.state === 'loading' || entry.state === 'error')) {
-        requests.current.get(entry.record.id)?.abort();
+      const request = requests.current.get(entry.record.id);
+      const restart = request && request.includeResources !== includeResources;
+      if (request && (restart || descriptorOnly)) {
+        request.controller.abort();
         requests.current.delete(entry.record.id);
+      }
+      if (descriptorOnly && (entry.state === 'loading' || entry.state === 'error')) {
         set(entry.record, true);
-      } else if (!descriptorOnly && entry.state === 'selected') set(entry.record, true);
+      } else if (!descriptorOnly && (entry.state === 'selected' || entry.state === 'loading' && restart)) {
+        set(entry.record, true);
+      } else if (!descriptorOnly && entry.state === 'ready' && includeResources && entry.discovery.resourcesDeferred) {
+        // A catalog refresh must not disconnect ordinary tools or clear manual attachments.
+        set(entry.record, true, entry.discovery);
+      }
     }
     if (automatic) for (const record of readyRecords) {
       if (!selected.has(record.id)) set(record, true);
@@ -241,7 +250,7 @@ export function useMcpSelection(store: McpServers, automatic?: readonly McpServe
   });
 
   function clear(id: string) {
-    requests.current.get(id)?.abort();
+    requests.current.get(id)?.controller.abort();
     requests.current.delete(id);
     setSelected(previous => {
       if (!previous.has(id)) return previous;
@@ -251,7 +260,7 @@ export function useMcpSelection(store: McpServers, automatic?: readonly McpServe
     });
   }
 
-  function set(record: McpServerRecord, enabled: boolean) {
+  function set(record: McpServerRecord, enabled: boolean, existing?: McpDiscovery) {
     if (!enabled) { clear(record.id); return; }
     const descriptorOnly = mode(record) !== 'client';
     if (record.auth === 'oauth' && descriptorOnly) return;
@@ -260,13 +269,17 @@ export function useMcpSelection(store: McpServers, automatic?: readonly McpServe
     function update(entry: Selection) { setSelected(previous => new Map(previous).set(record.id, entry)); }
     if (descriptorOnly) { update({ record, state: 'selected' }); return; }
     const controller = new AbortController();
-    requests.current.set(record.id, controller);
-    update({ record, state: 'loading' });
-    void discoverMcpServer(server, controller.signal).then(
+    requests.current.set(record.id, { controller, includeResources });
+    if (!existing) update({ record, state: 'loading' });
+    const request = existing ? listMcpResources(server, controller.signal).then(
+      catalog => ({ ...existing, ...catalog, resourcesDeferred: undefined }),
+      () => ({ ...existing, resourcesDeferred: undefined }),
+    ) : discoverMcpServer(server, controller.signal, includeResources);
+    void request.then(
       discovery => { if (!controller.signal.aborted) update({ record, state: 'ready', discovery }); },
       () => { if (!controller.signal.aborted) update({ record, state: 'error' }); },
     ).finally(() => {
-      if (requests.current.get(record.id) === controller) requests.current.delete(record.id);
+      if (requests.current.get(record.id)?.controller === controller) requests.current.delete(record.id);
     });
   }
 
@@ -274,7 +287,8 @@ export function useMcpSelection(store: McpServers, automatic?: readonly McpServe
   const connected = current.filter((entry): entry is Extract<Selection, { state: 'ready' }> =>
     entry.state === 'ready' && mode(entry.record) === 'client');
   const selectedRecords = [...selected.values()].map(({ record }) => record).filter(record => store.records.includes(record));
-  return { entries: current, connected, selectedRecords, mode, loading: current.some(entry => entry.state === 'loading' && mode(entry.record) === 'client') ||
+  return { entries: current, connected, selectedRecords, mode, loading: current.some(entry => mode(entry.record) === 'client' &&
+      (entry.state === 'loading' || entry.state === 'ready' && includeResources && entry.discovery.resourcesDeferred)) ||
       (!!automatic && readyRecords.some(record => mode(record) === 'client' && !current.some(entry => entry.record === record))),
     tools: connected.flatMap(entry => entry.discovery.tools).filter((tool, index, tools) => tools.findIndex(other => other.name === tool.name) === index), set,
     retry() { for (const entry of current) if (entry.state === 'error') set(entry.record, true); },

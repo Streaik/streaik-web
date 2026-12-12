@@ -383,24 +383,38 @@ async function listMcpEntries<T>(fetchPage: (cursor?: string) => Promise<readonl
   return [...result.values()];
 }
 
-export function discoverMcpServer(server: McpServer, signal: AbortSignal) {
+function mcpResourceLists(client: Client, signal: AbortSignal, include: boolean) {
+  return Promise.allSettled([
+    include ? listMcpEntries(async cursor => {
+      const { resources, nextCursor } = await client.listResources(cursor ? { cursor } : undefined, { signal });
+      return [resources, nextCursor];
+    }, (resource: McpResource) => resource.uri, resource => validMcpResourceUri(resource.uri)) : [],
+    include ? listMcpEntries(async cursor => {
+      const { resourceTemplates, nextCursor } = await client.listResourceTemplates(cursor ? { cursor } : undefined, { signal });
+      return [resourceTemplates, nextCursor];
+    }, (template: McpResourceTemplate) => template.uriTemplate, template => template.uriTemplate.length <= 8192) : [],
+  ]).then(([resources, templates]) => ({ resources: resources.status === 'fulfilled' ? resources.value : [],
+    resourceTemplates: templates.status === 'fulfilled' ? templates.value : [] }));
+}
+
+export function listMcpResources(server: McpServer, signal: AbortSignal) {
+  const bounded = AbortSignal.any([signal, AbortSignal.timeout(25_000)]);
+  return withClient(server, bounded, client => mcpResourceLists(client, bounded, !!client.getServerCapabilities()?.resources));
+}
+
+export function discoverMcpServer(server: McpServer, signal: AbortSignal, includeResources = true) {
   const bounded = AbortSignal.any([signal, AbortSignal.timeout(25_000)]);
   return withClient(server, bounded, async (client, anonymous) => {
     const caps = client.getServerCapabilities();
     const options = { signal: bounded };
-    const [toolsResult, resourcesResult, templatesResult, promptsResult] = await Promise.allSettled([
-      caps?.tools ? listMcpEntries(async cursor => {
+    const toolsPromise = caps?.tools ? listMcpEntries(async cursor => {
         const { tools, nextCursor } = await client.listTools(cursor ? { cursor } : undefined, options);
         return [tools, nextCursor];
-      }, (tool: Tool) => tool.name, tool => /^[\w-]+$/.test(tool.name)) : [],
-      caps?.resources ? listMcpEntries(async cursor => {
-        const { resources, nextCursor } = await client.listResources(cursor ? { cursor } : undefined, options);
-        return [resources, nextCursor];
-      }, (resource: McpResource) => resource.uri, resource => validMcpResourceUri(resource.uri)) : [],
-      caps?.resources ? listMcpEntries(async cursor => {
-        const { resourceTemplates, nextCursor } = await client.listResourceTemplates(cursor ? { cursor } : undefined, options);
-        return [resourceTemplates, nextCursor];
-      }, (template: McpResourceTemplate) => template.uriTemplate, template => template.uriTemplate.length <= 8192) : [],
+      }, (tool: Tool) => tool.name, tool => /^[\w-]+$/.test(tool.name)) : [];
+    const resourceLists = mcpResourceLists(client, bounded, includeResources && !!caps?.resources);
+    const [toolsResult, , promptsResult] = await Promise.allSettled([
+      toolsPromise,
+      resourceLists,
       caps?.prompts ? listMcpEntries(async cursor => {
         const { prompts, nextCursor } = await client.listPrompts(cursor ? { cursor } : undefined, options);
         return [prompts, nextCursor];
@@ -414,8 +428,7 @@ export function discoverMcpServer(server: McpServer, signal: AbortSignal) {
         inputSchema: tool.inputSchema, outputSchema: tool.outputSchema, annotations: tool.annotations };
     })) : [];
     return { tools, anonymous, hasResources: !!caps?.resources, hasPrompts: !!caps?.prompts, hasCompletions: !!caps?.completions,
-      resources: resourcesResult.status === 'fulfilled' ? resourcesResult.value : [],
-      resourceTemplates: templatesResult.status === 'fulfilled' ? templatesResult.value : [],
+      ...(caps?.resources && !includeResources && { resourcesDeferred: true }), ...await resourceLists,
       prompts: promptsResult.status === 'fulfilled' ? promptsResult.value : [], promptsFailed: promptsResult.status === 'rejected' };
   });
 }

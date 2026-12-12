@@ -115,6 +115,7 @@ export const agentMessages = {
   'Tool search': ['Tools zoeken', 'Buscar herramientas'],
   'Date time': ['Datum en tijd', 'Fecha y hora'],
   'Resource search': ['Bronnen zoeken', 'Buscar recursos'],
+  'Read resources': ['Bronnen lezen', 'Leer recursos'],
   'Skill search': ['Skills zoeken', 'Buscar habilidades'],
   'Skill Discovery': ['Skills ontdekken', 'Descubrir habilidades'],
   'Skill editor': ['Skillbewerker', 'Editor de habilidades'],

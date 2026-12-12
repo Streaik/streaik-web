@@ -5629,6 +5629,7 @@ for (const approved of [true, false]) test(`MCP composer discovers resources and
   await mockModels(page);
   const serverName = 'Composer fixture';
   const reads: string[] = [];
+  const listings: string[] = [];
   const assistantUri = 'fixture://pages/assistant.md';
   const userUri = 'fixture://pages/user';
   const privateText = 'Content from the model-requested resource';
@@ -5640,6 +5641,7 @@ for (const approved of [true, false]) test(`MCP composer discovers resources and
     expect(await request.headerValue('Authorization')).toBe('Bearer test-mcp-composer');
     const { id, method, params } = request.postDataJSON();
     const reply = (result: unknown) => route.fulfill({ json: { jsonrpc: '2.0', id, result } });
+    if (method === 'resources/list' || method === 'resources/templates/list') listings.push(method);
     if (method === 'server/discover') return reply({ supportedVersions: ['2026-07-28'], capabilities: { resources: {}, prompts: {} } });
     if (method === 'resources/list') return reply(params.cursor === 'page-two' ? { ...complete, resources: [
       { name: 'User guide', uri: userUri, annotations: { audience: ['user'] } },
@@ -5691,17 +5693,31 @@ for (const approved of [true, false]) test(`MCP composer discovers resources and
         { type: 'finish-step' }, { type: 'finish', finishReason: 'tool-calls' },
       ];
       await route.fulfill({ headers, body: chunks.map(chunk => `data: ${JSON.stringify(chunk)}\n\n`).join('') + 'data: [DONE]\n\n' });
-    } else {
-      expect(requests).toBe(2);
+    } else if (requests === 2) {
       expect(wire.includes(privateText)).toBe(approved);
       expect(wire).toContain('fixture-signature');
       expect(wire).not.toContain('test-mcp-composer');
       await route.fulfill({ headers, body: sse('Resource turn complete.', 2).replace(/^data: [^\n]+\n\n/, '') });
+    } else {
+      expect(requests).toBe(3);
+      expect((body.tools ?? []).map((tool: { name: string }) => tool.name)).not.toContain('read_resource');
+      expect(wire).not.toContain('mcpResourceCatalog');
+      expect(wire.includes(privateText)).toBe(approved);
+      expect(wire).toContain('fixture-signature');
+      await route.fulfill({ headers, body: sse('Completed without new resource access.', 3) });
     }
   });
   await page.goto('/');
   await showSettings(page); await addKey(page); await closeSettings(page);
   await chooseChatModel(page);
+  const setReadResources = async (enabled: boolean) => {
+    await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
+    const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+    await settings.getByRole('tab', { name: /^Tools(?: \(\d+\))?$/ }).click();
+    await settings.getByRole('switch', { name: 'Read resources', exact: true }).setChecked(enabled);
+    await settings.getByRole('button', { name: 'Close', exact: true }).click();
+  };
+  await setReadResources(false);
   const openMenu = () => page.getByRole('button', { name: 'Add to message', exact: true }).click();
   const openContext = async () => {
     await openMenu();
@@ -5727,6 +5743,7 @@ for (const approved of [true, false]) test(`MCP composer discovers resources and
   const badges = page.getByRole('list', { name: 'Active chat context' });
   await expect(badges.getByText(serverName)).toBeVisible();
   expect(reads).toEqual([]);
+  expect(listings).toEqual([]);
 
   await openMenu();
   await page.getByRole('menuitem', { name: 'Resources', exact: true }).click();
@@ -5739,6 +5756,9 @@ for (const approved of [true, false]) test(`MCP composer discovers resources and
   await resources.getByRole('button', { name: 'Add resource', exact: true }).click();
   await expect(page.getByRole('list', { name: 'Attachments' }).getByText('Project template')).toBeVisible();
   expect(requests).toBe(0);
+  expect(listings).toHaveLength(3);
+  await setReadResources(true);
+  await expect.poll(() => listings.length).toBe(6);
 
   await openMenu();
   await page.getByRole('menuitem', { name: 'Prompts', exact: true }).click();
@@ -5763,6 +5783,16 @@ for (const approved of [true, false]) test(`MCP composer discovers resources and
     await expect(extraTab).toHaveAttribute('aria-selected', 'true');
     await expect(page.getByRole('tabpanel').getByRole('heading', { name: 'Extra notes' })).toBeVisible();
   } else await expect(markdownTab).toHaveCount(0);
+  await setReadResources(false);
+  const composer = page.getByRole('textbox', { name: 'Message', exact: true });
+  await composer.fill('Continue without fetching anything new.');
+  await composer.press('Enter');
+  await expect(page.getByText('Completed without new resource access.', { exact: true })).toBeVisible();
+  expect(reads).toEqual(approved ? ['fixture://project/road%20map', assistantUri] : ['fixture://project/road%20map']);
+  await openMenu();
+  await page.getByRole('menuitem', { name: 'Resources', exact: true }).click();
+  await expect(resources.getByRole('button', { name: /User guide/ })).toBeVisible();
+  await resources.getByRole('button', { name: 'Close', exact: true }).click();
   await badges.getByRole('button', { name: `Remove ${serverName}` }).click();
   await expect(badges).toHaveCount(0);
   await openMenu();

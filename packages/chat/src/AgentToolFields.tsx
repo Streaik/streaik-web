@@ -2,7 +2,7 @@ import { isObject } from './agentDefinition';
 import type { CatalogModel } from '@streaik/gateway';
 import type { AgentDraft } from './agentDraft';
 import { agentBuiltInTools, agentMcpAllows, agentMcpServers, agentMcpToolNames, agentToolKey, agentToolList, agentToolOptions,
-  enableAgentBuiltInTool, patchAgentMcp, patchAgentTool } from './agentTools';
+  enableAgentBuiltInTool, patchAgentMcp, patchAgentTool, agentResourceRead, setAgentResourceRead } from './agentTools';
 import type { AgentToolIdentity } from './agentTools';
 import { AgentExecutionField, AgentSelectField, AgentSwitch } from './AgentToolControls';
 import { useAppTranslation, useSelectSearch } from './i18n';
@@ -13,14 +13,17 @@ import type { ToolConfigurationRow } from './ToolConfigurationEditor';
 import { toolOptions } from './toolConfiguration';
 import type { ToolOptions } from './toolConfiguration';
 import type { McpSelection } from './useMcpServers';
+import { ResourceReadCard } from './ResourceReadCard';
 
 type Props = { draft: AgentDraft; patch: (change: Partial<AgentDraft>) => void };
-const builtInTypes = Object.keys(agentBuiltInTools) as (keyof typeof agentBuiltInTools)[];
+const builtInTypes = ['date_time', 'tool_search', 'resource_read', 'resource_search', 'skill_discovery'] as const;
 
 export function AgentToolsFields({ draft, patch, catalog }: Props & { catalog: readonly CatalogModel[] }) {
   const { t } = useAppTranslation();
   const selectSearch = useSelectSearch();
   return builtInTypes.map(type => {
+    if (type === 'resource_read') return <ResourceReadCard key={type} agent value={agentResourceRead(draft.tools)}
+      onChange={settings => patch({ tools: setAgentResourceRead(draft.tools, settings) })} />;
     const tool = agentToolList(draft.tools).find(entry => isObject(entry) && entry.type === type);
     const label = t(agentBuiltInTools[type]);
     const change = (value: Parameters<typeof patchAgentTool>[2]) => patch({ tools: patchAgentTool(draft.tools, { type }, value) });

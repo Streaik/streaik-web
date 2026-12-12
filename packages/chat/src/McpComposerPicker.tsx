@@ -1,7 +1,7 @@
 import { Button } from '@streaik/themes';
-import { useCallback, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { ChatIcon } from './ChatIcon';
-import { completeMcpArgument, expandMcpResource, getMcpPrompt, mcpFailure, mcpTemplateSlots, readMcpResource } from './mcp';
+import { completeMcpArgument, expandMcpResource, getMcpPrompt, listMcpResources, mcpFailure, mcpTemplateSlots, readMcpResource } from './mcp';
 import type { McpCompletionReference, McpOutput, McpPrompt, McpServer } from './mcp';
 import { forUser } from './mcpChatContext';
 import type { ConnectedMcpServer } from './mcpChatContext';
@@ -25,7 +25,7 @@ type Props = {
 };
 
 export function hasMcpPickerResources(servers: readonly ConnectedMcpServer[]) {
-  return servers.some(({ discovery }) => discovery.resources.some(forUser) ||
+  return servers.some(({ discovery }) => discovery.resourcesDeferred || discovery.resources.some(forUser) ||
     discovery.resourceTemplates.some(item => forUser(item) && mcpTemplateSlots(item.uriTemplate) !== undefined));
 }
 
@@ -61,8 +61,26 @@ export function McpComposerPicker(props: Props) {
   const search = useRef<HTMLInputElement>(null);
   const request = useRef<AbortController | null>(null);
   const latest = useRef(props);
+  const [manualCatalogs, setManualCatalogs] = useState(new Map<McpServerRecord, Awaited<ReturnType<typeof listMcpResources>>>());
+  const [listing, setListing] = useState(false);
+  const deferredKey = JSON.stringify(servers.filter(({ discovery }) => discovery.resourcesDeferred).map(({ record }) => [record.id, record.endpoint]));
   const supportsCompletions = servers.find(({ record }) => record === selected?.record)?.discovery.hasCompletions;
   useLayoutEffect(() => { latest.current = props; });
+  useEffect(() => {
+    if (mode !== 'resources' || deferredKey === '[]') { setListing(false); return; }
+    const controller = new AbortController();
+    const current = latest.current;
+    setListing(true);
+    void Promise.allSettled(current.servers.filter(({ discovery }) => discovery.resourcesDeferred).map(async ({ record }) => {
+      const server = current.connect(record);
+      return [record, server ? await listMcpResources(server, controller.signal) : { resources: [], resourceTemplates: [] }] as const;
+    })).then(results => {
+      if (controller.signal.aborted) return;
+      setManualCatalogs(new Map(results.flatMap(result => result.status === 'fulfilled' ? [result.value] : [])));
+      setListing(false);
+    });
+    return () => controller.abort();
+  }, [deferredKey, mode]);
   useLayoutEffect(() => {
     dialog.current?.showModal();
     return () => { request.current?.abort(); };
@@ -116,7 +134,10 @@ export function McpComposerPicker(props: Props) {
     }
   }
 
-  const items = pickerItems(mode, servers);
+  const items = pickerItems(mode, servers.map(entry => {
+    const catalog = entry.discovery.resourcesDeferred ? manualCatalogs.get(entry.record) : undefined;
+    return catalog ? { ...entry, discovery: { ...entry.discovery, ...catalog } } : entry;
+  }));
   const keyword = query.trim().toLocaleLowerCase();
   const matches = items.filter(item => [item.label, item.record.title, item.description].some(value => value?.toLocaleLowerCase().includes(keyword)));
   return <dialog ref={dialog} className="chat-settings chat-tools-dialog mcp-composer-picker" aria-labelledby={`${id}-title`} onClose={close}
@@ -156,7 +177,7 @@ export function McpComposerPicker(props: Props) {
           setSelected(item); setError(''); if (!item.fields.length) void apply(item, {});
         }}><strong>{item.label}</strong><small>{item.record.title}</small>
           {item.description && <span>{item.description.slice(0, 500)}</span>}</button>
-      </li>)}</ul> : <p>{t(mode === 'prompts' ? 'No prompts found.' : 'No resources found.')}</p>}
+      </li>)}</ul> : listing ? <p role="status">{t('Loading from MCP…')}</p> : <p>{t(mode === 'prompts' ? 'No prompts found.' : 'No resources found.')}</p>}
     </div>}
   </dialog>;
 }

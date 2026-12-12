@@ -15,14 +15,17 @@ export type HostedMcpTool = {
   headers?: Readonly<Record<string, string>>; authorization?: string; execution?: 'client' | 'server';
 } & HostedToolOptions | { type: 'tool_search'; model?: string } | { type: 'wait'; max_wait_seconds?: number }
   | ({ type: 'resource_search'; model?: string } | { type: 'skill_discovery'; model?: string; allowed_tools?: { read_only?: boolean } }
-    | { type: 'date_time' }) & HostedToolOptions & BuiltInApproval;
+    | { type: 'date_time' }) & HostedToolOptions & BuiltInApproval
+  | { type: 'resource_read'; enabled?: boolean; execution?: 'client' | 'server' };
 
 export function apiChatHostedMcp({ type, ...options }: HostedMcpTool) {
   return { name: type, inputSchema: { type: 'object', [type]: options } };
 }
 
 export function hostedSearchProviders(tools: readonly HostedMcpTool[]) {
+  const resourcesAllowed = !tools.some(tool => tool.type === 'resource_read' && (tool.enabled === false || tool.execution === 'client'));
   return [...new Set(tools.flatMap(tool => {
+    if (tool.type === 'resource_search' && !resourcesAllowed) return [];
     const provider = (tool.type === 'tool_search' || tool.type === 'resource_search' || tool.type === 'skill_discovery') && tool.model
       ? /^([a-z0-9-]+)\/.+$/u.exec(tool.model)?.[1] : undefined;
     return provider ? [provider] : [];
@@ -30,11 +33,14 @@ export function hostedSearchProviders(tools: readonly HostedMcpTool[]) {
 }
 
 export function apiChatHostedSearchProviders(tools: unknown) {
-  return hostedSearchProviders(Array.isArray(tools) ? tools.flatMap(entry => {
+  return hostedSearchProviders(Array.isArray(tools) ? tools.flatMap<HostedMcpTool>(entry => {
     const tool = asRecord(entry);
     const type = tool?.name;
-    if (type !== 'tool_search' && type !== 'resource_search' && type !== 'skill_discovery') return [];
-    const model = asRecord(asRecord(tool?.inputSchema)?.[type])?.model;
+    if (type !== 'resource_read' && type !== 'tool_search' && type !== 'resource_search' && type !== 'skill_discovery') return [];
+    const options = asRecord(asRecord(tool?.inputSchema)?.[type]);
+    if (type === 'resource_read') return options ? [{ type, enabled: options.enabled !== false,
+      execution: options.execution === 'client' ? 'client' : undefined }] : [];
+    const model = options?.model;
     return typeof model === 'string' ? [{ type, model }] : [];
   }) : []);
 }
@@ -55,7 +61,7 @@ export function withNativeHostedMcp(body: RequestInit['body'], endpoint: NativeC
   const request = asRecord(JSON.parse(body));
   if (!request) return body;
   const tools = Array.isArray(request.tools) ? request.tools : [];
-  const choice = nativeHostedToolChoice(endpoint, toolChoice);
+  const choice = hostedMcp.some(tool => tool.type !== 'resource_read') ? nativeHostedToolChoice(endpoint, toolChoice) : undefined;
   return JSON.stringify({ ...request, tools: [...tools, ...hostedMcp.map(({ type, ...options }) => nativeHostedTool(endpoint, type, options))],
     ...(choice && { tool_choice: choice }) });
 }

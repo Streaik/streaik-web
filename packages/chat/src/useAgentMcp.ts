@@ -22,7 +22,7 @@ function catalogId(endpoint: string, used: Set<string>) {
 }
 
 export function useAgentMcp(store: McpServers, declarations: ReturnType<typeof agentMcpServers>, options: McpOptions | undefined,
-  { enabled, execution, revision, hosted }: { enabled: boolean; execution: ChatExecution; revision?: number; hosted?: ReadonlySet<string> }) {
+  { enabled, execution, revision, hosted, includeResources }: { enabled: boolean; execution: ChatExecution; revision?: number; hosted?: ReadonlySet<string>; includeResources?: boolean }) {
   const { installed, candidates } = useMemo(() => {
     const endpoints = new Set(declarations.flatMap(({ endpoint }) => endpoint ? [endpoint] : []));
     const installed = store.records.filter(record => endpoints.delete(record.endpoint));
@@ -52,7 +52,7 @@ export function useAgentMcp(store: McpServers, declarations: ReturnType<typeof a
     return { records, manual };
   }, [execution, candidates, enabled, hosted, options, registry.byEndpoint, registry.lookupLoading, revision, store.available, store.records]);
 
-  const selection = useMcpSelection(store, enabled ? [...installed, ...records] : [], execution);
+  const selection = useMcpSelection(store, enabled ? [...installed, ...records] : [], execution, undefined, includeResources);
   const needsCredentials = (endpoint?: string) => !!endpoint && (manual.has(endpoint) ||
     store.records.some(record => record.endpoint === endpoint && store.auth(record) !== 'app' && !store.connection(record)));
   const requiresVault = (endpoint: string) => manual.has(endpoint) ||
