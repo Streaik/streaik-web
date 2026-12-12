@@ -334,9 +334,33 @@ test('agent tool configuration preserves portable fields and auto-attaches only 
   await addServer.getByRole('button', { name: 'Add MCP server' }).click();
   await expect(addServer).toBeHidden();
   const server = contextPanel.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Inventory', exact: true }) });
-  await server.getByRole('switch', { name: 'Search', exact: true }).check();
-  await expect(server.getByRole('button', { name: 'Allowed tools', exact: true })).toBeDisabled();
+  await expect(server.getByRole('switch', { name: 'Search', exact: true })).toHaveCount(0);
+  await expect(server.getByRole('button', { name: 'Method', exact: true })).toHaveCount(0);
+  await expect(server.getByRole('button', { name: 'Allowed', exact: true })).toBeDisabled();
   await expect(server.getByRole('textbox')).toHaveCount(0);
+  const configTab = editor.getByRole('tab', { name: 'Configuration', exact: true });
+  const configuration = editor.getByRole('tabpanel', { name: 'Configuration', exact: true });
+  const serverSearch = configuration.getByRole('switch', { name: 'Search for Inventory', exact: true });
+  const serverMethod = configuration.getByRole('button', { name: 'Method for Inventory', exact: true });
+  await configTab.click();
+  await expect(configuration.getByRole('button', { name: 'Method for lookup', exact: true })).toHaveCount(0);
+  await expect(serverSearch).not.toBeChecked();
+  await serverSearch.check();
+  await expect(serverMethod).toHaveText('');
+  await serverMethod.click();
+  const methodOptions = configuration.getByRole('listbox', { name: 'Method for Inventory', exact: true });
+  const serverDirect = methodOptions.getByRole('option', { name: 'Direct', exact: true });
+  const serverCode = methodOptions.getByRole('option', { name: 'Code', exact: true });
+  await serverDirect.click();
+  await serverCode.click();
+  await expect(methodOptions.getByRole('option', { selected: true })).toHaveCount(2);
+  await serverDirect.click();
+  await serverCode.click();
+  await expect(methodOptions.getByRole('option', { selected: true })).toHaveCount(0);
+  await expect(serverMethod).toHaveText('');
+  await serverCode.click();
+  await page.keyboard.press('Escape');
+  await expect(serverMethod).toHaveText('Code');
   await editor.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(card(page, 'Inventory helper')).toBeVisible();
 
@@ -383,11 +407,11 @@ test('agent tool configuration preserves portable fields and auto-attaches only 
   await expect(connected).toHaveText('');
   await reopenedPanel.getByRole('combobox', { name: 'Execution', exact: true }).click();
   await page.getByRole('option', { name: 'Client', exact: true }).click();
-  const selected = reopenedPanel.getByRole('button', { name: 'Allowed tools', exact: true });
+  const selected = reopenedPanel.getByRole('button', { name: 'Allowed', exact: true });
   await expect(selected).toHaveText('All tools');
   await selected.click();
-  await expect(reopenedPanel.getByRole('dialog', { name: 'Allowed tools', exact: true }).getByRole('searchbox')).toBeFocused();
-  const options = page.getByRole('listbox', { name: 'Allowed tools', exact: true });
+  await expect(reopenedPanel.getByRole('dialog', { name: 'Allowed', exact: true }).getByRole('searchbox')).toBeFocused();
+  const options = page.getByRole('listbox', { name: 'Allowed', exact: true });
   await expect(options.getByRole('option')).toHaveText(['All tools', 'No tools', 'excluded', 'lookup']);
   await options.getByRole('option', { name: 'No tools' }).click();
   await expect(selected).toHaveText('No tools');
@@ -395,15 +419,18 @@ test('agent tool configuration preserves portable fields and auto-attaches only 
   await page.getByRole('option', { name: 'lookup', exact: true }).click();
   await page.keyboard.press('Escape');
   await expect(selected).toHaveText('lookup');
-  await reopened.getByRole('tab', { name: 'Configuration', exact: true }).click();
-  const configuration = reopened.getByRole('tabpanel', { name: 'Configuration', exact: true });
+  await configTab.click();
+  await expect(serverSearch).toBeChecked();
+  await expect(serverMethod).toHaveText('Code');
   await configuration.getByRole('switch', { name: 'Search for lookup', exact: true }).uncheck();
   const callers = configuration.getByRole('button', { name: 'Method for lookup', exact: true });
+  await expect(callers).toHaveText('Code');
   await callers.click();
   await expect(configuration.getByRole('searchbox')).toHaveCount(0);
   const direct = configuration.getByRole('option', { name: 'Direct', exact: true });
   await direct.click();
   await expect(direct).toHaveAttribute('aria-selected', 'true');
+  await configuration.getByRole('option', { name: 'Code', exact: true }).click();
   await page.keyboard.press('Escape');
   await expect(callers).toHaveText('Direct');
   await reopened.getByRole('button', { name: 'Save', exact: true }).click();
@@ -413,7 +440,7 @@ test('agent tool configuration preserves portable fields and auto-attaches only 
     return key ? JSON.parse(localStorage.getItem(key)!).local.find((item: { definition: { name: string } }) => item.definition.name === 'Inventory helper')?.definition : undefined;
   });
   expect(saved).toMatchObject({ tools: [{ type: 'tool_search' },
-    { type: 'mcp', server_label: 'Inventory', server_url: url, allowed_tools: ['lookup'], defer_loading: true, execution: 'client' },
+    { type: 'mcp', server_label: 'Inventory', server_url: url, allowed_tools: ['lookup'], allowed_callers: ['programmatic'], defer_loading: true, execution: 'client' },
     { type: 'function', name: 'lookup', allowed_callers: ['direct'], defer_loading: false }] });
   expect(saved).not.toHaveProperty('mcpServers');
 
@@ -430,8 +457,7 @@ test('agent tool configuration preserves portable fields and auto-attaches only 
     const body = route.request().postDataJSON();
     expect(body).not.toHaveProperty('clientToolResultApproval');
     const lookup = body.tools.find((tool: { name: string }) => /lookup$/.test(tool.name));
-    expect(lookup).toMatchObject({ name: expect.stringMatching(/lookup$/), allowed_callers: ['direct'] });
-    expect(lookup).not.toHaveProperty('defer_loading');
+    expect(lookup).toMatchObject({ name: expect.stringMatching(/lookup$/), allowed_callers: ['direct'], defer_loading: false });
     expect(body.tools.some((tool: { name: string }) => /excluded$/.test(tool.name))).toBe(false);
     return finishText(route, 'Inventory attached');
   });
@@ -465,20 +491,38 @@ test('agent Model Context saves portable settings and catalog selections only on
   await catalog.getByRole('button', { name: 'Close', exact: true }).click();
   const server = panel.getByRole('article').filter({ hasText: 'Catalog Inventory' });
   await expect(server).toContainText('Find inventory in a catalog.');
-  await server.getByRole('switch', { name: 'Namespace', exact: true }).check();
+  const namespace = server.getByRole('switch', { name: 'Namespace', exact: true });
+  const elicitation = server.getByRole('switch', { name: 'Elicitation', exact: true });
   const execution = server.getByRole('combobox', { name: 'Execution', exact: true });
   const readOnly = server.getByRole('switch', { name: 'Read-only', exact: true });
+  const allowed = server.getByRole('button', { name: 'Allowed', exact: true });
+  const approval = server.getByRole('combobox', { name: 'Approval', exact: true });
   await expect(execution).toHaveText('Default');
   await expect(readOnly).toHaveCount(0);
   await execution.click();
   await page.getByRole('option', { name: 'Hosted', exact: true }).click();
   await readOnly.check();
-  await server.getByRole('switch', { name: 'Form elicitation', exact: true }).check();
-  await expect(server.getByRole('button', { name: 'Allowed tools', exact: true })).toHaveText('All tools');
-  const approval = server.getByRole('combobox', { name: 'Require approval', exact: true });
+  await namespace.check();
+  await elicitation.check();
+  await expect(allowed).toHaveText('All tools');
   await expect(approval).toHaveText('Default');
+  const [namespaceBox, elicitationBox, approvalBox] = await Promise.all([namespace.boundingBox(), elicitation.boundingBox(), approval.boundingBox()]);
+  expect(namespaceBox!.y).toBeCloseTo(elicitationBox!.y, 0);
+  expect(namespaceBox!.y).toBeGreaterThan(approvalBox!.y + approvalBox!.height);
   await approval.click();
   await page.getByRole('option', { name: 'Always', exact: true }).click();
+  const configTab = editor.getByRole('tab', { name: 'Configuration', exact: true });
+  const configuration = editor.getByRole('tabpanel', { name: 'Configuration', exact: true });
+  const serverSearch = configuration.getByRole('switch', { name: 'Search for Catalog Inventory', exact: true });
+  const serverMethod = configuration.getByRole('button', { name: 'Method for Catalog Inventory', exact: true });
+  const bulkMethod = configuration.getByRole('button', { name: 'Method for All tools', exact: true });
+  await configTab.click();
+  await configuration.getByRole('switch', { name: 'Search for All tools', exact: true }).check();
+  await expect(serverSearch).toBeChecked();
+  await bulkMethod.click();
+  await configuration.getByRole('option', { name: 'Direct', exact: true }).click();
+  await page.keyboard.press('Escape');
+  await expect(serverMethod).toHaveText('Direct');
   const saved = () => page.evaluate(() => {
     const key = Object.keys(localStorage).find(value => value.startsWith('streaik.agents.v1:'));
     return key ? JSON.parse(localStorage.getItem(key)!).local[0]?.definition : undefined;
@@ -489,7 +533,7 @@ test('agent Model Context saves portable settings and catalog selections only on
   await expect(item).toBeVisible();
   expect(await saved()).toMatchObject({ mcpClient: { policy: { openWorldHint: true } }, tools: [{
     type: 'mcp', server_label: 'Catalog Inventory', server_url: endpoint, namespace: true, require_approval: 'always', execution: 'server',
-    allowed_tools: { read_only: true }, capabilities: { elicitation: { form: {} } },
+    allowed_tools: { read_only: true }, capabilities: { elicitation: { form: {} } }, allowed_callers: ['direct'], defer_loading: true,
   }] });
   expect((await saved()).tools[0]).not.toHaveProperty('headers');
 
@@ -500,19 +544,33 @@ test('agent Model Context saves portable settings and catalog selections only on
   const reopenedReadOnly = reopened.getByRole('article').filter({ hasText: 'Catalog Inventory' }).getByRole('switch', { name: 'Read-only', exact: true });
   await expect(reopenedExecution).toHaveText('Hosted');
   await expect(reopenedReadOnly).toBeChecked();
+  await expect(namespace).toBeChecked();
+  await expect(elicitation).toBeChecked();
   await reopenedReadOnly.uncheck();
   await reopenedExecution.click();
   await page.getByRole('option', { name: 'Default', exact: true }).click();
   await expect(reopenedReadOnly).toHaveCount(0);
-  const reopenedApproval = reopened.getByRole('combobox', { name: 'Require approval', exact: true });
+  const reopenedApproval = reopened.getByRole('combobox', { name: 'Approval', exact: true });
   await expect(reopenedApproval).toHaveText('Always');
   await reopenedApproval.click();
   await page.getByRole('option', { name: 'Default', exact: true }).click();
+  await configTab.click();
+  await expect(serverSearch).toBeChecked();
+  await expect(serverMethod).toHaveText('Direct');
+  await serverSearch.uncheck();
+  await bulkMethod.click();
+  await configuration.getByRole('option', { name: 'Direct', exact: true }).click();
+  await expect(configuration.getByRole('option', { selected: true })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(bulkMethod).toHaveText('');
+  await expect(serverMethod).toHaveText('');
   await reopened.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(reopened).toBeHidden();
   expect((await saved()).tools[0]).not.toHaveProperty('require_approval');
   expect((await saved()).tools[0]).not.toHaveProperty('execution');
   expect((await saved()).tools[0]).not.toHaveProperty('allowed_tools');
+  expect((await saved()).tools[0]).not.toHaveProperty('allowed_callers');
+  expect((await saved()).tools[0]).not.toHaveProperty('defer_loading');
 });
 
 test('agent Tools cards show per-search Execution only when enabled and omit Default', async ({ page }) => {

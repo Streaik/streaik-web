@@ -2,7 +2,7 @@ import { isObject } from './agentDefinition';
 import type { CatalogModel } from '@streaik/gateway';
 import type { AgentDraft } from './agentDraft';
 import { agentBuiltInTools, agentMcpAllows, agentMcpServers, agentMcpToolNames, agentToolKey, agentToolList, agentToolOptions,
-  enableAgentBuiltInTool, patchAgentTool } from './agentTools';
+  enableAgentBuiltInTool, patchAgentMcp, patchAgentTool } from './agentTools';
 import type { AgentToolIdentity } from './agentTools';
 import { AgentExecutionField, AgentSelectField, AgentSwitch } from './AgentToolControls';
 import { useAppTranslation, useSelectSearch } from './i18n';
@@ -54,7 +54,7 @@ export function AgentToolsFields({ draft, patch, catalog }: Props & { catalog: r
 
 export function AgentToolConfigurationFields({ draft, patch, discovery }: Props & { discovery: McpSelection }) {
   const { t } = useAppTranslation();
-  const rows = new Map<string, ToolConfigurationRow & { identity: AgentToolIdentity }>();
+  const rows = new Map<string, ToolConfigurationRow & { identity: AgentToolIdentity | { type: 'mcp'; serverLabel: string } }>();
   const add = (identity: AgentToolIdentity, label: string, source: string, defaults?: ToolOptions) => {
     const key = agentToolKey(identity);
     if (!rows.has(key)) rows.set(key, { key, label, source, identity, options: { ...defaults, ...agentToolOptions(draft.tools, identity) } });
@@ -62,9 +62,12 @@ export function AgentToolConfigurationFields({ draft, patch, discovery }: Props 
   const local = t('Local');
   const entries = agentToolList(draft.tools);
   for (const { key, server, endpoint } of agentMcpServers(draft.tools)) {
+    const options = toolOptions(server);
+    const serverKey = `mcp:${key}`;
+    rows.set(serverKey, { key: serverKey, label: key, source: t('MCP'), identity: { type: 'mcp', serverLabel: key }, options });
     const found = discovery.connected.find(entry => entry.record.endpoint === endpoint)?.discovery;
     for (const name of [...(found?.tools.map(tool => tool.remoteName) ?? []), ...agentMcpToolNames(server) ?? []]) {
-      if (typeof name === 'string' && name && agentMcpAllows(server, name)) add({ type: 'function', name }, name, key, toolOptions(server));
+      if (typeof name === 'string' && name && agentMcpAllows(server, name)) add({ type: 'function', name }, name, key, options);
     }
     if (found?.hasResources) add({ type: 'read_resource' }, 'read_resource', local);
   }
@@ -75,7 +78,15 @@ export function AgentToolConfigurationFields({ draft, patch, discovery }: Props 
     } else if (entry.type === 'read_resource') add({ type: 'read_resource' }, 'read_resource', local);
   }
   return <ToolConfigurationEditor rows={[...rows.values()]} onChange={(keys, change) => {
-    const tools = keys.reduce((current, key) => patchAgentTool(current, rows.get(key)!.identity, change), draft.tools);
+    const tools = keys.reduce((current, key) => {
+      const { identity } = rows.get(key)!;
+      if (identity.type !== 'mcp') return patchAgentTool(current, identity, change);
+      const callers = change.allowed_callers;
+      return patchAgentMcp(current, identity.serverLabel, {
+        ...('allowed_callers' in change && { allowed_callers: callers?.length ? callers : undefined }),
+        ...('defer_loading' in change && { defer_loading: change.defer_loading || undefined }),
+      });
+    }, draft.tools);
     patch({ tools });
   }} />;
 }

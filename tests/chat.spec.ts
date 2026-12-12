@@ -1642,7 +1642,7 @@ test('chat tool configuration sends namespaced options and defaults leave the to
   await open();
   await settings.getByRole('tab', { name: /^Tools(?: \(\d+\))?$/ }).click();
   await settings.getByRole('tab', { name: 'Local', exact: true }).click();
-  await settings.getByLabel('Artificial Intelligence', { exact: true }).check();
+  await settings.getByRole('switch', { name: 'Artificial Intelligence', exact: true }).check();
   await tab();
   const panel = settings.getByRole('tabpanel', { name: 'Configuration', exact: true });
   await panel.getByLabel('Namespace', { exact: true }).check();
