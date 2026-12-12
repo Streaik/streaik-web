@@ -451,16 +451,8 @@ test('agent Model Context saves portable settings and catalog selections only on
   const editor = await create(page, 'Model Context sample');
   await editor.getByRole('tab', { name: 'Model Context', exact: true }).click();
   const panel = editor.getByRole('tabpanel', { name: 'Model Context', exact: true });
-  await expect(panel.getByRole('heading')).toHaveText(['Policy', 'Capabilities']);
+  await expect(panel.getByRole('heading')).toHaveText(['Policy']);
   await panel.getByRole('switch', { name: 'Open world', exact: true }).check();
-  const form = panel.getByRole('switch', { name: 'Form', exact: true });
-  const url = panel.getByRole('switch', { name: 'URL', exact: true });
-  await expect(form).toBeDisabled();
-  const elicitation = panel.getByRole('switch', { name: 'Elicitation', exact: true });
-  await expect(panel.getByText('Elicitation', { exact: true })).toHaveCount(0);
-  await elicitation.check();
-  await form.check();
-  await expect(url).toBeDisabled();
 
   const entryActions = panel.locator('.agent-mcp-actions').getByRole('button');
   await expect(entryActions.first()).toHaveAccessibleName('Add by URL');
@@ -481,6 +473,7 @@ test('agent Model Context saves portable settings and catalog selections only on
   await execution.click();
   await page.getByRole('option', { name: 'Hosted', exact: true }).click();
   await readOnly.check();
+  await server.getByRole('switch', { name: 'Form elicitation', exact: true }).check();
   await expect(server.getByRole('button', { name: 'Allowed tools', exact: true })).toHaveText('All tools');
   const approval = server.getByRole('combobox', { name: 'Require approval', exact: true });
   await expect(approval).toHaveText('Default');
@@ -494,9 +487,9 @@ test('agent Model Context saves portable settings and catalog selections only on
   await editor.getByRole('button', { name: 'Save', exact: true }).click();
   const item = card(page, 'Model Context sample');
   await expect(item).toBeVisible();
-  expect(await saved()).toMatchObject({ mcpClient: { policy: { openWorldHint: true }, capabilities: { elicitation: { form: {} } } }, tools: [{
+  expect(await saved()).toMatchObject({ mcpClient: { policy: { openWorldHint: true } }, tools: [{
     type: 'mcp', server_label: 'Catalog Inventory', server_url: endpoint, namespace: true, require_approval: 'always', execution: 'server',
-    allowed_tools: { read_only: true },
+    allowed_tools: { read_only: true }, capabilities: { elicitation: { form: {} } },
   }] });
   expect((await saved()).tools[0]).not.toHaveProperty('headers');
 

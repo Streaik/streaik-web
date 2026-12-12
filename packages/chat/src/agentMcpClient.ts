@@ -1,6 +1,8 @@
 import { isObject } from './agentDefinition.ts';
 import type { JsonObject, JsonValue } from './agentDefinition.ts';
 
+export const formMcpCapabilities = { elicitation: { form: {} } } as const;
+
 export const agentMcpPolicy = {
   openWorldHint: 'Open world', destructiveHint: 'Destructive', readOnlyHint: 'Read-only', idempotentHint: 'Idempotent',
 } as const;
@@ -10,8 +12,7 @@ const object = (value?: JsonValue) => isObject(value) ? value as JsonObject : un
 
 export function agentMcpClientSettings(value?: JsonValue) {
   const client = object(value);
-  const capabilities = object(client?.capabilities);
-  return { client, policy: object(client?.policy), capabilities, elicitation: object(capabilities?.elicitation) };
+  return { client, policy: object(client?.policy) };
 }
 
 export function setAgentMcpPolicy(value: JsonValue | undefined, flag: PolicyFlag, enabled: boolean): JsonObject {
@@ -19,18 +20,17 @@ export function setAgentMcpPolicy(value: JsonValue | undefined, flag: PolicyFlag
   return { ...client, policy: { ...policy, [flag]: enabled } };
 }
 
-export function setAgentElicitation(value: JsonValue | undefined, mode: 'elicitation' | 'form', enabled: boolean): JsonValue | undefined {
-  const { client, capabilities, elicitation } = agentMcpClientSettings(value);
-  const { elicitation: _, ...otherCapabilities } = capabilities ?? {};
-  const { capabilities: _capabilities, ...otherClient } = client ?? {};
-  let next = elicitation;
-  if (mode === 'elicitation') next = enabled ? elicitation ?? {} : undefined;
-  else {
-    if (!elicitation) return value;
-    const { form, ...otherModes } = elicitation;
-    next = enabled ? { ...otherModes, form: form ?? {} } : otherModes;
-  }
-  const nextCapabilities = next ? { ...otherCapabilities, elicitation: next } : otherCapabilities;
-  if (Object.keys(nextCapabilities).length) return { ...otherClient, capabilities: nextCapabilities };
-  return Object.keys(otherClient).length ? otherClient : undefined;
+export function migrateAgentMcpCapabilities<T extends JsonObject>(definition: T): T {
+  const client = object(definition.mcpClient);
+  if (!client || !Object.hasOwn(client, 'capabilities')) return definition;
+  const { capabilities, ...otherClient } = client;
+  const form = object(object(capabilities)?.elicitation)?.form;
+  const migrated: Record<string, JsonValue | undefined> = { ...definition };
+  if (Object.keys(otherClient).length) migrated.mcpClient = otherClient;
+  else delete migrated.mcpClient;
+  if (isObject(form) && Array.isArray(definition.tools)) migrated.tools = definition.tools.map(tool =>
+    isObject(tool) && tool.type === 'mcp' && (tool.execution == null || tool.execution === 'client' || tool.execution === 'server')
+      && tool.disabled !== true && tool.async !== true && !Object.hasOwn(tool, 'capabilities')
+      ? { ...tool, capabilities: formMcpCapabilities } : tool);
+  return migrated as T;
 }

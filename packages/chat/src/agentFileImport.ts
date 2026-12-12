@@ -1,6 +1,7 @@
 import { isAgentDefinition, isObject } from './agentDefinition.ts';
 import type { AgentDefinition, JsonObject, JsonValue } from './agentDefinition.ts';
 import { mcpEndpoint } from './mcpConfiguration.ts';
+import { migrateAgentMcpCapabilities } from './agentMcpClient.ts';
 
 export const maxAgentFileBytes = 80 * 1024 * 1024;
 
@@ -86,5 +87,5 @@ function normalizeAgentFile(value: JsonObject): JsonObject {
   }
   append('skills', entries(skills, 'skills').map(skill));
   append('plugins', entries(plugins, 'plugins').map(archive));
-  return tools.length || definition.tools !== undefined ? { ...definition, tools } : definition;
+  return migrateAgentMcpCapabilities(tools.length || definition.tools !== undefined ? { ...definition, tools } : definition);
 }

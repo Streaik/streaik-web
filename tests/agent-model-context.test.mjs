@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createAgentDraft, saveAgentDraft } from '../packages/chat/src/agentDraft.ts';
-import { agentMcpClientSettings, setAgentElicitation, setAgentMcpPolicy } from '../packages/chat/src/agentMcpClient.ts';
+import { setAgentMcpPolicy } from '../packages/chat/src/agentMcpClient.ts';
 import { agentMcpAllowsDiscoveredTool, agentMcpServers, editAgentMcpAllowedTools, patchAgentMcp } from '../packages/chat/src/agentTools.ts';
 import { agentHostedMcp, withMcpHeaders } from '../packages/chat/src/chatModelContext.ts';
 import { apiChatHostedMcp, withResponsesHostedMcp } from '../packages/gateway/src/hostedMcp.ts';
@@ -27,23 +27,14 @@ test('Hosted agent MCP uses the gateway contract on both routes without forwardi
   assert.equal(tools[0].headers, undefined);
 });
 
-test('policy and elicitation patches keep unrelated MCP client fields and never add URL elicitation', () => {
-  const mcpClient = { futureClient: 1, policy: { readOnlyHint: true }, capabilities: { futureCapability: {} } };
+test('policy edits keep unrelated MCP client fields without introducing capabilities', () => {
+  const mcpClient = { futureClient: 1, policy: { readOnlyHint: true } };
   const source = { ...base, mcpClient, tools: [{ type: 'tool_search' }] };
   const draft = createAgentDraft(source);
   const policy = setAgentMcpPolicy(draft.mcpClient, 'destructiveHint', false);
-  assert.equal(setAgentElicitation(policy, 'form', true), policy);
-  const enabled = setAgentElicitation(policy, 'elicitation', true);
-  const form = setAgentElicitation(enabled, 'form', true);
-  assert.deepEqual(agentMcpClientSettings(form).elicitation, { form: {} });
-  assert.deepEqual(saveAgentDraft({ ...draft, mcpClient: form }, source), {
-    ...source, mcpClient: { ...mcpClient, policy: { readOnlyHint: true, destructiveHint: false },
-      capabilities: { futureCapability: {}, elicitation: { form: {} } } },
+  assert.deepEqual(saveAgentDraft({ ...draft, mcpClient: policy }, source), {
+    ...source, mcpClient: { ...mcpClient, policy: { readOnlyHint: true, destructiveHint: false } },
   });
-  assert.deepEqual(setAgentElicitation(form, 'form', false), enabled);
-  assert.deepEqual(setAgentElicitation(form, 'elicitation', false), policy);
-  const imported = { capabilities: { elicitation: { form: {}, url: {} } } };
-  assert.deepEqual(setAgentElicitation(imported, 'form', false), { capabilities: { elicitation: { url: {} } } });
 });
 
 test('agent MCP saves under tools, strips legacy flags, and only omits approval when Default is selected', () => {

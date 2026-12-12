@@ -4,7 +4,9 @@ import type { RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import type { AgentDraft } from './agentDraft';
 import type { JsonValue } from './agentDefinition';
-import { agentMcpClientSettings, setAgentElicitation, setAgentMcpPolicy } from './agentMcpClient';
+import { agentMcpClientSettings, setAgentMcpPolicy } from './agentMcpClient';
+import { formMcpCapabilities } from './chatModelContext';
+import { isObject } from './agentDefinition';
 import { agentMcpServers, agentMcpToolFilter, agentMcpToolNames, editAgentMcpAllowedTools, patchAgentMcp } from './agentTools';
 import { AgentExecutionField, AgentSelectField, AgentSwitch, useToolMethodOptions } from './AgentToolControls';
 import { ChatIcon } from './ChatIcon';
@@ -34,6 +36,7 @@ function AgentMcpServerFields({ entry, change, installed, discovery, registryEnt
   const readOnly = filter?.read_only;
   const custom = readOnly === false || Object.keys(filter ?? {}).some(key => key !== 'read_only' && key !== 'tool_names');
   const hosted = server.execution === 'server' || server.execution === 'provider';
+  const elicitation = isObject(server.capabilities) ? server.capabilities.elicitation : undefined;
   const connected = status?.state === 'ready';
   const discoveredNames = connected ? status.discovery.tools.map(tool => tool.remoteName) : [];
   const canConnect = record && installed.connection(record);
@@ -67,6 +70,8 @@ function AgentMcpServerFields({ entry, change, installed, discovery, registryEnt
         }} />
         <AgentSwitch label={t('Search')} checked={server.defer_loading === true} onChange={checked => change({ defer_loading: checked || undefined })} />
         <AgentSwitch label={t('Namespace')} checked={server.namespace === true} onChange={checked => change({ namespace: checked || undefined })} />
+        {server.execution !== 'provider' && <AgentSwitch label={t('Form elicitation')} checked={isObject(elicitation) && isObject(elicitation.form)}
+          onChange={checked => change({ capabilities: checked ? formMcpCapabilities : undefined })} />}
       </div>
       <McpToolAccessFields allowedTools={{ available: discoveredNames, names, custom, disabled: !connected,
         onChange: next => change({ allowed_tools: editAgentMcpAllowedTools(server, { names: next }) }),
@@ -86,7 +91,7 @@ export function AgentModelContextFields({ draft, patch, store, discovery, option
   const registry = useMcpRegistry(options, dialog?.type === 'catalog');
   const servers = agentMcpServers(draft.tools);
   const endpoints = new Set(servers.flatMap(({ endpoint }) => endpoint ?? []));
-  const { policy, elicitation } = agentMcpClientSettings(draft.mcpClient);
+  const { policy } = agentMcpClientSettings(draft.mcpClient);
   const addLabel = t('Add by URL');
   const catalogLabel = t('Catalog');
   const close = () => setDialog(undefined);
@@ -101,16 +106,6 @@ export function AgentModelContextFields({ draft, patch, store, discovery, option
 
   return <>
     <McpPolicyCard policy={policy} onChange={(flag, checked) => patch({ mcpClient: setAgentMcpPolicy(draft.mcpClient, flag, checked) })} />
-    <section className="agent-field-group">
-      <div className="agent-mcp-heading"><h3>{t('Capabilities')}</h3>
-        <AgentSwitch label={t('Elicitation')} hideLabel checked={!!elicitation} onChange={checked =>
-          patch({ mcpClient: setAgentElicitation(draft.mcpClient, 'elicitation', checked) })} /></div>
-      <div className="agent-mcp-columns">
-        <AgentSwitch label={t('Form')} checked={elicitation?.form != null} onChange={elicitation ? checked =>
-          patch({ mcpClient: setAgentElicitation(draft.mcpClient, 'form', checked) }) : undefined} />
-        <AgentSwitch label={t('URL')} checked={elicitation?.url != null} title={t('URL elicitation is not supported yet.')} />
-      </div>
-    </section>
     {servers.map(entry => <AgentMcpServerFields key={entry.key} entry={entry} change={fields => change(entry.key, fields)} installed={store} discovery={discovery}
       registryEntry={entry.endpoint ? registry.byEndpoint.get(entry.endpoint) : undefined}
       onEdit={() => setDialog({ type: 'url', entry })} onRemove={() => change(entry.key)} />)}

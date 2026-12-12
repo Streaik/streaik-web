@@ -15,7 +15,7 @@ const fixture = {
   transcription: null, speech: { model: { id: 'provider/tts' }, voice: null, outputFormat: { type: 'pcm', rate: 24000 } },
   tags: ['test'], owned_by: 'example', argumentHint: null,
   responseFormat: { type: 'json_schema', json_schema: { name: 'result', schema: { type: 'object' }, strict: true } },
-  mcpClient: { capabilities: {}, policy: { readOnlyHint: true } },
+  mcpClient: { policy: { readOnlyHint: true } },
   tools: [{ type: 'function', name: 'lookup', allowed_callers: ['direct'] },
     { type: 'mcp', server_label: 'example', server_url: 'https://example.test/mcp', allowed_tools: [], defer_loading: true },
     { type: 'skills', skills: [{ type: 'skill_reference', skill_id: 'provider/skill', version: 'latest' }] }],

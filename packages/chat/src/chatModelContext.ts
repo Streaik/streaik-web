@@ -1,5 +1,5 @@
 import type { ChatRoute, HostedMcpTool } from '@streaik/gateway';
-import { agentMcpPolicy } from './agentMcpClient.ts';
+import { agentMcpPolicy, formMcpCapabilities } from './agentMcpClient.ts';
 import type { agentMcpServers } from './agentTools.ts';
 import type { ChatSearchPreferences } from './chatPreferences.ts';
 import type { McpTool } from './mcp.ts';
@@ -17,7 +17,7 @@ export type ChatMcpServerOptions = {
   capabilities?: Extract<HostedMcpTool, { type: 'mcp' }>['capabilities'];
 };
 
-export const formMcpCapabilities = { elicitation: { form: {} } } as const;
+export { formMcpCapabilities } from './agentMcpClient.ts';
 
 function formCapabilities(value: unknown) {
   if (!isObject(value) || !isObject(value.elicitation) || !isObject(value.elicitation.form) || Object.keys(value.elicitation.form).length) return;

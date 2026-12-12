@@ -4,6 +4,7 @@ import type { ChatProviderId, NativeOptions, NativeValue } from './providerChat/
 import { savedAnthropicHeaders } from './providerChat/anthropic/options.ts';
 import { googleResponseFormats, withGoogleResponseFormats } from './providerChat/google/options.ts';
 import { shellSkillKey } from './providerChat/openai/shellSkills.ts';
+import { migrateAgentMcpCapabilities } from './agentMcpClient.ts';
 
 export function agentProviderOptions(model: AgentModel) {
   const body = nativeObject(model.providerMetadata);
@@ -219,6 +220,7 @@ function persistentModel(model: AgentModel): AgentModel {
 }
 
 export function persistentAgentDefinition(agent: AgentDefinition): AgentDefinition {
+  agent = migrateAgentMcpCapabilities(agent);
   // Keep the legacy entry even when a model collection takes precedence. Redact
   // both shapes on disk, but keep the live definition intact for this session.
   return { ...agent, ...(agent.model && { model: persistentModel(agent.model) }),
