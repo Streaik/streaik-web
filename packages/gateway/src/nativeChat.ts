@@ -14,6 +14,7 @@ import { withNativeHostedPlugins } from './hostedPlugins.ts';
 import type { HostedPlugin } from './hostedPlugins.ts';
 import { withNativeHostedMcp } from './hostedMcp.ts';
 import type { HostedMcpTool } from './hostedMcp.ts';
+import { hostedFormCapture, hostedFormHistory } from './hostedMcpForms.ts';
 import { modelSelection, withResponsesModelSelection } from './hostedModelSelection.ts';
 import type { HostedModelSelection } from './hostedModelSelection.ts';
 import { responsesMcpOutput, responsesMcpReplay } from './responsesMcp.ts';
@@ -203,7 +204,9 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
       const managedProvider = target.gateway ? managedAgentProvider(model, providerMetadata) : undefined;
       const managed = managedProvider ? nativeManagedAgentRelay(managedProvider, model) : undefined;
       const sessionReference = managed && managedSessionReference(messages, model, managedProvider);
-      const cleanHistory = withoutCopilotActivities(scopeManagedHistory(messages, model, false));
+      const forms = target.gateway ? hostedFormHistory(messages) : undefined;
+      const formCapture = target.gateway ? hostedFormCapture() : undefined;
+      const cleanHistory = withoutCopilotActivities(scopeManagedHistory(forms?.messages ?? messages, model, false));
       const mcpRoute = endpoint === '/v1/responses' && !managed
         ? target.agentResponses ? 'agent' : target.requestBody ? undefined : target.gateway ? 'gateway' : 'direct'
         : undefined;
@@ -277,6 +280,7 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
         if (anthropicMessages && !target.gateway) body = normalizeDirectAnthropicCallers(body);
         if (mcpReplay) body = mcpReplay.body(body);
         body = asyncHistory.body(body);
+        if (forms) body = forms.body(body, endpoint);
         if (dialect) body = configureNativeAsync(body, definitionsList, dialect);
         if (selection) body = withResponsesModelSelection(body, selection);
         if (copilotRequest && typeof body === 'string') body = JSON.stringify({ ...JSON.parse(body), copilot: copilotRequest });
@@ -370,6 +374,7 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
         },
         messageMetadata: ({ part }) => {
           if (part.type === 'raw') mcpOutput?.observe(part.rawValue);
+          if (part.type === 'raw') formCapture?.observe(part.rawValue);
           if (direct) direct.observe(part);
           else if (part.type === 'raw') {
             gateway = readGatewayMetrics(part.rawValue) ?? gateway;
@@ -394,6 +399,7 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
               ...(copilotReply && { copilot: copilotReply }) } } : {}) };
         },
       });
+      const withForms = (value: typeof stream) => formCapture?.stream(value) ?? value;
       if (copilot) {
         let activitySent = false;
         return stream.pipeThrough(new TransformStream({ transform(chunk, controller) {
@@ -413,10 +419,10 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
       const merged = managed ? managed.merge(stream, messages) : hostedActivity ? hostedActivity.merge(stream, messages) : stream;
       if (anthropicOutput) {
         const withSearch = anthropicOutput.merge(merged);
-        return target.gateway ? messagesArtifacts(withSearch) : withSearch;
+        return withForms(target.gateway ? messagesArtifacts(withSearch) : withSearch);
       }
-      if (target.gateway && anthropic && endpoint === '/v1/messages') return messagesArtifacts(merged);
-      return agentOutput ? agentOutput.merge(merged) : merged;
+      if (target.gateway && anthropic && endpoint === '/v1/messages') return withForms(messagesArtifacts(merged));
+      return withForms(agentOutput ? agentOutput.merge(merged) : merged);
     },
     async reconnectToStream() { return null; },
   };

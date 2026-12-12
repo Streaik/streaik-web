@@ -7,6 +7,8 @@ export function isProviderInputCall(part: Invocation) {
   return part.type === `tool-${providerInputTool}` || part.type === 'dynamic-tool' && part.toolName === providerInputTool;
 }
 
+export const isHostedInputCall = (part: Invocation) => isProviderInputCall(part) && part.toolCallId.startsWith('call_streaik_form_');
+
 export function providerElicitationForm(part: Invocation) {
   if (!isProviderInputCall(part)) return;
   const parsed = ElicitRequestFormParamsSchema.safeParse(part.input);

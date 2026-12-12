@@ -245,13 +245,14 @@ export async function agentFromChat(name: string, input: ChatConfiguration): Pro
     (base || tool.type === 'plugins' || tool.execution === 'server'));
   for (const { key, endpoint, server, options } of mcpInputs(input)) {
     if (!endpoint) throw new Error('An MCP server has no portable endpoint.');
-    const { allowedTools, readOnly, requireApproval, allowedCallers, deferLoading, async: asynchronous } = options ?? {};
+    const { allowedTools, readOnly, requireApproval, allowedCallers, deferLoading, async: asynchronous, capabilities } = options ?? {};
     tools.push({ ...server, type: 'mcp', server_label: key, server_url: endpoint,
       ...(server.execution !== 'server' && input.modelContext?.execution && { execution: input.modelContext.execution === 'client' ? 'client' : 'server' }),
       ...(readOnly ? { allowed_tools: { read_only: true, ...(allowedTools !== undefined && { tool_names: allowedTools }) } }
         : allowedTools !== undefined && { allowed_tools: allowedTools }),
       ...(requireApproval && { require_approval: requireApproval }), ...(allowedCallers && { allowed_callers: allowedCallers }),
-      ...(deferLoading !== undefined && { defer_loading: deferLoading }), ...(asynchronous === true && { async: true }) });
+      ...(deferLoading !== undefined && { defer_loading: deferLoading }), ...(asynchronous === true && { async: true }),
+      ...(input.modelContext?.execution === 'hosted' && capabilities && { capabilities }) });
   }
   if (skills.length) tools.push({ ...originalSkillTool, type: 'skills', skills,
     execution: originalSkillTool?.execution ?? (input.skillExecution === 'hosted' ? 'server' : 'client') });

@@ -156,7 +156,7 @@ export function ChatSettingsDialog({ dialog, value, onChange, saveConfiguration,
       mcpKeys.set(key, tool.server_url);
       return [{ key, label: modelContext.servers.find(({ record }) => record.endpoint === tool.server_url)?.record.title ?? tool.server_label,
         source: tool.execution === 'server' ? t('Provider') : t('Hosted'), usageSupported: tool.execution !== 'server',
-        asyncSupported: tool.execution !== 'server',
+        asyncSupported: tool.execution !== 'server' && !tool.capabilities?.elicitation?.form,
         options: { allowed_callers: tool.allowed_callers, defer_loading: tool.defer_loading, async: tool.async } }];
     }
     return [{ key: hostedToolConfigurationKey(tool.type), label: t(tool.type === 'date_time' ? 'Date time' : agentSearchTools[tool.type]),

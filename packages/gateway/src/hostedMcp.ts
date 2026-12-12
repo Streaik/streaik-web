@@ -5,9 +5,11 @@ import type { NativeChatEndpoint } from './index.ts';
 type McpToolFilter = { tool_names?: readonly string[]; read_only?: boolean };
 type HostedToolOptions = { allowed_callers?: readonly ('direct' | 'programmatic')[]; defer_loading?: boolean; async?: true };
 type BuiltInApproval = { require_approval?: 'always' | 'never' };
+export type HostedMcpCapabilities = { elicitation?: { form?: Record<string, never>; url?: Record<string, never> } };
 
 export type HostedMcpTool = {
   type: 'mcp'; server_label: string; server_url: string; server_description?: string;
+  capabilities?: HostedMcpCapabilities;
   allowed_tools?: readonly string[] | McpToolFilter;
   require_approval?: 'always' | 'never' | { always?: McpToolFilter; never?: McpToolFilter };
   headers?: Readonly<Record<string, string>>; authorization?: string; execution?: 'client' | 'server';

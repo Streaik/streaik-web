@@ -1,11 +1,12 @@
 import { ChatExecutionField } from './ChatExecutionField';
-import { browserMcpPolicy, normalizeChatModelContext, supportsProviderMcp } from './chatModelContext';
+import { browserMcpPolicy, formMcpCapabilities, normalizeChatModelContext, supportsProviderMcp } from './chatModelContext';
 import type { ChatMcpServerOptions, ChatModelContext, hostedMcpRoute } from './chatModelContext';
 import { useAppTranslation } from './i18n';
 import type { McpOptions } from './mcp';
 import { McpServerCard } from './McpServersView';
 import { McpPolicyCard, McpToolAccessFields } from './McpToolControls';
 import { useMcpRegistry } from './useMcpRegistry';
+import { Switch } from '@streaik/themes';
 import type { McpSelection } from './useMcpServers';
 
 export type ChatModelContextServers = {
@@ -47,6 +48,9 @@ export function ChatModelContextFields({ servers, registry, descriptions, route,
         } : undefined} approval={{ approval: options?.requireApproval, disabled: locked || !(provider || (hosted && providerSupported)),
           onChange: requireApproval => changeServer(endpoint, { requireApproval }),
         }} />
+        {hosted && <div className="chat-tool-switches"><Switch label={t('Elicitation')} disabled={locked}
+          checked={options?.capabilities?.elicitation?.form !== undefined}
+          onCheckedChange={checked => changeServer(endpoint, { capabilities: checked ? formMcpCapabilities : undefined })} /></div>}
       </McpServerCard>;
     })}
   </div>;

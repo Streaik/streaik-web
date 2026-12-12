@@ -144,7 +144,7 @@ import type { createConversationSearch, SearchConversationText, SearchHistory } 
 import { callMcpTool, McpDescriptorAuthUnsupported, mcpFailureOutput, readMcpResource } from './mcp';
 import type { McpOptions } from './mcp';
 import { McpElicitationProvider, useMcpElicitation } from './McpElicitation';
-import { isProviderInputCall, providerElicitationForm, providerInputTool } from './providerElicitation';
+import { isHostedInputCall, isProviderInputCall, providerElicitationForm, providerInputTool } from './providerElicitation';
 import { clientReadResourceName, deferredReadResourceTool, mcpResourceCatalog, readResourceTool, resolveResourceRead } from './mcpChatContext';
 import { McpServerEditor, McpServersView, ModelContextDialog } from './McpServersView';
 import type { McpEditorTarget } from './McpServersView';
@@ -1235,11 +1235,12 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
         request = { ...request, body: { ...body, model, tools }, messages: filterToolOutputContent(replay, preferences.toolOutput) };
         // Send provider answers only at the continuation frontier, not with a new prompt.
         request = { ...request, messages: request.messages.flatMap((message, index, history) => {
-          const frontier = apiRoute && index === history.length - 1 && message.role === 'assistant' &&
+          const frontier = index === history.length - 1 && message.role === 'assistant' &&
             (message.metadata?.model === undefined || message.metadata.model === model);
           const stepStart = message.parts.findLastIndex(part => part.type === 'step-start');
           const parts = message.parts.filter((part, partIndex) => !('toolCallId' in part && isProviderInputCall(part)) ||
-            frontier && partIndex > stepStart && part.state === 'output-available' && !!providerElicitationForm(part));
+            frontier && (apiRoute || route?.mode === 'gateway' && isHostedInputCall(part)) &&
+              partIndex > stepStart && part.state === 'output-available' && !!providerElicitationForm(part));
           return parts.length === message.parts.length ? [message] : parts.some(part => part.type !== 'step-start') ? [{ ...message, parts }] : [];
         }) };
         const provider = isApiChat(route) || route?.endpoint === '/v1/responses' || model?.startsWith('anthropic/')
@@ -1555,7 +1556,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const toolParts = parts.flatMap<{ part: Invocation; tool?: ChatTool; editor?: 'patch' | 'anthropic' }>(part => {
     if (!('toolCallId' in part) || isWorldPart(part) || !turn || turn.toolProgress.seen.has(part.toolCallId)) return [];
     if (isResponsesTurn(turn) && isNativeMcpApproval(part)) return [{ part, tool: undefined }];
-    if (isProviderInputCall(part)) return isApiChatTurn(turn) && !turn.voiceMessage ? [{ part }] : [];
+    if (isProviderInputCall(part)) return !turn.voiceMessage && (isApiChatTurn(turn) || turn.route.mode === 'gateway' && isHostedInputCall(part)) ? [{ part }] : [];
     if (turn.hosted && !isApiChatTurn(turn)) {
       const scope = hostedNativeToolScope(turn.hosted);
       if (!scope || part.toolMetadata?.streaikAgentNative !== scope) return [];
