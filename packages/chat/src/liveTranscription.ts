@@ -6,6 +6,7 @@ import type { TranscriptionTurns } from './chatTranscriptionTurns';
 import { getMicrophone, stopTracks } from './microphone';
 import { googleLiveTranscriptionMeter } from './googleLiveTranscriptionPricing';
 import { nativeTranscriptionProtocol, nativeTranscriptionSampleRate } from './nativeSocketTranscription';
+import { runTogetherTranscription } from './togetherTranscription';
 
 type Update = (transcript: Transcript, partial: string) => void;
 type EventData = Record<string, unknown>;
@@ -54,7 +55,13 @@ export async function runMicrophone(gateway: Gateway, model: string, options: Pa
       preview: text => { if (!signal.aborted) turns.preview(text); },
       turn: text => { if (!signal.aborted) turns.turn(text); },
     };
-    if (liveTranscriptionProvider(model) === 'openai') return await runOpenAI(gateway, model, options, stream, callbacks, guardedTurns);
+    const provider = liveTranscriptionProvider(model);
+    if (provider === 'openai') return await runOpenAI(gateway, model, options, stream, callbacks, guardedTurns);
+    if (provider === 'together') return await runTogetherTranscription(stream, async startup => {
+      const credential = await gateway.liveTranscriptionCredential(model, options, startup);
+      if (credential.provider !== 'together') throw new GatewayError('Unexpected microphone session provider.');
+      return credential;
+    }, callbacks, guardedTurns);
     const credential = await gateway.liveTranscriptionCredential(model, options, AbortSignal.any([signal, AbortSignal.timeout(20_000)]));
     signal.throwIfAborted();
     const events: Capture = { ...callbacks, turnEvent: guardedTurns && chatTranscriptionTurns(credential.provider, guardedTurns),
@@ -63,7 +70,7 @@ export async function runMicrophone(gateway: Gateway, model: string, options: Pa
         // Disabled tracks produce silence for both WebRTC and PCM capture, without disconnecting.
         for (const track of stream.getAudioTracks()) track.enabled = !muted;
       }) };
-    if (credential.provider === 'openai') throw new GatewayError('Unexpected microphone session provider.');
+    if (credential.provider === 'openai' || credential.provider === 'together') throw new GatewayError('Unexpected microphone session provider.');
     if (credential.provider === 'google') {
       await google(stream, credential.url, googleLiveTranscriptionSetup(model, typeof options === 'string' ? options : options?.google ?? options?.language), events,
         model === 'google/gemini-transcribe-live-1' && !turns ? pricing : undefined);

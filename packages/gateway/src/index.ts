@@ -31,7 +31,7 @@ import type { SpeechPcm } from './realtimeSpeech.ts';
 import { googleLiveTranscriptionSetup, isTranscriptionEndpoint, liveTranscriptionProvider, openAITranscriptionSession, readLiveTranscriptionCredential, readNativeTranscript, readTranscript, readTranscriptStream, supportsFileTranscription, transcriptionBody } from './transcriptions.ts';
 import type { GatewayTranscriptionEndpoint, LiveTranscriptionOptions, TranscriptionOptions } from './transcriptions.ts';
 export { deepgramTranscriptionSwitches, deepLTargetLanguage, gatewayTranscriptionEndpoints, googleLiveTranscriptionSetup, isLiveTranscriptionModel, isTranscriptionEndpoint, liveTranscriptionProvider, openAITranscriptionFormats, openAITranscriptionSocket, supportsFileTranscription, transcriptionFileAccept, transcriptionMediaType, transcriptionUploadLimit, usesTranscriptionWebSocket } from './transcriptions.ts';
-export type { GatewayTranscriptionEndpoint, GoogleLiveTranscriptionConfig, LiveTranscriptionOptions, NativeSocketTranscriptionCredential, Transcript, TranscriptSegment, TranscriptionConfig, TranscriptionOptions } from './transcriptions.ts';
+export type { GatewayTranscriptionEndpoint, GoogleLiveTranscriptionConfig, LiveTranscriptionOptions, NativeSocketTranscriptionCredential, TogetherTranscriptionCredential, Transcript, TranscriptSegment, TranscriptionConfig, TranscriptionOptions } from './transcriptions.ts';
 import { readTokenPricing } from './tokenPricing.ts';
 import { providerVoiceForModel, readProviderVoiceCredential } from './providerVoice.ts';
 import type { ProviderVoice } from './providerVoice.ts';
@@ -625,8 +625,9 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
       const { language, google } = typeof options === 'string' ? { language: options } : options ?? {};
       const provider = liveTranscriptionProvider(model);
       if (!provider) throw new GatewayError('Choose a compatible microphone transcription model.');
-      const path = provider === 'openai' ? 'v1/realtime/client_secrets' : `api/realtime/token/${model.split('/').map(encodeURIComponent).join('/')}`;
+      const path = provider === 'openai' || provider === 'together' ? 'v1/realtime/client_secrets' : `api/realtime/token/${model.split('/').map(encodeURIComponent).join('/')}`;
       const body = provider === 'openai' ? { session: openAITranscriptionSession(model, language) }
+        : provider === 'together' ? { session: { model } }
         : provider === 'google' ? { sessionConfig: { providerOptions: { google: {
           uses: 1, bidiGenerateContentSetup: googleLiveTranscriptionSetup(model, google ?? language),
         } } } }

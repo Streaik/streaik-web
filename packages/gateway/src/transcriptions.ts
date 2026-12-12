@@ -17,10 +17,11 @@ export type GoogleLiveTranscriptionConfig = { languageCodes?: string[]; customVo
 export type LiveTranscriptionOptions = { language?: string; google?: GoogleLiveTranscriptionConfig };
 export type NativeSocketTranscriptionProvider = 'elevenlabs' | 'soniox' | 'mistral' | 'deepl' | 'palabraai';
 export type NativeSocketTranscriptionCredential = { provider: NativeSocketTranscriptionProvider; url: string; secret: string };
+export type TogetherTranscriptionCredential = { provider: 'together'; model: string; secret: string };
 export type LiveTranscriptionCredential = { provider: 'openai'; secret: string }
   | { provider: 'gladia' | 'google' | 'assemblyai'; url: string }
   | { provider: 'deepgram'; url: string; secret: string }
-  | NativeSocketTranscriptionCredential;
+  | NativeSocketTranscriptionCredential | TogetherTranscriptionCredential;
 
 const mediaTypes: Record<string, string> = {
   mp3: 'audio/mpeg', mpga: 'audio/mpeg', mpeg: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', mp4: 'audio/mp4',
@@ -49,6 +50,8 @@ const deepgramLiveSocket = 'wss://api.deepgram.com/v1/listen';
 const assemblyAILiveSocket = 'wss://streaming.assemblyai.com/v3/ws';
 const assemblyAIRealtime = 'assemblyai/assemblyai-stt-3-7-realtime';
 const deepLModel = /^deepl\/voice-realtime(?:\/translate-to\/([a-z]{2,3}(?:-[a-z0-9]{2,8})*))?$/i;
+const togetherBatch = new Set(['together/openai/whisper-large-v3', 'together/nvidia/parakeet-tdt-0.6b-v3']);
+const togetherLive = new Set([...togetherBatch, 'together/nvidia/nemotron-3-asr-streaming-0.6b', 'together/nvidia/nemotron-3.5-asr-streaming-0.6b']);
 export const deepLTargetLanguage = (model: string) => deepLModel.exec(model)?.[1]?.toLowerCase();
 
 function googleLiveTranscription(model: string) {
@@ -61,6 +64,7 @@ export function isLiveTranscriptionModel(model: string) {
 
 export function liveTranscriptionProvider(model: string) {
   if (model === openAIDualTranscription || openAITranscriptionSocket(model) || openAILegacyLive.test(model)) return 'openai';
+  if (togetherLive.has(model)) return 'together';
   if (model === 'gladia/solaria-1') return 'gladia';
   if (googleLiveTranscription(model)) return 'google';
   if (model === 'deepgram/nova-3' || model === 'deepgram/nova-2') return 'deepgram';
@@ -74,7 +78,7 @@ export function liveTranscriptionProvider(model: string) {
 
 export function usesTranscriptionWebSocket(model: string) {
   const provider = liveTranscriptionProvider(model);
-  return provider === 'openai' ? openAITranscriptionSocket(model) : provider !== undefined;
+  return provider === 'openai' ? openAITranscriptionSocket(model) : provider !== undefined && provider !== 'together';
 }
 
 export function openAITranscriptionSocket(model: string) {
@@ -98,6 +102,7 @@ export function googleLiveTranscriptionSetup(model: string, config?: GoogleLiveT
 }
 
 export function supportsFileTranscription(route: GatewayTranscriptionEndpoint, model: string) {
+  if (togetherBatch.has(model)) return route !== '/api/transcriptions/stream';
   if (googleLiveTranscription(model) || !/^(openai|openrouter|google|gladia|deepgram)\//.test(model) ||
       openAITranscriptionSocket(model) || /^openai\/gpt-(?:4o-)?realtime/.test(model)) return false;
   return route !== '/api/transcriptions/stream' || /^openai\/gpt-(?:4o(?:-mini)?-)?transcribe(?:$|-(?!diarize))/.test(model) || model.startsWith('deepgram/');
@@ -141,6 +146,13 @@ function fileOptions(route: GatewayTranscriptionEndpoint, model: string, setting
       // The SDK adapter accepts one multipart value per key; native multipart supports repetition.
       if (allowed.length) options['timestamp_granularities[]'] = native ? allowed : allowed[0];
     }
+  } else if (provider === 'together') {
+    copy('temperature', 'timestamp_granularities', 'diarize', 'min_speakers', 'max_speakers');
+    if (model === 'together/openai/whisper-large-v3') {
+      copy('prompt');
+      if (options.prompt === undefined && settings.prompt?.trim()) options.prompt = settings.prompt.trim();
+    }
+    if (options.diarize === undefined && settings.diarization) options.diarize = true;
   } else if (provider === 'deepgram') {
     copy(...deepgramTranscriptionSwitches);
     copy(model.startsWith('deepgram/nova-3') ? 'keyterm' : 'keywords');
@@ -276,6 +288,8 @@ export function readLiveTranscriptionCredential(model: string, payload: unknown,
   const { value, url, token, expires_at, expiresAt = expires_at } = object(payload);
   if (typeof expiresAt === 'number' && expiresAt * 1000 <= Date.now()) throw new GatewayError('The microphone session credential expired. Start again.');
   if (provider === 'openai' && typeof value === 'string' && value.trim()) return { provider, secret: value };
+  if (provider === 'together' && typeof value === 'string' && /^[!-~]{1,8192}$/.test(value) && Number.isSafeInteger(expiresAt))
+    return { provider, model: model.slice('together/'.length), secret: value };
   if ((provider === 'deepl' || provider === 'palabraai') && typeof token === 'string' && /^\S{1,8192}$/.test(token) &&
       typeof expiresAt === 'number' && Number.isSafeInteger(expiresAt) && typeof url === 'string') {
     if (provider === 'palabraai' && url === 'wss://stream.palabra.ai/asr/v1/speech-to-text/stream') return { provider, url, secret: token };
