@@ -10252,6 +10252,25 @@ test('errors are recoverable and Stop aborts the in-flight request', async ({ pa
   await expect(page.getByText('private-upstream-details')).toHaveCount(0);
 });
 
+test('Stop cancels a gateway rate-limit wait without resending the turn', async ({ page }) => {
+  await mockModels(page);
+  let calls = 0;
+  await page.route('**/gateway/api/chat', async route => {
+    calls++;
+    await route.fulfill({ status: 429, headers: { 'x-should-retry': 'true', 'retry-after': '30' }, json: { error: { message: 'Rate-limited.' } } });
+  });
+  await page.goto('/'); await showSettings(page); await addKey(page); await closeSettings(page);
+  await chooseChatModel(page);
+  const composer = page.getByRole('textbox', { name: 'Message', exact: true });
+  await composer.fill('A rate-limited turn'); await composer.press('Enter');
+  const waiting = page.getByText('Rate limited. Retrying shortly…', { exact: true });
+  await expect(waiting).toBeVisible();
+  await page.getByRole('button', { name: 'Stop', exact: true }).click();
+  await expect(waiting).toBeHidden();
+  await expect(page.getByRole('button', { name: /Send/ })).toBeVisible();
+  expect(calls).toBe(1);
+});
+
 test('settings uses an accessible vertical tab rail with an icon-only mobile layout', async ({ page }) => {
   await page.goto('/');
   const dialog = await showSettings(page);

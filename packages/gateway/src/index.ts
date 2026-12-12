@@ -1,4 +1,5 @@
 import { DefaultChatTransport } from 'ai';
+import { sendGatewayChat, type ChatRetryOptions, type ChatRetryProgress } from './chatRetry.ts';
 import type { UIMessage } from 'ai';
 import { readGatewayError, sanitizeChatErrors } from './errorDetails.ts';
 import { nativeChatTransport } from './nativeChat.ts';
@@ -280,7 +281,7 @@ function statusMessage(status: number, target: HttpTarget): string {
 }
 
 export async function requestHttp(destination: string, credentials: HeadersInit, init: RequestInit, fetcher: typeof fetch,
-  target: HttpTarget = 'gateway') {
+  target: HttpTarget = 'gateway', chatRetry?: ChatRetryOptions) {
   // Retain only content negotiation from the caller; credentials are selected by
   // the host for this destination, never by the SDK or message body.
   const headers = new Headers(credentials);
@@ -290,13 +291,16 @@ export async function requestHttp(destination: string, credentials: HeadersInit,
     if (value) headers.set(name, value);
   }
   init.signal?.throwIfAborted();
-  let response: Response;
-  try {
-    response = await fetcher(destination, { ...init, headers, credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', cache: 'no-store' });
-  } catch {
-    init.signal?.throwIfAborted();
-    throw new GatewayError(`Could not reach the configured ${target}. Check its address and that it is running.`);
-  }
+  const send = async (outbound: Headers) => {
+    try {
+      return await fetcher(destination, { ...init, headers: outbound, credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', cache: 'no-store' });
+    } catch {
+      init.signal?.throwIfAborted();
+      throw new GatewayError(`Could not reach the configured ${target}. Check its address and that it is running.`);
+    }
+  };
+  const response = chatRetry && target === 'gateway' && init.method === 'POST' && typeof init.body === 'string'
+    ? await sendGatewayChat(send, headers, chatRetry, init.signal) : await send(headers);
   if (!response.ok) {
     let diagnostic: string | undefined;
     if (target !== 'provider') diagnostic = await readGatewayError(response, new Headers(credentials), init.signal);
@@ -327,7 +331,8 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
   const videosUrl = root && new URL('api/videos', root).href;
 
   async function request(destination: string | undefined, auth: CredentialRequest, init: RequestInit = {}, protocolHeaders?: HeadersInit,
-    skillProviders: readonly string[] = [], searchProviders: readonly string[] = [], candidateProviders: readonly string[] = [], discoverSkills = false) {
+    skillProviders: readonly string[] = [], searchProviders: readonly string[] = [], candidateProviders: readonly string[] = [], discoverSkills = false,
+    chatRetry?: ChatRetryOptions) {
     if (!destination) throw new GatewayError('No gateway is configured. Choose Route → Direct to chat with a provider.');
     init.signal?.throwIfAborted();
     const selected = new Headers(await credentials(auth));
@@ -364,7 +369,7 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
       if (!selected.has(name) || (auth.kind === 'chat' && auth.provider === 'anthropic'
         && (name === 'anthropic-version' || name === 'anthropic-beta'))) selected.set(name, value);
     });
-    return requestHttp(destination, selected, init, fetcher);
+    return requestHttp(destination, selected, init, fetcher, 'gateway', chatRetry);
   }
 
   async function listModelCatalog(signal?: AbortSignal): Promise<CatalogModel[]> {
@@ -682,7 +687,8 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
       if (typeof result?.accepted !== 'boolean') throw new GatewayError('The gateway did not acknowledge the message.');
       return result.accepted;
     },
-    chatTransport(endpoint: GatewayChatEndpoint = '/api/chat') {
+    chatTransport(endpoint: GatewayChatEndpoint = '/api/chat', onWait?: ChatRetryProgress) {
+      const retry = (model: unknown): ChatRetryOptions => ({ checkpoint: typeof model === 'string' && model.startsWith('moonshot/agent/'), onWait });
       if (endpoint !== '/api/chat') return nativeChatTransport(endpoint, (model, skills, hostedMcp, selection) => {
         const provider = qualifiedModelProvider(model);
         if (!provider) throw new GatewayError('Choose a valid chat model.');
@@ -696,7 +702,7 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
           if ((endpoint === '/v1/responses' || endpoint === '/v1/messages') && headers.get(hostedActivityHeader) === '1') protocol.set(hostedActivityHeader, '1');
           const auth: CredentialRequest = selection ? { kind: 'decision', provider: qualifiedModelProvider(selection.model)! } : { kind: 'chat', provider };
           return expectEventStream(await request(url, auth, init, protocol, hostedSkillProviders(skills), hostedSearchProviders(hostedMcp),
-            selection && modelSelectionProviders(selection), hostedMcp.some(tool => tool.type === 'skill_discovery')));
+            selection && modelSelectionProviders(selection), hostedMcp.some(tool => tool.type === 'skill_discovery'), selection ? undefined : retry(model)));
         } };
       });
       return new GatewayChatTransport({
@@ -732,7 +738,8 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
           const protocol = provider === 'anthropic' || selection ? anthropicChatProtocolHeaders(headers) : new Headers();
           if (beta && (provider !== 'anthropic' || selection)) protocol.set('OpenAI-Beta', beta);
           return expectEventStream(await request(chatUrl, { kind: selection ? 'decision' : 'chat', provider }, init, protocol,
-            apiChatHostedSkillProviders(tools), apiChatHostedSearchProviders(tools), selection && modelSelectionProviders(selection), apiChatHasHostedSkillDiscovery(tools)));
+            apiChatHostedSkillProviders(tools), apiChatHostedSearchProviders(tools), selection && modelSelectionProviders(selection),
+            apiChatHasHostedSkillDiscovery(tools), selection ? undefined : retry(model)));
         },
       });
     },

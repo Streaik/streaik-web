@@ -950,6 +950,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const [queueNotice, setQueueNotice] = useState('');
   const [steered, setSteered] = useState<ChatMessage[]>([]);
   const [cancelPending, setCancelPending] = useState(false);
+  const [retryWait, setRetryWait] = useState<429 | 503>();
   const steering = useRef<{ controller: AbortController; done: Promise<void> }>(null);
   const steeringRetry = useRef<number | undefined>(undefined);
   const dispatching = useRef(false);
@@ -961,7 +962,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const latestMcpServers = useRef(mcpServers);
   useLayoutEffect(() => { latestMcpServers.current = mcpServers; }, [mcpServers]);
   const transport = useMemo<ReturnType<Gateway['chatTransport']>>(() => {
-    const apiChat = gateway.chatTransport();
+    const apiChat = gateway.chatTransport(undefined, setRetryWait);
     return {
       async sendMessages(request) {
         request = { ...request, messages: withoutWorldActivities(request.messages) };
@@ -1323,7 +1324,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
         const nativeOptions = provider && (provider.providerMetadata.anthropic || managedAgentProvider(model, provider.providerMetadata) ||
           route?.endpoint === '/v1/responses' && provider.providerMetadata.openai) ? { providerMetadata: provider.providerMetadata } : {};
         if (route?.mode === 'gateway' && gatewayChatEndpoints.includes(route.endpoint)) {
-          return reply(gateway.chatTransport(route.endpoint).sendMessages({ ...request, headers,
+          return reply(gateway.chatTransport(route.endpoint, setRetryWait).sendMessages({ ...request, headers,
             body: { ...request.body, ...nativeOptions, ...hostedOptions, ...await resolvedMcp(), ...(context && { instructions: requestContextText(context) }) } }));
         }
         if (route?.mode === 'direct' && direct && nativeChatEndpoints.includes(route.endpoint)) {
@@ -2099,7 +2100,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     if (worldRun.current) { void worldRun.current.stop(); return; }
     if (!voiceRun.current && !chatVoiceRun.current) {
       if (queue.length) setQueuePaused(true);
-      const target = status === 'streaming' || toolParts.length > 0 ? activeSteeringTarget() : undefined;
+      const target = retryWait === undefined && (status === 'streaming' || toolParts.length > 0) ? activeSteeringTarget() : undefined;
       if (target && !cancelPending) {
         setCancelPending(true);
         const cancel = async () => {
@@ -2145,7 +2146,8 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const contextTurn = busy || toolParts.length > 0 ? turn : undefined;
   // Ready can also mean waiting for approval or about to submit a tool continuation.
   const latestReplySettled = status === 'ready' && !toolBusy && !toolParts.length && !turn?.asyncTools?.pending && !voiceRun.current;
-  const progress = busy ? deciding === 'agent' ? t('Choosing an agent…') : deciding === 'route' ? t('Choosing a route…')
+  const progress = busy ? retryWait === 429 ? t('Rate limited. Retrying shortly…') : retryWait === 503 ? t('Service busy. Retrying shortly…')
+    : deciding === 'agent' ? t('Choosing an agent…') : deciding === 'route' ? t('Choosing a route…')
     : deciding === 'model' ? t('Choosing a model…') : t('Assistant is responding…')
     : toolBusy && turn ? t('Running tool…') : undefined;
   const agentModels = route.mode === 'direct' ? gatewayModels.result : result;
