@@ -62,11 +62,15 @@ test('MCP search stays within the current tab and indexes loaded registry pages'
   await expect(page.getByRole('tabpanel', { name: 'Registry', exact: true }).getByRole('heading')).toHaveText(['Weather Forecast', 'Résumé Reports']);
 });
 
-test('Entra discovers both host-local telemetry catalogs alongside the standalone registry', async ({ page }) => {
+test('Entra discovers Gateway telemetry and other host-local MCPs alongside the standalone registry', async ({ page }) => {
   const site = 'http://localhost:15174';
   const bases = ['/gateway', '/entra-agents-fixture'];
-  const telemetry = bases.map(base => ({ server: { name: 'local/ai-telemetry', title: 'AI Telemetry',
-    remotes: [{ type: 'streamable-http', url: `${site}${base}/ai-telemetry` }] } }));
+  const localServers = [
+    { server: { name: 'local/ai-telemetry', title: 'AI Telemetry',
+      remotes: [{ type: 'streamable-http', url: `${site}${bases[0]}/ai-telemetry` }] } },
+    { server: { name: 'local/sharepointruntime', title: 'Agent Framework SharePoint Runtime',
+      remotes: [{ type: 'streamable-http', url: `${site}${bases[1]}/sharepointruntime` }] } },
+  ];
   let agentsAvailable = true;
   await page.route(url => url.origin === site && url.pathname === '/src/auth.ts', route => route.fulfill({
     contentType: 'application/javascript', body: `export const readMcpScopes = () => undefined;
@@ -78,12 +82,12 @@ test('Entra discovers both host-local telemetry catalogs alongside the standalon
   await page.route(`${site}/gateway/v1/models`, route => route.fulfill({ json: { data: [] } }));
   await page.route(`${site}/entra-mcp-registry-fixture`, async route => {
     expect(await route.request().headerValue('authorization')).toBeNull();
-    return route.fulfill({ json: { servers: [{ server: { name: 'local/standalone', title: 'Standalone Tools' } }, telemetry[0]] } });
+    return route.fulfill({ json: { servers: [{ server: { name: 'local/standalone', title: 'Standalone Tools' } }, localServers[0]] } });
   });
   for (const [index, base] of bases.entries()) {
     await page.route(`${site}${base}/v0.1/servers`, async route => {
       expect(await route.request().headerValue('authorization')).toBeNull();
-      return index === 1 && !agentsAvailable ? route.fulfill({ status: 503 }) : route.fulfill({ json: { servers: [telemetry[index]] } });
+      return index === 1 && !agentsAvailable ? route.fulfill({ status: 503 }) : route.fulfill({ json: { servers: [localServers[index]] } });
     });
   }
 
@@ -91,16 +95,20 @@ test('Entra discovers both host-local telemetry catalogs alongside the standalon
   await page.getByRole('tab', { name: 'Registry', exact: true }).click();
   const registry = page.getByRole('tabpanel', { name: 'Registry', exact: true });
   const results = registry.getByRole('heading', { name: 'AI Telemetry', exact: true });
-  await expect(results).toHaveCount(2);
+  const sharePoint = registry.getByRole('heading', { name: 'Agent Framework SharePoint Runtime', exact: true });
+  await expect(results).toHaveCount(1);
+  await expect(sharePoint).toBeVisible();
   await expect(registry.getByRole('heading', { name: 'Standalone Tools', exact: true })).toBeVisible();
   const search = page.getByRole('searchbox', { name: 'Search MCP servers', exact: true });
   await search.fill('entra-agents-fixture');
-  await expect(results).toHaveCount(1);
+  await expect(results).toHaveCount(0);
+  await expect(sharePoint).toBeVisible();
   await search.clear();
 
   agentsAvailable = false;
   await page.getByRole('button', { name: 'Refresh registry', exact: true }).click();
   await expect(results).toHaveCount(1);
+  await expect(sharePoint).toHaveCount(0);
   await expect(registry.getByRole('heading', { name: 'Standalone Tools', exact: true })).toBeVisible();
 });
 

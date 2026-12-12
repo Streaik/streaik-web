@@ -12,15 +12,10 @@ function atBase(base: URL, path: string) {
   return url;
 }
 
-export function withEntraGatewayMcpAuth(config: McpOptions | undefined, base: URL, auth: GatewayAuth,
-  agents?: { base: URL; headers?: GatewayAuth['headers'] }): McpOptions {
+export function withEntraGatewayMcpAuth(config: McpOptions | undefined, base: URL, auth: GatewayAuth, agentBase?: URL): McpOptions {
   const endpoints = new Map(gatewayMcpPaths.map(id => [atBase(base, id).href, auth.headers]));
-  if (agents?.headers) {
-    const endpoint = atBase(agents.base, telemetry).href;
-    if (!endpoints.has(endpoint)) endpoints.set(endpoint, agents.headers);
-  }
   const hostRegistryUrls = [...(config?.hostRegistryUrls ?? []), atBase(base, 'v0.1/servers'),
-    ...(agents ? [atBase(agents.base, 'v0.1/servers')] : [])];
+    ...(agentBase ? [atBase(agentBase, 'v0.1/servers')] : [])];
 
   return { ...config, hostRegistryUrls, headersForExactEndpoint: (declarations, endpoint) => {
     const headersFor = endpoints.get(endpoint);

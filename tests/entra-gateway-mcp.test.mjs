@@ -4,6 +4,7 @@ import { createServer } from 'node:http';
 import { discoverMcpServer, mcpAppAuth, mcpAppDescriptorHeaders, McpDescriptorAuthUnsupported } from '../packages/chat/src/mcp.ts';
 import { mcpDeclarations } from '../packages/chat/src/mcpConfiguration.ts';
 import { withEntraGatewayMcpAuth } from '../samples/entra/src/gatewayMcpAuth.ts';
+import { withEntraClientName } from '../samples/entra/src/clientName.ts';
 
 const registryUrl = new URL('https://registry.example.test/v0.1/servers');
 const bearerForm = mcpDeclarations([{ name: 'Authorization', value: 'Bearer {access_token}', isRequired: true, isSecret: true,
@@ -63,14 +64,14 @@ test('Gateway JWT is sent only after a challenge and never follows a redirect', 
   assert.deepEqual(calls, [['/ai-images', undefined], ['/ai-images', 'Bearer gateway-fixture']]);
 });
 
-test('host-local telemetry discovery uses each exact endpoint and its own challenged token', async t => {
+test('only Gateway telemetry can use the challenged token, even with an Agents registry', async t => {
   const calls = [];
   const server = createServer((request, response) => {
     request.resume();
     calls.push([request.url, request.headers.authorization]);
     if (!request.headers.authorization) return response.writeHead(401, { 'WWW-Authenticate': 'Bearer' }).end();
     // Redirects must be rejected even when they target the other trusted host base.
-    return response.writeHead(307, { Location: `${request.url.startsWith('/agents') ? '/gateway' : '/agents'}/ai-telemetry` }).end();
+    return response.writeHead(307, { Location: '/agents/ai-telemetry' }).end();
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise(resolve => server.close(resolve)));
@@ -79,22 +80,28 @@ test('host-local telemetry discovery uses each exact endpoint and its own challe
   const agents = new URL(`${origin}/agents/`);
   const options = withEntraGatewayMcpAuth(undefined, gateway, {
     getAccount: () => ({}), sessionVersion: () => 0, headers: () => ({ Authorization: 'Bearer gateway-fixture' }),
-  }, { base: agents, headers: () => ({ Authorization: 'Bearer agents-fixture' }) });
+  }, agents);
   assert.deepEqual(options.hostRegistryUrls.map(String), [`${gateway}v0.1/servers`, `${agents}v0.1/servers`]);
   assert.equal(mcpAppAuth(options, record(`${agents}ai-responses`, bearerForm)), undefined);
-  assert.equal(mcpAppAuth(options, record(`${agents}ai-telemetry?extra=1`, bearerForm)), undefined);
+  assert.equal(mcpAppAuth(options, record(`${agents}ai-telemetry`, bearerForm)), undefined);
+  assert.equal(mcpAppAuth(options, record(`${gateway}mcp/ai-telemetry`, bearerForm)), undefined);
+  const endpoint = `${gateway}ai-telemetry`;
+  const entry = record(endpoint, bearerForm);
+  const adapter = mcpAppAuth(options, entry);
+  assert.ok(adapter.ready && adapter.challengeOnly);
+  assert.throws(() => mcpAppDescriptorHeaders(options, entry), McpDescriptorAuthUnsupported);
+  await assert.rejects(discoverMcpServer({ id: 'ai_telemetry', title: 'AI Telemetry', endpoint,
+    challengeOnly: adapter.challengeOnly, requestHeaders: adapter.headers }, new AbortController().signal));
+  assert.deepEqual(calls, [['/gateway/ai-telemetry', undefined], ['/gateway/ai-telemetry', 'Bearer gateway-fixture']]);
+});
 
-  for (const base of [gateway, agents]) {
-    assert.equal(mcpAppAuth(options, record(`${base}mcp/ai-telemetry`, bearerForm)), undefined);
-    const endpoint = `${base}ai-telemetry`;
-    const entry = record(endpoint, bearerForm);
-    const adapter = mcpAppAuth(options, entry);
-    assert.ok(adapter.ready && adapter.challengeOnly);
-    assert.throws(() => mcpAppDescriptorHeaders(options, entry), McpDescriptorAuthUnsupported);
-    await assert.rejects(discoverMcpServer({ id: 'ai_telemetry', title: 'AI Telemetry', endpoint,
-      challengeOnly: adapter.challengeOnly, requestHeaders: adapter.headers }, new AbortController().signal));
-  }
-  assert.deepEqual(calls, ['/gateway', '/agents'].flatMap(base => [
-    [`${base}/ai-telemetry`, undefined], [`${base}/ai-telemetry`, `Bearer ${base.slice(1)}-fixture`],
-  ]));
+test('Entra API headers always include the web client name and keep the refreshed bearer', async () => {
+  let requests = 0;
+  const source = async () => ({ Authorization: `Bearer ${++requests}` });
+  const headersFor = withEntraClientName(source, 'Team Chat');
+  const first = await headersFor();
+  assert.equal(first.get('X-Streaik-Client-Name'), 'Team Chat (web)');
+  assert.equal(first.get('Authorization'), 'Bearer 1');
+  assert.equal((await headersFor()).get('Authorization'), 'Bearer 2');
+  assert.equal((await withEntraClientName(source, 'Chat 🌍')()).get('X-Streaik-Client-Name'), 'Chat%20%F0%9F%8C%8D (web)');
 });

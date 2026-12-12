@@ -5,6 +5,7 @@ import { useMemo, useRef, useState } from 'react';
 import { appAgents } from '../../shared/appAgents';
 import type { McpConfig } from '../../shared/mcpConfig';
 import type { EntraAuth } from './auth';
+import { withEntraClientName } from './clientName';
 import { EntraStatus, signedOutMessage } from './EntraStatus';
 import { withEntraGatewayMcpAuth } from './gatewayMcpAuth';
 import { withEntraMcpAuth } from './mcpAuth';
@@ -20,11 +21,11 @@ export function EntraApp({ appName, base, agentBase, contentBase, auth, mcpConfi
   const [busy, setBusy] = useState(false);
   const [issue, setIssue] = useState('');
   const working = useRef(false);
-  const [gateway] = useState(() => createGateway(base, auth.headers));
-  const [agentBackend] = useState(() => agentBase && auth.hasAgentScope ? createAgentBackend(agentBase, auth.agentHeaders) : undefined);
+  const [gateway] = useState(() => createGateway(base, withEntraClientName(auth.headers, appName)));
+  const [agentBackend] = useState(() => agentBase && auth.hasAgentScope
+    ? createAgentBackend(agentBase, withEntraClientName(auth.agentHeaders, appName)) : undefined);
   const [mcp] = useState<McpOptions>(() => withEntraGatewayMcpAuth(
-    auth.hasMcpScope ? withEntraMcpAuth(mcpConfig, auth, auth.clientId) : mcpConfig, base, auth,
-    agentBase ? { base: agentBase, headers: auth.hasAgentScope ? auth.agentHeaders : undefined } : undefined));
+    auth.hasMcpScope ? withEntraMcpAuth(mcpConfig, auth, auth.clientId) : mcpConfig, base, auth, agentBase));
   const cloudContent = useMemo(() => {
     if (!account || !contentBase || !auth.hasContentScopes) return;
     const session = auth.sessionVersion();
