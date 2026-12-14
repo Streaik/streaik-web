@@ -1,7 +1,7 @@
-import { Button } from '@streaik/themes';
+import { Button, Input, Select, Textarea } from '@streaik/themes';
 import { useId, useState } from 'react';
 import type { ElicitRequestFormParams, ElicitResult } from '@modelcontextprotocol/client';
-import { elicitationDefaults, elicitationFields, validateElicitation } from './elicitation';
+import { elicitationDefaults, elicitationFields, isMultilineElicitationText, validateElicitation } from './elicitation';
 import { useAppTranslation } from './i18n';
 
 type Value = NonNullable<ElicitResult['content']>[string];
@@ -40,38 +40,47 @@ export function ElicitationForm({ request, onAnswer }: { request: ElicitRequestF
       const title = property.title || name;
       const description = property.description && <small id={descriptionId}>{property.description}</small>;
       const validation = error && <small id={errorId} className="chat-error" role="alert">{t(error === 'required' ? 'This field is required.' : 'Enter a valid value.')}</small>;
+      const label = `${title}${required ? ' *' : ''}`;
+      const placeholder = t('Select an option');
+      const control = { id: fieldId, required, ...accessibility };
+      let field;
       if (property.type === 'array') {
         const selected = Array.isArray(value) ? value : [];
-        return <fieldset key={name} className="elicitation-field" {...accessibility}>
-          <legend>{title}{required && ' *'}</legend>{description}
-          {options?.map((option, i) => <label key={i} className="elicitation-choice">
-            <input type="checkbox" checked={selected.includes(option.const)} onChange={event => {
-              const next = event.currentTarget.checked ? [...selected, option.const] : selected.filter(item => item !== option.const);
+        const choices = options ?? [];
+        field = <>
+          <Select {...control} label={label} multiple search={false} placeholder={placeholder}
+            options={choices.map((option, i) => ({ value: String(i), label: option.title }))}
+            value={selected.map(item => String(choices.findIndex(option => option.const === item)))}
+            onValueChange={selection => {
+              const next = selection.map(index => choices[Number(index)].const);
               set(name, next.length || required || property.default !== undefined ? next : undefined);
-            }} />{option.title}
-          </label>)}
+            }} />
           {required && value === undefined && (property.minItems ?? 0) === 0 &&
             <Button type="button" variant="subtle" onClick={() => set(name, [])}>{t('Use empty selection')}</Button>}
-          {validation}
-        </fieldset>;
+        </>;
+      } else if (options || property.type === 'boolean') {
+        const choices = options ?? [{ const: 'true', title: t('Yes') }, { const: 'false', title: t('No') }];
+        // Encode choices so an empty-string MCP enum is distinct from an unset field.
+        const selected = value === undefined ? -1 : choices.findIndex(option => option.const === String(value));
+        const items = choices.map((option, i) => ({ value: String(i), label: option.title }));
+        if (selected !== -1) items.unshift({ value: '-1', label: placeholder });
+        field = <Select {...control} label={label} placeholder={placeholder} value={selected === -1 ? '' : String(selected)}
+          options={items} onValueChange={index => {
+            const choice = choices[Number(index)]?.const;
+            set(name, choice === undefined ? undefined : property.type === 'boolean' ? choice === 'true' : choice);
+          }} />;
+      } else {
+        const format = 'format' in property ? property.format : undefined;
+        const text = value === undefined ? '' : String(value);
+        field = isMultilineElicitationText(property)
+          ? <Textarea {...control} rows={3} value={text} onChange={event => set(name, event.currentTarget.value || undefined)} />
+          : <Input {...control} type={format === 'uri' ? 'url' : format === 'date-time' ? 'text' : format ?? 'text'}
+              inputMode={property.type === 'integer' || property.type === 'number' ? 'decimal' : undefined}
+              placeholder={format === 'date-time' ? '2026-07-28T12:00:00Z' : undefined}
+              value={text} onChange={event => set(name, event.currentTarget.value || undefined)} />;
       }
-      const inputType = 'format' in property && property.format !== 'date-time' ?
-        (property.format === 'uri' ? 'url' : property.format) : undefined;
       return <div key={name} className="elicitation-field">
-        <label htmlFor={fieldId}>{title}{required && ' *'}</label>{description}
-        {options ? <select id={fieldId} required={required} {...accessibility} value={String(options.findIndex(option => option.const === value))}
-          onChange={event => set(name, options[Number(event.currentTarget.value)]?.const)}>
-          <option value="-1">{t('Select an option')}</option>
-          {options.map((option, i) => <option key={i} value={i}>{option.title}</option>)}
-        </select> : property.type === 'boolean' ? <select id={fieldId} required={required} {...accessibility} value={value === undefined ? '' : String(value)}
-          onChange={event => set(name, event.currentTarget.value ? event.currentTarget.value === 'true' : undefined)}>
-          <option value="">{t('Select an option')}</option><option value="true">{t('Yes')}</option><option value="false">{t('No')}</option>
-        </select> : <input id={fieldId} type={inputType ?? 'text'}
-          inputMode={property.type === 'integer' || property.type === 'number' ? 'decimal' : undefined}
-          placeholder={'format' in property && property.format === 'date-time' ? '2026-07-28T12:00:00Z' : undefined}
-          required={required} {...accessibility} value={value === undefined ? '' : String(value)}
-          onChange={event => set(name, event.currentTarget.value || undefined)} />}
-        {validation}
+        <label htmlFor={fieldId}>{label}</label>{description}{field}{validation}
       </div>;
     })}
     {missingSchema && <p role="alert" className="chat-error">{t('This form cannot be completed.')}</p>}

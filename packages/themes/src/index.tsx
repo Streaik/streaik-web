@@ -1,6 +1,6 @@
 import { Suspense, createContext, lazy, useContext, useEffect, useId, useState, useSyncExternalStore } from 'react';
 import type { ReactNode } from 'react';
-import type { ButtonProps, ColorMode, IconName, JsonViewerProps, MultiSelectProps, Preferences, SelectProps, SwitchProps, TabListProps, TextareaProps, ThemeAdapter, ThemeEnv, TooltipProps } from './contract';
+import type { ButtonProps, ColorMode, IconName, InputProps, JsonViewerProps, MultiSelectProps, Preferences, SelectProps, SwitchProps, TabListProps, TextareaProps, ThemeAdapter, ThemeEnv, TooltipProps } from './contract';
 import { ChartFigure } from './charts/ChartFigure';
 import type { ChartProps } from './charts/ChartFigure';
 import type { CsvViewerProps } from './csv/types';
@@ -194,6 +194,12 @@ export function Select(props: SelectProps | MultiSelectProps) {
   }
   const Control = adapter.Select;
   return <Control {...props} {...(active?.env ?? fallback)} className={className} />;
+}
+
+export function Input({ className = '', ...props }: InputProps) {
+  const active = useContext(Appearance);
+  const Control = active?.adapter.Input ?? html.Input;
+  return <Control {...props} {...(active?.env ?? fallback)} className={`ui-input ${className}`} />;
 }
 
 export function Textarea({ className = '', ...props }: TextareaProps) {

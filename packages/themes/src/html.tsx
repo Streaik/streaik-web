@@ -31,11 +31,13 @@ export const html: ThemeAdapter = {
   Button: ({ scheme: _scheme, preferences: _preferences, variant, ...props }) => <button {...props} data-html-variant={variant} />,
   Switch: ({ scheme: _scheme, preferences: _preferences, onCheckedChange, ...props }) =>
     <input {...props} type="checkbox" onChange={event => onCheckedChange?.(event.currentTarget.checked)} />,
-  Select: ({ label, id, className, value, options, onValueChange, disabled, placeholder }) => <select id={id} aria-label={label} className={className}
-    value={value} disabled={disabled} onChange={(event) => onValueChange(event.currentTarget.value)}>
+  Select: ({ label, id, className, value, options, onValueChange, disabled, placeholder, required, 'aria-describedby': describedBy, 'aria-invalid': invalid }) =>
+    <select id={id} aria-label={label} aria-describedby={describedBy} aria-invalid={invalid} className={className}
+      value={value} disabled={disabled} required={required} onChange={(event) => onValueChange(event.currentTarget.value)}>
     {value === '' && <option value="" disabled>{placeholder}</option>}
     {nativeSelectOptions(options)}
   </select>,
+  Input: ({ scheme: _scheme, preferences: _preferences, ...props }) => <input {...props} />,
   Textarea: ({ scheme: _scheme, preferences: _preferences, ...props }) => <textarea {...props} />,
   Settings: ({ preferences, onChange, translate }) => <div className="appearance-row">
     <label htmlFor="html-size">{translate('Chat text size')}</label>

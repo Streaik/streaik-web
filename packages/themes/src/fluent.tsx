@@ -9,6 +9,7 @@ import {
   Cloud24Regular, Desktop24Regular, Eye24Regular, Options24Regular, RadioButton24Regular, Star24Regular,
 } from '@fluentui/react-icons';
 import { FluentProvider } from '@fluentui/react-provider';
+import { Input } from '@fluentui/react-input';
 import { Select } from '@fluentui/react-select';
 import { Switch } from '@fluentui/react-switch';
 import { Textarea } from '@fluentui/react-textarea';
@@ -35,8 +36,10 @@ function Frame({ env, children, block }: { env: ThemeEnv; children: ReactNode; b
     style={{ display: block ? 'block' : 'inline-flex', minWidth: 0, maxWidth: '100%', background: 'transparent' }}>{children}</FluentProvider>;
 }
 
-const FluentSelect: ThemeAdapter['Select'] = ({ scheme, preferences, label, id, value, options, onValueChange, placeholder, disabled, className }) =>
-  <Frame env={{ scheme, preferences }}><Select id={id} aria-label={label} select={{ className }} value={value} disabled={disabled}
+const FluentSelect: ThemeAdapter['Select'] = ({ scheme, preferences, label, id, value, options, onValueChange, placeholder, disabled, className,
+  required, 'aria-describedby': describedBy, 'aria-invalid': invalid }) =>
+  <Frame env={{ scheme, preferences }}><Select id={id} aria-label={label} aria-describedby={describedBy} aria-invalid={invalid}
+    select={{ className }} value={value} disabled={disabled} required={required}
     onChange={(_event, data) => onValueChange(data.value)}>
     {value === '' && <option value="" disabled>{placeholder}</option>}
     {nativeSelectOptions(options)}
@@ -166,6 +169,9 @@ export const fluent: ThemeAdapter = {
     <Switch {...props} onChange={(_event, data) => onCheckedChange?.(data.checked)} />
   </Frame>,
   Select: FluentSelect,
+  Input: ({ scheme, preferences, className, style, ...props }) => <Frame env={{ scheme, preferences }} block>
+    <Input {...props} style={{ width: '100%', ...style }} input={{ className }} />
+  </Frame>,
   Textarea: ({ scheme, preferences, className, style, ...props }) => <Frame env={{ scheme, preferences }} block>
     <Textarea {...props} style={{ width: '100%', ...style }} textarea={{ className }} resize="vertical" />
   </Frame>,

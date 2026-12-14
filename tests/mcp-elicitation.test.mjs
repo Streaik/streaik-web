@@ -1,8 +1,19 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { elicitationDefaults, elicitationFields, validateElicitation } from '../packages/chat/src/elicitation.ts';
+import { elicitationDefaults, elicitationFields, isMultilineElicitationText, validateElicitation } from '../packages/chat/src/elicitation.ts';
 import { defaultMcpPreferences } from '../packages/chat/src/mcpPreferences.ts';
 import { callMcpTool, discoverMcpServer, getMcpPrompt, mcpFailureOutput, readMcpResource } from '../packages/chat/src/mcp.ts';
+
+test('elicitation uses AI Happey multiline thresholds only for unformatted free text', () => {
+  assert.equal(isMultilineElicitationText({ type: 'string' }), false);
+  assert.equal(isMultilineElicitationText({ type: 'string', maxLength: 255, minLength: 80 }), false);
+  assert.equal(isMultilineElicitationText({ type: 'string', maxLength: 256 }), true);
+  assert.equal(isMultilineElicitationText({ type: 'string', minLength: 81 }), true);
+  assert.equal(isMultilineElicitationText({ type: 'string', format: 'uri', maxLength: 2048 }), false);
+  assert.equal(isMultilineElicitationText({ type: 'string', enum: ['a'], maxLength: 256 }), false);
+  assert.equal(isMultilineElicitationText({ type: 'string', oneOf: [{ const: 'a', title: 'A' }], minLength: 81 }), false);
+  assert.equal(isMultilineElicitationText({ type: 'number' }), false);
+});
 
 test('elicitation validates and preserves primitive values and titled or untitled choices', () => {
   const fields = elicitationFields({ type: 'object', required: ['number', 'stamp'], properties: {

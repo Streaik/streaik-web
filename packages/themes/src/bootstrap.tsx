@@ -62,12 +62,13 @@ export const bootstrap: ThemeAdapter = {
     <BootstrapButton {...props} variant={variant === 'subtle' ? 'streaik-subtle' : variant ?? 'outline-secondary'} />,
   Switch: ({ scheme: _scheme, preferences: _preferences, onCheckedChange, ...props }) =>
     <BootstrapSwitch {...props} role="switch" onChange={event => onCheckedChange?.(event.currentTarget.checked)} />,
-  Select: ({ label, id, className, value, options, onValueChange, disabled, placeholder }) =>
-    <FormSelect id={id} aria-label={label} className={className} value={value}
-      disabled={disabled} onChange={event => onValueChange(event.currentTarget.value)}>
+  Select: ({ label, id, className, value, options, onValueChange, disabled, placeholder, required, 'aria-describedby': describedBy, 'aria-invalid': invalid }) =>
+    <FormSelect id={id} aria-label={label} aria-describedby={describedBy} aria-invalid={invalid} className={className} value={value}
+      disabled={disabled} required={required} onChange={event => onValueChange(event.currentTarget.value)}>
       {value === '' && <option value="" disabled>{placeholder}</option>}
       {nativeSelectOptions(options)}
     </FormSelect>,
+  Input: ({ scheme: _scheme, preferences: _preferences, ...props }) => <FormControl {...props} />,
   Textarea: ({ scheme: _scheme, preferences: _preferences, ...props }) => <FormControl as="textarea" {...props} />,
   TabList: ({ label, className, items, value, onValueChange }) =>
     <Nav variant="tabs" className={`streaik-bootstrap-tabs ${className ?? ''}`} data-themed-tabs="bootstrap" role="tablist" aria-label={label}

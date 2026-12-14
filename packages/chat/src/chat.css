@@ -161,8 +161,7 @@ body { margin: 0; }
 .elicitation-form, .elicitation-field { display: grid; gap: .45rem; min-width: 0; }
 .elicitation-form { gap: .85rem; }
 .elicitation-field small:not(.chat-error) { color: var(--muted); }
-.elicitation-field :is(input:not([type=checkbox]), select) { width: 100%; box-sizing: border-box; }
-.elicitation-choice { display: flex; align-items: center; gap: .4rem; }
+.elicitation-field .ui-select { width: 100%; }
 .elicitation-message { margin: 0; white-space: pre-wrap; }
 .chat-attachment { display: inline-flex; align-items: center; gap: .4rem; vertical-align: middle; max-width: 100%; box-sizing: border-box;
   min-height: 2rem; padding: .15rem .45rem; border: 1px solid var(--border); border-radius: .55rem; background: var(--surface); font-size: .85rem; }

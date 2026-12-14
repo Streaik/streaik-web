@@ -12,6 +12,7 @@
     "@fluentui/react-button": "^9",
     "@fluentui/react-charts": "^9.3.30",
     "@fluentui/react-icons": "^2.0.347",
+    "@fluentui/react-input": "^9.8.10",
     "@fluentui/react-menu": "^9.25.10",
     "@fluentui/react-overflow": "^9.9.6",
     "@fluentui/react-provider": "^9",

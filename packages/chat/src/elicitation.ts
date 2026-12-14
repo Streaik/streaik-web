@@ -21,6 +21,12 @@ export function elicitationFields(schema: Schema): ElicitationFields {
   return Object.entries(schema.properties).map(([name, property]) => ({ name, property, required: required.has(name), options: choices(property) }));
 }
 
+// Match AI Happey's presentation rule without changing MCP string validation.
+export function isMultilineElicitationText(property: Property) {
+  return property.type === 'string' && !('oneOf' in property) && !('enum' in property) && !property.format &&
+    ((property.maxLength ?? 0) > 255 || (property.minLength ?? 0) > 80);
+}
+
 function validDate(value: string) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const time = Date.parse(`${value}T00:00:00Z`);

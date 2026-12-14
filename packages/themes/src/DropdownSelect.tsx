@@ -6,13 +6,14 @@ import { groupSelectOptions } from './selectOptions';
 import './dropdownSelect.css';
 
 // Use the same trigger across theme changes so Radix can restore focus after selection.
-export function DropdownSelect({ label, id, className = '', value, options, onValueChange, disabled, placeholder }: SelectProps) {
+export function DropdownSelect({ label, id, className = '', value, options, onValueChange, disabled, placeholder, required,
+  'aria-describedby': describedBy, 'aria-invalid': invalid }: SelectProps) {
   const [container, setContainer] = useState<HTMLElement | null>(null);
   const attach = useCallback((node: HTMLButtonElement | null) => {
     if (node) setContainer(node.closest('dialog') ?? node.closest('.streaik-theme'));
   }, []);
-  return <RadixSelect.Root value={value} disabled={disabled} onValueChange={onValueChange}>
-    <RadixSelect.Trigger id={id} aria-label={label} className={`ui-dropdown-select ${className}`} ref={attach}>
+  return <RadixSelect.Root value={value} disabled={disabled} required={required} onValueChange={onValueChange}>
+    <RadixSelect.Trigger id={id} aria-label={label} aria-describedby={describedBy} aria-invalid={invalid} className={`ui-dropdown-select ${className}`} ref={attach}>
       <RadixSelect.Value placeholder={placeholder} />
       <RadixSelect.Icon asChild><ChevronDown className="ui-dropdown-select-icon" size={16} aria-hidden="true" focusable="false" /></RadixSelect.Icon>
     </RadixSelect.Trigger>

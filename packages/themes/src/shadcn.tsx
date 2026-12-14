@@ -63,6 +63,7 @@ export const shadcn: ThemeAdapter = {
     <RadixSwitch.Thumb className="shadcn-switch-thumb" />
   </RadixSwitch.Root>,
   Select,
+  Input: ({ scheme: _scheme, preferences: _preferences, ...props }) => <input {...props} />,
   Textarea: ({ scheme: _scheme, preferences: _preferences, className, ...props }) => <textarea {...props} className={`${className} shadcn-textarea`} />,
   Settings: ({ preferences, onChange, translate }) => <>
     <div className="appearance-row"><label htmlFor="shadcn-palette">{translate('Palette')}</label>

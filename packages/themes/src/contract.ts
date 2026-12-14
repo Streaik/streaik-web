@@ -40,6 +40,9 @@ export type SelectProps = {
   onValueChange: (value: string) => void;
   disabled?: boolean;
   placeholder?: string;
+  required?: boolean;
+  'aria-describedby'?: string;
+  'aria-invalid'?: boolean;
   /** Multi-selects search by default; pass false to show only the options. */
   search?: boolean | SelectSearch;
 };
@@ -48,6 +51,9 @@ export type MultiSelectProps = Omit<SelectProps, 'multiple' | 'value' | 'onValue
   value: readonly string[];
   onValueChange: (value: string[]) => void;
   selectionSummary?: string;
+};
+export type InputProps = Omit<ComponentPropsWithRef<'input'>, 'children' | 'size' | 'value' | 'defaultValue' | 'type'> & {
+  type?: 'text' | 'email' | 'url' | 'date'; value?: string; defaultValue?: string;
 };
 export type TextareaProps = Omit<ComponentPropsWithRef<'textarea'>, 'value' | 'defaultValue'> & { value?: string; defaultValue?: string };
 export type ThemeSettingsProps = ThemeEnv & { onChange: (value: Preferences) => void; translate: (key: string) => string };
@@ -67,6 +73,7 @@ export type ThemeAdapter = {
   Tooltip: ComponentType<TooltipProps & ThemeEnv>;
   TabList: ComponentType<TabListProps & ThemeEnv>;
   Select: ComponentType<SelectProps & ThemeEnv>;
+  Input: ComponentType<InputProps & ThemeEnv>;
   Textarea: ComponentType<TextareaProps & ThemeEnv>;
   icons: IconSet;
   Settings?: ComponentType<ThemeSettingsProps>;

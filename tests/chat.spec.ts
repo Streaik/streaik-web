@@ -5549,12 +5549,15 @@ test('Model Context settings localize, persist and leave URL and extensions off'
   await expect(spanish.getByRole('slider')).toHaveAccessibleName('Tiempo de espera de herramienta (60 minutos)');
 });
 
-test('MCP execution approval comes before elicitation and the tool continuation', async ({ page }) => {
+for (const theme of ['html', 'fluent', 'bootstrap', 'shadcn']) test(`MCP execution approval comes before themed elicitation and the tool continuation (${theme})`, async ({ page }) => {
+  await page.addInitScript(value => localStorage.setItem('streaik.theme', value), theme);
   await mockModels(page);
   let toolCalls = 0;
   let chatCalls = 0;
-  const input = (message: string, properties = {}) => ({ method: 'elicitation/create', params: { mode: 'form', message,
-    requestedSchema: { type: 'object', properties, required: Object.keys(properties) } } });
+  const body = 'Editorial note\nSecond line';
+  const details = 'Detail\n'.repeat(12);
+  const input = (message: string, properties = {}, required = Object.keys(properties)) => ({ method: 'elicitation/create', params: { mode: 'form', message,
+    requestedSchema: { type: 'object', properties, required } } });
   await page.route('**/mcp-elicitation-fixture', route => {
     const { id, method, params } = route.request().postDataJSON();
     const reply = (result: unknown) => route.fulfill({ json: { jsonrpc: '2.0', id, result } });
@@ -5566,13 +5569,23 @@ test('MCP execution approval comes before elicitation and the tool continuation'
     expect(params._meta.progressToken).toBeDefined();
     expect(route.request().headers()['mcp-session-id']).toBeUndefined();
     if (++toolCalls === 1) return reply({ resultType: 'input_required', requestState: 'opaque', inputRequests: {
-      address: input('First request', { email: { type: 'string', title: 'Email address', format: 'email', description: 'Your contact address' },
+      address: input('First request', { email: { type: 'string', title: 'Email address', format: 'email', maxLength: 300, description: 'Your contact address' },
         number: { type: 'integer', title: 'Quantity', default: 0 }, colors: { type: 'array', title: 'Colors', default: ['b'],
-          items: { anyOf: [{ const: 'b', title: 'Blue' }, { const: 'r', title: 'Red' }] } } }),
+          items: { anyOf: [{ const: 'b', title: 'Blue' }, { const: 'r', title: 'Red' }] } },
+        short: { type: 'string', title: 'Short text', maxLength: 255, minLength: 80 },
+        body: { type: 'string', title: 'Body', maxLength: 256, default: 'Draft\nBody', description: 'Message content' },
+        details: { type: 'string', title: 'Details', minLength: 81, default: details },
+        flag: { type: 'boolean', title: 'Flag', default: true },
+        optional: { type: 'boolean', title: 'Optional flag', default: true },
+        choice: { type: 'string', title: 'Choice', default: '', oneOf: [{ const: '', title: 'Blank value' }, { const: 'a', title: 'Value A' }] },
+        empty: { type: 'array', title: 'Empty list', items: { anyOf: [{ const: 'a', title: 'A' }] } },
+      }, ['email', 'number', 'colors', 'body', 'details', 'flag', 'choice', 'empty']),
       second: input('Second request'), third: input('Third request'),
     } });
     expect(params.requestState).toBe('opaque');
-    expect(params.inputResponses).toEqual({ address: { action: 'accept', content: { email: 'a@example.test', number: 0, colors: ['b', 'r'] } },
+    expect(params.inputResponses).toEqual({ address: { action: 'accept', content: {
+      email: 'a@example.test', number: 0, colors: ['b', 'r'], body, details, flag: false, choice: '', empty: [],
+    } },
       second: { action: 'decline' }, third: { action: 'cancel' } });
     return reply({ resultType: 'complete', content: [{ type: 'text', text: 'Elicited tool result' }] });
   });
@@ -5603,8 +5616,9 @@ test('MCP execution approval comes before elicitation and the tool continuation'
   await editor.getByLabel('Name', { exact: true }).fill('Elicitation fixture');
   await editor.getByLabel('URL', { exact: true }).fill(new URL('/mcp-elicitation-fixture', page.url()).href);
   await editor.getByRole('button', { name: 'Save', exact: true }).click();
-  await context.getByRole('switch', { name: 'Elicitation fixture' }).check();
-  await expectMcpConnected(context, 'Elicitation fixture');
+  const toggle = context.getByRole(theme === 'html' ? 'checkbox' : 'switch', { name: 'Elicitation fixture', exact: true });
+  await toggle.check();
+  await expect(toggle).not.toHaveAttribute('aria-describedby');
   await context.getByRole('button', { name: 'Close', exact: true }).click();
   const composer = page.getByRole('textbox', { name: 'Message', exact: true });
   await composer.fill('Run the elicitation fixture'); await composer.press('Enter');
@@ -5619,6 +5633,7 @@ test('MCP execution approval comes before elicitation and the tool continuation'
   await expect(dialog.getByText('Only share information you want to send to this server.', { exact: true })).toHaveCount(0);
   await expect(dialog.getByText('Second request', { exact: true })).toHaveCount(0);
   const accept = dialog.getByRole('button', { name: 'Accept' });
+  await dialog.getByRole('button', { name: 'Use empty selection' }).click();
   await accept.click();
   await expect(dialog.getByRole('alert')).toHaveText('This field is required.');
   const email = dialog.getByRole('textbox', { name: /Email address/ });
@@ -5626,9 +5641,37 @@ test('MCP execution approval comes before elicitation and the tool continuation'
   await email.fill('not-an-email');
   await expect(dialog.getByRole('alert')).toHaveText('Enter a valid value.');
   await email.fill('a@example.test');
+  await expect(email).toHaveAttribute('type', 'email');
+  await expect(dialog.locator('input.ui-input').and(dialog.getByRole('textbox', { name: 'Short text', exact: true }))).toBeVisible();
   await expect(dialog.getByRole('textbox', { name: /Quantity/ })).toHaveValue('0');
-  await expect(dialog.getByRole('checkbox', { name: 'Blue' })).toBeChecked();
-  await dialog.getByRole('checkbox', { name: 'Red' }).check();
+  const bodyField = dialog.locator('textarea.ui-textarea').and(dialog.getByRole('textbox', { name: 'Body *', exact: true }));
+  await expect(bodyField).toHaveValue('Draft\nBody');
+  await expect(bodyField).toHaveAccessibleDescription('Message content');
+  await bodyField.fill('x'.repeat(257));
+  await expect(bodyField).toHaveAccessibleDescription('Message content Enter a valid value.');
+  await bodyField.fill(body);
+  const detailsField = dialog.locator('textarea.ui-textarea').and(dialog.getByRole('textbox', { name: 'Details *', exact: true }));
+  await expect(detailsField).toHaveValue(details);
+  await detailsField.fill('x'.repeat(80));
+  await expect(detailsField).toHaveAttribute('aria-invalid', 'true');
+  await detailsField.fill(details);
+  const colors = dialog.getByRole('button', { name: 'Colors *', exact: true });
+  await colors.press('ArrowDown');
+  await expect(dialog.getByRole('option', { name: 'Blue' })).toHaveAttribute('aria-selected', 'true');
+  const list = dialog.getByRole('listbox', { name: 'Colors *', exact: true });
+  await expect(list).toBeFocused();
+  await list.press('ArrowDown');
+  await list.press('Space');
+  await expect(dialog.getByRole('option', { name: 'Red' })).toHaveAttribute('aria-selected', 'true');
+  await list.press('Escape');
+  await expect(colors).toBeFocused();
+  for (const [name, option] of [['Flag *', 'No'], ['Optional flag', 'Select an option']]) {
+    const dropdown = dialog.getByRole('combobox', { name, exact: true });
+    if (theme === 'shadcn') {
+      await dropdown.click();
+      await dialog.getByRole('option', { name: option, exact: true }).click();
+    } else await dropdown.selectOption({ label: option });
+  }
   await accept.click();
   await expect(dialog.getByText('Second request', { exact: true })).toBeVisible();
   await dialog.getByRole('button', { name: 'Decline' }).click();

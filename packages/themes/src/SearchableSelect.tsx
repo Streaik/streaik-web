@@ -13,7 +13,8 @@ const gutter = 8;
 const rowKey = ({ group, value }: SelectOption) => JSON.stringify([group?.id, value]);
 
 export function SearchableSelect(props: Props) {
-  const { label, id, className, options, disabled, placeholder, search, icons, multiple, Tooltip } = props;
+  const { label, id, className, options, disabled, placeholder, search, icons, multiple, Tooltip,
+    required, 'aria-describedby': describedBy, 'aria-invalid': invalid } = props;
   const baseId = useId();
   const listId = `${baseId}-list`;
   const popupId = `${baseId}-popup`;
@@ -133,7 +134,8 @@ export function SearchableSelect(props: Props) {
   }}>
     <div className="ui-searchable-control" data-clearable={!!clearLabel || undefined}>
       <Tooltip content={open ? undefined : summary} visualOnly><button ref={refs.setReference} id={id} type="button" className={`ui-searchable-trigger ${className ?? ''}`}
-        aria-label={label} aria-describedby={`${baseId}-value`} aria-haspopup="dialog" aria-expanded={open}
+        aria-label={label} aria-describedby={describedBy ? `${describedBy} ${baseId}-value` : `${baseId}-value`}
+        aria-invalid={invalid} aria-haspopup="dialog" aria-expanded={open}
         aria-controls={open ? popupId : undefined} disabled={disabled}
         onClick={() => { if (open) close(true); else setExpanded(true); }} onKeyDown={(event) => {
           if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
@@ -177,7 +179,7 @@ export function SearchableSelect(props: Props) {
             if (list.current) list.current.scrollTop = 0;
            }} onKeyDown={navigateOptions} />
        </div>}
-       <div ref={list} id={listId} role="listbox" aria-label={label} aria-multiselectable={multiple || undefined}
+       <div ref={list} id={listId} role="listbox" aria-label={label} aria-multiselectable={multiple || undefined} aria-required={required}
          className="ui-searchable-list" tabIndex={-1} aria-activedescendant={searchable ? undefined : activeId}
          onKeyDown={searchable ? undefined : navigateOptions}
         onMouseDown={(event) => { if (event.target !== event.currentTarget) event.preventDefault(); }}>
