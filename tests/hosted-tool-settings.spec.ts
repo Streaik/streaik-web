@@ -75,6 +75,62 @@ test('client Wait is in API Chat context and joins a browser job without a secon
   expect(replay.items.filter(item => item.type === 'function_call_output').map(item => item.call_id)).toEqual(['call_clock', 'call_wait']);
 });
 
+for (const mode of ['client', 'hosted']) {
+  test(`Read resources composer badge is removable in ${mode} mode without MCP servers`, async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('streaik.theme', 'bootstrap'));
+    await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [{ id: 'openai/gpt-4.1-mini' }] } }));
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Account menu', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
+    const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+    await settings.getByRole('tab', { name: 'API keys', exact: true }).click();
+    const keys = settings.getByRole('tabpanel', { name: 'API keys', exact: true });
+    await keys.getByRole('button', { name: 'Add API key', exact: true }).click();
+    await selectKeyProvider(keys, 'OpenAI');
+    await keys.getByLabel('API key', { exact: true }).fill('test-openai-key');
+    await keys.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(keys.getByRole('status')).toHaveText('Provider key saved.');
+    await settings.getByRole('button', { name: 'Close', exact: true }).click();
+
+    const openTools = async () => {
+      await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
+      await settings.getByRole('tab', { name: /^Tools(?: \(\d+\))?$/ }).click();
+    };
+    const closeTools = () => settings.getByRole('button', { name: 'Close chat settings', exact: true }).click();
+    const hosted = settings.getByRole('tabpanel', { name: 'Hosted', exact: true });
+    const read = hosted.getByRole('region', { name: 'Read resources', exact: true });
+    const toggle = read.getByRole('switch', { name: 'Read resources', exact: true });
+    const execution = read.getByRole('combobox', { name: 'Execution', exact: true });
+    const badges = page.getByRole('list', { name: 'Active chat context', exact: true });
+    const badge = badges.getByRole('button', { name: 'Remove Read resources', exact: true });
+    const dateTimeBadge = badges.getByRole('button', { name: 'Remove Date time', exact: true });
+
+    await expect(badge).toHaveCount(0);
+    await openTools();
+    await expect(toggle).not.toBeChecked();
+    await toggle.check();
+    await execution.selectOption(mode);
+    await hosted.getByRole('switch', { name: 'Date time', exact: true }).check();
+    await closeTools();
+
+    await expect(badges.getByText('Read resources', { exact: true })).toHaveCount(1);
+    await expect(badge).toBeVisible();
+    await badge.click();
+    await expect(badge).toHaveCount(0);
+    await expect(dateTimeBadge).toBeVisible();
+
+    await page.reload();
+    await expect(dateTimeBadge).toBeVisible();
+    await expect(badge).toHaveCount(0);
+    await openTools();
+    await expect(toggle).not.toBeChecked();
+    await toggle.check();
+    await expect(execution).toHaveValue(mode);
+    await closeTools();
+    await expect(badge).toBeVisible();
+  });
+}
+
 test('hosted Skill Discovery fields share a desktop row and fit on mobile', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('streaik.theme', 'bootstrap'));
   await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [{ id: 'openai/gpt-4.1-mini' }] } }));
@@ -127,8 +183,10 @@ test('hosted Skill Discovery fields share a desktop row and fit on mobile', asyn
   const read = hostedPanel.getByRole('region', { name: 'Read resources', exact: true });
   const resourceToggle = read.getByLabel('Read resources', { exact: true });
   const resourceExecution = read.getByRole('combobox', { name: 'Execution', exact: true });
-  await expect(resourceToggle).toBeChecked();
-  await expect(resourceExecution).toHaveValue('');
+  await expect(resourceToggle).not.toBeChecked();
+  await expect(resourceExecution).toHaveCount(0);
+  await resourceToggle.check();
+  await expect(resourceExecution).toHaveValue('client');
   await resourceExecution.selectOption('hosted');
   await resourceToggle.uncheck();
   await expect(resourceExecution).toHaveCount(0);
@@ -136,7 +194,7 @@ test('hosted Skill Discovery fields share a desktop row and fit on mobile', asyn
   await expect(resourceExecution).toHaveValue('hosted');
   await resourceExecution.selectOption('client');
   await expect(resourceExecution).toHaveValue('client');
-  await resourceExecution.selectOption('');
+  await resourceToggle.uncheck();
   await expect(localPanel).toHaveCount(0);
   const wait = hostedPanel.getByRole('region', { name: 'Wait', exact: true });
   const toggleWait = wait.getByLabel('Wait', { exact: true });

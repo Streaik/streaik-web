@@ -2371,6 +2371,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     plugins: browserPlugins.length + (selectedPlugins?.preview.length ?? 0),
   };
   const wait = preferences.wait;
+  const resourceReadPreference = preferences.resourceRead;
   const badges: ComposerBadge[] = [
     ...(hostedRoute ? [] : composerMcp)
       .map(({ record }) => ({ key: `mcp:${record.id}`, label: record.title, icon: 'mcp' as const,
@@ -2379,6 +2380,9 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
       remove: () => mcpSelection.set(record, false) })),
     ...(!agentMode && view === 'chat' && !voiceProtocol && wait?.enabled ? [{ key: 'tool:wait', label: t('Wait'), icon: 'tool' as const,
       disabled: routesLocked, remove: () => onPreferences({ ...preferences, wait: { ...wait, enabled: false } }) }] : []),
+    ...(!agentMode && view === 'chat' && !voiceProtocol && resourceReadPreference?.enabled ? [{ key: 'tool:resource-read', label: t('Read resources'),
+      icon: 'tool' as const, disabled: routesLocked,
+      remove: () => onPreferences({ ...preferences, resourceRead: { ...resourceReadPreference, enabled: false } }) }] : []),
     ...localPlugins.flatMap<ComposerBadge>(plugin => {
       const badge = { key: `tool:${plugin.id}`, label: t(plugin.label), icon: 'tool' as const };
       if (plugin.id === localDateTimePluginId) {
