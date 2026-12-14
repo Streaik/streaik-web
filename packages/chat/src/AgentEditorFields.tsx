@@ -7,8 +7,10 @@ import type { ComponentPropsWithoutRef, ReactNode } from 'react';
 import { agentIconUrl } from './agentDraft';
 import type { AgentDraft, IconDraft } from './agentDraft';
 import { agentCatalogModel, agentModelKey, agentTransportEndpoint } from './agentDefinition';
-import type { AgentModel } from './agentDefinition';
+import type { AgentModel, JsonObject } from './agentDefinition';
 import { useAppTranslation, useSelectSearch } from './i18n';
+import { readStructureFormat } from './structure';
+import type { Structure } from './structure';
 
 type Patch = (patch: Partial<AgentDraft>) => void;
 type ModelFields = { draft: AgentDraft; initial: AgentDraft; patch: Patch; catalog: readonly CatalogModel[]; catalogStatus?: string };
@@ -38,14 +40,34 @@ function modelOptions(models: readonly CatalogModel[], groupFor?: (model: Catalo
   return [...new Map(models.map((model) => [model.id, { value: model.id, label: modelLabel(model), group: groupFor?.(model) }])).values()];
 }
 
-export function AgentGeneralFields({ draft, patch, sample }: Pick<ModelFields, 'draft' | 'patch'> & { sample: boolean }) {
+export function AgentGeneralFields({ draft, patch, sample, structures }: Pick<ModelFields, 'draft' | 'patch'> & {
+  sample: boolean; structures: readonly Structure[];
+}) {
   const { t } = useAppTranslation();
+  const structureId = useId();
+  const snapshot = draft.responseFormat === null ? undefined : JSON.stringify(draft.responseFormat);
+  const match = snapshot && structures.find(({ format }) => JSON.stringify(format) === snapshot);
+  const embedded = !!snapshot && !match;
   return <>
     <Field label={t('Name')} required readOnly={sample} value={draft.name} onChange={(event) => patch({ name: event.currentTarget.value })} />
     {sample && <p className="agent-hint">{t('Changes override this sample agent in this browser. Its name stays the same.')}</p>}
     <LongField label={t('Description')} rows={2} required value={draft.description} onChange={(event) => patch({ description: event.currentTarget.value })} />
     <LongField label={t('Instructions')} rows={5} required value={draft.instructions} onChange={(event) => patch({ instructions: event.currentTarget.value })} />
-    <Field label={t('Argument hint')} value={draft.argumentHint} onChange={(event) => patch({ argumentHint: event.currentTarget.value })} />
+    <Field label={t('Input hint')} value={draft.argumentHint} onChange={(event) => patch({ argumentHint: event.currentTarget.value })} />
+    <div className="agent-field">
+      <label htmlFor={structureId}>{t('Structure')}</label>
+      <select id={structureId} className="ui-input agent-input" value={embedded ? 'embedded' : match ? `library:${match.id}` : ''}
+        onChange={event => {
+          const value = event.currentTarget.value;
+          if (value === 'embedded') return;
+          const item = structures.find(({ id }) => `library:${id}` === value);
+          patch({ responseFormat: item ? item.format as JsonObject : null });
+        }}>
+        <option value="">{t('None')}</option>
+        {embedded && <option value="embedded">{readStructureFormat(draft.responseFormat)?.name ?? t('Structure')}</option>}
+        {structures.map(({ id, format }) => <option key={id} value={`library:${id}`}>{format.name}</option>)}
+      </select>
+    </div>
   </>;
 }
 

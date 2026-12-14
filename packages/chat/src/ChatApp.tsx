@@ -106,7 +106,7 @@ import type { LocalSkill } from './skillBundles';
 import { defaultSkillVersion } from './skillBundles';
 import { SkillsView } from './SkillsView';
 import { StructureView } from './StructureView';
-import { structurePluginId, structureRoleId } from './structure';
+import { readStructureFormat, structurePluginId, structureRoleId } from './structure';
 import type { StructureFormat } from './structure';
 import { createStructureAgent } from './structurePlugin';
 import { useStructures } from './useStructures';
@@ -2069,7 +2069,8 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
       hosted: hostedRoute && hostedSelection ? { endpoint: hostedRoute.endpoint, selection: hostedSelection, key: agentChat.option?.key } : undefined,
       providerSettings, apiProgram, asyncTools, asyncModel,
       reasoning: !hostedRoute && !voiceProtocol && preferences.reasoning !== 'none' ? preferences.reasoning : undefined,
-      structure: !hostedRoute && !realtimeProtocol ? structures.read().find(item => item.id === preferences.structureId)?.format : undefined,
+      structure: !hostedRoute && !realtimeProtocol
+        ? readStructureFormat(chatAgent?.responseFormat) ?? structures.read().find(item => item.id === preferences.structureId)?.format : undefined,
       skillArchives: chatSkills.archives.length ? { skills: chatSkills.archives, bundles: new Map() } : undefined };
   }
 
@@ -2990,7 +2991,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
           menuContainer={menuContainer} loading={mediaReady && !mediaModels} status={mediaStatus} blocked={mediaBlocked} splitting={preferences.transcriptionSplit} launch={launch}
           showVoiceModels={preferences.showVoiceModels} showProviderLogo={preferences.showProviderLogo} favorites={modelFavoriteControls} />
        </Suspense> : view === 'files' ? <FilesView toolbar={catalogToolbar} historyIssue={storageIssue} /> : view === 'agents'
-        ? <AgentsView key={scope} catalog={agentModels?.catalog ?? []} catalogStatus={agentModelStatus} mcpOptions={connection.mcp} installedPlugins={agentPlugins.items} {...{ mcpServers, localSkills, remoteSkills, gateway }}
+        ? <AgentsView key={scope} catalog={agentModels?.catalog ?? []} catalogStatus={agentModelStatus} mcpOptions={connection.mcp} installedPlugins={agentPlugins.items} structures={structures.items} {...{ mcpServers, localSkills, remoteSkills, gateway }}
           toolbar={catalogToolbar} menuContainer={menuContainer} favorites={agentFavorites} onToggleFavorite={toggleAgentFavorite}
           central={agentChat.directory} centralStatus={agentChat.directoryStatus} management={agentChat.management}
           centralBackend={connection.ready ? connection.agentBackend : undefined} /> : view !== 'chat' && <main className="catalog-main">

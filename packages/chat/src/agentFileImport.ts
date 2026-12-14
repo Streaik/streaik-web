@@ -2,6 +2,7 @@ import { isAgentDefinition, isObject } from './agentDefinition.ts';
 import type { AgentDefinition, JsonObject, JsonValue } from './agentDefinition.ts';
 import { mcpEndpoint } from './mcpConfiguration.ts';
 import { migrateAgentMcpClient } from './agentMcpClient.ts';
+import { readStructureFormat } from './structure.ts';
 
 export const maxAgentFileBytes = 80 * 1024 * 1024;
 
@@ -42,7 +43,13 @@ export function importAgentReplacement(contents: string): JsonObject {
 }
 
 function normalizeAgentFile(value: JsonObject): JsonObject {
-  const { mcpServers, skills, plugins, ...definition } = value;
+  const { mcpServers, skills, plugins, responseFormat, ...rest } = value;
+  const definition: Record<string, JsonValue> = { ...rest };
+  if (isObject(responseFormat) && responseFormat.type === 'json_schema') {
+    const format = readStructureFormat(responseFormat);
+    if (!format) throw new Error('Invalid response format in the agent file.');
+    definition.responseFormat = format as JsonObject;
+  } else if (responseFormat != null) definition.responseFormat = responseFormat;
   const tools = entries(definition.tools, 'tools');
   if (tools.some(tool => typeof tool.type !== 'string')) throw new Error('Every agent tool needs a type.');
 

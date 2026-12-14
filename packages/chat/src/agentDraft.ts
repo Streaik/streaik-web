@@ -3,6 +3,7 @@ import { agentModels, agentTransportEndpoint, isAgentDefinition, isModel, isObje
 import type { AgentDefinition, AgentModel, JsonObject, JsonValue } from './agentDefinition.ts';
 import { agentMcpServers, withoutLegacyAgentMcpFlags } from './agentTools.ts';
 import { migrateAgentMcpClient } from './agentMcpClient.ts';
+import { readStructureFormat } from './structure.ts';
 
 export type AgentTab = 'general' | 'models' | 'details' | 'realtime' | 'model-context' | 'tools' | 'tool-configuration' | 'skills' | 'plugins';
 type IconScheme = 'light' | 'dark';
@@ -11,6 +12,7 @@ const speechTextFields = ['voice', 'instructions', 'language'] as const;
 type SpeechDraft = Record<typeof speechTextFields[number] | 'speed' | 'mime' | 'rate', string> & { model?: AgentModel };
 export type AgentDraft = {
   name: string; description: string; instructions: string; argumentHint: string; models: readonly AgentModel[];
+  responseFormat: JsonValue;
   owner: string; route?: NativeChatEndpoint; tags: readonly string[]; icons: readonly IconDraft[];
   transcription?: AgentModel; speech: SpeechDraft;
   tools?: JsonValue;
@@ -59,6 +61,7 @@ export function createAgentDraft(agent?: AgentDefinition): AgentDraft {
   return {
     name: agent?.name ?? '', description: agent?.description ?? '', instructions: agent?.instructions ?? '',
     argumentHint: text(agent?.argumentHint), models: agentModels(agent), owner: text(agent?.owned_by),
+    responseFormat: (readStructureFormat(agent?.responseFormat) as JsonObject | undefined) ?? agent?.responseFormat ?? null,
     route: agentTransportEndpoint(agent?.transport),
     tags: agent?.tags ?? [], icons: readIconDrafts(agent?.icons), transcription: readModel(agent?.transcription),
     tools: agent?.tools,
@@ -116,6 +119,7 @@ export function saveAgentDraft(draft: AgentDraft, agent?: AgentDefinition) {
     throw new AgentDraftError('general', 'Name, description, and instructions are required.');
   }
   if (draft.argumentHint !== initial.argumentHint) assign(definition, 'argumentHint', draft.argumentHint.trim() || undefined);
+  assign(definition, 'responseFormat', draft.responseFormat ?? undefined);
   delete definition.skills;
   delete definition.mcpServers;
   if (draft.tools !== initial.tools) {

@@ -131,12 +131,14 @@ import type { McpOptions } from './mcp';
 import type { LocalSkills } from './useLocalSkills';
 import type { RemoteSkills } from './useRemoteSkills';
 import type { InstalledPlugin } from './agentPlugins';
+import type { Structure } from './structure';
 
-export function AgentsView({ catalog, catalogStatus, toolbar, menuContainer, mcpServers, mcpOptions, localSkills, remoteSkills, installedPlugins, gateway,
+export function AgentsView({ catalog, catalogStatus, toolbar, menuContainer, mcpServers, mcpOptions, localSkills, remoteSkills, installedPlugins, structures, gateway,
   favorites, onToggleFavorite, central, centralStatus, management, centralBackend }: {
   catalog: readonly CatalogModel[]; catalogStatus?: string; toolbar: HTMLDivElement | null; menuContainer: HTMLDivElement | null;
   mcpServers: McpServers; mcpOptions?: McpOptions; localSkills: LocalSkills; remoteSkills: RemoteSkills; gateway: Gateway;
   installedPlugins: readonly InstalledPlugin[];
+  structures: readonly Structure[];
   favorites: ReadonlySet<string>; onToggleFavorite: (key: string) => void;
   central?: readonly HostedAgent[]; centralStatus: AgentDirectoryStatus; management?: AgentManagement; centralBackend?: AgentBackend;
 }) {
@@ -382,6 +384,6 @@ export function AgentsView({ catalog, catalogStatus, toolbar, menuContainer, mcp
       : action?.kind === 'upload' || action?.kind === 'update' || action?.kind === 'delete-central'
         ? <AgentManagementDialog action={action} management={management} local={local.filter(entry => entry.source === 'local')} onClose={end} />
        : (action?.kind === 'create' || action?.kind === 'edit') && <AgentEditor entry={action.kind === 'edit' ? action.entry : undefined} seed={action.kind === 'create' ? action.seed : undefined}
-        {...{ catalog, catalogStatus, mcpServers, mcpOptions, localSkills, remoteSkills, installedPlugins, gateway }} tags={tagOptions} onSave={store.save} onClose={end} />}
+        {...{ catalog, catalogStatus, mcpServers, mcpOptions, localSkills, remoteSkills, installedPlugins, structures, gateway }} tags={tagOptions} onSave={store.save} onClose={end} />}
   </section></main>;
 }

@@ -18,3 +18,18 @@ export const structureInstructions = 'Draft or review a JSON Schema for structur
 export function isJsonObject(value: unknown): value is JsonSchema {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
+
+/** Chat Completions nests the schema and its metadata; Responses puts them beside the type. */
+export function flatStructureFormat(value: unknown) {
+  if (!isJsonObject(value) || value.type !== 'json_schema') return undefined;
+  if (!Object.hasOwn(value, 'json_schema')) return value;
+  const { json_schema, ...outer } = value;
+  return isJsonObject(json_schema) ? { ...outer, ...json_schema, type: 'json_schema' } : undefined;
+}
+
+export function readStructureFormat(value: unknown): StructureFormat | undefined {
+  const format = flatStructureFormat(value);
+  if (format && typeof format.name === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(format.name) && isJsonObject(format.schema)
+    && (format.description === undefined || typeof format.description === 'string')
+    && (format.strict === undefined || typeof format.strict === 'boolean')) return format as StructureFormat;
+}

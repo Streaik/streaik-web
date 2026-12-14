@@ -13,6 +13,7 @@ import { AgentSkillFields } from './AgentSkillFields';
 import { AgentPluginFields } from './AgentPluginFields';
 import { agentPluginsTools, patchAgentPlugins } from './agentPluginTools';
 import type { InstalledPlugin } from './agentPlugins';
+import type { Structure } from './structure';
 import { ChatExecutionField } from './ChatExecutionField';
 import { agentSkillsTool, patchAgentSkills } from './agentTools';
 import { patchAgentProviderModels, withAgentProviderOptions } from './agentProviderSettings';
@@ -54,10 +55,11 @@ export function AgentDialog({ title, children, onClose, pending }: {
   </dialog>;
 }
 
-export function AgentEditor({ entry, seed, catalog, catalogStatus, tags, mcpServers, mcpOptions, localSkills, remoteSkills, installedPlugins, gateway, onSave, onClose }: {
+export function AgentEditor({ entry, seed, catalog, catalogStatus, tags, mcpServers, mcpOptions, localSkills, remoteSkills, installedPlugins, structures, gateway, onSave, onClose }: {
   entry?: AgentEntry; seed?: AgentDefinition; catalog: readonly CatalogModel[]; catalogStatus?: string; tags: readonly string[];
   mcpServers: McpServers; mcpOptions?: McpOptions; localSkills: LocalSkills; remoteSkills: RemoteSkills; gateway: Gateway;
   installedPlugins: readonly InstalledPlugin[];
+  structures: readonly Structure[];
   onSave: (definition: AgentDefinition, entry?: AgentEntry) => void; onClose: () => void;
 }) {
   const { t } = useAppTranslation();
@@ -117,7 +119,7 @@ export function AgentEditor({ entry, seed, catalog, catalogStatus, tags, mcpServ
       <div className="agent-panels" ref={panels}>
         {baseTabs.map(([key]) => <section key={key} className="agent-panel" id={`${id}-${key}-panel`} role="tabpanel"
           aria-labelledby={`${id}-${key}-tab`} hidden={key !== tab}>
-          {key === 'general' ? <AgentGeneralFields {...{ draft, patch }} sample={entry?.source === 'sample'} />
+          {key === 'general' ? <AgentGeneralFields {...{ draft, patch, structures }} sample={entry?.source === 'sample'} />
             : key === 'models' ? <AgentModelsFields {...{ draft, initial, patch, catalog, catalogStatus }} />
             : key === 'details' ? <AgentDetailsFields {...{ draft, patch, tags }} />
               : key === 'realtime' ? <AgentRealtimeFields {...{ draft, initial, patch, catalog, catalogStatus }} />

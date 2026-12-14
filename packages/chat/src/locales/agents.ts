@@ -36,7 +36,7 @@ export const agentMessages = {
   'Changes override this sample agent in this browser. Its name stays the same.': ['Wijzigingen overschrijven deze voorbeeldagent in deze browser. De naam blijft gelijk.', 'Los cambios modifican este agente de ejemplo en este navegador. Su nombre no cambia.'],
   'Description': ['Beschrijving', 'Descripción'],
   'Instructions': ['Instructies', 'Instrucciones'],
-  'Argument hint': ['Tip voor argumenten', 'Sugerencia de argumentos'],
+  'Input hint': ['Invoerhint', 'Sugerencia de entrada'],
   'Not in the catalog': ['Niet in de catalogus', 'No está en el catálogo'],
   'Move {{model}} up': ['{{model}} omhoog verplaatsen', 'Mover {{model}} hacia arriba'],
   'Move {{model}} down': ['{{model}} omlaag verplaatsen', 'Mover {{model}} hacia abajo'],

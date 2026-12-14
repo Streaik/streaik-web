@@ -1,5 +1,5 @@
 import { withTextArchive } from './fileArchiveText.ts';
-import { isJsonObject } from './structure.ts';
+import { flatStructureFormat, isJsonObject } from './structure.ts';
 import type { StructureFormat } from './structure.ts';
 import { validateStructure } from './structureValidation.ts';
 
@@ -35,9 +35,7 @@ export function parseStructureFile(source: string, file: string): ImportResult {
     const outputFormat = isJsonObject(data.output_config) ? data.output_config.format : undefined;
     const format = data.type === 'json_schema' ? data
       : textFormat ?? data.response_format ?? outputFormat ?? data.output_format ?? data.format;
-    if (!isJsonObject(format) || format.type !== 'json_schema') return { file, reason: unsupported };
-    // Chat Completions nests the metadata; Responses and Messages v1 put it beside the schema.
-    payload = Object.hasOwn(format, 'json_schema') ? format.json_schema : format;
+    payload = flatStructureFormat(format);
   }
   if (!isJsonObject(payload)) return { file, reason: unsupported };
 

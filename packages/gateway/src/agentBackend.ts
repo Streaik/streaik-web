@@ -30,7 +30,13 @@ function validAgentName(name: unknown): name is string {
 
 function sharedDefinition(definition: object) {
   // Central definitions are shared. Never publish local MCP authentication or known credential headers.
-  return JSON.stringify(definition, (key, value: unknown) => {
+  const schemaObjects = new WeakSet<object>();
+  return JSON.stringify(definition, function (this: object, key, value: unknown) {
+    // Schema properties/defaults are data, not transport configuration, even when they use the same names.
+    if (value !== null && typeof value === 'object' && ((this === definition && key === 'responseFormat') || schemaObjects.has(this))) {
+      schemaObjects.add(value);
+      return value;
+    }
     const record = asRecord(value);
     if (!record) return value;
     if (record.type === 'mcp') return Object.fromEntries(Object.entries(record).filter(([name]) => !/^(authorization|headers)$/i.test(name)));
