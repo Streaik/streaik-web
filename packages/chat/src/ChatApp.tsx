@@ -132,6 +132,8 @@ import { assignedAgent, selectAgentRoleId } from './agentCatalog';
 import type { AgentsConfig } from './agentCatalog';
 import { browserChatSkills, hostedChatSkills } from './agentChatSkills';
 import { agentModels as configuredAgentModels, agentTransportEndpoint } from './agentDefinition';
+import { evaluateAgentReply, readAgentChecks } from './agentEvaluations';
+import type { AgentChecks } from './agentEvaluations';
 import { agentChatProviderSettings, agentProviderOptions, agentProviderRequest } from './agentProviderSettings';
 import { conversationOpeningText, newConversation, newestFirst } from './conversations';
 import type { Conversation } from './conversations';
@@ -773,6 +775,7 @@ type AgentSelectionPreparation = { key: string; complete: (body: object | Error)
 type HostedChatSkills = NonNullable<ReturnType<typeof hostedChatSkills>>;
 type HostedChatPlugins = NonNullable<ReturnType<typeof hostedPluginSelection>>;
 type Turn = { model: string; route: ChatRoute; tools: ChatTool[]; context?: RequestContext; hosted?: HostedTurn;
+  agentChecks?: AgentChecks;
   requestTools: ChatRequestTool[]; apiProgram?: boolean; asyncTools?: ClientAsyncTools; asyncModel?: string;
   voiceMessage?: string; liveClient?: { id: string; lastId?: string; finished: boolean };
   catalog: readonly CatalogModel[]; skills: readonly LocalSkill[]; skillArchives?: TurnSkillArchives; skillDiscovery?: TurnSkillDiscovery;
@@ -971,8 +974,8 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
         const previous = request.trigger === 'submit-message' && last?.role === 'assistant' ? last : undefined;
         const usedIds = new Set(request.messages.map(message => message.id));
         request = { ...request, messages: withoutEditorMarkdown(withoutDecisionActivity(request.messages)).map(message => {
-          if (message.metadata?.structuredOutput !== true) return message;
-          const { structuredOutput: _displayOnly, ...metadata } = message.metadata;
+          if (!message.metadata || !('structuredOutput' in message.metadata || 'evaluations' in message.metadata)) return message;
+          const { structuredOutput: _displayOnly, evaluations: _testResults, ...metadata } = message.metadata;
           return { ...message, metadata };
         }) };
         const agentSelection = (request.body as { agentSelection?: AgentSelectionDecision } | undefined)?.agentSelection;
@@ -1339,9 +1342,26 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
       async reconnectToStream() { return null; },
     };
   }, [gateway, direct, connection.agentExecution, preferences.toolOutput]);
+  const [evaluatedReply, setEvaluatedReply] = useState<{ id: string; evaluations: NonNullable<ReturnType<typeof evaluateAgentReply>> }>();
   const { messages, sendMessage, regenerate, setMessages, addToolApprovalResponse, addToolOutput, stop, status, error } = useChat({
     id: conversation.id, messages: conversation.messages, transport, throttle: preferences.delay || undefined,
+    onFinish({ message, messages, isAbort, isDisconnect, isError, finishReason }) {
+      if (!turn?.agentChecks || turn.hosted || turn.voiceMessage || turn.liveClient || isAbort || isDisconnect || isError
+          || finishReason !== 'stop' || message.role !== 'assistant') return;
+      const step = message.parts.slice(message.parts.findLastIndex(part => part.type === 'step-start') + 1);
+      if (turn.asyncTools?.pending || openAIProgramContinuation(step, turn.model) || step.some(part => 'toolCallId' in part &&
+          (part.state === 'approval-requested' || (!part.providerExecuted || isProviderInputCall(part)) && (!toolComplete(part) ||
+            part.state === 'approval-responded')))) return;
+      const evaluations = evaluateAgentReply(turn.agentChecks, messages);
+      if (evaluations) setEvaluatedReply({ id: message.id, evaluations });
+    },
   });
+  useEffect(() => {
+    if (!evaluatedReply) return;
+    setMessages(current => current.map(message => message.id === evaluatedReply.id
+      ? { ...message, metadata: { ...message.metadata, evaluations: evaluatedReply.evaluations } } : message));
+    setEvaluatedReply(undefined);
+  }, [evaluatedReply, setMessages]);
   const latestMessages = useRef(messages);
   useLayoutEffect(() => { latestMessages.current = messages; }, [messages]);
   useEffect(() => () => { void stop(); }, [stop]);
@@ -2052,6 +2072,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     }
     const asyncTools = dialect ? new ClientAsyncTools(dialect, latestMessages.current, asyncModel, hostedSelection?.id) : undefined;
     return { model, route: apiProgram ? { mode: 'gateway', endpoint: '/api/chat' } : runRoute, tools: enabledTools, context, catalog: runCatalog, skills: chatSkills.local,
+      agentChecks: !hostedRoute && !realtimeProtocol ? readAgentChecks(chatAgent?.evaluations) : undefined,
       skillDiscovery: enabledTools.some(tool => tool.definition.name === searchSkillsName)
         ? createSkillDiscovery([...localSkills.read(), ...pluginSkills], skillsOnline ? remoteSkills : undefined,
           searchAgentFor(skillDiscoveryRoleId, skillDiscovery?.model ?? model), skillDiscovery?.allowed_tools?.read_only === true) : undefined,

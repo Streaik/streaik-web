@@ -25,6 +25,7 @@ import type { ChatProviderId, NativeOptions } from './providerChat/settings';
 import type { McpOptions } from './mcp';
 
 import { AgentToolConfigurationFields, AgentToolsFields } from './AgentToolFields';
+import { AgentTestsFields } from './AgentTestsFields';
 import { useMcpSelection } from './useMcpServers';
 import type { McpServers } from './useMcpServers';
 import type { LocalSkills } from './useLocalSkills';
@@ -32,7 +33,7 @@ import type { RemoteSkills } from './useRemoteSkills';
 
 const baseTabs = [['general', 'General'], ['models', 'Models'], ['details', 'Details'], ['realtime', 'Realtime'],
   ['model-context', 'Model Context'], ['tools', 'Tools'], ['tool-configuration', 'Configuration'], ['skills', 'Skills'],
-  ['plugins', 'Plugins']] as const;
+  ['plugins', 'Plugins'], ['tests', 'Tests']] as const;
 type EditorTab = AgentTab | `provider-${ChatProviderId}`;
 
 export function AgentDialog({ title, children, onClose, pending }: {
@@ -133,7 +134,8 @@ export function AgentEditor({ entry, seed, catalog, catalogStatus, tags, mcpServ
                       }}
                      onBusyChange={setSkillBusy} local={localSkills} remote={remoteSkills} gateway={gateway} />
                    : key === 'tools' ? <AgentToolsFields {...{ draft, patch, catalog }} />
-                     : key === 'tool-configuration' ? <AgentToolConfigurationFields {...{ draft, patch, discovery }} />
+                      : key === 'tool-configuration' ? <AgentToolConfigurationFields {...{ draft, patch, discovery }} />
+                        : key === 'tests' ? <AgentTestsFields value={draft.evaluations} onChange={evaluations => patch({ evaluations })} />
                        : <AgentPluginFields active={tab === 'plugins'} tools={plugins} installed={installedPlugins}
                          onBusyChange={setPluginBusy} onChange={(fields, slot) => {
                            setDraft(old => ({ ...old, tools: patchAgentPlugins(old.tools, fields, slot) }));

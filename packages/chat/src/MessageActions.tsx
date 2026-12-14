@@ -4,6 +4,7 @@ import type { IconName } from '@streaik/themes';
 import { useState } from 'react';
 import { OutputAttachmentMenu } from './AssistantAttachments';
 import { ChatIcon } from './ChatIcon';
+import { agentCheckLabels, agentCheckResults } from './agentEvaluations';
 import { browserNumberFormat, useAppTranslation } from './i18n';
 import { messageCost, messageTokens, nonnegativeNumber } from './messageMetadata';
 import type { OutputAttachment } from './outputAttachments';
@@ -38,6 +39,8 @@ export function MessageActions({ message, userText, showMessageTokens, showMetri
   const speechLabel = speechState?.phase === 'generating' ? t('Cancel speech generation') : speaking ? t('Stop reading aloud') : t('Read aloud');
   if (user && !text && !showQueued) return null;
   const metadata = user ? undefined : message.metadata;
+  const checks = message.role === 'assistant' && !pendingReply ? agentCheckResults(metadata?.evaluations) : [];
+  const passed = checks.filter(check => check.passed).length;
   const { providerMetadata, gateway } = metadata ?? {};
   const metrics = providerMetadata?.gateway ?? gateway;
   const { cost } = messageCost(metadata);
@@ -55,6 +58,12 @@ export function MessageActions({ message, userText, showMessageTokens, showMetri
       aria-label={speechLabel} title={onReadAloud ? speechLabel : t('No configured speech model is available.')}
       onClick={() => { void onReadAloud?.(message.id, spokenText); }}><ChatIcon name={speaking ? 'stop' : 'audio'} /></Button>}
     {!!attachments?.length && menuContainer && <OutputAttachmentMenu files={attachments} container={menuContainer} />}
+    {checks.length > 0 && <details className="chat-test-results">
+      <summary className="chat-badge" aria-label={t('{{passed}} of {{total}} tests passed', { passed, total: checks.length })}>
+        <ChatIcon name={passed === checks.length ? 'check' : 'agents'} />{t('Tests')} {passed}/{checks.length}
+      </summary>
+      <ul>{checks.map(({ key, passed }) => <li key={key}>{t(agentCheckLabels[key])}: {t(passed ? 'Passed' : 'Failed')}</li>)}</ul>
+    </details>}
     {showMessageTokens && <Badge icon="tokens" label={t(tokens !== undefined ? 'Total tokens' : input !== undefined ? 'Input tokens' : 'Output tokens')}
       value={tokens ?? input ?? output} format={integer} details={tokens !== undefined ? breakdown : undefined} />}
     <Badge icon="cost" label={t('Estimated cost')} value={cost} format={costFormat}

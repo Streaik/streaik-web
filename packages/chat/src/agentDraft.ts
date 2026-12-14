@@ -5,7 +5,7 @@ import { agentMcpServers, withoutLegacyAgentMcpFlags } from './agentTools.ts';
 import { migrateAgentMcpClient } from './agentMcpClient.ts';
 import { readStructureFormat } from './structure.ts';
 
-export type AgentTab = 'general' | 'models' | 'details' | 'realtime' | 'model-context' | 'tools' | 'tool-configuration' | 'skills' | 'plugins';
+export type AgentTab = 'general' | 'models' | 'details' | 'realtime' | 'model-context' | 'tools' | 'tool-configuration' | 'skills' | 'plugins' | 'tests';
 type IconScheme = 'light' | 'dark';
 export type IconDraft = { key: number; original?: JsonValue; src: string; theme: string };
 const speechTextFields = ['voice', 'instructions', 'language'] as const;
@@ -16,6 +16,7 @@ export type AgentDraft = {
   owner: string; route?: NativeChatEndpoint; tags: readonly string[]; icons: readonly IconDraft[];
   transcription?: AgentModel; speech: SpeechDraft;
   tools?: JsonValue;
+  evaluations?: JsonValue;
 };
 
 export class AgentDraftError extends Error {
@@ -64,7 +65,7 @@ export function createAgentDraft(agent?: AgentDefinition): AgentDraft {
     responseFormat: (readStructureFormat(agent?.responseFormat) as JsonObject | undefined) ?? agent?.responseFormat ?? null,
     route: agentTransportEndpoint(agent?.transport),
     tags: agent?.tags ?? [], icons: readIconDrafts(agent?.icons), transcription: readModel(agent?.transcription),
-    tools: agent?.tools,
+    tools: agent?.tools, evaluations: agent?.evaluations,
     speech: { model: readModel(speech?.model), voice: text(speech?.voice), instructions: text(speech?.instructions),
       language: text(speech?.language), speed: numberText(speech?.speed), mime: text(format?.type), rate: numberText(format?.rate) },
   };
@@ -130,6 +131,7 @@ export function saveAgentDraft(draft: AgentDraft, agent?: AgentDefinition) {
   }
   const tools = withoutLegacyAgentMcpFlags(draft.tools);
   if (tools !== initial.tools) assign(definition, 'tools', tools);
+  if (draft.evaluations !== initial.evaluations) assign(definition, 'evaluations', draft.evaluations);
   if (!sameList(draft.models, initial.models)) {
     const primary = draft.models.find((model) => model.type !== 'decision') ?? draft.models[0];
     // Keep the legacy configuration separate: it may have different metadata

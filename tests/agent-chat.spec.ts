@@ -13,9 +13,9 @@ const model = 'openai/gpt-6-luna';
 const key = 'test-provider-key';
 const endpoints = ['/api/chat', '/v1/responses', '/v1/messages', '/v1/chat/completions'];
 
-function stream(text: string) {
+function stream(text: string, finishReason?: 'stop' | 'length') {
   const chunks = [{ type: 'start' }, { type: 'text-start', id: 'text' }, { type: 'text-delta', id: 'text', delta: text },
-    { type: 'text-end', id: 'text' }, { type: 'finish' }];
+    { type: 'text-end', id: 'text' }, { type: 'finish', finishReason }];
   return { contentType: 'text/event-stream', headers: { 'x-vercel-ai-ui-message-stream': 'v1' },
     body: chunks.map(chunk => `data: ${JSON.stringify(chunk)}\n\n`).join('') + 'data: [DONE]\n\n' };
 }
@@ -85,6 +85,40 @@ async function send(page: Page, text: string) {
   await page.getByRole('textbox', { name: 'Message', exact: true }).fill(text);
   await page.getByRole('button', { name: 'Send', exact: true }).click();
 }
+
+test('saved agent Tests produce a badge for complete Gateway replies, not truncated replies', async ({ page }) => {
+  await page.route('**/test-agents/v1/models', route => route.fulfill({ json: { data: [] } }));
+  await page.route('**/gateway/api/chat', route => {
+    const body = route.request().postData() ?? '';
+    expect(body).not.toContain('"evaluations"');
+    return route.fulfill(body.includes('Send final') ? stream('Reply ready', 'stop') : stream('partial', 'length'));
+  });
+  await start(page);
+  const nav = page.getByRole('navigation', { name: 'Chat navigation' });
+  await nav.getByRole('button', { name: 'Agents', exact: true }).click();
+  const card = page.getByRole('article', { name: 'ChatAgent', exact: true });
+  await card.getByRole('button', { name: 'Edit', exact: true }).click();
+  const editor = page.getByRole('dialog', { name: 'Agent', exact: true });
+  await editor.getByRole('tab', { name: 'Tests', exact: true }).click();
+  await editor.getByRole('switch', { name: 'Non-empty reply', exact: true }).check();
+  await editor.getByRole('switch', { name: 'Tool calls', exact: true }).check();
+  await editor.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(editor).not.toBeVisible();
+  await nav.getByRole('button', { name: 'New chat', exact: true }).click();
+  if (await chatMode(page, 'Agent').getAttribute('aria-pressed') !== 'true') await chatMode(page, 'Agent').click();
+  await pickChatAgent(page);
+  await send(page, 'Send partial');
+  await expect(page.getByText('partial', { exact: true })).toBeVisible();
+  await expect(page.locator('.chat-test-results')).toHaveCount(0);
+  await send(page, 'Send final');
+  const badge = page.getByLabel('1 of 2 tests passed', { exact: true });
+  await expect(badge).toBeVisible();
+  await badge.click();
+  await expect(page.getByText('Non-empty reply: Passed', { exact: true })).toBeVisible();
+  await expect(page.getByText('Tool calls: Failed', { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(badge).toBeVisible();
+});
 
 test('disabling Agents execution keeps central agents browsable and runnable through Gateway', async ({ page }) => {
   const name = 'Central Reviewer';
