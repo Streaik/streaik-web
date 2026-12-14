@@ -206,10 +206,6 @@ body { margin: 0; }
   background: var(--soft); border-radius: 1rem; color: var(--foreground); font-variant-numeric: tabular-nums; font-weight: 550;
 }
 .chat-badge .chat-icon { width: .85rem; height: .85rem; }
-.chat-test-results summary { cursor: pointer; list-style: none; }
-.chat-test-results summary::-webkit-details-marker { display: none; }
-.chat-test-results[open] { flex-basis: 100%; }
-.chat-test-results ul { font-size: .8rem; margin-block: .35rem; padding-inline-start: 1.25rem; }
 .chat-message-actions :is(.chat-copy, .chat-queued, .chat-read-aloud, .chat-output-attachments).ui-button { display: inline-grid; place-items: center; width: 2rem; min-height: 2rem; padding: 0; }
 .chat-message-actions .chat-queued.ui-button { cursor: default; }
 .chat-output-menu { max-width: min(22rem, calc(100vw - 1rem)); max-height: min(18rem, var(--radix-dropdown-menu-content-available-height)); overflow: auto; }

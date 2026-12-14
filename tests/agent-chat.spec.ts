@@ -13,9 +13,9 @@ const model = 'openai/gpt-6-luna';
 const key = 'test-provider-key';
 const endpoints = ['/api/chat', '/v1/responses', '/v1/messages', '/v1/chat/completions'];
 
-function stream(text: string, finishReason?: 'stop' | 'length') {
+function stream(text: string, finishReason?: 'stop' | 'length', messageMetadata?: { providerMetadata: { gateway: { cost: number } } }) {
   const chunks = [{ type: 'start' }, { type: 'text-start', id: 'text' }, { type: 'text-delta', id: 'text', delta: text },
-    { type: 'text-end', id: 'text' }, { type: 'finish', finishReason }];
+    { type: 'text-end', id: 'text' }, { type: 'finish', finishReason, messageMetadata }];
   return { contentType: 'text/event-stream', headers: { 'x-vercel-ai-ui-message-stream': 'v1' },
     body: chunks.map(chunk => `data: ${JSON.stringify(chunk)}\n\n`).join('') + 'data: [DONE]\n\n' };
 }
@@ -91,7 +91,8 @@ test('saved agent Tests produce a badge for complete Gateway replies, not trunca
   await page.route('**/gateway/api/chat', route => {
     const body = route.request().postData() ?? '';
     expect(body).not.toContain('"evaluations"');
-    return route.fulfill(body.includes('Send final') ? stream('Reply ready', 'stop') : stream('partial', 'length'));
+    return route.fulfill(body.includes('Send final') ? stream('Reply ready', 'stop', { providerMetadata: { gateway: { cost: 0.01 } } })
+      : stream('partial', 'length'));
   });
   await start(page);
   const nav = page.getByRole('navigation', { name: 'Chat navigation' });
@@ -109,13 +110,20 @@ test('saved agent Tests produce a badge for complete Gateway replies, not trunca
   await pickChatAgent(page);
   await send(page, 'Send partial');
   await expect(page.getByText('partial', { exact: true })).toBeVisible();
-  await expect(page.locator('.chat-test-results')).toHaveCount(0);
+  await expect(page.getByLabel(/tests passed$/)).toHaveCount(0);
   await send(page, 'Send final');
-  const badge = page.getByLabel('1 of 2 tests passed', { exact: true });
-  await expect(badge).toBeVisible();
+  const reply = page.getByRole('article', { name: 'Assistant', exact: true }).filter({ hasText: 'Reply ready' });
+  const actions = reply.locator('.chat-message-actions');
+  const badge = actions.getByRole('img', { name: '1 of 2 tests passed', exact: true });
+  await expect(badge).toHaveText('1/2');
+  await expect(actions.getByRole('img', { name: /^Estimated cost:/ })).toBeVisible();
+  await expect(actions.locator('.chat-badge').last()).toHaveAccessibleName('1 of 2 tests passed');
+  const details = 'Non-empty reply: Passed · Tool calls: Failed';
+  await expect(badge).toHaveAccessibleDescription(details);
+  await badge.hover();
+  await expect(page.getByRole('tooltip', { name: details, exact: true })).toBeVisible();
   await badge.click();
-  await expect(page.getByText('Non-empty reply: Passed', { exact: true })).toBeVisible();
-  await expect(page.getByText('Tool calls: Failed', { exact: true })).toBeVisible();
+  await expect(actions.getByRole('list')).toHaveCount(0);
   await page.reload();
   await expect(badge).toBeVisible();
 });

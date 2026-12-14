@@ -1,6 +1,6 @@
 import { Connector24Regular } from '@fluentui/react-icons';
 import {
-  Activity, ArrowLeft, ArrowUp, ArrowUpToLine, BookOpen, Bot, Boxes, Brackets, Brain, Check, ChevronDown, ChevronRight, CircleDollarSign, CircleDot, Cloud, Code, Copy, Download, Ellipsis, EllipsisVertical, Eye,
+  Activity, ArrowLeft, ArrowUp, ArrowUpToLine, BookOpen, Bot, Boxes, Braces, Brackets, Brain, Check, ChevronDown, ChevronRight, CircleDollarSign, CircleDot, Cloud, Code, Copy, Download, Ellipsis, EllipsisVertical, Eye,
   FileText, Gauge, GitFork, Globe, Grid3x3, Images, Info, KeyRound, LayoutGrid, Link, ListOrdered, Lock, LockOpen, LogIn, LogOut, MessageSquareText, Mic, MicOff, Monitor, Palette, PanelLeft, Paperclip, Pencil,
   Pin, PinOff, Plug, Plus, Puzzle, RefreshCw, Route, Scale, Search, Settings, Shapes, Shield, ShieldCheck, SlidersHorizontal, Square, SquarePen, Star, Tag, Terminal, Timer, Trash2, Upload, UserRound, Video, Volume2, Wrench, X,
 } from 'lucide-react';
@@ -11,6 +11,7 @@ export const lucideIcons: IconSet = {
   close: X,
   website: Globe,
   docs: BookOpen,
+  structure: Braces,
   pricing: CircleDollarSign,
   terms: Scale,
   privacy: Shield,

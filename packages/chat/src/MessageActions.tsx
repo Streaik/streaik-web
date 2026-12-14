@@ -41,6 +41,7 @@ export function MessageActions({ message, userText, showMessageTokens, showMetri
   const metadata = user ? undefined : message.metadata;
   const checks = message.role === 'assistant' && !pendingReply ? agentCheckResults(metadata?.evaluations) : [];
   const passed = checks.filter(check => check.passed).length;
+  const checkDetails = checks.map(check => `${t(agentCheckLabels[check.key])}: ${t(check.passed ? 'Passed' : 'Failed')}`).join(' · ');
   const { providerMetadata, gateway } = metadata ?? {};
   const metrics = providerMetadata?.gateway ?? gateway;
   const { cost } = messageCost(metadata);
@@ -58,12 +59,6 @@ export function MessageActions({ message, userText, showMessageTokens, showMetri
       aria-label={speechLabel} title={onReadAloud ? speechLabel : t('No configured speech model is available.')}
       onClick={() => { void onReadAloud?.(message.id, spokenText); }}><ChatIcon name={speaking ? 'stop' : 'audio'} /></Button>}
     {!!attachments?.length && menuContainer && <OutputAttachmentMenu files={attachments} container={menuContainer} />}
-    {checks.length > 0 && <details className="chat-test-results">
-      <summary className="chat-badge" aria-label={t('{{passed}} of {{total}} tests passed', { passed, total: checks.length })}>
-        <ChatIcon name={passed === checks.length ? 'check' : 'agents'} />{t('Tests')} {passed}/{checks.length}
-      </summary>
-      <ul>{checks.map(({ key, passed }) => <li key={key}>{t(agentCheckLabels[key])}: {t(passed ? 'Passed' : 'Failed')}</li>)}</ul>
-    </details>}
     {showMessageTokens && <Badge icon="tokens" label={t(tokens !== undefined ? 'Total tokens' : input !== undefined ? 'Input tokens' : 'Output tokens')}
       value={tokens ?? input ?? output} format={integer} details={tokens !== undefined ? breakdown : undefined} />}
     <Badge icon="cost" label={t('Estimated cost')} value={cost} format={costFormat}
@@ -72,6 +67,12 @@ export function MessageActions({ message, userText, showMessageTokens, showMetri
       <Badge icon="timer" label={t('Time to first token')} value={metrics?.ttft} format={seconds} unit=" s" />
       <Badge icon="speed" label={t('Tokens per second')} value={metrics?.tps} format={integer} unit=" tok/s" />
     </>}
+    {checks.length > 0 && <Tooltip content={checkDetails} visualOnly>
+      <span className="chat-badge" role="img" tabIndex={0}
+        aria-label={t('{{passed}} of {{total}} tests passed', { passed, total: checks.length })} aria-description={checkDetails}>
+        <ChatIcon name={passed === checks.length ? 'check' : 'agents'} />{passed}/{checks.length}
+      </span>
+    </Tooltip>}
     {copyStatus && <span role="status">{t(copyStatus)}</span>}
     {speechState?.phase === 'generating' && <span role="status">{t('Generating speech…')}</span>}
     {speechState?.phase === 'blocked' && <span role="status">{t('Select Read aloud again to play this message.')}</span>}

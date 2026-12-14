@@ -55,13 +55,21 @@ test('Structure is pinnable from More and passes saved schemas and Effort to API
   await settings.getByRole('switch', { name: 'Structure', exact: true }).click();
   await closeChatSettings.click();
 
-  const more = page.getByRole('button', { name: 'More pages' });
+  const nav = page.getByRole('navigation', { name: 'Chat navigation' });
+  const more = nav.getByRole('button', { name: 'More pages' });
+  const skills = nav.getByRole('button', { name: 'Skills', exact: true });
+  const pinnedStructure = nav.getByRole('button', { name: 'Structure', exact: true });
+  const structure = page.getByRole('menuitem', { name: 'Structure', exact: true });
+  const skillsGlyph = await skills.locator('svg').innerHTML();
   await more.click();
+  const structureGlyph = await structure.locator('svg').innerHTML();
+  expect(structureGlyph).not.toBe(skillsGlyph);
   await page.getByRole('menuitem', { name: 'Pin Structure', exact: true }).click();
+  expect(await pinnedStructure.locator('svg').innerHTML()).toBe(structureGlyph);
   await more.click();
   await page.getByRole('menuitem', { name: 'Unpin Structure', exact: true }).click();
   await more.click();
-  await page.getByRole('menuitem', { name: 'Structure', exact: true }).click();
+  await structure.click();
   await expect(page).toHaveURL(/\/structure$/);
   await expect(page.getByRole('heading', { name: 'Structure', level: 1 })).toBeVisible();
   await expect(page.getByRole('tab')).toHaveCount(0);
