@@ -6426,6 +6426,59 @@ test('active providers filter new chat models by type and default to enabled for
   await expect(page.getByRole('heading', { name: 'Another Input Model', exact: true })).toBeVisible();
 });
 
+test('multi-model caption follows type-specific provider visibility and retained selections', async ({ page }) => {
+  const mirror = 'browseruse/gpt-4.1-mini';
+  await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [
+    { id: model, type: 'language', name: 'OpenAI Mini' },
+    { id: 'openai/gpt-5-nano', type: 'language', name: 'OpenAI Nano' },
+    { id: mirror, type: 'language', name: 'BrowserUse Mini' },
+    { id: 'openai/gpt-realtime-mini', type: 'audio', tags: ['realtime'] },
+  ] } }));
+  await page.goto('/');
+  await connectLaunchFixture(page);
+
+  const picker = modelPicker(page);
+  const browserModel = page.getByRole('option', { name: 'BrowserUse Mini', exact: true });
+  const prefixed = `${model}, gpt-5-nano`;
+  const short = 'gpt-4.1-mini, gpt-5-nano';
+  async function toggle(group: 'Language' | 'Realtime', name: string, enabled: boolean) {
+    await openProviderOptions(page, group);
+    const provider = providerCheckbox(page, name);
+    await expect(provider).toHaveAttribute('aria-checked', String(!enabled));
+    await provider.press('Space');
+    await expect(provider).toHaveAttribute('aria-checked', String(enabled));
+    await page.keyboard.press('Escape');
+  }
+
+  await picker.click();
+  await page.getByRole('option', { name: 'OpenAI Mini', exact: true }).click();
+  await page.getByRole('option', { name: 'OpenAI Nano', exact: true }).click();
+  await page.keyboard.press('Escape');
+  await expect(picker).toHaveText(prefixed);
+
+  await toggle('Realtime', 'OpenAI', false);
+  await expect(picker).toHaveText(prefixed);
+  await toggle('Language', 'BrowserUse', false);
+  await expect(picker).toHaveText(short);
+  await expect(picker).toHaveAccessibleDescription(short);
+  await picker.click();
+  await expect(browserModel).toHaveCount(0);
+  await page.keyboard.press('Escape');
+
+  await toggle('Language', 'BrowserUse', true);
+  await expect(picker).toHaveText(prefixed);
+  await picker.click();
+  await browserModel.click();
+  await page.keyboard.press('Escape');
+  await toggle('Language', 'BrowserUse', false);
+  await expect(picker).toHaveText(`${prefixed}, ${mirror}`);
+  await picker.click();
+  await expect(browserModel).toHaveAttribute('aria-selected', 'true');
+  await browserModel.click();
+  await expect(browserModel).toHaveCount(0);
+  await expect(picker).toHaveText(short);
+});
+
 test('active providers show a flat type-specific checklist on media pages', async ({ page }) => {
   const media = [
     { heading: 'Images', id: 'openai/gpt-image-1', type: 'image', name: 'Provider Image Fixture' },

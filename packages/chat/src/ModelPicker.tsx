@@ -39,10 +39,10 @@ function modelOptions(models: readonly CatalogModel[], favoritesLabel: string, f
   return [...starred, ...other];
 }
 
-function modelSummary(selected: readonly string[], models: readonly ChatModel[]) {
+function modelSummary(selected: readonly string[], choices: readonly ChatModel[]) {
   if (selected.length < 2) return;
   const withoutProvider = (id: string) => id.slice(id.indexOf('/') + 1);
-  const ids = new Set(models.map(({ id }) => id));
+  const ids = new Set(choices.map(({ id }) => id));
   const counts = new Map<string, number>();
   for (const id of ids) {
     const short = withoutProvider(id);
@@ -73,7 +73,7 @@ export function ModelPicker({ models, selected, providerType, multiple, clearabl
   };
   return <>
     {multiple ? <Select {...picker} multiple value={values} onValueChange={onChange}
-      className={values.length > 1 ? 'chat-model-summary' : undefined} selectionSummary={modelSummary(values, models)} />
+      className={values.length > 1 ? 'chat-model-summary' : undefined} selectionSummary={modelSummary(values, choices)} />
       : <Select {...picker} value={values[0] ?? ''} onValueChange={id => onChange(id ? [id] : [])} />}
     {favorites && <ModelSelectionFavorites selected={selected} favorites={favorites} />}
   </>;
