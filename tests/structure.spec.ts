@@ -149,6 +149,7 @@ test('Structure is pinnable from More and passes saved schemas and Effort to API
 });
 
 test('Structure imports multiple files from its menu and uses an imported schema in chat', async ({ page }) => {
+  test.setTimeout(60_000);
   const model = 'openai/gpt-6-luna';
   const schema = { type: 'object', properties: { answer: { type: 'string' } }, required: ['answer'], additionalProperties: false };
   const metadata = { name: 'chat_answer', strict: true, description: 'A chat answer', schema };
@@ -193,6 +194,38 @@ test('Structure imports multiple files from its menu and uses an imported schema
   await composer.fill('Answer with the imported structure.');
   await composer.press('Enter');
   await expect.poll(() => turns).toEqual([{ type: 'json_schema', ...metadata }]);
+
+  const name = 'Structured answer agent';
+  const agentMetadata = { ...metadata, name: 'agent_answer' };
+  const agents = page.getByRole('button', { name: 'Agents', exact: true });
+  const send = page.getByRole('button', { name: 'Send', exact: true });
+  await agents.click();
+  await page.getByRole('button', { name: 'Add agent', exact: true }).click();
+  const agentFile = page.waitForEvent('filechooser');
+  await page.getByRole('menuitem', { name: 'Import', exact: true }).click();
+  await (await agentFile).setFiles({ name: 'agent.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({
+    name, description: 'An answer agent', instructions: 'Answer', model: { id: model },
+    responseFormat: { type: 'json_schema', json_schema: agentMetadata },
+  })) });
+  const editor = page.getByRole('dialog', { name: 'Agent', exact: true });
+  const picker = editor.getByRole('combobox', { name: 'Structure', exact: true });
+  await expect(picker.locator('option:checked')).toHaveText(agentMetadata.name);
+  await editor.getByRole('button', { name: 'Save', exact: true }).click();
+  const card = page.getByRole('article', { name, exact: true });
+  const launch = card.getByRole('link', { name: `Chat with ${name}`, exact: true });
+  await launch.click();
+  await composer.fill('Use the agent schema.');
+  await send.click();
+  await expect.poll(() => turns.at(1)).toEqual({ type: 'json_schema', ...agentMetadata });
+
+  await agents.click();
+  await card.getByRole('button', { name: 'Edit', exact: true }).click();
+  await picker.selectOption('');
+  await editor.getByRole('button', { name: 'Save', exact: true }).click();
+  await launch.click();
+  await composer.fill('Use the Chat Settings schema.');
+  await send.click();
+  await expect.poll(() => turns.at(2)).toEqual({ type: 'json_schema', ...metadata });
 });
 
 test('the chat Structure tool saves an object directly and JSON fences use the searchable preview', async ({ page }) => {

@@ -41,6 +41,9 @@ test('shared agent management starts the deadline after delegated authentication
   const collection = new URL('api/agents', base).href;
   const item = `${collection}/Shared%2FReview%2520agent`;
   const draft = { ...definition, name, model: { id: modelId, providerHeaders: { 'X-Api-Key': 'private-key', 'OpenAI-Beta': 'example' } },
+    responseFormat: { type: 'json_schema', name: 'audit', schema: { type: 'object', properties: {
+      headers: { type: 'object', properties: { authorization: { type: 'string' } } },
+    } } },
     tools: [{ type: 'mcp', server_label: 'docs', server_url: 'https://docs.example.invalid/mcp', authorization: 'private-token',
       headers: { 'X-Custom': 'private-header' } }], custom: { keep: true } };
   const requests = [];

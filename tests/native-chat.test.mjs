@@ -726,6 +726,30 @@ for (const direct of [false, true]) test(`${direct ? 'Direct' : 'Gateway'} nativ
   }
 });
 
+test('native chat maps the saved Responses structure onto the selected route', async () => {
+  const schema = { type: 'object', additionalProperties: false, properties: { answer: { type: 'string' } }, required: ['answer'] };
+  const metadata = { name: 'answer', description: 'An answer', schema, strict: true };
+  const structure = { type: 'json_schema', ...metadata };
+  for (const endpoint of nativeChatEndpoints) {
+    const model = endpoint === messagesApi ? 'anthropic/claude-sonnet-4-6' : 'openai/gpt-5';
+    let posted;
+    const gateway = createGateway(root, () => ({}), async (_url, init) => {
+      posted = JSON.parse(init.body);
+      return response(endpoint, posted.model);
+    });
+    const transport = gateway.chatTransport(endpoint);
+    await send(transport, model, { body: { model, structure, reasoning: 'high' } });
+    if (endpoint === messagesApi) {
+      assert.deepEqual(posted.output_config, { effort: 'high', format: { type: 'json_schema', schema } });
+      posted = undefined;
+      const parts = await send(transport, model, { body: { model, structure: { ...structure, strict: false } } });
+      assert.match(parts.find(part => part.type === 'error')?.errorText ?? '', /only supports strict/);
+      assert.equal(posted, undefined);
+    } else if (endpoint === responses) assert.deepEqual(posted.text.format, structure);
+    else assert.deepEqual(posted.response_format, { type: 'json_schema', json_schema: metadata });
+  }
+});
+
 test('Chat Completions shows compatible reasoning deltas separately from the answer', async () => {
   const model = 'openrouter/vendor/model';
   const gateway = createGateway(root, () => ({}), async () => sse([

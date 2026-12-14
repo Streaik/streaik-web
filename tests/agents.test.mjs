@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { primaryAgentModel } from '../packages/chat/src/agentDefinition.ts';
 import { agentIconSources, createAgentDraft, saveAgentDraft } from '../packages/chat/src/agentDraft.ts';
+import { importAgentFile, importAgentReplacement } from '../packages/chat/src/agentFileImport.ts';
 import { assignedAgent, buildAgentCatalog, defaultAgentKey, emptyAgentData, readAgentData, removeAgentChange, roleAssignment,
   saveAgentDefinition, serializeAgentData, setRoleAssignment } from '../packages/chat/src/agentCatalog.ts';
 import { agentProviderOptions, agentProviderRequest, patchAgentProviderModels, sharedAgentProviderOptions,
@@ -14,7 +15,7 @@ const fixture = {
   models: [{ id: 'provider/router', type: 'decision' }, { id: 'provider/main', options: { temperature: 0 } }],
   transcription: null, speech: { model: { id: 'provider/tts' }, voice: null, outputFormat: { type: 'pcm', rate: 24000 } },
   tags: ['test'], owned_by: 'example', argumentHint: null,
-  responseFormat: { type: 'json_schema', json_schema: { name: 'result', schema: { type: 'object' }, strict: true } },
+  responseFormat: { type: 'json_schema', name: 'result', schema: { type: 'object' }, strict: true },
   tools: [{ type: 'function', name: 'lookup', allowed_callers: ['direct'] },
     { type: 'mcp', server_label: 'example', server_url: 'https://example.test/mcp', allowed_tools: { read_only: true, tool_names: [] }, defer_loading: true },
     { type: 'skills', skills: [{ type: 'skill_reference', skill_id: 'provider/skill', version: 'latest' }] }],
@@ -26,6 +27,24 @@ const fixture = {
 const sample = { id: 'stable-sample', definition: fixture };
 const role = { id: 'welcome', label: 'Welcome', defaultAgentId: sample.id };
 const config = { defaults: [sample], roles: [role] };
+
+test('agent JSON converts a legacy response format and keeps the full schema snapshot until cleared', () => {
+  const { type, ...fields } = fixture.responseFormat;
+  const legacy = { name: 'Legacy', description: 'Imported', instructions: 'Answer', future: { keep: true },
+    responseFormat: { type, json_schema: { ...fields, description: 'Result', strict: false, future_format_field: [true, null] } } };
+  const expected = { type, ...legacy.responseFormat.json_schema };
+  for (const read of [importAgentFile, importAgentReplacement]) {
+    const imported = read(JSON.stringify(legacy));
+    assert.deepEqual(imported.responseFormat, expected);
+    assert.deepEqual(imported.future, legacy.future);
+    assert.throws(() => read(JSON.stringify({ ...legacy, responseFormat: { type, json_schema: {} } })), /Invalid response format/);
+    assert.equal(Object.hasOwn(read(JSON.stringify({ ...legacy, responseFormat: null })), 'responseFormat'), false);
+  }
+  const draft = createAgentDraft(legacy);
+  assert.deepEqual(saveAgentDraft(draft, legacy).responseFormat, expected);
+  assert.equal(Object.hasOwn(saveAgentDraft({ ...draft, responseFormat: null }, legacy), 'responseFormat'), false);
+  assert.equal(createAgentDraft().responseFormat, null);
+});
 
 test('portable agent JSON keeps unedited wire fields through draft editing and storage', () => {
   const draft = createAgentDraft(fixture);

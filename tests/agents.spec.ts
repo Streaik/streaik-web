@@ -38,6 +38,49 @@ async function create(page: Page, name: string) {
   return editor;
 }
 
+test('agent Structure is stored by value, survives library deletion, and can be cleared', async ({ page }) => {
+  const name = 'Structured agent';
+  const format = { type: 'json_schema', name: 'answer', description: 'An answer', strict: true,
+    schema: { type: 'object', additionalProperties: false, properties: { answer: { type: 'string' } }, required: ['answer'] } };
+  await page.goto('/structure');
+  const add = page.getByRole('button', { name: 'Add structure', exact: true });
+  await expect(add).toBeEnabled();
+  await add.press('Enter');
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByRole('menuitem', { name: 'Import', exact: true }).click();
+  await (await chooser).setFiles({ name: 'answer.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(format)) });
+  const item = card(page, format.name);
+  await expect(item).toBeVisible();
+
+  await page.goto('/agents');
+  const editor = await create(page, name);
+  const structure = editor.getByRole('combobox', { name: 'Structure', exact: true });
+  await expect(editor.getByRole('textbox', { name: 'Input hint', exact: true })).toBeVisible();
+  await expect(structure).toHaveValue('');
+  await structure.selectOption({ label: format.name });
+  await editor.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(editor).not.toBeVisible();
+  const agent = card(page, name);
+  async function download() {
+    const event = page.waitForEvent('download');
+    await agent.getByRole('button', { name: 'Download', exact: true }).click();
+    return JSON.parse(await readFile(await (await event).path(), 'utf8'));
+  }
+  expect((await download()).responseFormat).toEqual(format);
+
+  await page.goto('/structure');
+  await item.getByRole('button', { name: 'Delete', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(item).toHaveCount(0);
+  await page.goto('/agents');
+  await agent.getByRole('button', { name: 'Edit', exact: true }).click();
+  await expect(structure.locator('option:checked')).toHaveText(format.name);
+  await structure.selectOption('');
+  await editor.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(editor).not.toBeVisible();
+  expect(await download()).not.toHaveProperty('responseFormat');
+});
+
 test('legacy agent JSON file opens a converted draft and saves canonical tools', async ({ page }) => {
   const archive = { type: 'base64', media_type: 'application/zip', data: 'UEsDBA==' };
   const name = 'Imported fixture';
