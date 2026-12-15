@@ -5789,6 +5789,7 @@ for (const approved of [true, false]) test(`MCP composer discovers resources and
     ] });
     if (method === 'resources/templates/list') return reply({ ...complete, resourceTemplates: [
       { name: 'Project template', uriTemplate: 'fixture://project/{slug}', annotations: { audience: ['user'] } },
+      { name: 'Guide template', uriTemplate: 'fixture://guides/{slug}', annotations: { audience: ['assistant'] } },
     ] });
     if (method === 'prompts/list') return reply({ ...complete, prompts: [{ name: 'make-prompt', title: 'Topic prompt', arguments: [{ name: 'topic', required: true }] }] });
     if (method === 'prompts/get') {
@@ -5824,7 +5825,7 @@ for (const approved of [true, false]) test(`MCP composer discovers resources and
       expect(server.instructions).toBe('Use the shared guide first.');
       expect(server.modelContextProtocolServer.name).toBe('guides');
       expect(server.resources.map((item: { uri: string }) => item.uri)).toEqual(['fixture://pages/shared', assistantUri]);
-      expect(server.resourceTemplates).toBeUndefined();
+      expect(server.resourceTemplates.map((item: { uriTemplate: string }) => item.uriTemplate)).toEqual(['fixture://guides/{slug}']);
       const chunks = [
         { type: 'start', messageId: 'read-resource-answer' }, { type: 'start-step' },
         { type: 'tool-input-available', toolCallId: 'read-fixture', toolName: 'read_resource', dynamic: true,
@@ -5886,13 +5887,20 @@ for (const approved of [true, false]) test(`MCP composer discovers resources and
   expect(reads).toEqual([]);
   expect(listings).toEqual([]);
 
-  await page.getByRole('button', { name: 'View context', exact: true }).click();
+  const openInspector = () => page.getByRole('button', { name: 'View context', exact: true }).click();
+  await openInspector();
   const inspector = page.getByRole('dialog', { name: 'Context', exact: true });
   await expect(inspector.getByRole('tab', { name: 'System', exact: true })).toBeVisible();
-  await inspector.getByRole('tab', { name: 'MCP', exact: true }).click();
-  const mcpPane = inspector.getByRole('tabpanel', { name: 'MCP', exact: true });
-  await mcpPane.locator('summary').filter({ hasText: serverName }).click();
-  await expect(mcpPane.getByText('Use the shared guide first.', { exact: true })).toBeVisible();
+  const modelContextTab = inspector.getByRole('tab', { name: 'Model Context', exact: true });
+  await modelContextTab.click();
+  const mcpPane = inspector.getByRole('tabpanel', { name: 'Model Context', exact: true });
+  const card = mcpPane.locator('.chat-tool-card');
+  await expect(card).toHaveCount(1);
+  await expect(card.getByRole('heading', { name: serverName, exact: true })).toBeVisible();
+  await expect(card.locator('summary')).toHaveCount(0);
+  await expect(card.locator('h3 + pre')).toHaveText('Use the shared guide first.');
+  const serverJson = card.getByRole('tree', { name: 'JSON', exact: true });
+  await expect(serverJson).toBeVisible();
   await expect(mcpPane.getByText('Project template', { exact: true })).toHaveCount(0);
   await inspector.getByRole('button', { name: 'Close', exact: true }).click();
 
@@ -5910,6 +5918,11 @@ for (const approved of [true, false]) test(`MCP composer discovers resources and
   expect(listings).toHaveLength(3);
   await setReadResources(true);
   await expect.poll(() => listings.length).toBe(6);
+  await openInspector();
+  await modelContextTab.click();
+  await expect(serverJson.getByRole('treeitem', { name: /^resources\b/ })).toBeVisible();
+  await expect(serverJson.getByRole('treeitem', { name: /^resourceTemplates\b/ })).toBeVisible();
+  await inspector.getByRole('button', { name: 'Close', exact: true }).click();
 
   await openMenu();
   await page.getByRole('menuitem', { name: 'Prompts', exact: true }).click();

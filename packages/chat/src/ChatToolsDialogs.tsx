@@ -506,7 +506,7 @@ export function ViewContextDialog({ context, showSystem, showUser, tools, client
   const connected = [...(context?.mcp ?? []).map(block => ({ block, location: 'Client' as const })),
     ...(hostedContexts ?? []).flatMap(({ blocks, location }) => blocks.map(block => ({ block, location: location === 'gateway' ? 'Gateway' as const : 'Agent' as const })))];
   const hasMcp = !!(connected.length || context?.resourceSearchInstructions || configuredMcp.length);
-  if (hasMcp) tabs.push(['mcp', t('MCP')]);
+  if (hasMcp) tabs.push(['mcp', t('Model Context')]);
   if (toolCount) tabs.push(['tools', t('Tools ({{count, number}})', { count: toolCount })]);
   if (skills.length) tabs.push(['skills', t('Skills')]);
   const tab = tabs.find(([key]) => key === selectedTab)?.[0] ?? tabs[0]?.[0];
@@ -527,18 +527,16 @@ export function ViewContextDialog({ context, showSystem, showUser, tools, client
     {hasMcp && <div id={`${id}-mcp-panel`} role="tabpanel" tabIndex={0}
       aria-labelledby={`${id}-mcp-tab`} hidden={tab !== 'mcp'}>{tab === 'mcp' && <div className="chat-tool-list">
         {connected.map(({ block: { modelContextProtocolServer: server, instructions, resources, resourceTemplates, readTool }, location }) =>
-          <details key={`${location}:${server.serverId ?? server.server_label}`} className="chat-tool-card">
-            <summary>{server.title || server.name || server.serverId || server.server_label} · {t(location)}</summary>
-            <ToolValue value={server} />
-            {instructions && <><h3>{t('Instructions')}</h3><ToolValue value={instructions} /></>}
-            {readTool && <code>{readTool}</code>}
-            {!!resources?.length && <ToolSchema title={t('Resources')} value={resources} />}
-            {!!resourceTemplates?.length && <ToolSchema title={t('Resource templates')} value={resourceTemplates} />}
-          </details>)}
+          <section key={`${location}:${server.serverId ?? server.server_label}`} className="chat-tool-card">
+            <h3>{server.title || server.name || server.serverId || server.server_label}{location !== 'Client' && ` · ${t(location)}`}</h3>
+            {instructions && <ToolValue value={instructions} />}
+            <ToolValue value={{ ...server, ...(readTool && { readTool }), ...(resources?.length && { resources }),
+              ...(resourceTemplates?.length && { resourceTemplates }) }} />
+          </section>)}
         {context?.resourceSearchInstructions && <ToolValue value={context.resourceSearchInstructions} />}
         {configuredMcp.filter(tool => tool.execution === 'server' || !connected.some(({ block, location }) =>
           location !== 'Client' && block.modelContextProtocolServer.server_label === tool.server_label)).map(tool => <section key={tool.server_label} className="chat-tool-card">
-          {tool.server_label} · {t(tool.execution === 'server' ? 'Provider' : 'Hosted')}
+          <h3>{tool.server_label} · {t(tool.execution === 'server' ? 'Provider' : 'Hosted')}</h3>
           <p>{t(tool.execution === 'server' ? 'Discovery is managed by the provider.' : 'Host context not yet available.')}</p>
         </section>)}
       </div>}</div>}

@@ -35,7 +35,7 @@ import './transcriptions.css';
 type Target = { route: GatewayTranscriptionEndpoint; model: string };
 type Item = { id: string; file: File; issue?: string; dictation?: Target };
 type Tab = 'finished' | 'streaming';
-type Phase = 'upload' | 'connecting' | 'listening' | 'finishing' | 'dictate-connecting' | 'dictating' | 'dictate-finishing';
+type Phase = 'upload' | 'streaming-upload' | 'connecting' | 'listening' | 'finishing' | 'dictate-connecting' | 'dictating' | 'dictate-finishing';
 type Preview = { model: string; text: string; partial?: string };
 type Operation = { abort: AbortController; stop?: AbortController; mode: 'upload' | 'live' | 'dictate'; setMuted?: (muted: boolean) => void };
 const errorMessage = (error: unknown, fallback: string) => error instanceof GatewayError ? error.message : fallback;
@@ -126,7 +126,11 @@ export default function TranscriptionsView({ gateway, scope, library, storageMod
   const liveModel = selectedModel && taggedLive && isLiveTranscriptionModel(selectedModel.id) ? selectedModel : undefined;
   const hasSettings = hasTranscriptionSettings(route, fileModel?.id, liveModel?.id);
   const busy = phase !== undefined;
+  const uploading = phase === 'upload' || phase === 'streaming-upload';
   const live = phase === 'connecting' || phase === 'listening' || phase === 'finishing';
+  const hasPreviewText = !!(preview?.text.trim() || preview?.partial?.trim());
+  const streamingAvailable = live || phase === 'streaming-upload' || hasPreviewText;
+  const activeTab = streamingAvailable ? tab : 'finished';
   const dictating = phase === 'dictate-connecting' || phase === 'dictating' || phase === 'dictate-finishing';
   const canCapture = !!globalThis.navigator?.mediaDevices?.getUserMedia;
   const canRecord = canCapture && !!dictationFormat();
@@ -217,7 +221,7 @@ export default function TranscriptionsView({ gateway, scope, library, storageMod
     operation.current = { abort, mode: 'upload' };
     const { signal } = abort;
     const streaming = route === '/api/transcriptions/stream' && !!fileModel && queue.some(item => !item.dictation);
-    setError(''); setPhase('upload'); setTab(streaming ? 'streaming' : 'finished');
+    setError(''); setPhase(streaming ? 'streaming-upload' : 'upload'); setTab(streaming ? 'streaming' : 'finished');
     setQueue(items => items.map(item => ({ ...item, issue: undefined })));
     try {
       for (const item of queue) {
@@ -319,7 +323,7 @@ export default function TranscriptionsView({ gateway, scope, library, storageMod
   }
 
   const phaseLabel = phase === 'connecting' ? 'Connecting microphone…'
-    : phase === 'finishing' ? 'Finishing microphone transcription…' : phase === 'upload' ? 'Transcribing audio…'
+    : phase === 'finishing' ? 'Finishing microphone transcription…' : uploading ? 'Transcribing audio…'
     : phase === 'dictate-connecting' ? 'Connecting microphone…' : phase === 'dictating' ? 'Recording dictation…'
     : phase === 'dictate-finishing' ? 'Finishing dictation…' : '';
   const notice = status || (phaseLabel && t(phaseLabel));
@@ -381,7 +385,7 @@ export default function TranscriptionsView({ gateway, scope, library, storageMod
                 {liveButton}
               </span>
             </Tooltip> : liveButton}
-            {phase === 'upload' ? <Button key="stop" type="button" className="chat-send" aria-label={t('Stop')} title={t('Stop')}
+            {uploading ? <Button key="stop" type="button" className="chat-send" aria-label={t('Stop')} title={t('Stop')}
                 onClick={() => operation.current?.abort.abort()}><ChatIcon name="stop" /></Button>
               : <Button key="send" type="submit" className="chat-send" variant="primary" aria-label={t('Send')} title={t('Send')}
                 disabled={!canSubmit}><ChatIcon name="send" /></Button>}
@@ -394,11 +398,12 @@ export default function TranscriptionsView({ gateway, scope, library, storageMod
       </>)}
       {error && <p className="chat-attachment-notice" role="alert">{t(error)}</p>}
       {libraryError && <p className="chat-attachment-notice" role="alert">{t(libraryError)}</p>}
-      <section className="images-library" aria-label={t('Transcription results')}>
-        <TabList className="catalog-tabs" label={t('Transcription results')} moreLabel={t('More tabs')} value={tab} onValueChange={setTab}
+      {(items.length > 0 || streamingAvailable) && <section className="images-library" aria-label={t('Transcription results')}>
+        <TabList className="catalog-tabs" label={t('Transcription results')} moreLabel={t('More tabs')} value={activeTab} onValueChange={setTab}
           items={options.map(key => ({ value: key, id: `${id}-${key}`, panelId: `${id}-${key}-panel`,
+            disabled: key === 'streaming' && !streamingAvailable,
             label: t(key === 'finished' ? 'Finished' : 'Streaming'), icon: <ChatIcon name={key === 'finished' ? 'check' : 'realtime'} /> }))} />
-        <section role="tabpanel" id={`${id}-finished-panel`} aria-labelledby={`${id}-finished`} hidden={tab !== 'finished'}>
+        <section role="tabpanel" id={`${id}-finished-panel`} aria-labelledby={`${id}-finished`} hidden={activeTab !== 'finished'}>
           {items.length > 0 && <>
             <input type="search" className="ui-input media-library-search" aria-label={t('Search transcriptions')}
               placeholder={t('Search transcriptions…')} value={query} onChange={event => setQuery(event.currentTarget.value)} />
@@ -408,15 +413,15 @@ export default function TranscriptionsView({ gateway, scope, library, storageMod
               : <p role="status">{t(searchMessage ?? 'No matching transcriptions.')}</p>}
           </>}
         </section>
-        <section role="tabpanel" id={`${id}-streaming-panel`} aria-labelledby={`${id}-streaming`} hidden={tab !== 'streaming'}>
-          <article className="transcription-card transcription-preview" aria-label={t('Streaming transcript')}>
-            <h2>{preview ? <AssistantSpeaker model={preview.model} showProviderLogo={showProviderLogo} /> : t('Streaming transcript')}</h2>
-            <div className="transcription-copy" tabIndex={0}>{preview?.text}<span className="transcription-partial">
-              {preview?.text && preview.partial ? ' ' : ''}{preview?.partial}
-            </span>{!preview?.text && !preview?.partial && t(busy ? 'Waiting for transcript…' : 'No incoming transcription.')}</div>
-          </article>
+        <section role="tabpanel" id={`${id}-streaming-panel`} aria-labelledby={`${id}-streaming`} hidden={activeTab !== 'streaming'}>
+          {preview && hasPreviewText && <article className="transcription-card transcription-preview" aria-label={t('Streaming transcript')}>
+            <h2><AssistantSpeaker model={preview.model} showProviderLogo={showProviderLogo} /></h2>
+            <div className="transcription-copy" tabIndex={0}>{preview.text}<span className="transcription-partial">
+              {preview.text && preview.partial ? ' ' : ''}{preview.partial}
+            </span></div>
+          </article>}
         </section>
-      </section>
+      </section>}
     </div>
     {browseFiles && filePicker && <FilePicker accepts={file => !isRemoteFile(file) && (file.mediaType.startsWith('audio/')
       || audioExtensions.some(ext => file.name.toLowerCase().endsWith(ext)))}

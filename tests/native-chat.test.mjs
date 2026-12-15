@@ -6,6 +6,7 @@ import { createDirectChat, createGateway, gatewayChatEndpoints, isOpenAICompacti
 import { isClientToolSearch, searchClientTools, searchLocalToolCatalog } from '../packages/chat/src/clientToolSearch.ts';
 import { activeChatTools, runLocalTool } from '../packages/chat/src/localPlugins.ts';
 import { chatRequestTools, configureChatTools } from '../packages/chat/src/chatToolRequest.ts';
+import { continueToolPolicy } from '../packages/chat/src/chatToolPolicy.ts';
 import { chatProviderRequest, persistentProviderChatSettings } from '../packages/chat/src/providerChat/settings.ts';
 import { agentProviderRequest, withAgentProviderOptions } from '../packages/chat/src/agentProviderSettings.ts';
 import { prepareOpenAIResponsesHistory } from '../packages/gateway/src/openAIResponsesHistory.ts';
@@ -259,6 +260,7 @@ test('OpenAI compaction saves the same non-executable activity across both route
   assert.equal(chunks.filter(chunk => chunk.type === 'tool-output-available').length, 2);
   assert.equal(chunks.some(chunk => chunk.type === 'tool-approval-request'), false);
   assert.equal(openAIProgramContinuation(saved.parts, model), false);
+  assert.equal(continueToolPolicy({ toolChoice: 'auto', maxToolCalls: 1, stopTools: [] }, saved.parts, { seen: new Set(), completed: 0 }), 'auto');
   assert.deepEqual(cards[0].resultProviderMetadata.openai.responsesReplay, { model, automaticCompaction: true, items: output });
 
   const continuation = [history[0], saved, messages[2]];

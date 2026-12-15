@@ -640,7 +640,13 @@ test('AssemblyAI waits for Begin, accepts formatted turns through Termination, a
   });
   await openTranscriptions(page, 'AssemblyAI', [{ id: assemblyAIModel, type: 'transcription', tags: ['realtime'] }]);
   await chooseModel(page, assemblyAIModel);
+  const tabs = page.getByRole('tablist', { name: 'Transcription results', exact: true });
+  const streaming = tabs.getByRole('tab', { name: 'Streaming', exact: true });
+  await expect(tabs).toHaveCount(0);
   await start(page).click();
+  await expect(streaming).toBeEnabled();
+  await expect(streaming).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('tabpanel', { name: 'Streaming', exact: true })).toBeEmpty();
   await expect.poll(() => !!socket).toBe(true);
   await expect(page.getByText('Connecting microphone…', { exact: true })).toBeVisible();
   expect(frames).toBe(0);
@@ -667,6 +673,8 @@ test('AssemblyAI waits for Begin, accepts formatted turns through Termination, a
   await expect(page.locator('html')).toHaveAttribute('data-track', 'stopped');
   await expect.poll(() => closed).toBe(true);
   await expect(start(page)).toBeEnabled();
+  await expect(streaming).toBeDisabled();
+  await expect(tabs.getByRole('tab', { name: 'Finished', exact: true })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
@@ -674,6 +682,7 @@ test('all file routes, drag and drop, interrupted SSE, and scoped finished cards
   const paths: string[] = [];
   const finalText = 'Final stream transcript\nSecond line\nThird line\nFourth line\nFifth line';
   let streamingAttempt = 0;
+  const releaseStream = Promise.withResolvers<void>();
   await page.route(openAiFavicon, route => route.fulfill(iconResponse));
   await page.route(/\/gateway\/(api\/transcriptions(?:\/stream)?|v1\/audio\/transcriptions)$/, async route => {
     const request = route.request();
@@ -693,6 +702,7 @@ test('all file routes, drag and drop, interrupted SSE, and scoped finished cards
         providerMetadata: { openai: { segments: [{ text: 'JSON transcript', start: 0, end: 1, speaker: 'A' }] } } } });
     }
     expect(request.postDataJSON().inputAudioFormat).toEqual({ type: 'audio/wav' });
+    await releaseStream.promise;
     return route.fulfill({ contentType: 'text/event-stream', body: 'data: {"type":"transcript-delta","delta":"Incoming transcript"}\r\n\r\n' +
       (++streamingAttempt > 1 ? `data: ${JSON.stringify({ type: 'finish', text: finalText })}\n\n` : '') });
   });
@@ -720,7 +730,11 @@ test('all file routes, drag and drop, interrupted SSE, and scoped finished cards
   await expect(page.getByText('Multipart transcript', { exact: true })).toBeVisible();
 
   await chooseRoute(page, '/api/transcriptions/stream');
-  await upload();
+  try {
+    await upload();
+    await expect(page.getByRole('tab', { name: 'Streaming', exact: true })).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByRole('tabpanel', { name: 'Streaming', exact: true })).toBeEmpty();
+  } finally { releaseStream.resolve(); }
   await expect(preview(page)).toContainText('Incoming transcript');
   await expect(composer.getByRole('alert')).toContainText('ended before a final transcript');
   await send.click(); // Failed item remains queued and can be retried.
@@ -786,8 +800,8 @@ test('Finished searches transcript text, models, and filenames, including when n
   };
   const finished = page.getByRole('tabpanel', { name: 'Finished', exact: true });
   const tabs = page.getByRole('tablist', { name: 'Transcription results', exact: true });
-  await expect(tabs.getByRole('tab', { name: 'Finished', exact: true }).locator('svg[aria-hidden="true"]')).toHaveCount(1);
-  await expect(tabs.getByRole('tab', { name: 'Streaming', exact: true }).locator('svg[aria-hidden="true"]')).toHaveCount(1);
+  const streaming = tabs.getByRole('tab', { name: 'Streaming', exact: true });
+  await expect(tabs).toHaveCount(0);
   const search = finished.getByRole('searchbox', { name: 'Search transcriptions', exact: true });
   const cards = finished.getByRole('article');
   const transcripts = cards.locator('.audio-card-preview');
@@ -795,6 +809,9 @@ test('Finished searches transcript text, models, and filenames, including when n
   await expect(finished.getByRole('status')).toHaveCount(0);
 
   await upload('interview.wav');
+  await expect(tabs.getByRole('tab', { name: 'Finished', exact: true }).locator('svg[aria-hidden="true"]')).toHaveCount(1);
+  await expect(streaming.locator('svg[aria-hidden="true"]')).toHaveCount(1);
+  await expect(streaming).toBeDisabled();
   await expect(search).toHaveAttribute('placeholder', 'Search transcriptions…');
   await expect(cards.getByRole('heading', { name: batchModel, exact: true })).toBeVisible();
   await expect(cards.locator('.catalog-mark img')).toHaveCount(0);
@@ -815,12 +832,8 @@ test('Finished searches transcript text, models, and filenames, including when n
   await expect(transcripts).toHaveText([texts[0]]);
   await search.fill('roadmap');
   await expect(transcripts).toHaveText([texts[1]]);
-  await page.getByRole('tab', { name: 'Streaming', exact: true }).click();
-  await expect(page.getByRole('searchbox')).toHaveCount(0);
-  await expect(preview(page)).toBeVisible();
-  await page.getByRole('tab', { name: 'Finished', exact: true }).click();
-  await expect(search).toHaveValue('roadmap');
-  await expect(transcripts).toHaveText([texts[1]]);
+  await expect(streaming).toBeDisabled();
+  await expect(page.getByRole('tabpanel', { name: 'Streaming', exact: true })).toBeHidden();
 });
 
 test.describe('Dutch regional settings with English interface', () => {
