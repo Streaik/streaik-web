@@ -2,6 +2,7 @@ import type { CatalogModel, ChatMessage, ChatRoute } from '@streaik/gateway';
 import { clientToolSearchName } from '@streaik/gateway';
 import { chartInstructions } from '@streaik/themes/chart-spec';
 import type { McpTool } from './mcp.ts';
+import { allocateMcpToolNames, mcpToolNameKey } from './mcpToolNames.ts';
 import { conversationTitle, newestFirst } from './conversations.ts';
 import { convertedAttachmentName } from './chatAttachments.ts';
 import { modelSearchDocument, providersForCatalog, providerSearchDocument } from './aiCatalog.ts';
@@ -259,9 +260,18 @@ export function activeChatTools(route: ChatRoute, enabled: readonly LocalPluginI
           : spec.definition });
     }
   }
+  const reserved = new Set([...registeredNames, ...tools.map(tool => tool.definition.name), applyPatchName,
+    clientToolSearchName, 'wait', 'async_wait', 'ai_input_required']);
+  for (const { remoteName } of mcpTools) if (isAnthropicEditorName(remoteName)) reserved.add(remoteName);
+  const names = allocateMcpToolNames(mcpTools.map(tool => ({ server: tool.server.id, name: tool.remoteName,
+    serverHint: tool.server.title, digest: tool.nameDigest })), reserved);
+  const seen = new Set<string>();
   for (const tool of mcpTools) {
-    if (!registeredNames.has(tool.name) && tool.name !== applyPatchName && !isAnthropicEditorName(tool.name))
-      tools.push({ source: 'mcp', tool, definition: tool });
+    const key = mcpToolNameKey(tool.server.id, tool.remoteName);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    tools.push({ source: 'mcp', tool, definition: { name: names.get(key)!, description: tool.description,
+      inputSchema: tool.inputSchema, outputSchema: tool.outputSchema } });
   }
   if (resourceTool) tools.push({ source: 'mcp-resource', definition: resourceTool });
   return tools;

@@ -11,7 +11,9 @@ export type Namespace = { id: string; name: string };
 export type ConfiguredChatTool = { tool: ChatTool; source: string; options: ToolOptions; namespace?: Namespace };
 export type ChatRequestTool = ToolDefinition & ToolOptions & { namespace?: Namespace };
 
-export const toolConfigurationKey = (tool: ChatTool) => tool.source === 'mcp-resource' ? readResourceTool.name : tool.definition.name;
+export const toolConfigurationKey = (tool: ChatTool) => tool.source === 'mcp' ? tool.tool.settingsKey
+  : tool.source === 'mcp-resource' ? readResourceTool.name : tool.definition.name;
+export const toolPolicyKey = (tool: ChatTool) => tool.source === 'mcp' ? tool.tool.settingsKey : tool.definition.name;
 
 export function configureChatTools(tools: readonly ChatTool[], config: ToolConfiguration, useNamespaces: boolean,
   agent?: AgentDefinition): ConfiguredChatTool[] {

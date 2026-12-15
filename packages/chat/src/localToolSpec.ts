@@ -11,7 +11,7 @@ import type { GeolocationResult } from './chatGeolocation.ts';
 import type { ContentStorage } from './contentStorage.ts';
 import type { Structure, StructureFormat } from './structure.ts';
 
-export type ToolDefinition = Pick<McpTool, 'name' | 'description' | 'inputSchema' | 'outputSchema'>;
+export type ToolDefinition = Pick<McpTool, 'description' | 'inputSchema' | 'outputSchema'> & { name: string };
 export type SkillEditorStore = {
   read: () => readonly LocalSkill[];
   update: (change: (skills: LocalSkill[]) => LocalSkill[]) => Promise<void>;

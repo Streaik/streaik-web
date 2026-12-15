@@ -8,6 +8,7 @@ import { isObject, mcpDeclarations, mcpEndpoint, mcpHasSecretHeaders, resolveMcp
 import type { McpRemoteHeader, McpServerRecord } from './mcpConfiguration.ts';
 import { pluginRemoteUrl } from './agentPlugins.ts';
 import { maxMcpImagePreviews, mcpImagePreview } from './toolOutputContent.ts';
+import { mcpToolNameDigest } from './mcpToolNames.ts';
 export type { McpRemoteHeader } from './mcpConfiguration.ts';
 
 const revision = '2026-07-28';
@@ -46,7 +47,9 @@ export type McpServer = Pick<McpServerRecord, 'id' | 'title' | 'endpoint'> & {
   portable?: { headers?: Record<string, string>; signal?: AbortSignal; managedAuth?: RequestHeaders; manualAuth?: boolean;
     oauthProbe?: (response: Response) => void; oauthRejected?: () => void };
 };
-export type McpTool = Pick<Tool, 'name' | 'title' | 'description' | 'inputSchema' | 'outputSchema' | 'annotations'> & { server: McpServer; remoteName: string };
+export type McpTool = Pick<Tool, 'title' | 'description' | 'inputSchema' | 'outputSchema' | 'annotations'> & {
+  server: McpServer; remoteName: string; settingsKey: string; nameDigest: string;
+};
 export type McpOutput = { text: string; images: string[] };
 export type McpResource = Awaited<ReturnType<Client['listResources']>>['resources'][number];
 export type McpResourceTemplate = Awaited<ReturnType<Client['listResourceTemplates']>>['resourceTemplates'][number];
@@ -410,7 +413,7 @@ export function discoverMcpServer(server: McpServer, signal: AbortSignal, includ
     const toolsPromise = caps?.tools ? listMcpEntries(async cursor => {
         const { tools, nextCursor } = await client.listTools(cursor ? { cursor } : undefined, options);
         return [tools, nextCursor];
-      }, (tool: Tool) => tool.name, tool => /^[\w-]+$/.test(tool.name)) : [];
+      }, (tool: Tool) => tool.name, tool => tool.name.length > 0 && tool.name.length <= 512 && !/[\u0000-\u001f\u007f]/.test(tool.name)) : [];
     const resourceLists = mcpResourceLists(client, bounded, includeResources && !!caps?.resources);
     const [toolsResult, , promptsResult] = await Promise.allSettled([
       toolsPromise,
@@ -423,8 +426,9 @@ export function discoverMcpServer(server: McpServer, signal: AbortSignal, includ
     signal.throwIfAborted();
     if (toolsResult.status === 'rejected' && !caps?.resources && !caps?.prompts) throw toolsResult.reason;
     const tools: McpTool[] = toolsResult.status === 'fulfilled' ? await Promise.all(toolsResult.value.map(async tool => {
-      const name = await mcpModelToolName(server.id, tool.name);
-      return { server, name, remoteName: tool.name, title: tool.title, description: tool.description,
+      // Keep the historical name as a stable preference key, not a provider-facing name.
+      const [settingsKey, nameDigest] = await Promise.all([legacyMcpToolKey(server.id, tool.name), mcpToolNameDigest(server.endpoint, tool.name)]);
+      return { server, settingsKey, nameDigest, remoteName: tool.name, title: tool.title, description: tool.description,
         inputSchema: tool.inputSchema, outputSchema: tool.outputSchema, annotations: tool.annotations };
     })) : [];
     return { tools, anonymous, serverInfo: client.getServerVersion(), instructions: client.getInstructions(),
@@ -434,7 +438,7 @@ export function discoverMcpServer(server: McpServer, signal: AbortSignal, includ
   });
 }
 
-async function mcpModelToolName(serverId: string, toolName: string) {
+async function legacyMcpToolKey(serverId: string, toolName: string) {
   const name = `mcp_${serverId}_${toolName}`;
   const prefix = name.replace(/[^A-Za-z0-9_-]/g, '_');
   if (prefix === name && name.length <= 64) return name;

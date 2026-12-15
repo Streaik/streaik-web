@@ -290,7 +290,7 @@ export function useMcpSelection(store: McpServers, automatic?: readonly McpServe
   return { entries: current, connected, selectedRecords, mode, loading: current.some(entry => mode(entry.record) === 'client' &&
       (entry.state === 'loading' || entry.state === 'ready' && includeResources && entry.discovery.resourcesDeferred)) ||
       (!!automatic && readyRecords.some(record => mode(record) === 'client' && !current.some(entry => entry.record === record))),
-    tools: connected.flatMap(entry => entry.discovery.tools).filter((tool, index, tools) => tools.findIndex(other => other.name === tool.name) === index), set,
+    tools: connected.flatMap(entry => entry.discovery.tools), set,
     retry() { for (const entry of current) if (entry.state === 'error') set(entry.record, true); },
   };
 }

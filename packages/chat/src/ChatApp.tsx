@@ -89,7 +89,7 @@ import { withEditorMarkdown, withoutEditorMarkdown } from './editorMarkdown';
 import { runAnthropicEditor, runApplyPatch } from './fileEditor';
 import type { MarkdownPreview } from './markdownPreview';
 import { agentDateTimeTool, agentMcpAllowsDiscoveredTool, agentMcpServers, agentResourceRead, agentSkillsTool, agentToolList } from './agentTools';
-import { apiChatTools, chatRequestTools, chatToolCapabilities, configureChatTools, toolConfigurationKey } from './chatToolRequest';
+import { apiChatTools, chatRequestTools, chatToolCapabilities, configureChatTools, toolConfigurationKey, toolPolicyKey } from './chatToolRequest';
 import type { ChatRequestTool } from './chatToolRequest';
 import { isClientToolSearch, searchClientTools, searchGoogleClientTools, searchLocalToolCatalog } from './clientToolSearch';
 import { googleTool } from './providerChat/google/options';
@@ -1505,7 +1505,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     const declaration = !pluginMcp.connection(record) && declaredMcp.find(entry => entry.endpoint === record.endpoint);
     return discovery.tools.filter(tool => (!declaration || agentMcpAllowsDiscoveredTool(declaration.server, tool.remoteName,
       tool.annotations?.readOnlyHint === true)) && browserMcpAllows(tool, preferences.modelContext));
-  }).filter((tool, index, all) => all.findIndex(other => other.name === tool.name) === index);
+  });
   const searchAvailable = {
     toolSearch: searchable,
     resourceSearch: searchable && (resourceServers.length > 0 || hostedResourcesAllowed && hostedResourceCatalog),
@@ -2075,7 +2075,9 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   }
 
   function planClientTools(model: string) {
-    const toolPolicy = toolPolicyForTurn(preferences.toolPolicy, new Set(enabledTools.map(tool => tool.definition.name)));
+    const policyNames = new Map(enabledTools.map(tool => [toolPolicyKey(tool), tool.definition.name]));
+    const savedPolicy = toolPolicyForTurn(preferences.toolPolicy, new Set(policyNames.keys()));
+    const toolPolicy = { ...savedPolicy, stopTools: savedPolicy.stopTools.map(key => policyNames.get(key)!) };
     const requestTools = chatRequestTools(configuredTools);
     const hostedSkills = selectedHostedSkills();
     const providerSettings = !hostedRoute ? turnProviderSettings : undefined;
@@ -3048,7 +3050,8 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
         providerModels={providerModels} namespaceSupported={toolCapabilities.namespaces} toolOptionsSupported={toolCapabilities.options}
         toolUsageSupported={!modelId?.startsWith('google/')} hostedConfigTools={[...preferenceMcp, ...hostedPluginServers, ...hostedSearch, ...(agentMode ? [] : [...hostedDateTime, ...hostedDiscovery])]}
         hostedPluginMcpKeys={new Map([...pluginMcpDescriptors].map(([label, { record }]) => [label, chatMcpSettingsKey(record)]))}
-        toolRows={configuredTools.map(({ tool, source, options, namespace }) => ({ key: tool.definition.name, configKey: toolConfigurationKey(tool), label: tool.definition.name, source,
+        toolRows={configuredTools.map(({ tool, source, options, namespace }) => ({ key: toolPolicyKey(tool), configKey: toolConfigurationKey(tool),
+          label: tool.source === 'mcp' ? tool.tool.remoteName : tool.definition.name, source,
           options, asyncSupported: asyncClientTool(tool), namespace: toolCapabilities.namespaces ? namespace?.name : undefined }))} />
       {contextOpen && <ViewContextDialog onClose={() => setContextOpen(false)}
         context={(contextTurn ?? (hostedContexts.length ? turn : undefined))?.context ?? context}
