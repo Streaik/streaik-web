@@ -14,4 +14,4 @@ Please explore the existing theme implementations and follow the same architectu
 
 Please implement this new theme with the same care and attention to detail as the existing themes. Everything should work seamlessly, look polished, and have the recognizable visual identity of the requested design system. Preserve all existing functionality, theme switching behavior and the quality of the other themes.
 
-Please implement and validate the complete theme, including its integration into the existing theme settings.
+Please implement and validate the complete theme, including its integration into the existing theme settings. Once the implementation and validation are complete, create a new branch, commit and push all changes, and open a pull request for review. The task is only complete when the pull request has been successfully created. Include the pull request URL in your final response. Do not merge the pull request.
