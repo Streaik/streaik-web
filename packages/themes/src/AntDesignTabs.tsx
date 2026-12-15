@@ -5,7 +5,7 @@ import { AntDesignScope } from './antdesignTheme';
 import type { TabItem, TabListProps, ThemeEnv } from './contract';
 import { tabIndexForKey } from './tabNavigation';
 
-// Ant Design 5 generates its own IDs and has no per-trigger ARIA props. Keep the links to the app's panels,
+// Ant Design generates its own IDs and has no per-trigger ARIA props. Keep the links to the app's panels,
 // including when the label is rendered in the native overflow popup.
 function linkTab(label: HTMLSpanElement | null, item: TabItem) {
   const trigger = label?.closest('[role=tab], [role=option]');
@@ -31,7 +31,7 @@ export function AntDesignTabs({ scheme, label, moreLabel, className, items, valu
 
   return <AntDesignScope scheme={scheme}>
     <Tabs ref={ref} id={id} className={className} data-themed-tabs="antdesign" activeKey={value}
-      tabPosition={vertical ? 'left' : 'top'} onChange={onValueChange} locale={{ dropdownAriaLabel: moreLabel }}
+      tabPlacement={vertical ? 'start' : 'top'} onChange={onValueChange} locale={{ dropdownAriaLabel: moreLabel }}
       more={{ trigger: ['click'] }} items={items.map(item => ({
         key: item.value, disabled: item.disabled, icon: item.icon,
         label: <span className="streaik-ant-tab-label" ref={node => linkTab(node, item)}>{item.label}</span>,

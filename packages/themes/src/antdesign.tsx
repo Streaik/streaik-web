@@ -1,4 +1,3 @@
-import '@ant-design/v5-patch-for-react-19';
 import { Button, Input, Select, Switch, Tooltip as AntTooltip } from 'antd';
 import { cloneElement, lazy, useState } from 'react';
 import type { HTMLAttributes, ReactElement, Ref } from 'react';

@@ -159,6 +159,11 @@ test('Material chat tabs scroll focused items into view and skip a disabled tab 
 });
 
 test('Ant Design chat tabs use native line tabs with linked panels and overflow', async ({ page }) => {
+  const migrationWarnings: string[] = [];
+  page.on('console', message => {
+    const text = message.text();
+    if (/\[antd: compatible\]|\[antd: Tabs\].*tabPosition/.test(text)) migrationWarnings.push(text);
+  });
   const { dialog, list, general, tools } = await openChatSettings(page, 'antdesign', 280);
   const skills = list.getByRole('tab', { name: 'Skills', exact: true });
   const more = list.getByRole('button', { name: 'More tabs', exact: true });
@@ -185,6 +190,7 @@ test('Ant Design chat tabs use native line tabs with linked panels and overflow'
   await expectSelected(dialog, general, 'General');
   await tools.press('ArrowRight');
   await expectSelected(dialog, skills, 'Skills');
+  expect(migrationWarnings).toEqual([]);
 });
 
 test('Ant Design Tools use vertical tabs with icon-only labels on narrow screens', async ({ page }) => {
@@ -199,7 +205,13 @@ test('Ant Design Tools use vertical tabs with icon-only labels on narrow screens
     const indicator = await list.locator('.ant-tabs-ink-bar').boundingBox();
     return indicator ? indicator.height > indicator.width : false;
   }).toBe(true);
-  await expect(hosted.getByText('Hosted')).toBeVisible();
+  for (const name of ['Hosted', 'Local', 'Choice']) {
+    const label = list.getByRole('tab', { name, exact: true }).getByText(name, { exact: true });
+    await expect(label).toBeVisible();
+    await expect.poll(() => label.evaluate(el => el.scrollWidth - el.clientWidth), {
+      message: `The desktop ${name} tab label should fit without clipping`,
+    }).toBeLessThanOrEqual(1);
+  }
 
   await page.setViewportSize({ width: 360, height: 720 });
   await expect(hosted.getByText('Hosted')).toBeHidden();

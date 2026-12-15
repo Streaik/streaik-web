@@ -15,7 +15,7 @@
   max-inline-size: 100%;
 }
 /* The app renders the panels alongside Tabs, not inside it. */
-.streaik-theme [data-themed-tabs=antdesign] > .ant-tabs-content-holder { display: none; }
+.streaik-theme [data-themed-tabs=antdesign] > .ant-tabs-body-holder { display: none; }
 .streaik-theme [data-themed-tabs=antdesign].ant-tabs-left { align-self: start; }
 .streaik-theme [data-themed-tabs=antdesign].ant-tabs-left > .ant-tabs-nav { flex: 1; min-inline-size: 0; margin: 0; }
 .streaik-theme [data-themed-tabs=antdesign].ant-tabs-left .ant-tabs-nav-list { inline-size: 100%; }
