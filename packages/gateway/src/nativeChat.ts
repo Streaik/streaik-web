@@ -19,6 +19,7 @@ import { modelSelection, withResponsesModelSelection } from './hostedModelSelect
 import type { HostedModelSelection } from './hostedModelSelection.ts';
 import { responsesMcpOutput, responsesMcpReplay } from './responsesMcp.ts';
 import { hostedActivityHeader, hostedActivityRelay, withoutHostedActivity } from './hostedActivity.ts';
+import { mcpContextHeader, takeMcpContext } from './mcpContextStream.ts';
 import { isOpenAIMultiAgent, openAIResponsesCapture, prepareOpenAIResponsesHistory } from './openAIResponsesHistory.ts';
 import { anthropicToolSearchCapture, prepareAnthropicToolSearchHistory } from './anthropicToolSearchHistory.ts';
 import { normalizeDirectAnthropicCallers, prepareAnthropicProgramHistory } from './anthropicProgramHistory.ts';
@@ -192,7 +193,7 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
   return {
     async sendMessages({ messages, body, headers, abortSignal }) {
       const { model, tools: definitions, toolChoice, instructions: gatewayInstructions, mcpInstructions, providerMetadata,
-        hostedSkills, hostedMcp, hostedPlugins, hostedModelSelection, reasoning, clientAsync, structure } = asRecord(body) ?? {};
+        hostedSkills, hostedMcp, hostedPlugins, hostedModelSelection, reasoning, clientAsync, structure, onMcpContext } = asRecord(body) ?? {};
       if (typeof model !== 'string') throw new GatewayError('Choose a model for this route.');
       const skills = Array.isArray(hostedSkills) ? hostedSkills as HostedSkill[] : [];
       const hosted = Array.isArray(hostedMcp) ? hostedMcp as HostedMcpTool[] : [];
@@ -297,6 +298,7 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
         const outgoing = new Headers(init.headers);
         if (beta) outgoing.set('OpenAI-Beta', beta);
         if (hostedActivity) outgoing.set(hostedActivityHeader, '1');
+        if (typeof onMcpContext === 'function') outgoing.set(mcpContextHeader, '1');
         if (anthropic) {
           outgoing.delete('anthropic-version');
           outgoing.delete('anthropic-beta');
@@ -304,7 +306,8 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
         }
         const response = target.fetch(input, { ...init, body, headers: outgoing });
         return response.then(value => {
-          const captured = asyncCapture ? asyncCapture.tap(value) : value;
+          const clean = typeof onMcpContext === 'function' ? takeMcpContext(value, observation => onMcpContext(observation)) : value;
+          const captured = asyncCapture ? asyncCapture.tap(clean) : clean;
           const observed = hostedActivity ? hostedActivity.tap(captured) : captured;
           return managed ? managed.tap(observed) : agentOutput ? agentOutput.tap(observed) : anthropicOutput ? anthropicOutput.tap(observed) : observed;
         });

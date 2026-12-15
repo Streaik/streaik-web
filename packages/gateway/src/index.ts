@@ -6,6 +6,7 @@ import { nativeChatTransport } from './nativeChat.ts';
 import { apiChatResponsesHistory } from './openAIResponsesHistory.ts';
 export { openAIProgramContinuation } from './openAIResponsesHistory.ts';
 import { hostedActivityHeader } from './hostedActivity.ts';
+import { mcpContextHeader } from './mcpContextStream.ts';
 import { apiChatModelSelectionTool, modelSelection, modelSelectionProviders, qualifiedModelProvider, readApiChatModelSelection } from './hostedModelSelection.ts';
 export type { HostedModelSelection } from './hostedModelSelection.ts';
 import { apiChatHostedSkillProviders, apiChatHostedSkills, hostedSkillProviders } from './hostedSkills.ts';
@@ -700,6 +701,7 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
           const protocol = provider === 'anthropic' ? anthropicChatProtocolHeaders(headers) : new Headers();
           if (beta) protocol.set('OpenAI-Beta', beta);
           if ((endpoint === '/v1/responses' || endpoint === '/v1/messages') && headers.get(hostedActivityHeader) === '1') protocol.set(hostedActivityHeader, '1');
+          if (headers.get(mcpContextHeader) === '1') protocol.set(mcpContextHeader, '1');
           const auth: CredentialRequest = selection ? { kind: 'decision', provider: qualifiedModelProvider(selection.model)! } : { kind: 'chat', provider };
           return expectEventStream(await request(url, auth, init, protocol, hostedSkillProviders(skills), hostedSearchProviders(hostedMcp),
             selection && modelSelectionProviders(selection), hostedMcp.some(tool => tool.type === 'skill_discovery'), selection ? undefined : retry(model)));
@@ -707,7 +709,7 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
       });
       return new GatewayChatTransport({
         api: chatUrl,
-        prepareSendMessagesRequest: ({ id, messages, body }) => {
+        prepareSendMessagesRequest: ({ id, messages, body, headers }) => {
           const hostedMcp = Array.isArray(body?.hostedMcp) ? body.hostedMcp as HostedMcpTool[] : [];
           const skills = Array.isArray(body?.hostedSkills) ? body.hostedSkills as HostedSkill[] : [];
           const plugins = Array.isArray(body?.hostedPlugins) ? body.hostedPlugins as HostedPlugin[] : [];
@@ -716,7 +718,9 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
             ...(skills.length ? [apiChatHostedSkills(skills)] : []), ...(plugins.length ? [apiChatHostedPlugins(plugins)] : []),
             ...(selection ? [apiChatModelSelectionTool(selection)] : [])];
           const history = apiChatResponsesHistory(messages, selection ? undefined : body?.model, body?.providerMetadata);
-          return { body: {
+          const outgoing = new Headers(headers);
+          if (body?.mcpContext === true) outgoing.set(mcpContextHeader, '1');
+          return { headers: outgoing, body: {
             model: selection?.model ?? body?.model, messages: history, ...((hostedMcp.length || plugins.length) && { id }), ...(tools.length ? { tools } : {}),
             ...(body?.providerMetadata && { providerMetadata: body.providerMetadata }),
             ...(body?.structure && { response_format: body.structure }),
@@ -737,6 +741,7 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
           const beta = headers.get('openai-beta');
           const protocol = provider === 'anthropic' || selection ? anthropicChatProtocolHeaders(headers) : new Headers();
           if (beta && (provider !== 'anthropic' || selection)) protocol.set('OpenAI-Beta', beta);
+          if (headers.get(mcpContextHeader) === '1') protocol.set(mcpContextHeader, '1');
           return expectEventStream(await request(chatUrl, { kind: selection ? 'decision' : 'chat', provider }, init, protocol,
             apiChatHostedSkillProviders(tools), apiChatHostedSearchProviders(tools), selection && modelSelectionProviders(selection),
             apiChatHasHostedSkillDiscovery(tools), selection ? undefined : retry(model)));

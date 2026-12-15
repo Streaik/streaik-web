@@ -1,6 +1,6 @@
 import type { ToolDefinition } from './localPlugins.ts';
 import { validMcpResourceUri } from './mcp.ts';
-import type { McpDiscovery, McpResource, McpResourceTemplate } from './mcp.ts';
+import type { McpCatalogServer, McpDiscovery, McpResource, McpResourceTemplate } from './mcp.ts';
 import type { McpServerRecord } from './mcpConfiguration.ts';
 
 export type ConnectedMcpServer = { record: McpServerRecord; discovery: McpDiscovery };
@@ -24,6 +24,71 @@ export function catalogItem(item: Resource) {
 }
 
 export const clientReadResourceName = 'client_read_resource';
+
+export type McpContextBlock = {
+  modelContextProtocolServer: {
+    name?: string; title?: string; version?: string; description?: string; mcpServerUrl?: string;
+    websiteUrl?: string; repositoryUrl?: string; registryName?: string; serverId?: string; server_label?: string;
+  };
+  instructions?: string;
+  readTool?: string;
+  resources?: ReturnType<typeof catalogItem>[];
+  resourceTemplates?: ReturnType<typeof catalogItem>[];
+};
+
+export type HostedMcpContext = { location: 'gateway' | 'agent'; blocks: McpContextBlock[] };
+export function hostedMcpContext(value: unknown): HostedMcpContext | undefined {
+  if (!value || typeof value !== 'object' || !('location' in value) || !('blocks' in value)) return;
+  const { location, blocks } = value;
+  if ((location !== 'gateway' && location !== 'agent') || !Array.isArray(blocks) || blocks.length > 64 ||
+      !blocks.every(block => block?.modelContextProtocolServer && typeof block.modelContextProtocolServer.server_label === 'string')) return;
+  return { location, blocks };
+}
+
+function contextText(value: unknown, max: number) {
+  return typeof value === 'string' ? value.trim().slice(0, max) || undefined : undefined;
+}
+
+function contextUrl(value: string | undefined) {
+  if (!value || value.length > 2048) return;
+  try {
+    const url = new URL(value);
+    if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) return;
+    url.search = '';
+    url.hash = '';
+    return url.href;
+  } catch { return; }
+}
+
+export function mcpContextBlocks(servers: readonly ConnectedMcpServer[], registry: ReadonlyMap<string, McpCatalogServer>,
+  catalog: ReturnType<typeof mcpResourceCatalog>): McpContextBlock[] {
+  const listings = new Map(catalog?.mcpResourceCatalog.servers.map(server => [server.serverId, server]));
+  let budget = 64 * 1024;
+  function take(items: ReturnType<typeof catalogItem>[] | undefined) {
+    const result = items?.filter(item => {
+      const size = JSON.stringify(item).length + 1;
+      if (size > budget) return false;
+      budget -= size;
+      return true;
+    });
+    return result?.length ? result : undefined;
+  }
+  return [...new Map(servers.map(server => [server.record.id, server])).values()].map(({ record, discovery }) => {
+    const info = discovery.serverInfo;
+    const listing = registry.get(record.endpoint);
+    const entries = listings.get(record.id);
+    const resources = take(entries?.resources);
+    const resourceTemplates = take(entries?.resourceTemplates);
+    return { modelContextProtocolServer: {
+      serverId: record.id, name: contextText(info?.name ?? listing?.name, 160),
+      title: contextText(info?.title ?? listing?.title ?? record.title, 160), version: contextText(info?.version ?? listing?.version, 128),
+      description: contextText(info?.description ?? listing?.description, 512), mcpServerUrl: contextUrl(record.endpoint),
+      websiteUrl: contextUrl(info?.websiteUrl) ?? contextUrl(listing?.websiteUrl), repositoryUrl: contextUrl(listing?.repositoryUrl),
+      registryName: contextText(record.registryName, 160),
+    }, instructions: contextText(discovery.instructions, 4096),
+    readTool: resources || resourceTemplates ? catalog?.mcpResourceCatalog.readTool : undefined, resources, resourceTemplates };
+  });
+}
 
 export function mcpResourceCatalog(servers: readonly ConnectedMcpServer[], readTool = readResourceTool.name) {
   const catalog = servers.filter(({ discovery }) => discovery.hasResources).map(({ record, discovery }) => ({

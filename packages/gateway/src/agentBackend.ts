@@ -3,6 +3,7 @@ import { asRecord } from './directMetrics.ts';
 import { expectEventStream, GatewayChatTransport, GatewayError, gatewayChatEndpoints, normalizeGatewayBase, requestHttp } from './index.ts';
 import type { ChatMessage, GatewayChatEndpoint } from './index.ts';
 import { nativeChatTransport } from './nativeChat.ts';
+import { mcpContextHeader } from './mcpContextStream.ts';
 
 export type HostedAgent = { id: string; name: string; description?: string; owned_by?: string; tags?: readonly string[]; providers?: readonly string[] };
 export type AgentWorkflowType = 'sequential' | 'concurrent' | 'handoff' | 'groupchat' | 'magentic' | 'decisions';
@@ -150,10 +151,13 @@ export function createAgentBackend(base: URL, credentials: AgentBackendCredentia
         }
       };
       if (endpoint === '/api/chat') return new GatewayChatTransport({
-        api: url, fetch: send, prepareSendMessagesRequest: ({ id, messages, body }) => ({
-          body: { ...selector, id, messages, ...(!selection.workflow && Array.isArray(body?.tools) && body.tools.length ? { tools: body.tools } : {}),
+        api: url, fetch: send, prepareSendMessagesRequest: ({ id, messages, body, headers }) => {
+          const outgoing = new Headers(headers);
+          if (body?.mcpContext === true) outgoing.set(mcpContextHeader, '1');
+          return { headers: outgoing, body: { ...selector, id, messages, ...(!selection.workflow && Array.isArray(body?.tools) && body.tools.length ? { tools: body.tools } : {}),
             ...(!selection.workflow && body?.clientAsync === true && { clientAsync: true }) },
-        }),
+          };
+        },
       });
 
       const transport = nativeChatTransport(endpoint, () => ({ url, model: selection.id, fetch: send, gatewayErrors: true,
@@ -167,8 +171,9 @@ export function createAgentBackend(base: URL, credentials: AgentBackendCredentia
         } }));
       return {
         sendMessages: request => {
-          const tools = asRecord(request.body)?.tools;
+          const { tools, onMcpContext } = asRecord(request.body) ?? {};
           return transport.sendMessages({ ...request, body: { model: selection.id,
+            onMcpContext,
             ...(!selection.workflow && Array.isArray(tools) && { tools }),
           } });
         },

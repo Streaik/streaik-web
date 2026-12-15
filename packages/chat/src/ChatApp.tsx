@@ -147,7 +147,8 @@ import { callMcpTool, McpDescriptorAuthUnsupported, mcpFailureOutput, readMcpRes
 import type { McpOptions } from './mcp';
 import { McpElicitationProvider, useMcpElicitation } from './McpElicitation';
 import { isHostedInputCall, isProviderInputCall, providerElicitationForm, providerInputTool } from './providerElicitation';
-import { clientReadResourceName, deferredReadResourceTool, mcpResourceCatalog, readResourceTool, resolveResourceRead } from './mcpChatContext';
+import { clientReadResourceName, deferredReadResourceTool, hostedMcpContext, mcpContextBlocks, mcpResourceCatalog, readResourceTool, resolveResourceRead } from './mcpChatContext';
+import type { HostedMcpContext } from './mcpChatContext';
 import { McpServerEditor, McpServersView, ModelContextDialog } from './McpServersView';
 import type { McpEditorTarget } from './McpServersView';
 import { useAgentMcp } from './useAgentMcp';
@@ -880,6 +881,8 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const [winnerKey, setWinnerKey] = useState<string>();
   const [agentSelectionPreparation, setAgentSelectionPreparation] = useState<AgentSelectionPreparation>();
   const [turn, setTurn] = useState<Turn>();
+  const [hostedContexts, setHostedContexts] = useState<HostedMcpContext[]>([]);
+  const mcpRequest = useRef(0);
   const asyncRun = turn?.asyncTools;
   useEffect(() => () => { asyncRun?.controller.abort(); }, [asyncRun]);
   const voiceRun = useRef<VoiceRun | undefined>(undefined);
@@ -969,6 +972,13 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     const apiChat = gateway.chatTransport(undefined, setRetryWait);
     return {
       async sendMessages(request) {
+        const epoch = ++mcpRequest.current;
+        setHostedContexts([]);
+        const observeMcp = (value: unknown) => {
+          const snapshot = hostedMcpContext(value);
+          if (!snapshot || request.abortSignal?.aborted || mcpRequest.current !== epoch) return;
+          setHostedContexts(current => [...current.filter(previous => previous.location !== snapshot.location), snapshot]);
+        };
         request = { ...request, messages: withoutWorldActivities(request.messages) };
         const last = request.messages.at(-1);
         const previous = request.trigger === 'submit-message' && last?.role === 'assistant' ? last : undefined;
@@ -1125,11 +1135,12 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
           });
           try {
             const stream = await connection.agentExecution.chatTransport(hosted.endpoint, hosted.selection)
-              .sendMessages({ ...request, body: { tools, ...(api && body.clientAsync && { clientAsync: true }) },
+              .sendMessages({ ...request, body: { tools, mcpContext: api, onMcpContext: observeMcp, ...(api && body.clientAsync && { clientAsync: true }) },
                 messages: api ? messages : filterToolOutputContent(messages, preferences.toolOutput) });
             const reply = withReplyMetadata(stream.pipeThrough(new TransformStream({ transform(chunk, controller) {
               // Agent endpoints send public diagnostics in the same error part as the gateway.
               if (chunk.type === 'error') throw new GatewayError(chunk.errorText);
+              if (chunk.type === 'data-streaik-mcp-context') { observeMcp(chunk.data); return; }
               if (chunk.type === 'tool-input-available') {
                 if (api) {
                   controller.enqueue({ ...chunk, toolMetadata: { ...chunk.toolMetadata, streaikAgent: hosted.selection.id } });
@@ -1157,6 +1168,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
             const stream = withReplyMetadata(route?.mode === 'gateway' ? source.pipeThrough(new TransformStream({
               transform(chunk, controller) {
                 if (chunk.type === 'error') throw new GatewayError(chunk.errorText);
+                if (chunk.type === 'data-streaik-mcp-context') { observeMcp(chunk.data); return; }
                 if (hostedModelSelection && (chunk.type === 'start' || chunk.type === 'finish' || chunk.type === 'message-metadata')) {
                   const selected = (chunk.messageMetadata as ChatMessage['metadata'])?.model;
                   if (selected && selected !== model && hostedModelSelection.models.includes(selected)) {
@@ -1314,7 +1326,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
             Object.values(metadata ?? {}).some(options => Array.isArray(options?.tools) && options.tools.length > 0);
           const apiToolChoice = body.toolChoice === 'required' && !hasTools ? undefined : body.toolChoice;
           const sent = apiChat.sendMessages({ ...request, headers, body: { ...request.body,
-            tools: functionTools, toolChoice: apiToolChoice, ...hostedOptions, ...await resolvedMcp(), ...(metadata && { providerMetadata: metadata }) },
+            tools: functionTools, toolChoice: apiToolChoice, mcpContext: true, ...hostedOptions, ...await resolvedMcp(), ...(metadata && { providerMetadata: metadata }) },
             messages: withRequestContext(scopeManagedHistory(request.messages, model, !!managedAgentProvider(model, metadata)), context) });
           // Do not carry hosted receipts onto a different model or hosted-tool configuration.
           return reply(sent.then(stream => stream.pipeThrough(new TransformStream({ transform(chunk, controller) {
@@ -1330,7 +1342,8 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
           route?.endpoint === '/v1/responses' && provider.providerMetadata.openai) ? { providerMetadata: provider.providerMetadata } : {};
         if (route?.mode === 'gateway' && gatewayChatEndpoints.includes(route.endpoint)) {
           return reply(gateway.chatTransport(route.endpoint, setRetryWait).sendMessages({ ...request, headers,
-            body: { ...request.body, ...nativeOptions, ...hostedOptions, ...await resolvedMcp(), ...(context && { instructions: requestContextText(context) }) } }));
+            body: { ...request.body, ...nativeOptions, ...hostedOptions, ...await resolvedMcp(), onMcpContext: observeMcp,
+              ...(context && { instructions: requestContextText(context) }) } }));
         }
         if (route?.mode === 'direct' && direct && nativeChatEndpoints.includes(route.endpoint)) {
           // Direct native transports use this field for client-provided system context.
@@ -1426,11 +1439,11 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     !declaredMcp.some(entry => entry.endpoint === record.endpoint);
   const browserConnectedMcp = mcpSelection.connected.filter(manualSelection);
   const attachedMcp = mcpSelection.entries.filter(entry => manualSelection(entry) && (entry.state === 'ready' || mcpSelection.mode(entry.record) !== 'client'));
-  const mcpArtworkScheme = useColorScheme();
-  const { byEndpoint: composerMcpRegistry } = useMcpRegistry(connection.mcp, false,
-    view === 'chat' && !hostedRoute ? attachedMcp.map(({ record }) => record) : undefined, backgroundMcpLookupPageLimit);
   const connectedMcp = hostedRoute ? [] : [...agentMcp.connected, ...browserConnectedMcp];
   const allBrowserMcp = [...connectedMcp, ...pluginMcp.connected];
+  const mcpArtworkScheme = useColorScheme();
+  const { byEndpoint: composerMcpRegistry } = useMcpRegistry(connection.mcp, false,
+    view === 'chat' && !hostedRoute ? [...attachedMcp, ...allBrowserMcp].map(({ record }) => record) : undefined, backgroundMcpLookupPageLimit);
   const browserConnection = (record: typeof mcpServers.records[number]) => pluginMcp.connection(record) ?? mcpServers.connection(record);
   const contextMcp = [...agentMcp.connected, ...mcpSelection.entries.filter(manualSelection)];
   const missingMcp = declaredMcp.filter(({ endpoint }) => !agentMcp.connected.some(({ record }) => record.endpoint === endpoint));
@@ -1568,7 +1581,8 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
       { shareSystemContext, shareUserContext }) : undefined,
     [gatewayRoute, hasSkills, appName, language, darkMode, chatSkills, connection.userIdentity, sharedTheme, shareSystemContext, shareUserContext]);
   const chatInstructions = hostedRoute ? undefined : chatAgent?.instructions;
-  const context = mcpCatalog || resourceSearchInstructions || chatInstructions ? { ...baseContext, ...(mcpCatalog && { mcp: mcpCatalog }),
+  const mcpBlocks = view === 'chat' && !hostedRoute ? mcpContextBlocks(allBrowserMcp, composerMcpRegistry, mcpCatalog) : [];
+  const context = mcpBlocks.length || resourceSearchInstructions || chatInstructions ? { ...baseContext, ...(mcpBlocks.length && { mcp: mcpBlocks }),
     ...(resourceSearchInstructions && { resourceSearchInstructions }),
     ...(chatInstructions && { chatInstructions }) } : baseContext;
   const last = turn?.voiceMessage ? messages.find(message => message.id === turn.voiceMessage) : messages.at(-1);
@@ -2990,7 +3004,8 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
         toolRows={configuredTools.map(({ tool, source, options, namespace }) => ({ key: tool.definition.name, configKey: toolConfigurationKey(tool), label: tool.definition.name, source,
           options, asyncSupported: asyncClientTool(tool), namespace: toolCapabilities.namespaces ? namespace?.name : undefined }))} />
       {contextOpen && <ViewContextDialog onClose={() => setContextOpen(false)}
-        context={contextTurn ? contextTurn.context : context}
+        context={(contextTurn ?? (hostedContexts.length ? turn : undefined))?.context ?? context}
+        hostedContexts={hostedContexts}
         showSystem={shareSystemContext} showUser={shareUserContext}
         tools={contextTurn?.tools ?? enabledTools} hostedMcp={contextTurn?.hostedMcp ?? hostedMcp}
         clientWait={contextTurn ? contextTurn.requestTools.find(tool => tool.name === contextTurn.asyncTools?.waitName)

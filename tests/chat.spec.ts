@@ -5780,7 +5780,8 @@ for (const approved of [true, false]) test(`MCP composer discovers resources and
     const { id, method, params } = request.postDataJSON();
     const reply = (result: unknown) => route.fulfill({ json: { jsonrpc: '2.0', id, result } });
     if (method === 'resources/list' || method === 'resources/templates/list') listings.push(method);
-    if (method === 'server/discover') return reply({ supportedVersions: ['2026-07-28'], capabilities: { resources: {}, prompts: {} } });
+    if (method === 'server/discover') return reply({ supportedVersions: ['2026-07-28'], capabilities: { resources: {}, prompts: {} },
+      instructions: 'Use the shared guide first.', _meta: { 'io.modelcontextprotocol/serverInfo': { name: 'guides', version: '1' } } });
     if (method === 'resources/list') return reply(params.cursor === 'page-two' ? { ...complete, resources: [
       { name: 'User guide', uri: userUri, annotations: { audience: ['user'] } },
     ] } : { ...complete, nextCursor: 'page-two', resources: [
@@ -5819,14 +5820,15 @@ for (const approved of [true, false]) test(`MCP composer discovers resources and
       expect(wire).not.toContain('test-mcp-composer');
       const systemText = body.messages[0].parts.map((part: { text: string }) => part.text);
       expect(systemText.at(-1)).toBe('Chat');
-      const systemParts = systemText.slice(0, -1).map((text: string) => JSON.parse(text));
-      const server = systemParts.find((part: { mcpResourceCatalog?: unknown }) => part.mcpResourceCatalog).mcpResourceCatalog.servers[0];
+      const server = JSON.parse(systemText.find((text: string) => text.startsWith('{"modelContextProtocolServer":')));
+      expect(server.instructions).toBe('Use the shared guide first.');
+      expect(server.modelContextProtocolServer.name).toBe('guides');
       expect(server.resources.map((item: { uri: string }) => item.uri)).toEqual(['fixture://pages/shared', assistantUri]);
-      expect(server.resourceTemplates).toEqual([]);
+      expect(server.resourceTemplates).toBeUndefined();
       const chunks = [
         { type: 'start', messageId: 'read-resource-answer' }, { type: 'start-step' },
         { type: 'tool-input-available', toolCallId: 'read-fixture', toolName: 'read_resource', dynamic: true,
-          input: { serverId: server.serverId, uri: assistantUri } },
+          input: { serverId: server.modelContextProtocolServer.serverId, uri: assistantUri } },
         { type: 'tool-approval-request', toolCallId: 'read-fixture', approvalId: 'review-resource', signature: 'fixture-signature' },
         { type: 'finish-step' }, { type: 'finish', finishReason: 'tool-calls' },
       ];
@@ -5839,7 +5841,8 @@ for (const approved of [true, false]) test(`MCP composer discovers resources and
     } else {
       expect(requests).toBe(3);
       expect((body.tools ?? []).map((tool: { name: string }) => tool.name)).not.toContain('read_resource');
-      expect(wire).not.toContain('mcpResourceCatalog');
+      expect(wire).toContain('Use the shared guide first.');
+      expect(wire).not.toContain('"resourceTemplates"');
       expect(wire.includes(privateText)).toBe(approved);
       expect(wire).toContain('fixture-signature');
       await route.fulfill({ headers, body: sse('Completed without new resource access.', 3) });
@@ -5882,6 +5885,16 @@ for (const approved of [true, false]) test(`MCP composer discovers resources and
   await expect(badges.getByText(serverName)).toBeVisible();
   expect(reads).toEqual([]);
   expect(listings).toEqual([]);
+
+  await page.getByRole('button', { name: 'View context', exact: true }).click();
+  const inspector = page.getByRole('dialog', { name: 'Context', exact: true });
+  await expect(inspector.getByRole('tab', { name: 'System', exact: true })).toBeVisible();
+  await inspector.getByRole('tab', { name: 'MCP', exact: true }).click();
+  const mcpPane = inspector.getByRole('tabpanel', { name: 'MCP', exact: true });
+  await mcpPane.locator('summary').filter({ hasText: serverName }).click();
+  await expect(mcpPane.getByText('Use the shared guide first.', { exact: true })).toBeVisible();
+  await expect(mcpPane.getByText('Project template', { exact: true })).toHaveCount(0);
+  await inspector.getByRole('button', { name: 'Close', exact: true }).click();
 
   await openMenu();
   await page.getByRole('menuitem', { name: 'Resources', exact: true }).click();
@@ -9344,8 +9357,8 @@ for (const { mode, endpoint } of browserToolRoutes) test(`${mode} ${endpoint} ru
       const instructions: string[] = messagesEndpoint ? body.system.map(({ text }: { text: string }) => text)
         : body.messages.filter(({ role }: { role: string }) => role === 'system' || role === 'developer')
           .map(({ content }: { content: string }) => content);
-      const context = instructions.find(text => text.includes('mcpResourceCatalog'))!;
-      const { serverId } = JSON.parse(context).mcpResourceCatalog.servers[0];
+      const context = instructions.find(text => text.includes('modelContextProtocolServer'))!;
+      const { serverId } = JSON.parse(context).modelContextProtocolServer;
       calls.push({ id: 'call_mcp_lookup', name: mcpTool, input: {} }, { id: 'call_mcp_resource', name: 'read_resource', input: { serverId, uri } });
     }
     const payload = nativeToolSse(endpoint, requestModel, requests.length === 1 ? calls : [], 'Browser tool round complete.');

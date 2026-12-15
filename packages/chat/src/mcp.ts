@@ -427,7 +427,8 @@ export function discoverMcpServer(server: McpServer, signal: AbortSignal, includ
       return { server, name, remoteName: tool.name, title: tool.title, description: tool.description,
         inputSchema: tool.inputSchema, outputSchema: tool.outputSchema, annotations: tool.annotations };
     })) : [];
-    return { tools, anonymous, hasResources: !!caps?.resources, hasPrompts: !!caps?.prompts, hasCompletions: !!caps?.completions,
+    return { tools, anonymous, serverInfo: client.getServerVersion(), instructions: client.getInstructions(),
+      hasResources: !!caps?.resources, hasPrompts: !!caps?.prompts, hasCompletions: !!caps?.completions,
       ...(caps?.resources && !includeResources && { resourcesDeferred: true }), ...await resourceLists,
       prompts: promptsResult.status === 'fulfilled' ? promptsResult.value : [], promptsFailed: promptsResult.status === 'rejected' };
   });
