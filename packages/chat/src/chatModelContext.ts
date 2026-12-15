@@ -29,8 +29,11 @@ export type ChatModelContext = {
 
 const isExecution = (value: unknown): value is ChatExecution => value === 'client' || value === 'hosted' || value === 'provider';
 
-export function chatMcpExecution(settings: ChatModelContext | undefined, record: Pick<McpServerRecord, 'endpoint'> & Partial<Pick<McpServerRecord, 'auth'>>, route?: string): ChatExecution {
-  const mode = settings?.servers?.[record.endpoint]?.execution ?? settings?.execution;
+type SettingsRecord = Pick<McpServerRecord, 'endpoint'> & Partial<Pick<McpServerRecord, 'id' | 'auth'>>;
+export const chatMcpSettingsKey = ({ endpoint, id }: SettingsRecord) => id?.startsWith('plugin:') ? id : endpoint;
+
+export function chatMcpExecution(settings: ChatModelContext | undefined, record: SettingsRecord, route?: string): ChatExecution {
+  const mode = settings?.servers?.[chatMcpSettingsKey(record)]?.execution ?? settings?.execution;
   return route && record.auth !== 'oauth' && (mode === 'hosted' || mode === 'provider' && supportsProviderMcp(route)) ? mode : 'client';
 }
 
@@ -48,21 +51,22 @@ export function normalizeChatModelContext(value: unknown, installedEndpoints: re
   const saved = isObject(value.servers) ? value.servers : {};
   // Attachments are session-only. Prioritize installed endpoints to retain the previous restriction on reattachment.
   const endpoints = new Set([...(legacyReadOnly ? installedEndpoints : []), ...Object.keys(saved)]);
-  const servers = [...endpoints].flatMap(endpoint => {
-    const options = isObject(saved[endpoint]) ? saved[endpoint] : {};
-    if (mcpEndpoint(endpoint) !== endpoint || !isObject(options)) return [];
+  const servers = [...endpoints].flatMap(key => {
+    const plugin = /^plugin:[^/\r\n]{1,140}\/[\s\S]{0,512}$/.test(key);
+    const options = isObject(saved[key]) ? saved[key] : {};
+    if ((!plugin && mcpEndpoint(key) !== key) || !isObject(options)) return [];
     const { allowedTools, requireApproval, execution, formElicitation } = options;
     const allowed = Array.isArray(allowedTools) ? [...new Set(allowedTools.filter((name): name is string =>
       typeof name === 'string' && /^[\w-]{1,64}$/.test(name)))].slice(0, 64) : undefined;
     const approval = requireApproval === 'always' || requireApproval === 'never' ? requireApproval : undefined;
     const { allowed_callers, defer_loading } = toolOptions({ allowed_callers: options.allowedCallers, defer_loading: options.deferLoading });
     const capabilities = formCapabilities(options.capabilities);
-    const server: ChatMcpServerOptions = { ...(allowed && { allowedTools: allowed }), ...(legacyReadOnly || options.readOnly === true ? { readOnly: true } : {}),
+    const server: ChatMcpServerOptions = { ...(allowed && { allowedTools: allowed }), ...(!plugin && legacyReadOnly || options.readOnly === true ? { readOnly: true } : {}),
       ...(isExecution(execution) && { execution }), ...(typeof formElicitation === 'boolean' && { formElicitation }),
       ...(approval && { requireApproval: approval }),
       ...(allowed_callers?.length && { allowedCallers: allowed_callers }), ...(defer_loading !== undefined && { deferLoading: defer_loading }),
       ...(capabilities ? { capabilities } : options.async === true && { async: true }) };
-    return Object.keys(server).length ? [[endpoint, server] as const] : [];
+    return Object.keys(server).length ? [[key, server] as const] : [];
   }).slice(0, maxMcpServers);
   const { execution } = value;
   const settings: ChatModelContext = {
@@ -73,7 +77,7 @@ export function normalizeChatModelContext(value: unknown, installedEndpoints: re
 }
 
 export function browserMcpAllows(tool: McpTool, settings?: ChatModelContext) {
-  const options = settings?.servers?.[tool.server.endpoint];
+  const options = settings?.servers?.[chatMcpSettingsKey(tool.server)];
   return options?.allowedTools?.includes(tool.remoteName) !== false && (!options?.readOnly || tool.annotations?.readOnlyHint === true);
 }
 
@@ -131,11 +135,11 @@ export function chatHostedMcp(settings: ChatModelContext | undefined,
     if (mode === 'client') return [];
     const hosted = mode === 'hosted';
     const { id, title, endpoint, registryName } = record;
-    const base = hosted ? title : providerMcpLabel(registryName ?? id);
+    const base = hosted ? title : chatMcpSettingsKey(record) !== endpoint ? providerMcpLabel(title).slice(0, 54) : providerMcpLabel(registryName ?? id);
     let label = base;
     for (let index = 2; labels.has(label.toLowerCase()); index++) label = hosted ? `${base} (${index})` : `${base}_${index}`;
     labels.add(label.toLowerCase());
-    const options = settings?.servers?.[endpoint];
+    const options = settings?.servers?.[chatMcpSettingsKey(record)];
     const forms = hosted && allowsHostedMcpForm(options, hostedWait) && chatMcpFormElicitation(options, formElicitation);
     const names = options?.allowedTools;
     const allowed = options?.readOnly === true ? { read_only: true, ...(names !== undefined && { tool_names: names }) } : names;

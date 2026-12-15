@@ -20,7 +20,7 @@ import { chatSearchKinds, composerToolDefaults, defaultChatSearch, hasDedicatedT
 import { ChatExecutionField } from './ChatExecutionField';
 import { ChatModelContextFields } from './ChatModelContextFields';
 import type { ChatModelContextServers } from './ChatModelContextFields';
-import { normalizeChatModelContext } from './chatModelContext';
+import { chatMcpSettingsKey, normalizeChatModelContext } from './chatModelContext';
 import { hostedToolConfigurationKey } from './toolConfiguration';
 import type { ChatPreferences, ChatSearchSettings } from './chatPreferences';
 import { normalizeToolPolicy, toolPolicyForTurn } from './chatToolPolicy';
@@ -50,6 +50,7 @@ import { normalizeRealtimeSettings } from './realtimeSettings';
 import type { RealtimeSettings } from './realtimeSettings';
 import { providerName } from './aiCatalog';
 import { matchesPlugin } from './agentPlugins';
+import type { InstalledPlugin } from './agentPlugins';
 import type { HostedPluginPreview } from './chatHostedPlugins';
 import type { AgentPlugins } from './useAgentPlugins';
 import type { usePluginMcp } from './usePluginMcp';
@@ -59,9 +60,10 @@ type ChatSettingsTab = 'general' | 'model-context' | 'tools' | 'tool-configurati
 const allToolSections = [['hosted', 'Hosted'], ['local', 'Local'], ['choice', 'Choice']] as const;
 const toolChoices = [['auto', 'Automatic'], ['none', 'None'], ['required', 'Required']] as const;
 type ToolSection = (typeof allToolSections)[number][0];
-type SkillRow = { source: 'local'; skill: LocalSkill } | { source: 'remote'; skill: RemoteSkill };
-const skillSearchDocument = (row: SkillRow) => row.source === 'local'
-  ? localSkillSearchDocument(row.skill) : remoteSkillSearchDocument(row.skill);
+type PluginSkillRow = { skill: LocalSkill; pluginName: string; remove: () => void };
+type SkillRow = { source: 'local'; skill: LocalSkill } | { source: 'remote'; skill: RemoteSkill } | ({ source: 'plugin' } & PluginSkillRow);
+const skillSearchDocument = (row: SkillRow) => row.source === 'remote'
+  ? remoteSkillSearchDocument(row.skill) : localSkillSearchDocument(row.skill);
 
 function ToolPolicyFields({ value, onChange, rows, disabled }: {
   value: ChatToolPolicy; onChange: (policy: ChatToolPolicy) => void; rows: readonly ToolConfigurationRow[]; disabled: boolean;
@@ -128,7 +130,7 @@ function ChatToolExecutionCard({ title, value = defaultChatSearch, models, onCha
   </section>;
 }
 
-export function ChatSettingsDialog({ dialog, value, onChange, saveConfiguration, gateway, hostedSkillsSupported, hostedPluginsSupported, browserToolsSupported, localToolsSupported, localPluginCapabilities, hasHistory, locked, localSkills, remoteSkills, agentPlugins, pluginMcp, pluginSettingsRequest, providerModels, decisionModels, searchAvailable, toolRows, hostedConfigTools, namespaceSupported, toolOptionsSupported, toolUsageSupported, voice, modelContext, workflow, activeCounts, structures }: {
+export function ChatSettingsDialog({ dialog, value, onChange, saveConfiguration, gateway, hostedSkillsSupported, hostedPluginsSupported, browserToolsSupported, localToolsSupported, localPluginCapabilities, hasHistory, locked, localSkills, remoteSkills, agentPlugins, embeddedPlugins, partialPluginIds, onPluginChange, pluginSkills, pluginMcp, pluginSettingsRequest, providerModels, decisionModels, searchAvailable, toolRows, hostedConfigTools, hostedPluginMcpKeys, namespaceSupported, toolOptionsSupported, toolUsageSupported, voice, modelContext, workflow, activeCounts, structures }: {
   dialog: DialogRef; value: ChatPreferences; onChange: (preferences: ChatPreferences) => void;
   structures?: readonly Structure[];
   saveConfiguration?: ChatConfigurationSaveCardProps;
@@ -136,11 +138,16 @@ export function ChatSettingsDialog({ dialog, value, onChange, saveConfiguration,
   localPluginCapabilities: LocalPluginCapabilities;
   gateway: boolean; browserToolsSupported: boolean; localToolsSupported: boolean; hasHistory: boolean; locked: boolean; localSkills: LocalSkills; remoteSkills: RemoteSkills;
   agentPlugins: AgentPlugins; pluginMcp: ReturnType<typeof usePluginMcp>; pluginSettingsRequest: number;
+  embeddedPlugins: readonly InstalledPlugin[];
+  partialPluginIds: ReadonlySet<string>;
+  onPluginChange: (id: string, enabled: boolean) => void;
+  pluginSkills: readonly PluginSkillRow[];
   providerModels: readonly ChatModel[];
   decisionModels: readonly CatalogModel[];
   searchAvailable: Readonly<Record<(typeof chatSearchKinds)[number], boolean>>;
   voice?: { protocol: Exclude<VoiceProtocol, ProviderVoice>; models: readonly ChatModel[]; agents: readonly LiveClientAgent[] };
   toolRows: readonly ToolConfigurationRow[]; hostedConfigTools: readonly HostedMcpTool[];
+  hostedPluginMcpKeys: ReadonlyMap<string, string>;
   namespaceSupported: boolean; toolOptionsSupported: boolean; toolUsageSupported?: boolean;
   modelContext: ChatModelContextServers;
   activeCounts: { modelContext: number; skills: number; plugins: number };
@@ -152,9 +159,10 @@ export function ChatSettingsDialog({ dialog, value, onChange, saveConfiguration,
   const hostedRows = hostedConfigTools.flatMap((tool): ToolConfigurationRow[] => {
     if (tool.type === 'tool_search' || tool.type === 'wait' || tool.type === 'resource_read') return [];
     if (tool.type === 'mcp') {
-      const key = `hosted-mcp:${tool.server_url}`;
-      mcpKeys.set(key, tool.server_url);
-      return [{ key, label: modelContext.servers.find(({ record }) => record.endpoint === tool.server_url)?.record.title ?? tool.server_label,
+      const settingsKey = hostedPluginMcpKeys.get(tool.server_label) ?? tool.server_url;
+      const key = `hosted-mcp:${settingsKey}`;
+      mcpKeys.set(key, settingsKey);
+      return [{ key, label: modelContext.servers.find(({ record }) => chatMcpSettingsKey(record) === settingsKey)?.record.title ?? tool.server_label,
         source: tool.execution === 'server' ? t('Provider') : t('Hosted'), usageSupported: tool.execution !== 'server',
         asyncSupported: tool.execution !== 'server' && !tool.capabilities?.elicitation?.form,
         options: { allowed_callers: tool.allowed_callers, defer_loading: tool.defer_loading, async: tool.async } }];
@@ -171,7 +179,7 @@ export function ChatSettingsDialog({ dialog, value, onChange, saveConfiguration,
   const [skillQuery, setSkillQuery] = useState('');
   const [pluginQuery, setPluginQuery] = useState('');
   const [credential, setCredential] = useState<{ key: string; name: string; value: string; error?: string }>();
-  const hasPlugins = agentPlugins.items.length > 0;
+  const hasPlugins = agentPlugins.items.length > 0 || embeddedPlugins.length > 0;
   useEffect(() => { if (hasPlugins && pluginSettingsRequest && dialog.current?.open) setTab('plugins'); }, [pluginSettingsRequest, dialog, hasPlugins]);
   const [draft, setDraft] = useState<ProviderChatSettings>();
   const [voiceDraft, setVoiceDraft] = useState<RealtimeSettings>();
@@ -188,9 +196,10 @@ export function ChatSettingsDialog({ dialog, value, onChange, saveConfiguration,
   const canBrowseRemote = gateway && online;
   const skillRows = useMemo<SkillRow[]>(() => [
     ...(localSkills.ready ? localSkills.skills.map(skill => ({ source: 'local' as const, skill })) : []),
+    ...pluginSkills.map(row => ({ ...row, source: 'plugin' as const })),
     ...(canBrowseRemote ? visibleProviderChoices(skills, value.remoteSkillIds, ({ id }) => isRemoteSkillOff(enabled, id))
       .map(skill => ({ source: 'remote' as const, skill })) : []),
-  ], [localSkills.ready, localSkills.skills, canBrowseRemote, skills, value.remoteSkillIds, enabled]);
+  ], [localSkills.ready, localSkills.skills, pluginSkills, canBrowseRemote, skills, value.remoteSkillIds, enabled]);
   const hasSkills = skillRows.length > 0;
   const remoteLoading = canBrowseRemote && error === undefined && (busy || needsLoad || !!cursor);
   // A failed listing is not an empty catalog. Keep the retry action available.
@@ -213,7 +222,10 @@ export function ChatSettingsDialog({ dialog, value, onChange, saveConfiguration,
   const providerTab = [...providers.keys()].find(provider => provider === tab);
   const providerSettings = draft ?? value.providerSettings;
   const skillSearch = useCatalogSearch(skillRows, tab === 'skills' ? skillQuery : '', skillSearchDocument);
-  const matchingPlugins = tab === 'plugins' ? agentPlugins.items.filter(plugin => matchesPlugin(plugin, pluginQuery)) : [];
+  const matchingPlugins = tab === 'plugins' ? [...embeddedPlugins.map(plugin => ({ plugin, embedded: true })),
+    ...agentPlugins.items.filter(plugin => hostedPluginsSupported && value.agentPluginExecution === 'hosted' ||
+      !embeddedPlugins.some(item => item.manifest.name === plugin.manifest.name)).map(plugin => ({ plugin, embedded: false }))]
+    .filter(({ plugin }) => matchesPlugin(plugin, pluginQuery)) : [];
   useEffect(() => {
     if (open && (!hasSkills || tab === 'skills') && remoteLoading && !busy) load(cursor);
   }, [open, hasSkills, tab, remoteLoading, busy, cursor, load]);
@@ -351,6 +363,8 @@ export function ChatSettingsDialog({ dialog, value, onChange, saveConfiguration,
             ? <Switch key={`local:${row.skill.id}`} label={defaultSkillVersion(row.skill).metadata.name}
               checked={row.skill.enabled} disabled={locked || !gateway}
               onCheckedChange={enabled => localSkills.update(items => items.map(item => item.id === row.skill.id ? { ...item, enabled } : item))} />
+            : row.source === 'plugin' ? <Switch key={row.skill.id} label={`${row.pluginName} · ${defaultSkillVersion(row.skill).metadata.name}`}
+              checked disabled={locked} onCheckedChange={enabled => { if (!enabled) row.remove(); }} />
             : <Switch key={`remote:${row.skill.id}`} title={row.skill.id} label={row.skill.name} checked={value.remoteSkillIds.includes(row.skill.id)}
               disabled={locked} onCheckedChange={checked => onChange({ ...value, remoteSkillIds: checked ? [...value.remoteSkillIds, row.skill.id]
                 : value.remoteSkillIds.filter(id => id !== row.skill.id) })} />)}
@@ -381,14 +395,17 @@ export function ChatSettingsDialog({ dialog, value, onChange, saveConfiguration,
           <h3 id={`${id}-plugin-list`}>{t('Plugins')}</h3>
           {agentPlugins.ready && !matchingPlugins.length && <p>{t('No matching plugins.')}</p>}
           {matchingPlugins.length > 0 && <div className="chat-tool-switches chat-plugin-switches">
-            {matchingPlugins.map(plugin => {
+            {matchingPlugins.map(({ plugin, embedded }) => {
               const issues = pluginMcp.issues.filter(issue => issue.pluginId === plugin.id);
-              return <div key={plugin.id} className={issues.length ? 'chat-plugin-settings-issues' : undefined}>
-                <Switch label={plugin.manifest.name} checked={value.enabledAgentPluginIds.includes(plugin.id)} disabled={locked || !browserToolsSupported}
+              const partial = partialPluginIds.has(plugin.id);
+              return <div key={plugin.id} className={partial || issues.length ? 'chat-plugin-settings-issues' : undefined}>
+                <Switch label={plugin.manifest.name} checked={embedded ? value.clientPluginOverrides?.[plugin.id] !== false : value.enabledAgentPluginIds.includes(plugin.id)}
+                  disabled={locked || !browserToolsSupported}
                   onCheckedChange={checked => {
                     setCredential(undefined);
-                    onChange({ ...value, enabledAgentPluginIds: checked ? [...value.enabledAgentPluginIds, plugin.id] : value.enabledAgentPluginIds.filter(id => id !== plugin.id) });
+                    onPluginChange(plugin.id, checked);
                   }} />
+                {partial && <p className="agent-hint">{t('Partially active')}</p>}
                 {issues.map(issue => <div key={issue.key}>
                   {issue.kind === 'credentials' ? <>
                     <p role="status">{t('{{name}} requires credentials.', { name: issue.name })}</p>
@@ -448,7 +465,7 @@ export function ChatSettingsDialog({ dialog, value, onChange, saveConfiguration,
         } else if (tab === 'model-context') onChange({ ...value, modelContext: undefined });
         else if (tab === 'plugins') {
           setCredential(undefined);
-          onChange({ ...value, enabledAgentPluginIds: [], ...(hostedPluginsSupported && { agentPluginExecution: undefined }) });
+          onChange({ ...value, enabledAgentPluginIds: [], clientPluginOverrides: undefined, ...(hostedPluginsSupported && { agentPluginExecution: undefined }) });
         }
         else onChange({ ...value, ...(tab === 'tool-configuration' ? toolConfigurationDefaults : composerToolDefaults),
            ...(tab === 'tools' && { dateTime: undefined, wait: undefined, resourceRead: undefined, search: {} }),

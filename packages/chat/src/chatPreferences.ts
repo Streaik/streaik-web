@@ -19,6 +19,8 @@ import { normalizeFavoriteKeys } from './favorites.ts';
 import { defaultChatAttachmentPreferences, normalizeChatAttachmentPreferences } from './chatAttachmentPolicy.ts';
 import type { ChatAttachmentPreferences } from './chatAttachmentPolicy.ts';
 import { isObject } from './mcpConfiguration.ts';
+import { normalizeClientPluginOverrides } from './chatClientPlugins.ts';
+import type { ClientPluginOverrides } from './chatClientPlugins.ts';
 
 export const pinnableViews = ['models', 'providers', 'files', 'plugins', 'structure'] as const;
 export type PinnableView = (typeof pinnableViews)[number];
@@ -53,6 +55,7 @@ export type ChatPreferences = {
   remoteSkillIds: string[];
   skillExecution?: SkillExecution;
   agentPluginExecution?: 'client' | 'hosted';
+  clientPluginOverrides?: ClientPluginOverrides;
   modelContext?: ChatModelContext;
   convertAttachmentsToText: boolean;
   chatAttachments: ChatAttachmentPreferences;
@@ -109,6 +112,7 @@ export function normalizeChatPreferences(value: StoredPreferences | null | undef
   const pinned = value?.pinnedViews;
   const timeout = value?.mcp?.toolTimeoutMinutes;
   const modelContext = normalizeChatModelContext(value?.modelContext, installedEndpoints);
+  const clientPluginOverrides = normalizeClientPluginOverrides(value?.clientPluginOverrides);
   const search: ChatSearchPreferences = {};
   for (const kind of chatSearchKinds) {
     const saved = value?.search?.[kind];
@@ -144,6 +148,7 @@ export function normalizeChatPreferences(value: StoredPreferences | null | undef
     remoteSkillIds: Array.isArray(value?.remoteSkillIds) ? [...new Set(value.remoteSkillIds.filter(id => typeof id === 'string' && id.trim()))] : [],
     ...(value?.skillExecution === 'hosted' || value?.skillExecution === 'client' ? { skillExecution: value.skillExecution } : {}),
     ...(value?.agentPluginExecution === 'hosted' || value?.agentPluginExecution === 'client' ? { agentPluginExecution: value.agentPluginExecution } : {}),
+    ...(clientPluginOverrides && { clientPluginOverrides }),
     ...(modelContext && { modelContext }),
     convertAttachmentsToText: value?.convertAttachmentsToText === true,
     chatAttachments: normalizeChatAttachmentPreferences(value?.chatAttachments),

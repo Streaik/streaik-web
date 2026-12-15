@@ -110,10 +110,20 @@ test('saves and reopens an agent with a portable plugin selection', async ({ pag
 
 test('chat Skills and Plugins search placeholders use the common translation', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('streaik.language', 'nl'));
+  const plugin = await loadPlugin([
+    { path: 'plugin.json', data: new Blob([JSON.stringify({ $schema: pluginSchema, name: 'placeholder-fixture' })]) },
+    { path: 'skills/digest/SKILL.md', data: new Blob(['---\nname: digest\ndescription: Summarize notes\n---\nWrite a short summary.']) },
+  ]);
+  await page.goto('/plugins');
+  await page.locator('input[type="file"][accept*=".zip"]').first().setInputFiles({ name: 'placeholder.zip', mimeType: 'application/zip',
+    buffer: Buffer.from(await (await exportPluginZip(plugin)).arrayBuffer()) });
+  await expect(page.getByRole('article', { name: 'placeholder-fixture', exact: true })).toBeVisible();
   await page.goto('/');
   await page.getByRole('button', { name: 'Chatinstellingen', exact: true }).click();
   const settings = page.getByRole('dialog', { name: 'Instellingen', exact: true });
-  for (const [tab, label] of [['Skills', 'Skills zoeken'], ['Plugins', 'Plugins zoeken']]) {
+  await settings.getByRole('tab', { name: 'Plugins', exact: true }).click();
+  await settings.getByRole('switch', { name: 'placeholder-fixture', exact: true }).check();
+  for (const [tab, label] of [['Skills (1)', 'Skills zoeken'], ['Plugins (1)', 'Plugins zoeken']]) {
     await settings.getByRole('tab', { name: tab, exact: true }).click();
     await expect(settings.getByRole('searchbox', { name: label, exact: true })).toHaveAttribute('placeholder', 'Zoeken...');
   }
@@ -317,6 +327,126 @@ async function legacyMcp(route: Route, auth?: string) {
   if (request.method === 'tools/call') return route.fulfill({ json: { ...reply, result: reportResult } });
   return route.fulfill({ json: { ...reply, error: { code: -32601, message: 'Method not found' } } });
 }
+
+test('client plugin connections use standard Model Context fields and support partial and whole-plugin removal', async ({ page, baseURL }) => {
+  const notesEndpoint = 'https://notes.example.test/client-plugin-fixture/notes';
+  await page.route('**/client-plugin-fixture/*', route => legacyMcp(route));
+  const model = 'openai/gpt-4.1-mini';
+  await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [{ id: model, type: 'language', name: 'Plugin settings fixture model' }] } }));
+  await page.route('**/gateway/v1/skills*', route => route.fulfill({ json: { data: [] } }));
+  const requests: { tools?: unknown[] }[] = [];
+  await page.route('**/gateway/api/chat', route => {
+    requests.push(route.request().postDataJSON());
+    return route.fulfill({ headers: { 'content-type': 'text/event-stream', 'x-vercel-ai-ui-message-stream': 'v1' },
+      body: [{ type: 'start', messageId: `answer-${requests.length}` }, { type: 'start-step' },
+        { type: 'text-start', id: 'answer' }, { type: 'text-delta', id: 'answer', delta: `Reply ${requests.length}` },
+        { type: 'text-end', id: 'answer' }, { type: 'finish-step' }, { type: 'finish', finishReason: 'stop' }]
+        .map(frame => `data: ${JSON.stringify(frame)}\n\n`).join('') + 'data: [DONE]\n\n' });
+  });
+  const json = (path: string, value: unknown) => ({ path, data: new Blob([JSON.stringify(value)]) });
+  const plugin = await loadPlugin([
+    json('plugin.json', { $schema: pluginSchema, name: 'desk' }),
+    json('mcp.json', { $schema: pluginMcpSchema, mcpServers: Object.fromEntries(['reports', 'notes'].map(name => [name,
+      { type: 'streamable-http', url: name === 'notes' ? notesEndpoint : `${baseURL}/client-plugin-fixture/${name}`,
+        ...(name === 'notes' && { headers: { 'X-Tenant': 'fixture-notes' } }) }])) }),
+    { path: 'skills/digest/SKILL.md', data: new Blob(['---\nname: digest\ndescription: Summarize notes\n---\nWrite a short summary.']) },
+  ]);
+  await page.goto('/plugins');
+  await page.getByLabel('Plugin ZIP').setInputFiles({ name: 'desk.zip', mimeType: 'application/zip',
+    buffer: Buffer.from(await (await exportPluginZip(plugin)).arrayBuffer()) });
+  await expect(page.getByRole('article', { name: 'desk', exact: true })).toBeVisible();
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Account menu', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
+  const general = page.getByRole('dialog', { name: 'Settings', exact: true });
+  await general.getByRole('tab', { name: 'API keys', exact: true }).click();
+  const keys = general.getByRole('tabpanel', { name: 'API keys', exact: true });
+  await keys.getByRole('button', { name: 'Add API key', exact: true }).click();
+  await selectKeyProvider(keys, 'OpenAI');
+  await keys.getByLabel('API key', { exact: true }).fill('plugin-fixture-key');
+  await keys.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(keys.getByRole('status')).toHaveText('Provider key saved.');
+  await general.getByRole('button', { name: 'Close', exact: true }).click();
+  await page.getByRole('button', { name: 'Model', exact: true }).click();
+  await page.getByRole('option', { name: /Plugin settings fixture model/ }).click();
+
+  const settings = await openPluginSettings(page);
+  const pluginToggle = settings.getByRole('switch', { name: 'desk', exact: true });
+  const close = () => settings.getByRole('button', { name: 'Close chat settings' }).click();
+  const badge = (name: string) => page.getByRole('button', { name: `Remove ${name}`, exact: true });
+  const send = async (turn: number) => {
+    const composer = page.getByRole('textbox', { name: 'Message', exact: true });
+    await composer.fill(`Request ${turn}`);
+    await composer.press('Enter');
+    await expect(page.getByText(`Reply ${turn}`, { exact: true })).toBeVisible();
+  };
+  await pluginToggle.check();
+  await settings.getByRole('tab', { name: 'Model Context (2)', exact: true }).click();
+  const panel = settings.getByRole('tabpanel', { name: /^Model Context/ });
+  const card = (name: string) => panel.getByRole('article').filter({ has: page.getByRole('heading', { name, exact: true }) });
+  await expect(panel.getByRole('switch', { name: 'Enabled', exact: true })).toHaveCount(0);
+  const notes = card('notes');
+  await expect(notes.getByRole('combobox', { name: 'Execution' })).toBeVisible();
+  await expect(card('reports').getByRole('switch', { name: 'Elicitation' })).toBeVisible();
+  await notes.getByRole('switch', { name: 'Read-only', exact: true }).check();
+  const mode = async (name: string) => {
+    await notes.getByRole('combobox', { name: 'Execution' }).click();
+    await page.getByRole('option', { name, exact: true }).click();
+  };
+  await mode('Hosted');
+  await settings.getByRole('tab', { name: 'Configuration', exact: true }).click();
+  await expect(settings.getByRole('tabpanel', { name: 'Configuration', exact: true })).toContainText('notes');
+  await close();
+  for (const name of ['desk', 'desk · digest', 'reports', 'notes']) await expect(badge(name)).toBeVisible();
+  await send(1);
+  expect(requests[0].tools).toContainEqual(expect.objectContaining({ name: 'mcp', inputSchema: expect.objectContaining({ mcp: expect.objectContaining({
+    server_url: notesEndpoint, allowed_tools: { read_only: true }, headers: { 'x-tenant': 'fixture-notes' },
+  }) }) }));
+
+  await openPluginSettings(page);
+  await settings.getByRole('tab', { name: 'Model Context (2)', exact: true }).click();
+  await mode('Provider');
+  await close();
+  await send(2);
+  expect(requests[1].tools).toContainEqual(expect.objectContaining({ name: 'mcp', inputSchema: expect.objectContaining({ mcp: expect.objectContaining({
+    server_url: notesEndpoint, execution: 'server', allowed_tools: { read_only: true }, headers: { 'x-tenant': 'fixture-notes' },
+  }) }) }));
+
+  await badge('reports').click();
+  await expect(badge('desk')).toHaveCount(0);
+  await expect(badge('notes')).toBeVisible();
+  await expect(badge('desk · digest')).toBeVisible();
+  await openPluginSettings(page);
+  await expect(pluginToggle).toBeChecked();
+  await expect(settings.getByText('Partially active', { exact: true })).toBeVisible();
+  await settings.getByRole('tab', { name: 'Model Context (1)', exact: true }).click();
+  await expect(card('reports')).toHaveCount(0);
+  await close();
+  await badge('notes').click();
+  await expect(badge('notes')).toHaveCount(0);
+  await expect(badge('desk · digest')).toBeVisible();
+  await send(3);
+  expect(JSON.stringify(requests[2].tools)).not.toContain(notesEndpoint);
+
+  await openPluginSettings(page);
+  await pluginToggle.uncheck();
+  await close();
+  await expect(badge('desk · digest')).toHaveCount(0);
+  await openPluginSettings(page);
+  await pluginToggle.check();
+  await close();
+  for (const name of ['desk', 'desk · digest', 'reports', 'notes']) await expect(badge(name)).toBeVisible();
+
+  await badge('desk · digest').click();
+  await expect(badge('desk')).toHaveCount(0);
+  await expect(badge('reports')).toBeVisible();
+  await openPluginSettings(page);
+  await pluginToggle.uncheck();
+  await pluginToggle.check();
+  await close();
+  await badge('desk').click();
+  for (const name of ['desk', 'desk · digest', 'reports', 'notes']) await expect(badge(name)).toHaveCount(0);
+});
 
 test('Plugin MCP discovers on enable, uses model-safe aliases, and keeps credentials out of exports', async ({ page, baseURL }) => {
   const seen: { name: string; method: string; params?: unknown; credential?: string; tenant?: string }[] = [];

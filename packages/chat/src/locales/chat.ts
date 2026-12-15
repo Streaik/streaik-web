@@ -383,6 +383,7 @@ export const chatMessages = {
   'Search skills': ['Skills zoeken', 'Buscar skills'],
   'No skills available.': ['Geen skills beschikbaar.', 'No hay skills disponibles.'],
   'Search plugins': ['Plugins zoeken', 'Buscar plugins'],
+  'Partially active': ['Gedeeltelijk actief', 'Parcialmente activo'],
   'No plugins installed.': ['Geen plugins geïnstalleerd.', 'No hay plugins instalados.'],
   'No matching plugins.': ['Geen overeenkomende plugins.', 'No se encontraron plugins.'],
   'Saved plugin {{number}}': ['Opgeslagen plugin {{number}}', 'Plugin guardado {{number}}'],

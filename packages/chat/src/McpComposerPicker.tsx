@@ -19,7 +19,7 @@ type Item = { key: string; record: McpServerRecord; label: string; description?:
 type Props = {
   mode: Mode; servers: readonly ConnectedMcpServer[]; canSend: boolean;
   connect: (record: McpServerRecord) => McpServer | undefined;
-  formElicitation: (endpoint: string) => boolean;
+  formElicitation: (record: McpServerRecord) => boolean;
   close: () => void;
   onPrompt: (text: string, signal: AbortSignal) => Promise<void>;
   onResource: (record: McpServerRecord, uri: string, label: string, output: McpOutput) => string | undefined;
@@ -110,7 +110,7 @@ export function McpComposerPicker(props: Props) {
     if (request.current || item.kind === 'prompt' && !latest.current.canSend) return;
     const server = latest.current.connect(item.record);
     if (!server || !latest.current.servers.some(({ record }) => record === item.record)) return;
-    const elicit = latest.current.formElicitation(item.record.endpoint) ? ask : undefined;
+    const elicit = latest.current.formElicitation(item.record) ? ask : undefined;
     const controller = new AbortController();
     request.current = controller;
     setBusy(true);

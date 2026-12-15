@@ -5,6 +5,8 @@ import { discoverMcpServer, listMcpResources, McpAuthenticationRequired, pluginM
 import type { McpDiscovery, McpOptions, McpServer } from './mcp';
 import { validMcpHeaderName } from './mcpConfiguration';
 import type { McpHeaderRow, McpServerRecord } from './mcpConfiguration';
+import { chatMcpExecution } from './chatModelContext';
+import type { ChatModelContext } from './chatModelContext';
 
 type Candidate = { key: string; pluginId: string; name: string; record: McpServerRecord; headers?: Record<string, string> };
 type Attempt = { controller: AbortController; candidate: Candidate; options?: McpOptions; authRevision?: number; includeResources: boolean;
@@ -18,15 +20,24 @@ function abortAttempt(attempt: Attempt) {
 export type PluginMcpIssue = { key: string; pluginId: string; name: string; endpoint: string; kind: NonNullable<Attempt['issue']> };
 export type PluginCredentials = Map<string, McpHeaderRow>;
 
-export function usePluginMcp(plugins: readonly InstalledPlugin[], options: McpOptions | undefined, credentials: PluginCredentials, authRevision?: number, includeResources = true) {
+export function pluginMcpRoute(record: Pick<McpServerRecord, 'endpoint'>, gatewayRoute?: string) {
+  const url = new URL(record.endpoint);
+  return url.protocol === 'https:' && url.hostname !== 'localhost' && url.hostname !== '[::1]' && !/^127\./.test(url.hostname)
+    ? gatewayRoute : undefined;
+}
+
+export function usePluginMcp(plugins: readonly InstalledPlugin[], options: McpOptions | undefined, credentials: PluginCredentials,
+  authRevision?: number, includeResources = true, settings?: ChatModelContext, route?: string) {
   const candidates = useMemo(() => plugins.flatMap(plugin => plugin.servers.flatMap(([name, config]): Candidate[] => {
     if (config.type !== 'streamable-http') return [];
     const endpoint = pluginRemoteUrl(config.url);
     if (!endpoint) return [];
-    return [{ key: JSON.stringify([plugin.revision, name]), pluginId: plugin.id, name, headers: config.headers,
-      record: { id: `plugin:${plugin.id}/${name}`, title: `${plugin.manifest.name} · ${name}`, endpoint,
+    return [{ key: JSON.stringify([plugin.id, plugin.revision, name]), pluginId: plugin.id, name, headers: config.headers,
+      record: { id: `plugin:${plugin.id}/${name}`, title: name, endpoint,
         source: 'manual', auth: 'manual', declarations: [], extraNames: [] } }];
   })), [plugins]);
+  const clientIds = useMemo(() => new Set(candidates.filter(({ record }) => chatMcpExecution(settings, record, pluginMcpRoute(record, route)) === 'client')
+    .map(candidate => candidate.key)), [candidates, settings, route]);
   const attempts = useRef(new Map<string, Attempt>());
   const [result, setResult] = useState<Attempt[]>([]);
   const [retry, setRetry] = useState(0);
@@ -45,7 +56,11 @@ export function usePluginMcp(plugins: readonly InstalledPlugin[], options: McpOp
     for (const candidate of candidates) {
       const { key, record, headers } = candidate;
       const existing = attempts.current.get(key);
-      if (existing) {
+      if (!clientIds.has(key)) {
+        if (existing && !existing.controller.signal.aborted) abortAttempt(existing);
+        continue;
+      }
+      if (existing && !existing.controller.signal.aborted) {
         if (!includeResources && existing.catalogRequest) {
           existing.catalogRequest.abort();
           existing.catalogRequest = undefined;
@@ -81,17 +96,29 @@ export function usePluginMcp(plugins: readonly InstalledPlugin[], options: McpOp
       });
     }
     publish();
-  }, [candidates, options, credentials, authRevision, retry, includeResources]);
+  }, [candidates, clientIds, options, credentials, authRevision, retry, includeResources]);
 
-  const current = candidates.flatMap(candidate => {
-    const attempt = result.find(attempt => attempt.candidate.key === candidate.key && !attempt.controller.signal.aborted &&
-      attempt.options === options && attempt.authRevision === authRevision && attempt.credential === credentials.get(candidate.key));
-    return attempt ? [attempt] : [];
+  const attemptFor = (key: string) => result.find(attempt => attempt.candidate.key === key &&
+    attempt.options === options && attempt.authRevision === authRevision && attempt.credential === credentials.get(key));
+  const current = candidates.filter(({ key }) => clientIds.has(key)).flatMap(({ key }) => {
+    const attempt = attemptFor(key);
+    return attempt && !attempt.controller.signal.aborted ? [attempt] : [];
   });
-  const connected = current.flatMap(({ candidate, discovery }) => discovery ? [{ record: candidate.record, discovery }] : []);
+  const connected = current.flatMap(({ candidate: { record, pluginId, name }, discovery }) => discovery ? [{ record, pluginId, name, discovery }] : []);
+  const entries = candidates.map(({ record, pluginId, name, key }) => ({ record, pluginId, name, discovery: attemptFor(key)?.discovery }));
+  const remote = candidates.filter(({ key }) => !clientIds.has(key)).map(({ record, pluginId, name, key, headers }) => ({
+    record, pluginId, name,
+    // Only the package's literal headers and credentials explicitly entered for this exact connection can be delegated.
+    descriptorHeaders: () => {
+      const result = new Headers(headers);
+      const credential = credentials.get(key);
+      if (credential) result.set(credential.name, credential.value);
+      return result;
+    },
+  }));
   const issues: PluginMcpIssue[] = current.flatMap(({ candidate: { key, pluginId, name, record }, issue }) => issue
     ? [{ key, pluginId, name, endpoint: record.endpoint, kind: issue }] : []);
-  return { connected, issues, loading: current.length < candidates.length || current.some(attempt =>
+  return { connected, entries, remote, issues, loading: current.length < clientIds.size || current.some(attempt =>
       !attempt.discovery && !attempt.issue || includeResources && attempt.discovery?.resourcesDeferred),
     connection: (record: McpServerRecord) => current.find(attempt => attempt.candidate.record === record && attempt.discovery)?.server,
     retry(key: string) {
