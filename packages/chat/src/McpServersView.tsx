@@ -202,7 +202,7 @@ function McpCardLink({ href, label, icon }: { href: string; label: string; icon:
 
 export function McpServerCard({ title, version, registryEntry, description = registryEntry?.description, headerAction, endpoint, footerStatus, actions, inDialog, children }: {
   title: string; version?: string; registryEntry?: McpCatalogServer;
-  description?: string; headerAction?: ReactNode; endpoint?: ReactNode; footerStatus?: ReactNode; actions?: ReactNode; inDialog?: boolean; children?: ReactNode;
+  description?: string | null; headerAction?: ReactNode; endpoint?: ReactNode; footerStatus?: ReactNode; actions?: ReactNode; inDialog?: boolean; children?: ReactNode;
 }) {
   const { t } = useAppTranslation();
   const scheme = useColorScheme();

@@ -7,6 +7,7 @@ import { persistentAgentDefinition, withAgentProviderOptions } from './agentProv
 import { agentSkillEntries, downloadAgentSkill, inlineAgentSkillZip, inlineSkillBundle, isAgentSkillReference, isCentralSkillId, isInlineAgentSkill } from './agentSkills.ts';
 import type { CentralSkillGateway } from './agentSkills.ts';
 import { agentMcpServers, agentSkillsTool, agentToolList, editAgentMcpAllowedTools } from './agentTools.ts';
+import { chatMcpFormElicitation, formMcpCapabilities } from './chatModelContext.ts';
 import type { ChatExecution, ChatModelContext } from './chatModelContext.ts';
 import { hostedPluginSelection } from './chatHostedPlugins.ts';
 import type { McpServerRecord } from './mcpConfiguration.ts';
@@ -31,6 +32,7 @@ export type ChatConfiguration = {
   gateway?: CentralSkillGateway;
   skillExecution?: ChatExecution;
   modelContext?: ChatModelContext;
+  defaultMcpElicitation?: boolean;
   mcpRecords: readonly McpServerRecord[];
   hostedTools: readonly (HostedMcpTool | JsonObject)[];
   plugins: readonly InstalledPlugin[];
@@ -199,14 +201,15 @@ export async function pluginFromChat(name: string, input: ChatConfiguration) {
   }
   const mcp = mcpInputs(input);
   let omitted = hasAdditionalHostedTools(input) ||
-    input.skillExecution === 'hosted' && skills.size > 0 || agentSkillsTool(input.tools)?.execution === 'server' ||
-    mcp.length > 0 && (input.modelContext?.execution === 'hosted' || input.modelContext?.execution === 'provider');
+    input.skillExecution === 'hosted' && skills.size > 0 || agentSkillsTool(input.tools)?.execution === 'server';
   for (const { key, endpoint, server, headers, options, credentials } of mcp) {
     if (!endpoint) { omitted = true; continue; }
     const remote = { type: 'streamable-http' as const, url: endpoint, ...(Object.keys(headers).length && { headers }) };
     try { addServer(key, validatePluginServer(remote)); }
     catch { omitted = true; }
-    omitted ||= !!options || credentials || Object.keys(server).some(field => !['type', 'server_label', 'server_url', 'headers'].includes(field));
+    const execution = options?.execution ?? input.modelContext?.execution;
+    omitted ||= !!options || credentials || execution === 'hosted' || execution === 'provider' ||
+      Object.keys(server).some(field => !['type', 'server_label', 'server_url', 'headers'].includes(field));
   }
   const names = new Set<string>();
   for (const plugin of installed) {
@@ -242,16 +245,22 @@ export async function agentFromChat(name: string, input: ChatConfiguration): Pro
     (base || tool.type === 'plugins' || tool.execution === 'server'));
   for (const { key, endpoint, server, options } of mcpInputs(input)) {
     if (!endpoint) throw new Error('An MCP server has no portable endpoint.');
-    const { allowedTools, readOnly, requireApproval, allowedCallers, deferLoading, async: asynchronous, capabilities } = options ?? {};
+    const { allowedTools, readOnly, requireApproval, allowedCallers, deferLoading, async: asynchronous } = options ?? {};
+    const execution = server.execution ?? options?.execution ?? input.modelContext?.execution;
+    const portableExecution = execution === 'hosted' ? 'server' : execution;
+    const usesChatFormPolicy = server.execution === undefined && (options?.formElicitation !== undefined || !server.capabilities && execution !== 'provider');
+    const capabilities = usesChatFormPolicy ? chatMcpFormElicitation(options, input.defaultMcpElicitation ?? false)
+      ? formMcpCapabilities : undefined : server.capabilities;
+    const { capabilities: _capabilities, ...rest } = server;
     const allowed = readOnly || allowedTools !== undefined ? editAgentMcpAllowedTools(server, {
       ...(readOnly && { readOnly }), ...(allowedTools !== undefined && { names: allowedTools }),
     }) : server.allowed_tools;
-    tools.push({ ...server, type: 'mcp', server_label: key, server_url: endpoint,
-      ...(server.execution !== 'server' && input.modelContext?.execution && { execution: input.modelContext.execution === 'client' ? 'client' : 'server' }),
+    tools.push({ ...rest, type: 'mcp', server_label: key, server_url: endpoint,
+      ...(portableExecution !== undefined && { execution: portableExecution }),
       ...(allowed !== undefined && { allowed_tools: allowed }),
       ...(requireApproval && { require_approval: requireApproval }), ...(allowedCallers && { allowed_callers: allowedCallers }),
-      ...(deferLoading !== undefined && { defer_loading: deferLoading }), ...(asynchronous === true && { async: true }),
-      ...(input.modelContext?.execution === 'hosted' && capabilities && { capabilities }) });
+      ...(deferLoading !== undefined && { defer_loading: deferLoading }), ...(asynchronous === true && !capabilities && { async: true }),
+      ...(capabilities && { capabilities }) });
   }
   if (skills.length) tools.push({ ...originalSkillTool, type: 'skills', skills,
     execution: originalSkillTool?.execution ?? (input.skillExecution === 'hosted' ? 'server' : 'client') });

@@ -262,7 +262,7 @@ export function ChatSettingsDialog({ dialog, value, onChange, saveConfiguration,
       </div>
     </div>
     {hasModelContext && <div id={`${id}-model-context-panel`} role="tabpanel" aria-labelledby={`${id}-model-context-tab`} hidden={tab !== 'model-context'}>
-      {tab === 'model-context' && <ChatModelContextFields {...modelContext} locked={locked} value={value.modelContext}
+      {tab === 'model-context' && <ChatModelContextFields {...modelContext} locked={locked} value={value.modelContext} defaultElicitation={value.mcp.formElicitation}
         onChange={modelContext => onChange({ ...value, modelContext })} />}
     </div>}
     <div id={`${id}-tools-panel`} className="chat-tool-sections" role="tabpanel" aria-labelledby={`${id}-tools-tab`} hidden={tab !== 'tools'}>

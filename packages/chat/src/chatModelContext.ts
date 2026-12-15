@@ -10,6 +10,7 @@ import type { ToolCaller, ToolConfiguration } from './toolConfiguration.ts';
 
 export type ChatExecution = 'client' | 'hosted' | 'provider';
 export type ChatMcpServerOptions = {
+  execution?: ChatExecution; formElicitation?: boolean;
   allowedTools?: readonly string[]; readOnly?: true; requireApproval?: 'always' | 'never';
   allowedCallers?: readonly ToolCaller[]; deferLoading?: boolean; async?: true;
   capabilities?: Extract<HostedMcpTool, { type: 'mcp' }>['capabilities'];
@@ -26,6 +27,21 @@ export type ChatModelContext = {
   servers?: Record<string, ChatMcpServerOptions>;
 };
 
+const isExecution = (value: unknown): value is ChatExecution => value === 'client' || value === 'hosted' || value === 'provider';
+
+export function chatMcpExecution(settings: ChatModelContext | undefined, record: Pick<McpServerRecord, 'endpoint'> & Partial<Pick<McpServerRecord, 'auth'>>, route?: string): ChatExecution {
+  const mode = settings?.servers?.[record.endpoint]?.execution ?? settings?.execution;
+  return route && record.auth !== 'oauth' && (mode === 'hosted' || mode === 'provider' && supportsProviderMcp(route)) ? mode : 'client';
+}
+
+export function chatMcpFormElicitation(options: ChatMcpServerOptions | undefined, fallback: boolean) {
+  return options?.formElicitation ?? (formCapabilities(options?.capabilities) ? true : fallback);
+}
+
+export function allowsHostedMcpForm(options: ChatMcpServerOptions | undefined, hostedWait: boolean) {
+  return !hostedWait && (!options?.allowedCallers || options.allowedCallers.includes('direct') && !options.allowedCallers.includes('programmatic'));
+}
+
 export function normalizeChatModelContext(value: unknown, installedEndpoints: readonly string[] = []): ChatModelContext | undefined {
   if (!isObject(value)) return;
   const legacyReadOnly = isObject(value.policy) && value.policy.readOnlyHint === true;
@@ -35,13 +51,14 @@ export function normalizeChatModelContext(value: unknown, installedEndpoints: re
   const servers = [...endpoints].flatMap(endpoint => {
     const options = isObject(saved[endpoint]) ? saved[endpoint] : {};
     if (mcpEndpoint(endpoint) !== endpoint || !isObject(options)) return [];
-    const { allowedTools, requireApproval } = options;
+    const { allowedTools, requireApproval, execution, formElicitation } = options;
     const allowed = Array.isArray(allowedTools) ? [...new Set(allowedTools.filter((name): name is string =>
       typeof name === 'string' && /^[\w-]{1,64}$/.test(name)))].slice(0, 64) : undefined;
     const approval = requireApproval === 'always' || requireApproval === 'never' ? requireApproval : undefined;
     const { allowed_callers, defer_loading } = toolOptions({ allowed_callers: options.allowedCallers, defer_loading: options.deferLoading });
     const capabilities = formCapabilities(options.capabilities);
     const server: ChatMcpServerOptions = { ...(allowed && { allowedTools: allowed }), ...(legacyReadOnly || options.readOnly === true ? { readOnly: true } : {}),
+      ...(isExecution(execution) && { execution }), ...(typeof formElicitation === 'boolean' && { formElicitation }),
       ...(approval && { requireApproval: approval }),
       ...(allowed_callers?.length && { allowedCallers: allowed_callers }), ...(defer_loading !== undefined && { deferLoading: defer_loading }),
       ...(capabilities ? { capabilities } : options.async === true && { async: true }) };
@@ -49,7 +66,7 @@ export function normalizeChatModelContext(value: unknown, installedEndpoints: re
   }).slice(0, maxMcpServers);
   const { execution } = value;
   const settings: ChatModelContext = {
-    ...(execution === 'client' || execution === 'hosted' || execution === 'provider' ? { execution } : {}),
+    ...(isExecution(execution) && { execution }),
     ...(servers.length > 0 && { servers: Object.fromEntries(servers) }),
   };
   return Object.keys(settings).length ? settings : undefined;
@@ -104,24 +121,30 @@ function providerMcpLabel(name: string) {
 }
 
 export function chatHostedMcp(settings: ChatModelContext | undefined,
-  servers: readonly { record: Pick<McpServerRecord, 'id' | 'title' | 'endpoint' | 'registryName'> }[]): HostedServer[] {
-  if ((settings?.execution !== 'hosted' && settings?.execution !== 'provider') || !servers.length) return [];
-  const hosted = settings.execution === 'hosted';
-  const labels = new Set<string>();
-  return servers.map(({ record: { id, title, endpoint, registryName } }) => {
+  servers: readonly { record: Pick<McpServerRecord, 'id' | 'title' | 'endpoint' | 'registryName'> & Partial<Pick<McpServerRecord, 'auth'>> }[],
+  { route = '/api/chat', formElicitation = false, hostedWait = false, reservedLabels = [] }: {
+    route?: string; formElicitation?: boolean; hostedWait?: boolean; reservedLabels?: readonly string[];
+  } = {}): HostedServer[] {
+  const labels = new Set(reservedLabels.map(label => label.toLowerCase()));
+  return servers.flatMap<HostedServer>(({ record }) => {
+    const mode = chatMcpExecution(settings, record, route);
+    if (mode === 'client') return [];
+    const hosted = mode === 'hosted';
+    const { id, title, endpoint, registryName } = record;
     const base = hosted ? title : providerMcpLabel(registryName ?? id);
     let label = base;
     for (let index = 2; labels.has(label.toLowerCase()); index++) label = hosted ? `${base} (${index})` : `${base}_${index}`;
     labels.add(label.toLowerCase());
-    const options = settings.servers?.[endpoint];
+    const options = settings?.servers?.[endpoint];
+    const forms = hosted && allowsHostedMcpForm(options, hostedWait) && chatMcpFormElicitation(options, formElicitation);
     const names = options?.allowedTools;
     const allowed = options?.readOnly === true ? { read_only: true, ...(names !== undefined && { tool_names: names }) } : names;
     return { type: 'mcp', server_label: label, server_url: endpoint,
       ...(!hosted && { execution: 'server' }),
       ...(options?.deferLoading !== undefined && { defer_loading: options.deferLoading }),
       ...(hosted && options?.allowedCallers?.length && { allowed_callers: options.allowedCallers }),
-      ...(hosted && options?.async === true && { async: true }),
-      ...(hosted && options?.capabilities && { capabilities: options.capabilities }),
+      ...(hosted && !forms && options?.async === true && { async: true }),
+      ...(forms && { capabilities: formMcpCapabilities }),
       ...(allowed !== undefined && { allowed_tools: allowed }),
       ...(options?.requireApproval && { require_approval: options.requireApproval }) };
   });

@@ -528,11 +528,12 @@ test('agent Model Context saves portable settings and catalog selections only on
   await expect(entryActions).toHaveText(['', '']);
   await entryActions.last().click();
   const catalog = page.getByRole('dialog', { name: 'MCP catalog', exact: true });
+  await expect(catalog.getByText('Find inventory in a catalog.', { exact: true })).toBeVisible();
   await catalog.getByRole('button', { name: 'Add Catalog Inventory to agent', exact: true }).click();
   await expect(catalog.getByRole('button', { name: 'Already on this agent', exact: true })).toBeDisabled();
   await catalog.getByRole('button', { name: 'Close', exact: true }).click();
   const server = panel.getByRole('article').filter({ hasText: 'Catalog Inventory' });
-  await expect(server).toContainText('Find inventory in a catalog.');
+  await expect(server.getByText('Find inventory in a catalog.', { exact: true })).toHaveCount(0);
   const namespace = server.getByRole('switch', { name: 'Namespace', exact: true });
   const elicitation = server.getByRole('switch', { name: 'Elicitation', exact: true });
   const execution = server.getByRole('combobox', { name: 'Execution', exact: true });
@@ -577,6 +578,7 @@ test('agent Model Context saves portable settings and catalog selections only on
   expect(await saved()).not.toHaveProperty('mcpClient');
   expect(await saved()).toMatchObject({ tools: [{
     type: 'mcp', server_label: 'Catalog Inventory', server_url: endpoint, namespace: true, require_approval: 'always', execution: 'server',
+    server_description: 'Find inventory in a catalog.',
     allowed_tools: { read_only: true }, capabilities: { elicitation: { form: {} } }, allowed_callers: ['direct'], defer_loading: true,
   }] });
   expect((await saved()).tools[0]).not.toHaveProperty('headers');

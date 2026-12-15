@@ -40,7 +40,7 @@ type ImageDraft = { prompt: string; attachments: DraftAttachment[] };
 export type ComposerBadge = { key: string; label: string; icon: 'mcp' | 'tool' | 'docs' | 'plugins'; artwork?: ReactNode; disabled?: boolean; remove: () => void };
 type DraftMcpResource = { record: McpServerRecord; uri: string; label: string; parts: AttachmentPart[]; size: number };
 type ComposerMcp = { count: number; disabled: boolean; open: () => void; servers: readonly ConnectedMcpServer[];
-  connect: (record: McpServerRecord) => McpServer | undefined };
+  connect: (record: McpServerRecord) => McpServer | undefined; formElicitation: (endpoint: string) => boolean };
 type ComposerProps = { busy: boolean; canSend: boolean; dictation?: ComposerDictation } & (
   { image?: undefined; video?: undefined; speech?: undefined; convert: boolean; onSend: (parts: AttachmentPart[]) => void; onChatSettings: () => void; onViewContext: () => void; linkedDraft?: string;
     attachmentPreferences: ChatAttachmentPreferences; mcp?: ComposerMcp; badges?: readonly ComposerBadge[]; usage?: Parameters<typeof ComposerUsage>[0];
@@ -445,7 +445,7 @@ export function ChatComposer(props: ComposerProps) {
     </form>
     {browseFiles && filePicker && <FilePicker accepts={acceptsFile} onPick={files => { void addFiles(files); }} close={() => setFilePicker(false)} />}
     {mcp && mcpPicker && <McpComposerPicker mode={mcpPicker} servers={mcp.servers} canSend={canSend && !dictating && !draftIssue} connect={mcp.connect}
-      onPrompt={sendText} onResource={attachResource} close={() => setMcpPicker(undefined)} />}
+      formElicitation={mcp.formElicitation} onPrompt={sendText} onResource={attachResource} close={() => setMcpPicker(undefined)} />}
     {!speech && <dialog ref={dialog} className="chat-settings chat-link-dialog" aria-labelledby={`${id}-link-title`}>
       <form onSubmit={addLink}>
         <header className="chat-settings-header"><h2 id={`${id}-link-title`}>{t('Link')}</h2></header>

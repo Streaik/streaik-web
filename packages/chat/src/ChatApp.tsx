@@ -67,7 +67,7 @@ import type { ChatPreferences } from './chatPreferences';
 import { asyncDialect, asyncWaitName, asyncWaitSeconds, clientToolSearchName, nativeAsyncKey, nativeAsyncReplayKey, waitInputSchema } from '@streaik/gateway';
 import type { NativeAsyncReplay, NativeAsyncTurn } from '@streaik/gateway';
 import { ClientAsyncTools } from './clientAsyncTools';
-import { agentHostedMcp, browserMcpAllows, chatHostedMcp, chatHostedSearch, hostedAsyncRequestTools, hostedMcpRoute, supportsHostedWait, supportsProviderMcp, withMcpHeaders } from './chatModelContext';
+import { agentHostedMcp, browserMcpAllows, chatHostedMcp, chatHostedSearch, chatMcpExecution, chatMcpFormElicitation, hostedAsyncRequestTools, hostedMcpRoute, supportsHostedWait, withMcpHeaders } from './chatModelContext';
 import { hostedToolConfigurationKey, toolOptions, wireToolOptions } from './toolConfiguration';
 import { chatProviderForModel, chatProviderRequest, chatProviders } from './providerChat/settings';
 import type { ProviderChatSettings } from './providerChat/settings';
@@ -447,7 +447,7 @@ export function ChatApp({ appName = 'Streaik', gateway, connection, agents, prov
   return <ThemeRoot>
     <AgentsProvider config={agents} scope={scope}>
       <ProviderFilters key={scope} scope={scope} defaults={providerDefaults}>
-        <McpElicitationProvider key={JSON.stringify([scope, mcpSession])} enabled={preferences.mcp.formElicitation}>
+        <McpElicitationProvider key={JSON.stringify([scope, mcpSession])}>
           <HistoryChat key={JSON.stringify([scope, storageMode, cloud?.base.href, cloud && connection.modelRevision])}
             appName={appName} gateway={enabledGateway} connection={routedConnection} scope={scope} models={models} mcpServers={mcpServers} onRouteLock={setRouteEditsLocked}
             contentStorage={contentStorage} storageMode={storageMode}
@@ -1370,8 +1370,8 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const [toolNotice, setToolNotice] = useState('');
   const [toolBusy, setToolBusy] = useState(false);
   const operation = useRef<AbortController | null>(null);
-  const elicit = useMcpElicitation();
-  const elicitProvider = useMcpElicitation(true);
+  const elicitProvider = useMcpElicitation();
+  const clientFormElicitation = (endpoint: string) => chatMcpFormElicitation(preferences.modelContext?.servers?.[endpoint], preferences.mcp.formElicitation);
   const hasHistory = !!readHistory;
   const language = i18n.resolvedLanguage ?? i18n.language ?? 'en';
   const gatewayRoute = !hostedRoute && runRoute.mode === 'gateway';
@@ -1388,10 +1388,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const voiceProtocol = worldProtocol ? undefined : realtimeProtocol;
   const hostedSkillsSupported = gatewayRoute && !agentMode && !realtimeProtocol;
   const useHostedSkills = view === 'chat' && hostedSkillsSupported && preferences.skillExecution === 'hosted';
-  const mcpRoute = hostedSkillsSupported ? hostedMcpRoute(runRoute) : undefined;
-  const providerMcp = view === 'chat' && supportsProviderMcp(mcpRoute) && preferences.modelContext?.execution === 'provider';
-  const hostedModelContext = view === 'chat' && !!mcpRoute && preferences.modelContext?.execution === 'hosted';
-  const mcpExecution = providerMcp ? 'provider' : hostedModelContext ? 'hosted' : 'client';
+  const mcpRoute = view === 'chat' && hostedSkillsSupported ? hostedMcpRoute(runRoute) : undefined;
   const resourceReadSettings = agentMode ? agentResourceRead(chatAgent?.tools) : preferences.resourceRead;
   const clientResourcesAllowed = allowsResourceRead(resourceReadSettings, 'client');
   const hostedResourcesAllowed = allowsResourceRead(resourceReadSettings, 'hosted');
@@ -1420,23 +1417,23 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   }, [agentTools]);
   const agentHostedMcpRoute = gatewayRoute && !realtimeProtocol ? hostedMcpRoute(runRoute) : undefined;
   const invalidHostedMcp = agentHostedMcpRoute && hostedDeclarations.some(({ endpoint }) => !endpoint);
-  const mcpSelection = useMcpSelection(mcpServers, undefined, mcpExecution, hostedEndpoints, clientResourcesAllowed);
+  const mcpSelection = useMcpSelection(mcpServers, undefined, record => chatMcpExecution(preferences.modelContext, record, mcpRoute), hostedEndpoints, clientResourcesAllowed);
   const agentMcp = useAgentMcp(mcpServers, declaredMcp, connection.mcp, {
-    enabled: connection.ready, execution: mcpExecution, revision: connection.modelRevision,
+    enabled: connection.ready, execution: 'client', revision: connection.modelRevision,
     hosted: agentHostedMcpRoute ? hostedEndpoints : undefined, includeResources: clientResourcesAllowed,
   });
-  const browserConnectedMcp = mcpSelection.connected.filter(({ record }) => !hostedEndpoints.has(record.endpoint) &&
-    !agentMcp.connected.some(entry => entry.record.endpoint === record.endpoint));
-  const composerMcp = hostedModelContext ? mcpSelection.entries.filter(({ record }) => !hostedEndpoints.has(record.endpoint)) : browserConnectedMcp;
+  const manualSelection = ({ record }: { record: { endpoint: string } }) => !hostedEndpoints.has(record.endpoint) &&
+    !declaredMcp.some(entry => entry.endpoint === record.endpoint);
+  const browserConnectedMcp = mcpSelection.connected.filter(manualSelection);
+  const attachedMcp = mcpSelection.entries.filter(entry => manualSelection(entry) && (entry.state === 'ready' || mcpSelection.mode(entry.record) !== 'client'));
   const mcpArtworkScheme = useColorScheme();
   const { byEndpoint: composerMcpRegistry } = useMcpRegistry(connection.mcp, false,
-    view === 'chat' && !hostedRoute ? composerMcp.map(({ record }) => record) : undefined, backgroundMcpLookupPageLimit);
+    view === 'chat' && !hostedRoute ? attachedMcp.map(({ record }) => record) : undefined, backgroundMcpLookupPageLimit);
   const connectedMcp = hostedRoute ? [] : [...agentMcp.connected, ...browserConnectedMcp];
   const allBrowserMcp = [...connectedMcp, ...pluginMcp.connected];
   const browserConnection = (record: typeof mcpServers.records[number]) => pluginMcp.connection(record) ?? mcpServers.connection(record);
-  const contextMcp = mcpExecution !== 'client' ? [...agentMcp.entries, ...mcpSelection.entries.filter(({ record }) =>
-    !hostedEndpoints.has(record.endpoint) && !agentMcp.entries.some(entry => entry.record === record))] : connectedMcp;
-  const missingMcp = declaredMcp.filter(({ endpoint }) => !contextMcp.some(({ record }) => record.endpoint === endpoint));
+  const contextMcp = [...agentMcp.connected, ...mcpSelection.entries.filter(manualSelection)];
+  const missingMcp = declaredMcp.filter(({ endpoint }) => !agentMcp.connected.some(({ record }) => record.endpoint === endpoint));
   const manualMcp = [...missingMcp, ...(agentHostedMcpRoute ? hostedDeclarations : [])].filter(({ endpoint }) => agentMcp.needsCredentials(endpoint));
   const unavailableMcp = missingMcp.filter(entry => !manualMcp.includes(entry));
   const connectingMcp = embeddedBrowser.loading || pluginMcp.loading || agentMcp.loading || (!hostedRoute && mcpSelection.loading);
@@ -1459,12 +1456,15 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
       ? agentClock.execution === 'server' ? 'hosted' : 'client' : undefined
     : preferences.dateTime?.enabled ? preferences.dateTime.execution : undefined;
   const searchable = view === 'chat' && !hostedRoute && !realtimeProtocol;
-  const preferenceMcp = mcpExecution !== 'client' ? chatHostedMcp(preferences.modelContext, contextMcp) : [];
   const agentHostedServers = agentHostedMcpRoute ? hostedDeclarations.flatMap(entry => agentHostedMcp(entry) ?? []) : [];
+  const hostedMcpWait = gatewayRoute && !agentMode && !realtimeProtocol && view === 'chat' && preferences.wait?.enabled && preferences.wait.execution === 'hosted';
+  const preferenceMcp = mcpRoute ? chatHostedMcp(preferences.modelContext, attachedMcp, { route: mcpRoute,
+    formElicitation: preferences.mcp.formElicitation, hostedWait: hostedMcpWait,
+    reservedLabels: agentHostedServers.map(server => server.server_label) }) : [];
   const hostedServers = [...agentHostedServers, ...preferenceMcp];
   const hasHostedServers = hostedServers.some(server => server.execution !== 'server') ||
     selectedPlugins?.preview.some(plugin => plugin.mcpServers !== 0) === true;
-  const hostedResourceCatalog = hostedModelContext && preferenceMcp.length > 0;
+  const hostedResourceCatalog = preferenceMcp.some(server => server.execution !== 'server');
   const hasResources = ({ discovery }: (typeof allBrowserMcp)[number]) =>
     discovery.resources.length > 0 || discovery.resourceTemplates.length > 0;
   const resourceServers = clientResourcesAllowed ? allBrowserMcp.filter(hasResources) : [];
@@ -1508,8 +1508,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
       require_approval: skillDiscovery.require_approval,
       ...(skillDiscovery.allowed_tools?.read_only === true && { allowed_tools: { read_only: true } }),
       ...wireToolOptions(agentMode ? toolOptions(agentDiscovery) : preferences.toolRequestConfig[hostedToolConfigurationKey('skill_discovery')] ?? {}) }] : [];
-  const hostedWait: HostedMcpTool[] = gatewayRoute && !agentMode && !realtimeProtocol && view === 'chat' &&
-    preferences.wait?.enabled && preferences.wait.execution === 'hosted' ? [{ type: 'wait' }] : [];
+  const hostedWait: HostedMcpTool[] = hostedMcpWait ? [{ type: 'wait' }] : [];
   const hostedRead: HostedMcpTool[] = hasHostedServers && hostedResourcesAllowed ? [{ type: 'resource_read' }] : [];
   const hostedMcp = [...hostedDateTime, ...hostedServers, ...hostedSearch, ...hostedDiscovery, ...hostedWait, ...hostedRead];
   const appAgentContext = useMemo(() => buildRequestContext(appName, language, darkMode, [], [], undefined, sharedTheme,
@@ -1873,6 +1872,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
         const server = enabled ? browserConnection(target.record) : undefined;
         if (!target || !server) output = 'Choose a connected MCP server and an absolute resource URI, with valid paging options if supplied.';
         else try {
+          const elicit = clientFormElicitation(target.record.endpoint) ? elicitProvider : undefined;
           const { contents, nextCursor } = await readMcpResource(server, target.uri, controller.signal, elicit, target);
           output = nextCursor === undefined ? { contents } : { contents, nextCursor };
         } catch (error) { output = mcpFailureOutput(error); }
@@ -1883,7 +1883,8 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
         const server = record && browserConnection(record);
         if (!server) output = 'MCP is unavailable.';
         else try {
-          ({ output } = await callMcpTool({ ...tool.tool, server }, part.input, controller.signal, preferences.mcp, elicit));
+          const formElicitation = clientFormElicitation(tool.tool.server.endpoint);
+          ({ output } = await callMcpTool({ ...tool.tool, server }, part.input, controller.signal, { ...preferences.mcp, formElicitation }, elicitProvider));
         } catch (error) { output = mcpFailureOutput(error); }
       }
       return { output, preview };
@@ -2085,8 +2086,12 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
       requestTools, toolSearchAgent,
       resourceSearchAgent: deferredResources ? searchAgentFor(resourceSearchRoleId, resourceSearch?.model) : undefined,
       resourceServers: new Map(resourceServers.map(({ record }) => [record.id, record.endpoint])),
-      resourceReplay: { ids: replayResourceServers.map(({ record }) => record.id), names: !clientResourcesAllowed && !hostedRoute && replayResourceServers.length > 0
-        ? [resourceReadName, ...(searchable && resourceSearch?.enabled && resourceSearch.execution === 'client' ? [clientResourceSearchName] : [])] : [] },
+      resourceReplay: { ids: replayResourceServers.map(({ record }) => record.id), names: !hostedRoute && replayResourceServers.length > 0
+        ? [
+          ...(!clientResourcesAllowed || requestTools.some(tool => tool.name === resourceReadName)
+            ? [clientReadResourceName, ...(!(hasHostedServers && hostedResourcesAllowed) ? [readResourceTool.name] : [])] : []),
+          ...(!clientResourcesAllowed && searchable && resourceSearch?.enabled && resourceSearch.execution === 'client' ? [clientResourceSearchName] : []),
+        ] : [] },
       hosted: hostedRoute && hostedSelection ? { endpoint: hostedRoute.endpoint, selection: hostedSelection, key: agentChat.option?.key } : undefined,
       providerSettings, apiProgram, asyncTools, asyncModel,
       reasoning: !hostedRoute && !voiceProtocol && preferences.reasoning !== 'none' ? preferences.reasoning : undefined,
@@ -2258,6 +2263,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     skillCatalog: providerSkills, gateway: hasGateway ? gateway : undefined,
     skillExecution: hostedRoute ? undefined : preferences.skillExecution,
     modelContext: hostedRoute ? undefined : preferences.modelContext,
+    defaultMcpElicitation: preferences.mcp.formElicitation,
     mcpRecords: hostedRoute ? [] : mcpSelection.selectedRecords,
     hostedTools: hostedRoute ? [] : [...hostedSearch, ...hostedDateTime, ...hostedDiscovery],
     plugins: activeAgentPlugins,
@@ -2373,7 +2379,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const wait = preferences.wait;
   const resourceReadPreference = preferences.resourceRead;
   const badges: ComposerBadge[] = [
-    ...(hostedRoute ? [] : composerMcp)
+    ...(hostedRoute ? [] : attachedMcp)
       .map(({ record }) => ({ key: `mcp:${record.id}`, label: record.title, icon: 'mcp' as const,
       artwork: <CatalogMark name={record.title} icons={mcpArtworkUrls(composerMcpRegistry.get(record.endpoint), mcpArtworkScheme)}
         compact fallback={<ChatIcon name="mcp" />} />,
@@ -2943,7 +2949,8 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
             convert={preferences.convertAttachmentsToText} attachmentPreferences={preferences.chatAttachments}
             badges={worldProtocol ? undefined : badges} usage={{ context: contextUsage, cost: totalCost }} dictation={!worldProtocol && dictateChat ? dictation : undefined}
              mcp={!worldProtocol && view === 'chat' && !hostedRoute && mcpServers.available ? { count: new Set([...mcpSelection.entries, ...agentMcp.entries, ...pluginMcp.connected].map(entry => entry.record.id)).size,
-               disabled: routesLocked, open: () => setModelContextOpen(true), servers: allBrowserMcp, connect: browserConnection } : undefined}
+               disabled: routesLocked, open: () => setModelContextOpen(true), servers: allBrowserMcp, connect: browserConnection,
+               formElicitation: clientFormElicitation } : undefined}
             onChatSettings={() => chatSettings.current?.showModal()} onViewContext={() => setContextOpen(true)}
             reasoning={!realtimeProtocol && !hostedRoute ? { value: preferences.reasoning,
               onChange: reasoning => onPreferences({ ...preferences, reasoning }) } : undefined}
@@ -2973,8 +2980,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
           agents: agentChat.selection, lead: workflowLead, onLead: setWorkflowLead, issue: workflowRequest?.issue } : undefined}
         decisionModels={catalog.filter(model => model.type === 'decision')} searchAvailable={searchAvailable}
         modelContext={{ servers: contextMcp, registry: connection.mcp, route: mcpRoute, installed: mcpServers.records.length > 0,
-          descriptions: new Map(declaredMcp.flatMap(({ endpoint, server }) => endpoint && typeof server.server_description === 'string'
-            ? [[endpoint, server.server_description]] : [])) }}
+          hostedWait: !!hostedMcpWait, fixedClientEndpoints: new Set(declaredMcp.flatMap(({ endpoint }) => endpoint ? [endpoint] : [])) }}
         voice={builtInVoiceSettings ? { protocol: builtInVoiceSettings, models: textCatalog, agents: voiceAgents.map(({ key, definition }) => ({ id: key, name: definition.name })) } : undefined}
         browserToolsSupported={!hostedRoute} localToolsSupported={localToolsSupported}
         localPluginCapabilities={localPluginCapabilities}

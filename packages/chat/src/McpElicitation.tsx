@@ -8,14 +8,13 @@ import type { RequestElicitation } from './elicitation';
 import { useAppTranslation } from './i18n';
 
 type Prompt = { id: number; request: ElicitRequestFormParams; answer: (result: ElicitResult) => void };
-const ElicitationContext = createContext<{ ask: RequestElicitation; enabled: boolean } | undefined>(undefined);
+const ElicitationContext = createContext<RequestElicitation | undefined>(undefined);
 
-export function useMcpElicitation(providerForm = false) {
-  const elicitation = useContext(ElicitationContext);
-  return providerForm || elicitation?.enabled ? elicitation?.ask : undefined;
+export function useMcpElicitation() {
+  return useContext(ElicitationContext);
 }
 
-export function McpElicitationProvider({ enabled, children }: { enabled: boolean; children: ReactNode }) {
+export function McpElicitationProvider({ children }: { children: ReactNode }) {
   const [queue, setQueue] = useState<Prompt[]>([]);
   const nextId = useRef(0);
   const pending = useRef(new Map<number, () => void>());
@@ -39,7 +38,7 @@ export function McpElicitationProvider({ enabled, children }: { enabled: boolean
     setQueue(prompts => [...prompts, { id, request, answer: finish }]);
   }), []);
 
-  return <ElicitationContext.Provider value={{ ask, enabled }}>
+  return <ElicitationContext.Provider value={ask}>
     {children}
     {queue[0] && <ElicitationDialog key={queue[0].id} prompt={queue[0]} />}
   </ElicitationContext.Provider>;

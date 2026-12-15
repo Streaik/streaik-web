@@ -202,7 +202,7 @@ export type McpServers = ReturnType<typeof useMcpServers>;
 type Selection = { record: McpServerRecord } & ({ state: 'loading' | 'error' | 'selected' } | { state: 'ready'; discovery: McpDiscovery });
 
 /** Selection belongs to the conversation, not the installed-server library. */
-export function useMcpSelection(store: McpServers, automatic?: readonly McpServerRecord[], execution: ChatExecution = 'client', hosted?: ReadonlySet<string>, includeResources = true) {
+export function useMcpSelection(store: McpServers, automatic?: readonly McpServerRecord[], execution: ChatExecution | ((record: McpServerRecord) => ChatExecution) = 'client', hosted?: ReadonlySet<string>, includeResources = true) {
   const [selected, setSelected] = useState<ReadonlyMap<string, Selection>>(() => new Map());
   const requests = useRef(new Map<string, { controller: AbortController; includeResources: boolean }>());
   useEffect(() => {
@@ -210,7 +210,7 @@ export function useMcpSelection(store: McpServers, automatic?: readonly McpServe
     return () => { active.forEach(({ controller }) => controller.abort()); active.clear(); };
   }, []);
 
-  const mode = (record: McpServerRecord): ChatExecution => hosted?.has(record.endpoint) ? 'hosted' : execution;
+  const mode = (record: McpServerRecord): ChatExecution => hosted?.has(record.endpoint) ? 'hosted' : typeof execution === 'function' ? execution(record) : execution;
   const ready = (record: McpServerRecord) => (record.auth !== 'oauth' || mode(record) === 'client') && !!store.connection(record);
   const readyRecords = (automatic ?? store.records).filter(ready);
   const current = readyRecords.flatMap(record => {

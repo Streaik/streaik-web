@@ -40,8 +40,7 @@ function AgentMcpServerFields({ entry, change, installed, discovery, registryEnt
   const editLabel = t('Edit MCP URL');
   const removeLabel = t('Remove {{name}}', { name: key });
 
-  return <McpServerCard title={key} registryEntry={registryEntry} inDialog
-    description={typeof server.server_description === 'string' ? server.server_description : undefined}
+  return <McpServerCard title={key} registryEntry={registryEntry} inDialog description={null}
     actions={<>
       {!canConnect && <small role="status">{t(server.execution === 'server'
         ? 'Install only to browse tools or enter credentials this server requires.' : 'Install and authorize this server first.')}</small>}

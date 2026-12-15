@@ -610,6 +610,8 @@ export const chatMessages = {
   'Client': ['Client', 'Cliente'],
   'Extensions': ['Extensies', 'Extensiones'],
   'Elicitation': ['Uitvragen', 'Elicitación'],
+  'All Model Context': ['Alle modelcontext', 'Todo el contexto del modelo'],
+  'Mixed': ['Gemengd', 'Mixto'],
   'Policy': ['Beleid', 'Política'],
   'Capabilities': ['Mogelijkheden', 'Capacidades'],
   'Form': ['Formulier', 'Formulario'],

@@ -4296,7 +4296,7 @@ test('Hosted Model Context forwards manual API headers without browser discovery
     await composer.fill(`Call Hosted MCP ${turn}`); await composer.press('Enter');
     await expect(page.getByText(`Hosted without browser ${turn}`, { exact: true })).toBeVisible();
     expect(requests[turn - 1].tools).toEqual([{ name: 'mcp', inputSchema: { type: 'object', mcp: {
-      server_label: title, server_url: endpoint, headers: { 'x-api-key': 'gateway-mcp-fixture-key' },
+      server_label: title, server_url: endpoint, headers: { 'x-api-key': 'gateway-mcp-fixture-key' }, capabilities: { elicitation: { form: {} } },
     } } }]);
     expect(JSON.stringify(requests[turn - 1].messages)).not.toContain('gateway-mcp-fixture-key');
   };
@@ -4638,7 +4638,7 @@ for (const path of ['/v1/messages', '/v1/chat/completions'] as const) test(`Chat
     const wrap = (name: string, value: object) => path === '/v1/messages' ? { name, input_schema: { type: 'object', [name]: value } }
       : { type: 'function', function: { name, parameters: { type: 'object', [name]: value } } };
     expect(body.tools).toEqual([
-      wrap('mcp', { server_label: 'Native fixture', server_url: url, require_approval: 'never' }),
+      wrap('mcp', { server_label: 'Native fixture', server_url: url, require_approval: 'never', capabilities: { elicitation: { form: {} } } }),
       wrap('resource_search', {}),
       wrap('resource_read', {}),
     ]);
@@ -4905,7 +4905,8 @@ test('chat Model Context opts into Gateway-hosted MCP and preserves per-route ap
   const review = page.getByRole('dialog', { name: 'Approve tool execution', exact: true });
   await expect(review).toContainText('abc');
   expect(requests).toHaveLength(3);
-  const descriptor = { server_label: 'Inventory fixture', server_url: endpoint, allowed_tools: { read_only: true, tool_names: ['lookup'] }, allowed_callers: ['direct'] };
+  const descriptor = { server_label: 'Inventory fixture', server_url: endpoint, allowed_tools: { read_only: true, tool_names: ['lookup'] }, allowed_callers: ['direct'],
+    capabilities: { elicitation: { form: {} } } };
   const searches = [{ type: 'tool_search', model: selector }, { type: 'resource_search' }, { type: 'resource_read' }];
   const expectedTools = [expect.objectContaining({ name: 'local_chart_instructions', defer_loading: true }),
     { name: 'mcp', inputSchema: { type: 'object', mcp: { ...descriptor, defer_loading: true, require_approval: 'always' } } },
@@ -4990,6 +4991,64 @@ test('chat Model Context opts into Gateway-hosted MCP and preserves per-route ap
   await expect(panel.getByRole('heading', { name: 'Inventory fixture', exact: true })).toHaveCount(0);
 });
 
+test('mixed Model Context keeps both execution paths in one turn and bulk edits only attachments', async ({ page }) => {
+  const paths = ['/mixed-mcp-client', '/mixed-mcp-hosted', '/mixed-mcp-later'];
+  const names = ['Device fixture', 'Hosted fixture', 'Later fixture'];
+  await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [{ id: model }] } }));
+  const requests: { tools: { name: string; inputSchema?: { mcp?: object } }[] }[] = [];
+  await page.route('**/gateway/api/chat', route => {
+    requests.push(route.request().postDataJSON());
+    return route.fulfill({ headers: { 'content-type': 'text/event-stream', 'x-vercel-ai-ui-message-stream': 'v1' }, body: sse('Mixed turn completed', 1) });
+  });
+  for (const [index, path] of paths.entries()) await mockMcpCatalog(page, path, {
+    tools: [{ name: `lookup_${index}`, inputSchema: { type: 'object' }, annotations: { readOnlyHint: true } }],
+  });
+  await page.goto('/');
+  await showSettings(page); await addKey(page); await closeSettings(page);
+  await chooseChatModel(page);
+  let picker = await openInstalledMcp(page);
+  await connectMcpFixture(page, picker, names[0], paths[0]);
+  await connectMcpFixture(page, picker, names[1], paths[1]);
+  await picker.getByRole('button', { name: 'Close', exact: true }).click();
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+  const open = async () => {
+    await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
+    await settings.getByRole('tab', { name: /^Model Context \(\d+\)$/ }).click();
+  };
+  const close = () => settings.getByRole('button', { name: 'Close', exact: true }).click();
+  const card = (name: string) => settings.locator('.mcp-card').filter({ has: page.getByRole('heading', { name, exact: true }) });
+  const execution = (within: Locator) => within.getByRole('combobox', { name: 'Execution', exact: true });
+  const all = settings.getByRole('region', { name: 'All Model Context' });
+  await open();
+  const hosted = card(names[1]);
+  await expect(hosted.getByRole('switch', { name: 'Elicitation', exact: true })).toBeChecked();
+  await selectOptionByName(page, execution(hosted), 'Hosted');
+  await hosted.getByRole('switch', { name: 'Elicitation', exact: true }).uncheck();
+  await expect(execution(all)).toHaveText('Mixed');
+  await expect(all.getByRole('switch')).toHaveCount(0);
+  await close();
+  const composer = page.getByRole('textbox', { name: 'Message', exact: true });
+  await composer.fill('Use both servers'); await composer.press('Enter');
+  await expect(page.getByText('Mixed turn completed', { exact: true })).toBeVisible();
+  expect(requests[0].tools.filter(tool => tool.name.endsWith('lookup_0'))).toHaveLength(1);
+  expect(requests[0].tools.filter(tool => tool.name.endsWith('lookup_1'))).toHaveLength(0);
+  const descriptors = requests[0].tools.filter(tool => tool.name === 'mcp').map(tool => tool.inputSchema?.mcp);
+  expect(descriptors).toEqual([expect.objectContaining({ server_url: new URL(paths[1], page.url()).href })]);
+  expect(descriptors[0]).not.toHaveProperty('capabilities');
+
+  await open();
+  await selectOptionByName(page, execution(all), 'Hosted');
+  await expect(execution(card(names[0]))).toHaveText('Hosted');
+  await expect(hosted.getByRole('switch', { name: 'Elicitation', exact: true })).not.toBeChecked();
+  await close();
+  picker = await openInstalledMcp(page);
+  await connectMcpFixture(page, picker, names[2], paths[2]);
+  await picker.getByRole('button', { name: 'Close', exact: true }).click();
+  await open();
+  await expect(execution(card(names[2]))).toHaveText('Default');
+  await expect(execution(all)).toHaveText('Mixed');
+});
+
 for (const execution of ['Client', 'Hosted'] as const) test(`${execution} Tool search stays explicitly enabled when its MCP catalog is disconnected`, async ({ page }) => {
   await mockModels(page);
   await mockMcpCatalog(page, '/mcp-search-empty');
@@ -5036,7 +5095,8 @@ for (const execution of ['Client', 'Hosted'] as const) test(`${execution} Tool s
   await openTools();
   if (execution === 'Hosted') {
     await settings.getByRole('tab', { name: /^Model Context(?: \(\d+\))?$/ }).click();
-    await selectOptionByName(page, settings.getByRole('combobox', { name: 'Execution', exact: true }), 'Hosted');
+    await selectOptionByName(page, settings.getByRole('region', { name: 'All Model Context' })
+      .getByRole('combobox', { name: 'Execution', exact: true }), 'Hosted');
     await settings.getByRole('tab', { name: /^Tools(?: \(\d+\))?$/ }).click();
   }
   await readCard.getByRole('switch').check();
