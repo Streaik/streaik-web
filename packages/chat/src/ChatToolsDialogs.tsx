@@ -268,7 +268,7 @@ export function ChatSettingsDialog({ dialog, value, onChange, saveConfiguration,
     <div id={`${id}-tools-panel`} className="chat-tool-sections" role="tabpanel" aria-labelledby={`${id}-tools-tab`} hidden={tab !== 'tools'}>
       <div className="chat-settings-tabs" role="tablist" aria-label={t('Tool sections')} aria-orientation="vertical">
         {toolSections.map(([key, label], index) => <button key={key} type="button" role="tab" id={`${id}-tools-${key}-tab`}
-          aria-selected={toolSection === key} aria-controls={`${id}-tools-${key}-panel`} tabIndex={toolSection === key ? 0 : -1}
+          aria-label={t(label)} aria-selected={toolSection === key} aria-controls={`${id}-tools-${key}-panel`} tabIndex={toolSection === key ? 0 : -1}
           onClick={() => setToolSection(key)} onKeyDown={event => {
             let next: number;
             switch (event.key) {
@@ -281,7 +281,7 @@ export function ChatSettingsDialog({ dialog, value, onChange, saveConfiguration,
             event.preventDefault();
             setToolSection(toolSections[next][0]);
             event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
-          }}><ChatIcon name={key} /><span>{t(label)}</span></button>)}
+          }}><ChatIcon name={key} /><span className="chat-tool-section-label">{t(label)}</span></button>)}
       </div>
       <div id={`${id}-tools-hosted-panel`} role="tabpanel" aria-labelledby={`${id}-tools-hosted-tab`} hidden={toolSection !== 'hosted'}>
         <div className="chat-tool-list">

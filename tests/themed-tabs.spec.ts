@@ -37,6 +37,26 @@ async function expectSelected(dialog: Locator, tab: Locator, label: string) {
   await expect(tab).toHaveAttribute('aria-controls', (await panel.getAttribute('id'))!);
 }
 
+test('the chat Tools sidebar shows its labels only on desktop', async ({ page }) => {
+  const { dialog, tools } = await openChatSettings(page, 'material', 800);
+  await tools.click();
+  const sidebar = dialog.getByRole('tablist', { name: 'Tool sections', exact: true });
+  const sectionTab = (name: string) => sidebar.getByRole('tab', { name, exact: true });
+  const sections = ['Hosted', 'Local', 'Choice'];
+
+  for (const name of sections) await expect(sectionTab(name).getByText(name, { exact: true })).toBeVisible();
+
+  await page.setViewportSize({ width: 360, height: 720 });
+  for (const name of sections) {
+    const tab = sectionTab(name);
+    await expect(tab.locator('.chat-icon')).toBeVisible();
+    await expect(tab.getByText(name, { exact: true })).toBeHidden();
+  }
+
+  await sectionTab('Hosted').press('ArrowDown');
+  await expectSelected(dialog, sectionTab('Local'), 'Local');
+});
+
 test('an enabled skill updates the selected tab count and disabling it removes the suffix', async ({ page }) => {
   const { dialog, list } = await openChatSettings(page, 'shadcn', 800);
   const skills = list.getByRole('tab', { name: 'Skills', exact: true });

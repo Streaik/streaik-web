@@ -1,7 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-test('the conversation footer shows a fixed build stamp even on a narrow screen', async ({ page }) => {
-  await page.setViewportSize({ width: 360, height: 640 });
+test('the conversation footer shows a fixed build stamp on desktop only', async ({ page }) => {
   await page.goto('/');
 
   const stamp = page.locator('.chat-build-stamp');
@@ -12,6 +11,10 @@ test('the conversation footer shows a fixed build stamp even on a narrow screen'
   await page.clock.setFixedTime(new Date('2000-01-01T00:00:00Z'));
   await page.reload();
   await expect(stamp).toHaveText(version);
+
+  await page.setViewportSize({ width: 360, height: 640 });
+  await expect(stamp).toBeHidden();
+  await expect(page.locator('.chat-disclaimer')).toBeVisible();
 
   await page.goto('/models');
   await expect(page.locator('.chat-disclaimer')).toHaveAttribute('hidden', '');
