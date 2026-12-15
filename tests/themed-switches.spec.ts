@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import type { Locator } from '@playwright/test';
 import { selectKeyProvider } from './provider-key-picker';
 
-const themes = ['html', 'fluent', 'shadcn', 'bootstrap'] as const;
+const themes = ['html', 'fluent', 'shadcn', 'bootstrap', 'antdesign'] as const;
 
 async function expectThemedSwitch(control: Locator, theme: typeof themes[number]) {
   if (theme === 'html') {
@@ -15,6 +15,8 @@ async function expectThemedSwitch(control: Locator, theme: typeof themes[number]
     await expect(control).toHaveAttribute('type', 'checkbox');
     await expect(control).toHaveClass(/\bform-check-input\b/);
     await expect(control).toHaveCSS('appearance', 'none');
+  } else if (theme === 'antdesign') {
+    await expect(control).toHaveClass(/\bant-switch\b/);
   } else {
     await expect(control).toHaveClass(/\bshadcn-switch\b/);
     await expect(control.locator('.shadcn-switch-thumb')).toBeVisible();
@@ -33,6 +35,7 @@ for (const theme of themes) {
     const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
     await settings.getByRole('tab', { name: 'Theme', exact: true }).click();
     if (theme === 'bootstrap') await expect(page.locator('.streaik-theme')).toHaveAttribute('data-bs-theme', /^(light|dark)$/);
+    else if (theme === 'antdesign') await expect(page.locator('.streaik-theme')).toHaveAttribute('data-theme', 'antdesign');
     else {
       const themeName = { html: 'HTML', fluent: 'Fluent', shadcn: 'shadcn' }[theme];
       await expect(settings.getByRole('group', { name: `${themeName} settings`, exact: true })).toBeVisible({ timeout: 15_000 });

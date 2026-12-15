@@ -16,6 +16,7 @@ const registry = {
   fluent: { label: 'Fluent', load: () => import('./fluent.tsx').then((m) => m.fluent) },
   material: { label: 'Material UI', load: () => import('./material.tsx').then((m) => m.material) },
   bootstrap: { label: 'Bootstrap', load: () => import('./bootstrap.tsx').then((m) => m.bootstrap) },
+  antdesign: { label: 'Ant Design', load: () => import('./antdesign.tsx').then((m) => m.antdesign) },
 };
 export type ThemeId = keyof typeof registry;
 export type { ColorMode, IconName };

@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { BlobWriter, TextReader, ZipWriter } from '@zip.js/zip.js';
 
-async function openChatSettings(page: Page, theme: 'shadcn' | 'fluent' | 'html' | 'bootstrap' | 'material', width = 320) {
+async function openChatSettings(page: Page, theme: 'shadcn' | 'fluent' | 'html' | 'bootstrap' | 'material' | 'antdesign', width = 320) {
   await page.addInitScript(theme => localStorage.setItem('streaik.theme', theme), theme);
   await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [] } }));
   await page.route('**/gateway/v1/skills?*', route => route.fulfill({ json: { data: [], has_more: false } }));

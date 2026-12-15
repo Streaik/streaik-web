@@ -1,0 +1,45 @@
+.streaik-theme[data-theme=antdesign] .ant-btn { min-height: 2.25rem; }
+.streaik-theme[data-theme=antdesign] .ant-btn-default {
+  color: var(--foreground);
+  background: var(--surface);
+  border-color: var(--border);
+}
+.streaik-theme[data-theme=antdesign] .ant-btn-text { color: var(--muted); }
+.streaik-theme[data-theme=antdesign] .ant-btn-text:not(:disabled):hover { color: var(--foreground); background: var(--soft); }
+.streaik-theme[data-theme=antdesign] :is(.ant-input, .ant-select-selector, .ant-switch) { border-radius: var(--radius); }
+.streaik-theme[data-theme=antdesign] .ant-select { max-width: 100%; }
+.streaik-theme[data-theme=antdesign] .ant-input-textarea textarea { min-height: 4rem; max-height: 35dvh; resize: vertical; }
+
+.streaik-theme [data-themed-tabs=antdesign] {
+  display: flex;
+  gap: .25rem;
+  min-width: 0;
+  max-width: 100%;
+  overflow: auto;
+  padding: .35rem;
+  background: var(--soft);
+  border-radius: var(--radius);
+  scrollbar-width: thin;
+}
+.streaik-theme [data-themed-tabs=antdesign] .streaik-ant-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: .35rem;
+  flex: none;
+  min-height: 2.35rem;
+  padding: .35rem .7rem;
+  border: 1px solid transparent;
+  border-radius: calc(var(--radius) * .85);
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.streaik-theme [data-themed-tabs=antdesign] .streaik-ant-tab:is([aria-selected=true], :hover) {
+  color: var(--foreground);
+  background: var(--surface);
+  border-color: var(--border);
+}
+.streaik-theme [data-themed-tabs=antdesign] .streaik-ant-tab:disabled { opacity: .55; cursor: default; }
+.streaik-theme[data-theme=antdesign] .ui-csv-ant .ant-table-container table { width: max-content; }
