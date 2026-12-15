@@ -1,5 +1,5 @@
 {
-  "sourceManifestSha256": "97b58116b6f131c3882eff9bee996e570ebcbb18c8ca8eade4a1b4caba57e782",
+  "sourceManifestSha256": "f36dc72ab20bf8fe308a6eb41aad2005e43cffecb9ef18eb0db7e0e88628f1c6",
   "providers": [
     {
       "id": "openai",
@@ -12724,9 +12724,16 @@
       "name": "ZeroG",
       "description": "0G Compute Router for chat, image generation, and audio transcription with verifiable inference routing.",
       "category": "inference_compute",
+      "country": "US",
+      "regions": [
+        "World"
+      ],
       "urls": {
         "homepage": "https://pc.0g.ai",
-        "docs": "https://docs.0g.ai/developer-hub/building-on-0g/compute-network/router/overview"
+        "pricing": "https://pc.0g.ai/models",
+        "docs": "https://docs.0g.ai",
+        "privacyPolicy": "https://pc.0g.ai/privacy",
+        "termsOfService": "https://pc.0g.ai/terms"
       }
     },
     {
@@ -12734,8 +12741,17 @@
       "name": "SandAI",
       "description": "Generate 1080p video with Magi-2 from text, frames, or media references.",
       "category": "media_voice",
+      "country": "SG",
+      "regions": [
+        "World"
+      ],
       "urls": {
-        "homepage": "https://sand.ai"
+        "homepage": "https://sand.ai",
+        "console": "https://platform.sand.ai",
+        "docs": "https://platform.sand.ai/docs",
+        "pricing": "https://platform.sand.ai/docs/model-pricing",
+        "privacyPolicy": "https://sand.ai/privacy-policy",
+        "termsOfService": "https://sand.ai/terms-of-service"
       }
     }
   ]
