@@ -294,7 +294,8 @@ test('the web MCP client lists and reads delegated data with the resource-bound 
   assert.equal(mcpAppAuth(options, { ...record, endpoint: 'https://other.example.test/google-images' }), undefined);
   const server = { id: record.id, title: record.title, endpoint: record.endpoint, challengeOnly: adapter.challengeOnly, requestHeaders: adapter.headers };
   const signal = new AbortController().signal;
-  assert.deepEqual(await discoverMcpServer(server, signal), { tools: [], anonymous: false, hasResources: true, hasPrompts: false, hasCompletions: false,
+  assert.deepEqual(await discoverMcpServer(server, signal), { tools: [], anonymous: false, serverInfo: undefined, instructions: undefined,
+    hasResources: true, hasPrompts: false, hasCompletions: false,
     resources: [], resourceTemplates: [template], prompts: [], promptsFailed: false });
   assert.deepEqual(await readMcpResource(server, resource, signal), { contents: [{ uri: resource, text: 'calendar data' }], text: 'calendar data', images: [] });
   assert.deepEqual(calls, ['images']);
