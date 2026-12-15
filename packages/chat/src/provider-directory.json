@@ -1,5 +1,5 @@
 {
-  "sourceManifestSha256": "255f92bb6130dc52a877204127e477e1a463e58dcee733fd74e28f7f93cc70d0",
+  "sourceManifestSha256": "97b58116b6f131c3882eff9bee996e570ebcbb18c8ca8eade4a1b4caba57e782",
   "providers": [
     {
       "id": "openai",
@@ -39,6 +39,17 @@
         ]
       },
       "tokenPricing": {
+        "openai/chat-latest": {
+          "input": 0.000005,
+          "output": 0.00003,
+          "cacheRead": 5e-7
+        },
+        "openai/gpt-6.3-astra": {
+          "input": 0.000008,
+          "output": 0.00004,
+          "cacheRead": 4e-7,
+          "cacheWrite": 0.00001
+        },
         "openai/gpt-6.1-terra": {
           "input": 0.000001,
           "output": 0.000005,
@@ -64,36 +75,6 @@
         "openai/gpt-5.2-pro": {
           "input": 0.000021,
           "output": 0.000168
-        },
-        "openai/gpt-5-mini": {
-          "input": 2.5e-7,
-          "output": 0.000002,
-          "cacheRead": 2.5e-8
-        },
-        "openai/gpt-5.2-chat-latest": {
-          "input": 0.00000175,
-          "output": 0.000014,
-          "cacheRead": 1.75e-7
-        },
-        "openai/gpt-5.1-chat-latest": {
-          "input": 0.00000125,
-          "output": 0.00001,
-          "cacheRead": 1.25e-7
-        },
-        "openai/gpt-5-chat-latest": {
-          "input": 0.00000125,
-          "output": 0.00001,
-          "cacheRead": 1.25e-7
-        },
-        "openai/gpt-5.2-codex": {
-          "input": 0.00000175,
-          "output": 0.000014,
-          "cacheRead": 1.75e-7
-        },
-        "openai/gpt-5.1-codex-max": {
-          "input": 0.00000125,
-          "output": 0.00001,
-          "cacheRead": 1.25e-7
         },
         "openai/gpt-5.5-2026-04-23": {
           "input": 0.000005,
@@ -124,26 +105,6 @@
           "input": 7.5e-7,
           "output": 0.0000045,
           "cacheRead": 7.5e-8
-        },
-        "openai/gpt-5.4-nano": {
-          "input": 2e-7,
-          "output": 0.00000125,
-          "cacheRead": 2e-8
-        },
-        "openai/gpt-5.4-nano-2026-03-17": {
-          "input": 2e-7,
-          "output": 0.00000125,
-          "cacheRead": 2e-8
-        },
-        "openai/gpt-5.3-chat-latest": {
-          "input": 0.00000175,
-          "output": 0.000014,
-          "cacheRead": 1.75e-7
-        },
-        "openai/gpt-5.3-codex": {
-          "input": 0.00000175,
-          "output": 0.000014,
-          "cacheRead": 1.75e-7
         },
         "openai/gpt-5.6-sol": {
           "input": 0.000004,
@@ -913,6 +874,16 @@
         "language": [
           "/chat/completions"
         ]
+      }
+    },
+    {
+      "id": "coze",
+      "name": "Coze",
+      "description": "Chat with published Coze bots and discover available bots across your Coze workspaces.",
+      "category": "inference_compute",
+      "urls": {
+        "homepage": "https://www.coze.com/",
+        "docs": "https://www.coze.com/open/docs"
       }
     },
     {
@@ -8516,7 +8487,7 @@
         "termsOfService": "https://www.together.ai/terms-of-service",
         "console": "https://api.together.ai"
       },
-      "apiBaseUrl": "https://api.together.xyz",
+      "apiBaseUrl": "https://api.together.ai",
       "endpoints": {
         "language": [
           "/v1/chat/completions"
@@ -9135,7 +9106,9 @@
       "apiBaseUrl": "https://api.moonshot.ai",
       "endpoints": {
         "language": [
-          "/v1/chat/completions"
+          "/v1/chat/completions",
+          "/v1/responses",
+          "/anthropic/v1/messages"
         ]
       },
       "tokenPricing": {
@@ -10744,7 +10717,18 @@
       "endpoints": {
         "language": [
           "/v1/chat/completions",
-          "/v1/responses"
+          "/v1/responses",
+          "/anthropic/v1/messages"
+        ],
+        "image": [
+          "/v1/image_generation"
+        ],
+        "speech": [
+          "/v1/t2a_v2"
+        ],
+        "video": [
+          "/v1/video_generation",
+          "/v2/video_generation"
         ]
       },
       "tokenPricing": {
@@ -11652,7 +11636,17 @@
       "apiBaseUrl": "https://api.scaleway.ai",
       "endpoints": {
         "language": [
-          "/v1/chat/completions"
+          "/v1/chat/completions",
+          "/v1/responses"
+        ],
+        "embedding": [
+          "/v1/embeddings"
+        ],
+        "reranking": [
+          "/v1/rerank"
+        ],
+        "transcription": [
+          "/v1/audio/transcriptions"
         ]
       }
     },
@@ -11757,6 +11751,12 @@
           "output": 7.5e-7,
           "cacheRead": 3.5e-7,
           "cacheWrite": 3.5e-7
+        },
+        "cerebras/inkling-2-small": {
+          "input": 1.9e-7,
+          "output": 0.0000015,
+          "cacheRead": 1.9e-7,
+          "cacheWrite": 1.9e-7
         }
       }
     },
@@ -12717,6 +12717,25 @@
         "homepage": "https://inference.boundless.network",
         "docs": "https://inference.boundless.network/docs",
         "pricing": "https://inference.boundless.network/models"
+      }
+    },
+    {
+      "id": "zerog",
+      "name": "ZeroG",
+      "description": "0G Compute Router for chat, image generation, and audio transcription with verifiable inference routing.",
+      "category": "inference_compute",
+      "urls": {
+        "homepage": "https://pc.0g.ai",
+        "docs": "https://docs.0g.ai/developer-hub/building-on-0g/compute-network/router/overview"
+      }
+    },
+    {
+      "id": "sandai",
+      "name": "SandAI",
+      "description": "Generate 1080p video with Magi-2 from text, frames, or media references.",
+      "category": "media_voice",
+      "urls": {
+        "homepage": "https://sand.ai"
       }
     }
   ]
