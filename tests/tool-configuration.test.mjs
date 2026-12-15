@@ -3,8 +3,8 @@ import test from 'node:test';
 import { normalizeChatPreferences } from '../packages/chat/src/chatPreferences.ts';
 import { createAgentDraft, saveAgentDraft } from '../packages/chat/src/agentDraft.ts';
 import { agentMcpAllows, agentMcpServers, enableAgentBuiltInTool, patchAgentMcp, patchAgentTool } from '../packages/chat/src/agentTools.ts';
-import { apiChatTools, chatRequestTools, configureChatTools } from '../packages/chat/src/chatToolRequest.ts';
-import { filterLocalToolReplay } from '../packages/chat/src/localPlugins.ts';
+import { apiChatTools, chatRequestTools, configureChatTools, toolPolicyKey } from '../packages/chat/src/chatToolRequest.ts';
+import { activeChatTools, filterLocalToolReplay } from '../packages/chat/src/localPlugins.ts';
 import { clientReadResourceName, mcpResourceCatalog, readResourceTool } from '../packages/chat/src/mcpChatContext.ts';
 import { extendNativeTools } from '../packages/gateway/src/nativeToolOptions.ts';
 
@@ -19,8 +19,8 @@ const agent = {
       allowed_callers: ['direct', 'programmatic'], defer_loading: true }],
   futureField: 1,
 };
-const tool = { name: 'mcp_inventory_lookup', remoteName: 'lookup', inputSchema: schema, server: { id: 'inventory', title: 'Installed Inventory', endpoint } };
-const tools = [{ source: 'mcp', tool, definition: tool }, { source: 'skill', definition: { name: 'activate_skill', inputSchema: schema } }];
+const tool = { settingsKey: 'mcp_inventory_lookup', remoteName: 'lookup', inputSchema: schema, server: { id: 'inventory', title: 'Installed Inventory', endpoint } };
+const tools = [...activeChatTools(route, [], false, [tool]), { source: 'skill', definition: { name: 'activate_skill', inputSchema: schema } }];
 
 test('scoped preference normalization preserves explicit off and clears malformed values', () => {
   const prefs = normalizeChatPreferences({ useToolNamespaces: true, toolRequestConfig: { lookup: {
@@ -57,7 +57,7 @@ test('chat applies agent inheritance to the resolved MCP endpoint and retains cl
   assert.equal(openai.namespaces.find(ns => ns.name === 'local').tools[0].name, 'activate_skill');
   assert.equal(openai.namespaces.find(ns => ns.name === 'local').tools[0].defer_loading, true);
   assert.deepEqual(openai.namespaces.filter(ns => ns.name === 'inventory_eu').map(ns => [ns.name, ns.tools]), [['inventory_eu', [
-    { type: 'function', name: tool.name, description: undefined, parameters: schema, allowed_callers: ['direct', 'programmatic'], defer_loading: false },
+    { type: 'function', name: tool.remoteName, description: undefined, parameters: schema, allowed_callers: ['direct', 'programmatic'], defer_loading: false },
   ]]]);
   const anthropic = apiChatTools(definitions, route, 'anthropic/test');
   assert.deepEqual(anthropic.namespaces, []);
@@ -65,6 +65,19 @@ test('chat applies agent inheritance to the resolved MCP endpoint and retains cl
   assert.equal(anthropic.tools[0].defer_loading, false);
   assert.equal(apiChatTools(definitions, route, 'groq/test').tools[0].allowed_callers, undefined);
   assert.equal('allowed_callers' in tool, false);
+});
+
+test('saved configuration and policy keys survive a collision changing the model declaration', () => {
+  const other = { ...tool, settingsKey: 'mcp_other_lookup', server: { ...tool.server, id: 'other', title: 'Other' } };
+  const config = { [tool.settingsKey]: { defer_loading: true } };
+  for (const [registered, name] of [[[tool], 'lookup'], [[tool, other], 'lookup_Installed_Inventory']]) {
+    const enabled = activeChatTools(route, [], false, registered);
+    assert.equal(toolPolicyKey(enabled[0]), tool.settingsKey);
+    assert.equal(enabled[0].tool.remoteName, 'lookup');
+    const [definition] = chatRequestTools(configureChatTools(enabled, config, false));
+    assert.equal(definition.name, name);
+    assert.equal(definition.defer_loading, true);
+  }
 });
 
 test('native Responses decorates client functions and replays their namespace without altering the call ID', () => {

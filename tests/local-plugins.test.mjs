@@ -34,12 +34,13 @@ test('AI and Chat History tools preserve AIHappey names, types, required paramet
 });
 
 test('local plugins are opt-in and history-scoped on Gateway and all three Direct routes', () => {
-  const mcp = { name: 'mcp_fixture_lookup', description: 'Fixture lookup', inputSchema: { type: 'object' },
+  const mcp = { settingsKey: 'mcp_fixture_lookup', description: 'Fixture lookup', inputSchema: { type: 'object' },
     remoteName: 'lookup', server: { id: 'fixture', title: 'Fixture', path: '/fixture', provider: 'openai' } };
   for (const route of [gateway, direct, { ...direct, endpoint: '/v1/messages' }, { ...direct, endpoint: '/v1/chat/completions' }]) {
     assert.deepEqual(activeChatTools(route, [], true, []), []);
     assert.deepEqual(activeChatTools(route, selected, false, []), tools.filter(tool => !tool.plugin.requiresHistory));
-    assert.deepEqual(activeChatTools(route, selected, true, [mcp]), [...tools, { source: 'mcp', tool: mcp, definition: mcp }]);
+    assert.deepEqual(activeChatTools(route, selected, true, [mcp]), [...tools, { source: 'mcp', tool: mcp,
+      definition: { name: 'lookup', description: mcp.description, inputSchema: mcp.inputSchema, outputSchema: undefined } }]);
   }
   assert.deepEqual(normalizeChatPreferences({ delay: 496, plugins: [...selected, selected[0], 'unregistered'] }),
     { ...defaultChatPreferences, delay: 500, plugins: selected });

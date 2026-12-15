@@ -472,10 +472,8 @@ test('Plugin MCP discovers on enable, uses model-safe aliases, and keeps credent
     expect(body.model).toBe(model);
     if (!alias) {
       const names: string[] = body.tools.map((tool: { name: string }) => tool.name);
-      expect(names).toHaveLength(2);
-      expect(new Set(names).size).toBe(2);
-      for (const name of names) expect(name).toMatch(/^[A-Za-z0-9_-]{1,64}$/);
-      alias = names[0];
+      expect(names.toSorted()).toEqual([`${reportToolName}_anonymous`, `${reportToolName}_private`]);
+      alias = `${reportToolName}_anonymous`;
       return reply([{ type: 'start', messageId: 'plugin-answer' }, { type: 'start-step' },
         { type: 'tool-input-available', toolCallId, toolName: alias, input, dynamic: true, providerExecuted: false },
         { type: 'tool-approval-request', toolCallId, approvalId: 'plugin-report-approval', signature: 'fixture-signature' },
@@ -527,6 +525,9 @@ test('Plugin MCP discovers on enable, uses model-safe aliases, and keeps credent
   expect(seen.filter(entry => entry.credential).every(entry => entry.name === 'private')).toBe(true);
   expect(seen.filter(entry => entry.name === 'anonymous').every(entry => entry.tenant === '${PLUGIN_ROOT}')).toBe(true);
   await expect(settings.getByRole('button', { name: 'Add credentials', exact: true })).toHaveCount(0);
+  await settings.getByRole('tab', { name: 'Configuration', exact: true }).click();
+  for (const source of ['anonymous', 'private'])
+    await expect(settings.getByRole('rowheader', { name: `${reportToolName} ${source}`, exact: true })).toBeVisible();
   await settings.getByRole('button', { name: 'Close chat settings' }).click();
   await page.getByRole('button', { name: 'View context', exact: true }).click();
   const context = page.getByRole('dialog', { name: 'Context', exact: true });

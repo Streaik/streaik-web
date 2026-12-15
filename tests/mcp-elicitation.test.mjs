@@ -119,9 +119,9 @@ test('discovery keeps long remote names and sends the original name over MCP', a
   }, { tools: {} });
   const discovery = await discoverMcpServer(configured, signal());
   assert.equal(discovery.tools.length, 1);
-  assert.match(discovery.tools[0].name, /^[\w-]{1,64}$/);
+  assert.match(discovery.tools[0].settingsKey, /^[\w-]{1,64}$/);
   assert.equal(discovery.tools[0].remoteName, name);
-  assert.equal((await discoverMcpServer(configured, signal())).tools[0].name, discovery.tools[0].name);
+  assert.equal((await discoverMcpServer(configured, signal())).tools[0].settingsKey, discovery.tools[0].settingsKey);
   await callMcpTool(discovery.tools[0], {}, signal());
 });
 
@@ -144,13 +144,13 @@ test('discovery rewrites punctuated server IDs without renaming valid aliases or
   const second = await discover('plugin:reports/d.tail');
   const prefix = `mcp_plugin_reports_d_tail_${name}`;
   for (const tool of [first, second]) {
-    assert.match(tool.name, /^[A-Za-z0-9_-]{1,64}$/);
-    assert.equal(tool.name.slice(0, -17), prefix);
+    assert.match(tool.settingsKey, /^[A-Za-z0-9_-]{1,64}$/);
+    assert.equal(tool.settingsKey.slice(0, -17), prefix);
     assert.equal(tool.remoteName, name);
   }
-  assert.equal((await discover(id)).name, first.name);
-  assert.notEqual(first.name, second.name);
-  assert.equal((await discover('plugin_reports_d_tail')).name, prefix);
+  assert.equal((await discover(id)).settingsKey, first.settingsKey);
+  assert.notEqual(first.settingsKey, second.settingsKey);
+  assert.equal((await discover('plugin_reports_d_tail')).settingsKey, prefix);
   assert.deepEqual((await callMcpTool(first, {}, signal())).output, { content });
 });
 

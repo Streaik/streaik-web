@@ -9414,7 +9414,7 @@ for (const { mode, endpoint } of browserToolRoutes) test(`${mode} ${endpoint} ru
     expect(names).toEqual(expect.arrayContaining([toolName, 'local_ai_models_search']));
     expect(JSON.stringify(body)).not.toMatch(/clientToolResultApproval|approval-requested|approval-responded/);
     if (requests.length === 1 && testMcp) {
-      const mcpTool = names.find((name: string) => name.endsWith('_lookup'));
+      const mcpTool = names.find((name: string) => name === 'lookup');
       expect(mcpTool).toBeDefined();
       expect(names).toContain('read_resource');
       const instructions: string[] = messagesEndpoint ? body.system.map(({ text }: { text: string }) => text)
