@@ -3972,7 +3972,7 @@ test('chat output attachments share one menu across MCP and API files, preserve 
   await expect(menu.getByRole('menuitem', { name: 'Download attachment-1.pptx' })).toBeVisible();
 });
 
-for (const theme of ['shadcn', 'fluent', 'html', 'bootstrap']) {
+for (const theme of ['shadcn', 'fluent', 'html', 'bootstrap', 'material']) {
   test(`the ${theme} CSV tab supports sorting, search, pagination and byte-exact downloads`, async ({ page }) => {
     await page.addInitScript(value => localStorage.setItem('streaik.theme', value), theme);
     await mockModels(page);
@@ -5157,11 +5157,16 @@ for (const execution of ['Client', 'Hosted'] as const) test(`${execution} Tool s
 });
 
 test('chat charts preview with the plugin off and follow the active theme', async ({ page }) => {
+  test.setTimeout(60_000); // First use of each theme can trigger Vite dependency optimization.
   await mockModels(page);
   const requests: { tools?: { name: string }[]; messages: { parts: { output?: unknown }[] }[] }[] = [];
   const htmlChartModule = /\/HtmlChart\.tsx(?:\?|$)/;
   let htmlChartRequests = 0;
-  page.on('request', request => { if (htmlChartModule.test(request.url())) htmlChartRequests++; });
+  let materialChartRequests = 0;
+  page.on('request', request => {
+    if (htmlChartModule.test(request.url())) htmlChartRequests++;
+    if (/\/MaterialChart\.tsx(?:\?|$)/.test(request.url())) materialChartRequests++;
+  });
   const toolName = 'local_chart_instructions';
   const charts = ['bar', 'line', 'doughnut'].map(type => ({
     type, title: `Sample ${type}`, labels: ['Jan', 'Feb', 'Mar'], series: [
@@ -5216,12 +5221,26 @@ test('chat charts preview with the plugin off and follow the active theme', asyn
   await block.getByText('Chart data', { exact: true }).click();
   await expect(block.getByRole('row', { name: 'Jan 14 2', exact: true })).toBeVisible();
 
-  for (const [theme, plot] of [['fluent', '.streaik-fluent-chart svg'], ['bootstrap', 'canvas'], ['html', 'canvas']]) {
+  for (const [theme, plot] of [['fluent', '.streaik-fluent-chart svg'], ['bootstrap', 'canvas'],
+    ['material', '.streaik-material-chart .MuiChartsSvgLayer-root'], ['html', 'canvas']]) {
     const dialog = await showSettings(page, 'Theme');
     await selectTheme(page, dialog.getByRole('combobox', { name: 'Theme', exact: true }), theme);
     await closeSettings(page);
-    for (const { type } of charts) await expect(figure(type).locator(plot).first()).toBeVisible();
+    for (const { type } of charts) {
+      await expect(figure(type).locator(plot).first(), `${theme} ${type} plot`).toBeVisible({ timeout: 15_000 });
+    }
     if (theme !== 'html') expect(htmlChartRequests).toBe(0);
+    if (theme === 'material') {
+      expect(materialChartRequests).toBeGreaterThan(0);
+      await block.getByText('Chart data', { exact: true }).click();
+      await expect(block.getByRole('row', { name: 'Jan 14 2', exact: true })).toBeVisible();
+      await page.setViewportSize({ width: 375, height: 720 });
+      await expect.poll(async () => {
+        const bounds = await figure('bar').locator(plot).first().boundingBox();
+        return bounds && bounds.width > 0 && bounds.x + bounds.width <= 376;
+      }).toBe(true);
+      await page.setViewportSize({ width: 1280, height: 720 });
+    } else if (theme !== 'html') expect(materialChartRequests).toBe(0);
   }
 
   const htmlPlugin = settings.getByRole('checkbox', { name: 'Charts', exact: true });

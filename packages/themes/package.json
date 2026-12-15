@@ -8,6 +8,8 @@
     "./chart-spec": "./src/charts/spec.ts"
   },
   "dependencies": {
+    "@emotion/react": "^11.14.0",
+    "@emotion/styled": "^11.14.1",
     "@floating-ui/react-dom": "^2.1.9",
     "@fluentui/react-button": "^9",
     "@fluentui/react-charts": "^9.3.30",
@@ -23,6 +25,8 @@
     "@fluentui/react-textarea": "^9",
     "@fluentui/react-theme": "^9",
     "@fluentui/react-tooltip": "^9.10.8",
+    "@mui/material": "^9.6.0",
+    "@mui/x-charts": "^9.19.0",
     "@radix-ui/react-select": "^2.2.6",
     "@radix-ui/react-switch": "^1.4.1",
     "@radix-ui/react-tabs": "^1.2.1",

@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { BlobWriter, TextReader, ZipWriter } from '@zip.js/zip.js';
 
-async function openChatSettings(page: Page, theme: 'shadcn' | 'fluent' | 'html' | 'bootstrap', width = 320) {
+async function openChatSettings(page: Page, theme: 'shadcn' | 'fluent' | 'html' | 'bootstrap' | 'material', width = 320) {
   await page.addInitScript(theme => localStorage.setItem('streaik.theme', theme), theme);
   await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [] } }));
   await page.route('**/gateway/v1/skills?*', route => route.fulfill({ json: { data: [], has_more: false } }));
@@ -122,5 +122,18 @@ test('Bootstrap chat tabs keep their panels linked, and reveal keyboard focus on
   await expectSelected(dialog, skills, 'Skills');
   await expect.poll(() => list.evaluate(el => el.scrollLeft)).toBeGreaterThan(0);
   await skills.press('ArrowRight');
+  await expectSelected(dialog, general, 'General');
+});
+
+test('Material chat tabs scroll focused items into view and skip a disabled tab on mobile', async ({ page }) => {
+  const { dialog, list, general, tools } = await openChatSettings(page, 'material');
+  await expect(list).toHaveClass(/\bMuiTabs-list\b/);
+  expect(await rowCount(list)).toBe(1);
+  const skills = list.getByRole('tab', { name: 'Skills', exact: true });
+  await tools.press('ArrowRight');
+  await expectSelected(dialog, skills, 'Skills');
+  const scroller = dialog.locator('[data-themed-tabs=material] .MuiTabs-scroller').first();
+  await expect.poll(() => scroller.evaluate(el => el.scrollLeft)).toBeGreaterThan(0);
+  await skills.press('Home');
   await expectSelected(dialog, general, 'General');
 });

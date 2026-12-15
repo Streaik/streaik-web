@@ -14,6 +14,7 @@ const registry = {
   shadcn: { label: 'shadcn', load: () => import('./shadcn.tsx').then((m) => m.shadcn) },
   html: { label: 'HTML', load: async () => html },
   fluent: { label: 'Fluent', load: () => import('./fluent.tsx').then((m) => m.fluent) },
+  material: { label: 'Material UI', load: () => import('./material.tsx').then((m) => m.material) },
   bootstrap: { label: 'Bootstrap', load: () => import('./bootstrap.tsx').then((m) => m.bootstrap) },
 };
 export type ThemeId = keyof typeof registry;
