@@ -157,3 +157,102 @@ test('Material chat tabs scroll focused items into view and skip a disabled tab 
   await skills.press('Home');
   await expectSelected(dialog, general, 'General');
 });
+
+test('Ant Design chat tabs use native line tabs with linked panels and overflow', async ({ page }) => {
+  const { dialog, list, general, tools } = await openChatSettings(page, 'antdesign', 280);
+  const skills = list.getByRole('tab', { name: 'Skills', exact: true });
+  const more = list.getByRole('button', { name: 'More tabs', exact: true });
+  await expect(list).toHaveClass(/\bant-tabs-nav\b/);
+  await expect(list).toHaveAttribute('aria-orientation', 'horizontal');
+  await expect(list.locator('.ant-tabs-ink-bar')).toBeVisible();
+  expect(await rowCount(list)).toBe(1);
+
+  await more.click();
+  const popup = dialog.getByRole('listbox', { name: 'More tabs', exact: true });
+  await expect(popup).toBeVisible();
+  await expect(popup.getByRole('option', { name: 'Configuration', exact: true })).toBeDisabled();
+  const skillsOption = popup.getByRole('option', { name: 'Skills', exact: true });
+  await expect(skillsOption).toHaveAttribute('aria-controls', (await skills.getAttribute('aria-controls'))!);
+  await page.keyboard.press('Escape');
+  await expect(popup).toBeHidden();
+  await expect(dialog).toBeVisible();
+
+  await more.click();
+  await skillsOption.click();
+  await expect(popup).toBeHidden();
+  await expectSelected(dialog, skills, 'Skills');
+  await skills.press('ArrowRight');
+  await expectSelected(dialog, general, 'General');
+  await tools.press('ArrowRight');
+  await expectSelected(dialog, skills, 'Skills');
+});
+
+test('Ant Design Tools use vertical tabs with icon-only labels on narrow screens', async ({ page }) => {
+  const { dialog, tools } = await openChatSettings(page, 'antdesign', 800);
+  await tools.click();
+  const list = dialog.getByRole('tablist', { name: 'Tool sections', exact: true });
+  const hosted = list.getByRole('tab', { name: 'Hosted', exact: true });
+  const local = list.getByRole('tab', { name: 'Local', exact: true });
+  await expect(list).toHaveClass(/\bant-tabs-nav\b/);
+  await expect(list).toHaveAttribute('aria-orientation', 'vertical');
+  await expect.poll(async () => {
+    const indicator = await list.locator('.ant-tabs-ink-bar').boundingBox();
+    return indicator ? indicator.height > indicator.width : false;
+  }).toBe(true);
+  await expect(hosted.getByText('Hosted')).toBeVisible();
+
+  await page.setViewportSize({ width: 360, height: 720 });
+  await expect(hosted.getByText('Hosted')).toBeHidden();
+  await expect(hosted.locator('svg')).toBeVisible();
+  await hosted.press('ArrowDown');
+  await expectSelected(dialog, local, 'Local');
+});
+
+test('Ant Design app Settings keeps its native vertical rail and linked settings panels', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('streaik.theme', 'antdesign'));
+  await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [] } }));
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Account menu', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
+  const list = dialog.getByRole('tablist', { name: 'Settings sections', exact: true });
+  const general = list.getByRole('tab', { name: 'General', exact: true });
+  const theme = list.getByRole('tab', { name: 'Theme', exact: true });
+  await expect(list).toHaveClass(/\bant-tabs-nav\b/);
+  await expect(list).toHaveAttribute('aria-orientation', 'vertical');
+  await general.press('ArrowDown');
+  await expectSelected(dialog, theme, 'Theme');
+  await page.keyboard.press('Tab');
+  await expect(dialog.getByRole('tabpanel', { name: 'Theme', exact: true })).toBeFocused();
+});
+
+test('Ant Design agent model tabs switch between the existing provider forms', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('streaik.theme', 'antdesign');
+    const scope = JSON.stringify([new URL('/gateway/api/chat', location.href).href, 'byok']);
+    localStorage.setItem(`streaik.agents.v1:${scope}`, JSON.stringify({ version: 1, overrides: [], assignments: {}, local: [{
+      id: 'test-model-tabs', definition: { name: 'Model tabs test', description: 'Two OpenAI models.', instructions: 'Be concise.', models: [
+        { id: 'openai/gpt-5', providerMetadata: { service_tier: 'flex' } },
+        { id: 'openai/gpt-5-mini', providerMetadata: { service_tier: 'default' } },
+      ] },
+    }] }));
+  });
+  await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [] } }));
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Agents', exact: true }).click();
+  await page.getByRole('article', { name: 'Model tabs test', exact: true }).getByRole('button', { name: 'Edit', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Agent', exact: true });
+  await dialog.getByRole('tab', { name: 'OpenAI', exact: true }).click();
+  const list = dialog.getByRole('tablist', { name: 'Models', exact: true });
+  const all = list.getByRole('tab', { name: 'All', exact: true });
+  const first = list.getByRole('tab', { name: 'gpt-5', exact: true });
+  const second = list.getByRole('tab', { name: 'gpt-5-mini', exact: true });
+  await expect(list).toHaveClass(/\bant-tabs-nav\b/);
+  await expect(list).toHaveAttribute('aria-orientation', 'vertical');
+  await all.press('ArrowDown');
+  await expectSelected(dialog, first, 'gpt-5');
+  await expect(dialog.getByRole('combobox', { name: 'Service tier', exact: true })).toHaveValue('flex');
+  await first.press('End');
+  await expectSelected(dialog, second, 'gpt-5-mini');
+  await expect(dialog.getByRole('combobox', { name: 'Service tier', exact: true })).toHaveValue('default');
+});
