@@ -1,0 +1,79 @@
+name: Theme Factory
+
+run-name: Implement ${{ inputs.theme }} theme
+
+on:
+  workflow_dispatch:
+    inputs:
+      theme:
+        description: Theme name
+        required: true
+        type: string
+
+      packages:
+        description: Suggested NPM packages
+        required: false
+        type: string
+
+      instructions:
+        description: Additional instructions
+        required: false
+        type: string
+
+permissions:
+  contents: write
+  pull-requests: write
+  copilot-requests: write
+
+jobs:
+  create-theme:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Install Copilot CLI
+        run: npm install -g @github/copilot
+
+      - name: Generate prompt
+        env:
+          THEME: ${{ inputs.theme }}
+          PACKAGES: ${{ inputs.packages }}
+          INSTRUCTIONS: ${{ inputs.instructions }}
+        run: |
+          python3 <<'PY'
+          import os
+          import re
+          from pathlib import Path
+
+          values = {
+              "theme": os.environ["THEME"],
+              "packages": os.environ["PACKAGES"] or "None specified",
+              "instructions": os.environ["INSTRUCTIONS"] or "None"
+          }
+
+          template = Path(".github/prompts/create-theme.md").read_text(
+              encoding="utf-8"
+          )
+
+          prompt = re.sub(
+              r"\{\{(theme|packages|instructions)\}\}",
+              lambda match: values[match.group(1)],
+              template
+          )
+
+          Path(os.environ["RUNNER_TEMP"], "theme-task.md").write_text(
+              prompt, encoding="utf-8"
+          )
+          PY
+
+      - name: Implement theme
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          copilot \
+            -p "$(cat "$RUNNER_TEMP/theme-task.md")" \
+            --allow-all-tools \
+            --allow-all-urls
