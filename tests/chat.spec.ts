@@ -3269,18 +3269,24 @@ test('tooltips follow the theme without changing trigger names or modal layering
   await expect(navigation).toHaveAccessibleName('Toggle navigation');
   await expect(navigation).not.toHaveAttribute('title', /./);
 
-  for (const [theme, label] of [['bootstrap', 'Bootstrap'], ['fluent', 'Fluent'], ['html', 'HTML']]) {
+  for (const [theme, label] of [['bootstrap', 'Bootstrap'], ['fluent', 'Fluent'], ['antdesign', 'Ant Design'], ['html', 'HTML']]) {
     const dialog = await showSettings(page, 'Theme');
     const panel = dialog.getByRole('tabpanel', { name: 'Theme', exact: true });
     await selectTheme(page, panel.getByRole('combobox', { name: 'Theme', exact: true }), theme);
-    if (theme === 'bootstrap') await expect(page.locator('.streaik-theme')).toHaveAttribute('data-bs-theme', /^(light|dark)$/, { timeout: 15_000 });
-    else await expect(panel.getByRole('group', { name: `${label} settings` })).toBeVisible();
     const close = dialog.getByRole('button', { name: 'Close', exact: true });
+    if (theme === 'bootstrap') await expect(page.locator('.streaik-theme')).toHaveAttribute('data-bs-theme', /^(light|dark)$/, { timeout: 15_000 });
+    else if (theme === 'antdesign') await expect(close).toHaveClass(/\bant-btn\b/);
+    else await expect(panel.getByRole('group', { name: `${label} settings` })).toBeVisible();
     await close.hover();
     if (theme !== 'html') {
-      await expect(dialog.getByRole('tooltip', { name: 'Close', exact: true })).toBeVisible();
+      const closeHint = dialog.getByRole('tooltip', { name: 'Close', exact: true });
+      await expect(closeHint).toBeVisible();
       await expect(close).not.toHaveAttribute('title', /./);
       if (theme === 'bootstrap') await expect(dialog.locator('.tooltip-inner')).toHaveText('Close');
+      if (theme === 'antdesign') {
+        await expect(closeHint).toHaveClass(/\bant-tooltip-inner\b/);
+        await closeHint.hover({ trial: true }); // The dialog must not clip the popup.
+      }
     } else {
       await expect(close).toHaveAttribute('title', 'Close');
       await expect(dialog.getByRole('tooltip')).toHaveCount(0);
@@ -3293,8 +3299,44 @@ test('tooltips follow the theme without changing trigger names or modal layering
       await navigation.focus();
       await expect(tooltip).toBeVisible();
       await expect(navigation).toHaveAccessibleName('Toggle navigation');
+      if (theme === 'antdesign') {
+        await expect(navigation).not.toHaveAttribute('title', /./);
+        await expect(navigation).toHaveAccessibleDescription('Show chat history');
+        await page.keyboard.press('Escape');
+        await expect(tooltip).toBeHidden();
+        await expect(navigation).toBeFocused();
+      }
     } else await expect(navigation).toHaveAttribute('title', 'Show chat history');
   }
+});
+
+test('Ant Design tooltips preserve visual-only trigger descriptions and disabled buttons', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('streaik.theme', 'antdesign');
+    localStorage.setItem('streaik.color-mode', 'dark');
+  });
+  await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [{ id: model, name: 'GPT Mini' }] } }));
+  await page.goto('/');
+  await showSettings(page); await addKey(page); await closeSettings(page);
+  await chooseModel(page, 'GPT Mini');
+
+  const picker = modelPicker(page);
+  const hint = page.getByRole('tooltip', { name: 'GPT Mini', exact: true });
+  await picker.hover();
+  await expect(hint).toHaveClass(/\bant-tooltip-inner\b/);
+  await expect(picker).toHaveAccessibleName('Model');
+  await expect(picker).toHaveAccessibleDescription('GPT Mini');
+  await picker.click();
+  await expect(page.getByRole('searchbox', { name: 'Search models', exact: true })).toBeFocused();
+  await expect(hint).toBeHidden();
+  await page.keyboard.press('Escape');
+  await expect(picker).toBeFocused();
+
+  const send = page.getByRole('button', { name: 'Send', exact: true });
+  await expect(send).toBeDisabled();
+  await send.hover();
+  await expect(page.getByRole('tooltip', { name: 'Send', exact: true })).toBeVisible();
+  await expect(send).not.toHaveAttribute('title', /./);
 });
 
 test('shadcn restores modal trigger focus without reopening its tooltip', async ({ page }) => {

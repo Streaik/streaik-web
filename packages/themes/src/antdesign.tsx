@@ -1,11 +1,48 @@
 import '@ant-design/v5-patch-for-react-19';
-import { Button, Input, Select, Switch } from 'antd';
-import { cloneElement, lazy } from 'react';
+import { Button, Input, Select, Switch, Tooltip as AntTooltip } from 'antd';
+import { cloneElement, lazy, useState } from 'react';
+import type { HTMLAttributes, ReactElement, Ref } from 'react';
 import type { ThemeAdapter } from './contract';
 import { lucideIcons } from './lucideIcons';
 import { tabIndexForKey } from './tabNavigation';
 import { AntDesignScope, antDesignStyle } from './antdesignTheme';
 import './antdesign.css';
+
+type AnchorProps = HTMLAttributes<HTMLElement> & { ref?: Ref<HTMLElement> };
+
+// Ant Design replaces aria-describedby on its child. Merge it back into the real trigger without adding a DOM wrapper.
+function TooltipAnchor({ anchor, describe, 'aria-describedby': hintId, ...props }: AnchorProps & {
+  anchor: ReactElement<AnchorProps>; describe: boolean;
+}) {
+  const describedBy = anchor.props['aria-describedby'];
+  return cloneElement(anchor, {
+    ...props,
+    'aria-describedby': describe && hintId ? [describedBy, hintId].filter(Boolean).join(' ') : describedBy,
+    onFocus: event => {
+      // Closing a native dialog can restore focus to this trigger without a new keyboard interaction.
+      if (event.relatedTarget instanceof Element && event.relatedTarget.closest('dialog:not([open])')) anchor.props.onFocus?.(event);
+      else props.onFocus?.(event);
+    },
+  });
+}
+
+const Tooltip: ThemeAdapter['Tooltip'] = ({ scheme, children, content, visualOnly, side = 'top' }) => {
+  const [open, setOpen] = useState(false);
+  if (!content && open) setOpen(false);
+  const visible = !!content && open;
+  const anchor = children as ReactElement<AnchorProps>;
+  return <AntDesignScope scheme={scheme}>
+    <AntTooltip title={content} placement={side} trigger={content ? ['hover', 'focus'] : []}
+      open={visible} onOpenChange={setOpen} destroyOnHidden>
+      <TooltipAnchor {...anchor.props} anchor={anchor} describe={visible && !visualOnly} onKeyDown={event => {
+        anchor.props.onKeyDown?.(event);
+        if (!visible || event.key !== 'Escape' || event.defaultPrevented) return;
+        setOpen(false);
+        if (!visualOnly) { event.preventDefault(); event.stopPropagation(); }
+      }} />
+    </AntTooltip>
+  </AntDesignScope>;
+};
 
 type ThemeOption = { value: string; label: string; disabled?: boolean; group?: { id: string; label: string } };
 
@@ -30,7 +67,7 @@ export const antdesign: ThemeAdapter = {
   icons: lucideIcons,
   parse: () => ({}),
   style: antDesignStyle,
-  Tooltip: ({ children, content }) => cloneElement(children, { title: content }),
+  Tooltip,
   TabList: ({ scheme, label, className, items, value, onValueChange }) => <AntDesignScope scheme={scheme}>
     <div className={`streaik-ant-tabs ${className ?? ''}`} data-themed-tabs="antdesign" role="tablist" aria-label={label}>
       {items.map((item, index) => <button key={item.id} id={item.id} type="button" role="tab" aria-controls={item.panelId}
