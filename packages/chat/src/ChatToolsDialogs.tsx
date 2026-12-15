@@ -441,7 +441,7 @@ export function ChatSettingsDialog({ dialog, value, onChange, saveConfiguration,
           onChange={google => setVoiceDraft({ ...voiceSettings, google })} />
           : voice.protocol === 'spacexsi' ? <SpaceXSIRealtimeConfigForm value={voiceSettings.spacexsi ?? {}}
             onChange={spacexsi => setVoiceDraft({ ...voiceSettings, spacexsi })} />
-            : <OpenAIRealtimeConfigForm value={voiceSettings} onChange={setVoiceDraft}
+            : (voice.protocol === 'live' || voice.protocol === 'realtime') && <OpenAIRealtimeConfigForm value={voiceSettings} onChange={setVoiceDraft}
               models={voice.models} agents={voice.agents} protocol={voice.protocol} />}
       </fieldset>}
     </div>}

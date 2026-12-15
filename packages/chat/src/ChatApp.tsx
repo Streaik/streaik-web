@@ -1856,7 +1856,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     }
   }
 
-  async function executeTool(turn: Turn, part: Invocation, tool: ChatTool, signal: AbortSignal) {
+  async function executeTool(turn: Turn, part: Invocation, tool: ChatTool, signal: AbortSignal, interactive = true) {
       const controller = { signal };
       let output: unknown;
       let preview: MarkdownPreview | undefined;
@@ -1929,8 +1929,8 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
         const server = record && browserConnection(record);
         if (!server) output = 'MCP is unavailable.';
         else try {
-          const formElicitation = clientFormElicitation(tool.tool.server);
-          ({ output } = await callMcpTool({ ...tool.tool, server }, part.input, controller.signal, { ...preferences.mcp, formElicitation }, elicitProvider));
+          const formElicitation = interactive && clientFormElicitation(tool.tool.server);
+          ({ output } = await callMcpTool({ ...tool.tool, server }, part.input, controller.signal, { ...preferences.mcp, formElicitation }, interactive ? elicitProvider : undefined));
         } catch (error) { output = mcpFailureOutput(error); }
       }
       return { output, preview };
@@ -2347,7 +2347,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const hostedSelection = activeWorkflow ? workflowRequest?.selection
     : hostedRoute && agentChat.option ? hostedAgentSelection(agentChat.option, preferred) : undefined;
   const modelId = agentMode ? hostedSelection?.id ?? browserModel?.id : selected[0]?.id;
-  const socketVoice = voiceProtocol === 'google' || voiceProtocol === 'spacexsi' || voiceProtocol === 'opperai' || voiceProtocol === 'palabraai';
+  const socketVoice = voiceProtocol === 'google' || voiceProtocol === 'spacexsi' || voiceProtocol === 'opperai' || voiceProtocol === 'palabraai' || voiceProtocol === 'soniox';
   const builtInVoiceSettings = voiceProtocol === 'live' || voiceProtocol === 'realtime' || voiceProtocol === 'google' || voiceProtocol === 'spacexsi' ? voiceProtocol : undefined;
   const canUseVoice = voiceProtocol === 'google' ? globalThis.isSecureContext === true && typeof WebSocket !== 'undefined'
     && (modelId === roboticsModel || typeof AudioContext !== 'undefined') : microphone && (socketVoice ? capture.socket : capture.peer);
@@ -2380,9 +2380,13 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   useEffect(() => {
     // Persist the submitted user turn and the terminal (including manually stopped) transcript.
     // Do not write on every text delta, or save an empty new chat.
-    if (status === 'streaming' || !messages.some(message => message.parts.length) || messages === saved.current) return;
+    if (status === 'streaming' || messages === saved.current) return;
+    const storable = (message: ChatMessage) => message.parts.length && !message.metadata?.omnioProvisional;
+    const committed = messages.filter(storable);
+    const previous = saved.current?.filter(storable) ?? [];
+    if (committed.length === previous.length && previous.every((message, i) => message === committed[i])) return;
     saved.current = messages;
-    onPersist({ ...conversation, messages: messages.filter(message => message.parts.length),
+    onPersist({ ...conversation, messages: committed,
       metadata: { ...conversation.metadata, model: pendingModel ?? modelId, updatedAt: new Date().toISOString() } }, nameRequest.current);
   }, [messages, status, conversation, pendingModel, modelId, onPersist]);
   const agentRouter = gatewayAgent && gatewayAgent.answers.length > 1 ? gatewayAgent.router : undefined;
@@ -2705,10 +2709,11 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   });
 
   function publishVoice(message: ChatMessage, model: string) {
-    const withMetadata = { ...message, metadata: { timestamp: new Date().toISOString(), ...(message.role === 'assistant' && { model }) } };
+    const withMetadata = { ...message, metadata: { ...message.metadata, timestamp: new Date().toISOString(), ...(message.role === 'assistant' && { model }) } };
     setMessages(current => {
       const previous = current.find(row => row.id === message.id);
-      return previous ? current.map(row => row.id === message.id ? { ...withMetadata, metadata: previous.metadata } : row) : [...current, withMetadata];
+      return voiceProtocol === 'soniox' && !message.parts.length ? current.filter(row => row.id !== message.id)
+        : previous ? current.map(row => row.id === message.id ? { ...withMetadata, metadata: { ...previous.metadata, ...message.metadata } } : row) : [...current, withMetadata];
     });
   }
 
@@ -2756,7 +2761,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
       if (pendingVoiceTools) cancelTools(pendingVoiceTools);
       voiceRun.current = undefined;
       operation.current?.abort(); operation.current = null;
-      setVoicePhase(undefined); setTurn(undefined); setToolBusy(false);
+      setVoicePhase(undefined); setTurn(undefined); setToolBusy(false); setVoicePreview('');
       void stop();
       setMessages(messages => messages.filter(message => message.parts.length));
     };
@@ -2796,7 +2801,30 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
           },
       };
       let voice: VoiceSession;
-      if (voiceProtocol === 'fishaudio') {
+      if (voiceProtocol === 'soniox') {
+        const { startOmnioVoice } = await import('./omnioVoice');
+        const available = new Map(nativeTurn.tools.map(tool => [tool.definition.name, tool]));
+        const automatic = nativeTurn.toolChoice === 'none' ? [] : nativeTurn.requestTools.filter(tool => available.has(tool.name) &&
+          (!tool.allowed_callers || tool.allowed_callers.includes('direct')));
+        const native = preferencesVoice?.soniox;
+        voice = await startOmnioVoice(gateway, {
+          native: nativeTurn.toolChoice === 'none' ? { ...native, tools: [] } : native, instructions, messages,
+          tools: automatic.map(tool => ({ name: tool.name, description: tool.description, parameters: tool.inputSchema })),
+          maxCalls: nativeTurn.toolPolicy.maxToolCalls, stopTools: nativeTurn.toolPolicy.stopTools,
+          preview: text => { if (current()) setVoicePreview(text); },
+          notice: text => { if (current()) setVoiceNotice(text); },
+          async execute({ id, name, input }, signal) {
+            const tool = available.get(name);
+            if (!current() || !tool) throw new Error('The tool is not enabled.');
+            signal.throwIfAborted();
+            const part = { type: 'dynamic-tool', toolName: name, toolCallId: id, state: 'input-available', input } as const;
+            const { output } = await executeTool(nativeTurn, part, tool, signal, false);
+            const [filtered] = filterToolOutputContent([{ id, role: 'assistant', parts: [{ ...part, state: 'output-available', output }] }], preferences.toolOutput);
+            const filteredPart = filtered.parts[0];
+            return { output, wire: 'output' in filteredPart ? filteredPart.output : output };
+          },
+        }, run.controller.signal, events);
+      } else if (voiceProtocol === 'fishaudio') {
         const { startFishAudioVoice } = await import('./fishAudioVoice');
         voice = await startFishAudioVoice(gateway, modelId, run.controller.signal, events, new Set(functions.map(tool => tool.name)));
       } else if (voiceProtocol === 'opperai' || voiceProtocol === 'palabraai') {
@@ -2989,7 +3017,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
             menuContainer={menuContainer} active={view === 'chat' && !locationIssue}
             world={worldProtocol || worldPhase ? { phase: worldPhase, ready: worldReady && (!routesLocked || worldPhase === 'active'),
               submit: submitWorld, stop: stopTurn } : undefined}
-            voice={voiceRun.current || (voiceProtocol && !chatVoiceRun.current) ? { phase: voicePhase, start: () => { void startVoice(); }, stop: stopTurn,
+            voice={voiceRun.current || (voiceProtocol && !chatVoiceRun.current) ? { phase: voicePhase, preview: voiceProtocol === 'soniox' ? voicePreview : undefined, start: () => { void startVoice(); }, stop: stopTurn,
               manualTurn: () => voiceRun.current?.session?.manualTurn(), sendText: voiceRun.current?.session?.sendText,
               muted: voiceMuted, microphoneAvailable: voiceRun.current?.session?.setMicrophone ? microphone && capture.socket : undefined,
               video: selected[0]?.tags.includes('video') ? voiceRun.current?.session?.sendVideo : undefined,

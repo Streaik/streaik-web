@@ -1412,6 +1412,120 @@ for (const provider of ['opperai', 'palabraai'] as const) test(`Provider realtim
   expect(frames[0]).toBe(translation ? 'set_task' : 'session.start');
 });
 
+test('Soniox Omnio runs a native voice session with immediate tools and portable heard text', async ({ page }) => {
+  const id = 'soniox/omnio-v1', interaction = '3f9d1c2e-7b0a-4f7e-9a51-2c64d0b8e1aa';
+  const url = `wss://interactions-rt.soniox.com/v1/interactions-websocket?interaction_id=${interaction}`;
+  const audio = Buffer.alloc(96_000, 0).toString('base64');
+  let binary = 0, continued = false, stops = 0, results = 0;
+  const positions: { output_index: number; played_s: number; done: boolean }[] = [];
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator.mediaDevices, 'getUserMedia', { value: async () => {
+      const context = new AudioContext(), stream = context.createMediaStreamDestination();
+      const oscillator = context.createOscillator();
+      oscillator.connect(stream); oscillator.start(); await context.resume();
+      const track = stream.stream.getAudioTracks()[0], stop = track.stop.bind(track);
+      track.stop = () => { stop(); oscillator.stop(); void context.close(); };
+      return stream.stream;
+    } });
+  });
+  await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [{ id: model }, { id, type: 'audio', tags: ['realtime'] }] } }));
+  await page.route(`**/gateway/api/realtime/token/${id}`, route => {
+    expect(route.request().headers()['x-soniox-key']).toBe('test-soniox-key');
+    expect(route.request().headers()['x-openai-key']).toBeUndefined();
+    expect(route.request().postDataJSON().sessionConfig.providerOptions.soniox).toMatchObject({
+      typing_enabled: true, input_audio_format: 'pcm_s16le', output_sample_rate: 24000,
+      tools: expect.arrayContaining([expect.objectContaining({ type: 'function', name: 'get_current_date_time' })]),
+    });
+    return route.fulfill({ json: { url, token: 'omnio-single-use', expiresAt: Math.floor(Date.now() / 1000) + 60 } });
+  });
+  await page.routeWebSocket(url, socket => {
+    const send = (data: object) => socket.send(JSON.stringify(data));
+    const out = (type: string, fields: object = {}) => send({ type, output_index: 4, ...fields });
+    socket.onMessage(data => {
+      if (typeof data !== 'string') {
+        binary++;
+        if (binary === 1) {
+          send({ type: 'user_hearing', final: 'Voice', nonfinal: ' caption' });
+          send({ type: 'user_input', text: 'Spoken Omnio question', typed: false });
+        }
+        return;
+      }
+      const message = JSON.parse(data);
+      if (message.type === 'user_text') {
+        expect(message.text).toBe('Typed Omnio question');
+        send({ type: 'user_input', text: message.text, typed: true });
+        send({ type: 'tool_start', call_id: 'clock-1', name: 'get_current_date_time', arguments: '{}' });
+        send({ type: 'tool_call', call_id: 'clock-1', name: 'get_current_date_time', arguments: '{}' });
+        send({ type: 'tool_call', call_id: 'clock-1', name: 'get_current_date_time', arguments: '{}' });
+        send({ type: 'tool_start', call_id: 'remote-1', name: 'soniox_managed', arguments: '{}' });
+        send({ type: 'tool_result', call_id: 'remote-1', status: 'ok', output: 'Handled by Soniox' });
+      } else if (message.type === 'tool_result') {
+        results++;
+        expect(message.call_id).toBe('clock-1');
+        expect(message.error).toBeUndefined();
+        expect(message.result).toContain('utcNow');
+        send({ type: 'tool_result', call_id: 'clock-1', status: 'ok', output: message.result });
+        out('agent_output_start');
+        out('agent_output_text_end', { text: 'Heard answer with unplayed words' });
+        out('agent_output_audio', { audio, timestamps: null });
+        out('agent_output_end');
+      } else if (message.type === 'position') {
+        positions.push(message);
+        if (message.output_index === 4 && !message.done && positions.filter(p => !p.done).length === 1)
+          out('agent_output_cancel', { cause: 'user' });
+        if (message.output_index === 4 && message.done) out('agent_output_heard', { text: 'Heard answer' });
+      } else if (message.type === 'stop') {
+        stops++;
+        send({ type: 'interaction_ended', reason: 'client_stop', message: null });
+      } else throw new Error(`Unexpected Omnio client frame: ${message.type}`);
+    });
+    send({ type: 'interaction_ready', interaction_id: interaction, input_format: 'pcm_s16le', input_sample_rate: 16000,
+      input_num_channels: 1, output_format: 'pcm_s16le', output_sample_rate: 24000 });
+  });
+  await page.route('**/gateway/api/chat', route => {
+    const wire = JSON.stringify(route.request().postDataJSON());
+    expect(wire).toContain('Spoken Omnio question');
+    expect(wire).toContain('Typed Omnio question');
+    expect(wire).toContain('Heard answer');
+    expect(wire).not.toContain('unplayed words');
+    continued = true;
+    return route.fulfill({ contentType: 'text/event-stream', headers: { 'x-vercel-ai-ui-message-stream': 'v1' }, body: sse('Text continuation', 1) });
+  });
+  await page.goto('/');
+  await showSettings(page);
+  await addKey(page);
+  await addKey(page, 'Soniox', 'test-soniox-key');
+  await closeSettings(page);
+  await chooseChatModel(page);
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+  await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
+  await settings.getByRole('tab', { name: /^Tools(?: \(\d+\))?$/ }).click();
+  await settings.getByRole('region', { name: 'Date time', exact: true }).getByRole('switch').check();
+  await settings.getByRole('button', { name: 'Close', exact: true }).click();
+  await chooseModel(page, 'omnio-v1');
+  const start = page.getByRole('button', { name: 'Start voice session', exact: true });
+  const stop = page.getByRole('button', { name: 'Stop voice session', exact: true });
+  await start.click(); await expect(stop).toBeVisible();
+  await expect(page.getByText('Spoken Omnio question', { exact: true })).toBeVisible();
+  const composer = page.getByRole('textbox', { name: 'Message', exact: true });
+  await composer.fill('Typed Omnio question'); await composer.press('Enter');
+  await expect(page.getByText('Heard answer', { exact: true })).toBeVisible();
+  await expect(page.getByText('Typed Omnio question', { exact: true })).toHaveCount(1);
+  expect(results).toBe(1);
+  expect(positions.filter(position => position.done)).toHaveLength(1);
+  expect(positions.at(-1)?.played_s).toBeGreaterThan(0);
+  expect(positions.at(-1)?.played_s).toBeLessThan(2);
+  await stop.click(); await expect(start).toBeVisible();
+  expect(stops).toBe(1);
+  await chooseChatModel(page);
+  await composer.fill('Continue with the other model'); await composer.press('Enter');
+  await expect(page.getByText('Text continuation', { exact: true }).first()).toBeVisible();
+  expect(continued).toBe(true);
+  await page.reload();
+  await expect(page.getByText('Heard answer', { exact: true })).toBeVisible();
+  await expect(page.getByText('Heard answer with unplayed words', { exact: true })).toHaveCount(0);
+});
+
 test('Gemini Live and Grok Voice switch in the same composer and save portable turns', async ({ page }) => {
   const google = 'google/gemini-2.5-flash-native-audio-preview';
   const spacexsi = 'spacexsi/grok-voice-latest';

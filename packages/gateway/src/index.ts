@@ -198,6 +198,7 @@ export function readModelCatalog(payload: unknown): CatalogModel[] {
 }
 
 export const roboticsModel = 'google/gemini-robotics-er-2-streaming-preview';
+export const omnioModel = 'soniox/omnio-v1';
 
 export function pickChatCatalogModels(models: readonly CatalogModel[]): CatalogModel[] {
   const result = new Map<string, CatalogModel>();
@@ -233,8 +234,8 @@ export function socketVoiceProvider(id: string): SocketVoiceProvider | undefined
     !/-(?:transcribe|transcription|tts|stt|asr)(?:-|$)/.test(id)) return 'google';
 }
 
-export type VoiceProtocol = NonNullable<ReturnType<typeof openAiVoiceProtocol>> | SocketVoiceProvider | ProviderVoice;
-export const voiceProtocolForModel = (id: string): VoiceProtocol | undefined => openAiVoiceProtocol(id) ?? socketVoiceProvider(id) ?? providerVoiceForModel(id);
+export type VoiceProtocol = NonNullable<ReturnType<typeof openAiVoiceProtocol>> | SocketVoiceProvider | ProviderVoice | 'soniox';
+export const voiceProtocolForModel = (id: string): VoiceProtocol | undefined => id === omnioModel ? 'soniox' : openAiVoiceProtocol(id) ?? socketVoiceProvider(id) ?? providerVoiceForModel(id);
 
 export function isVoiceCatalogModel(model: CatalogModel) {
   return model.type === 'audio' && model.tags.includes('realtime') && !!voiceProtocolForModel(model.id);
@@ -245,6 +246,15 @@ export function realtimeProtocolForModel(model: CatalogModel): VoiceProtocol | '
   if (model.id === genieWorldModel && model.type === 'language') return 'world';
   if (model.id === roboticsModel && model.type === 'language') return 'google';
   if (model.type === 'audio') return voiceProtocolForModel(model.id);
+}
+
+export function readOmnioCredential(payload: unknown) {
+  const { url, token, expiresAt } = (payload && typeof payload === 'object' ? payload : {}) as Record<string, unknown>;
+  const id = typeof url === 'string' && /^wss:\/\/interactions-rt\.soniox\.com\/v1\/interactions-websocket\?interaction_id=([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/i.exec(url);
+  if (!id || typeof token !== 'string' || token === 'soniox-api-key' || !/^[!#$%&'*+.^_`|~\w-]{1,4096}$/.test(token) ||
+    typeof expiresAt !== 'number' || !Number.isSafeInteger(expiresAt) || expiresAt <= Date.now() / 1000)
+    throw new GatewayError('The gateway returned an invalid or expired Omnio credential.');
+  return { url: id[0], interactionId: id[1].toLowerCase(), protocols: ['soniox-api-key', token] };
 }
 
 function voiceSocketCredential(provider: SocketVoiceProvider, payload: unknown, model: string) {
@@ -615,6 +625,15 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
       }
       signal.throwIfAborted();
       return voiceSocketCredential(provider, payload, model);
+    },
+    async omnioCredential(options: object, signal: AbortSignal) {
+      const response = await request(root && new URL(`api/realtime/token/${omnioModel}`, root).href, { kind: 'realtime', provider: 'soniox' }, {
+        method: 'POST', headers: { accept: 'application/json', 'content-type': 'application/json' }, signal,
+        body: JSON.stringify({ sessionConfig: { providerOptions: { soniox: options } } }),
+      });
+      const result: unknown = await response.json().catch(() => undefined);
+      signal.throwIfAborted();
+      return readOmnioCredential(result);
     },
     async providerVoiceCredential(model: string, options: object, signal: AbortSignal) {
       const provider = providerVoiceForModel(model);
