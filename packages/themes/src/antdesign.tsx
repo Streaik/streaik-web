@@ -2,9 +2,9 @@ import '@ant-design/v5-patch-for-react-19';
 import { Button, Input, Select, Switch, Tooltip as AntTooltip } from 'antd';
 import { cloneElement, lazy, useState } from 'react';
 import type { HTMLAttributes, ReactElement, Ref } from 'react';
+import { AntDesignTabs } from './AntDesignTabs';
 import type { ThemeAdapter } from './contract';
 import { lucideIcons } from './lucideIcons';
-import { tabIndexForKey } from './tabNavigation';
 import { AntDesignScope, antDesignStyle } from './antdesignTheme';
 import './antdesign.css';
 
@@ -68,21 +68,8 @@ export const antdesign: ThemeAdapter = {
   parse: () => ({}),
   style: antDesignStyle,
   Tooltip,
-  TabList: ({ scheme, label, className, items, value, onValueChange }) => <AntDesignScope scheme={scheme}>
-    <div className={`streaik-ant-tabs ${className ?? ''}`} data-themed-tabs="antdesign" role="tablist" aria-label={label}>
-      {items.map((item, index) => <button key={item.id} id={item.id} type="button" role="tab" aria-controls={item.panelId}
-        aria-selected={value === item.value} disabled={item.disabled} tabIndex={value === item.value ? 0 : -1}
-        className="streaik-ant-tab" onClick={() => onValueChange(item.value)} onKeyDown={event => {
-          const next = tabIndexForKey(event.key, index, items);
-          if (next === undefined) return;
-          event.preventDefault();
-          onValueChange(items[next].value);
-          event.currentTarget.ownerDocument.getElementById(items[next].id)?.focus();
-        }}>
-        {item.icon}{item.label}
-      </button>)}
-    </div>
-  </AntDesignScope>,
+  TabList: AntDesignTabs,
+  VerticalTabList: props => <AntDesignTabs {...props} vertical />,
   Button: ({ scheme, preferences: _preferences, variant, type = 'button', color: _color, ...props }) => <AntDesignScope scheme={scheme}>
     <Button {...props} htmlType={type} type={variant === 'primary' ? 'primary' : variant === 'subtle' ? 'text' : 'default'} />
   </AntDesignScope>,

@@ -11,35 +11,30 @@
 .streaik-theme[data-theme=antdesign] .ant-input-textarea textarea { min-height: 4rem; max-height: 35dvh; resize: vertical; }
 
 .streaik-theme [data-themed-tabs=antdesign] {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+/* The app renders the panels alongside Tabs, not inside it. */
+.streaik-theme [data-themed-tabs=antdesign] > .ant-tabs-content-holder { display: none; }
+.streaik-theme [data-themed-tabs=antdesign].ant-tabs-left { align-self: start; }
+.streaik-theme [data-themed-tabs=antdesign].ant-tabs-left > .ant-tabs-nav { flex: 1; min-inline-size: 0; margin: 0; }
+.streaik-theme [data-themed-tabs=antdesign].ant-tabs-left .ant-tabs-nav-list { inline-size: 100%; }
+.streaik-theme [data-themed-tabs=antdesign].ant-tabs-left .ant-tabs-tab { min-inline-size: 0; padding-inline: .5rem; }
+.streaik-theme [data-themed-tabs=antdesign] .ant-tabs-tab-btn {
   display: flex;
-  gap: .25rem;
-  min-width: 0;
-  max-width: 100%;
-  overflow: auto;
-  padding: .35rem;
-  background: var(--soft);
-  border-radius: var(--radius);
-  scrollbar-width: thin;
-}
-.streaik-theme [data-themed-tabs=antdesign] .streaik-ant-tab {
-  display: inline-flex;
   align-items: center;
-  gap: .35rem;
-  flex: none;
-  min-height: 2.35rem;
-  padding: .35rem .7rem;
-  border: 1px solid transparent;
-  border-radius: calc(var(--radius) * .85);
-  background: transparent;
-  color: var(--muted);
-  font: inherit;
-  cursor: pointer;
-  white-space: nowrap;
+  min-inline-size: 0;
 }
-.streaik-theme [data-themed-tabs=antdesign] .streaik-ant-tab:is([aria-selected=true], :hover) {
-  color: var(--foreground);
-  background: var(--surface);
-  border-color: var(--border);
+.streaik-theme [data-themed-tabs=antdesign] .ant-tabs-tab-icon { display: flex; flex: none; }
+.streaik-theme [data-themed-tabs=antdesign].ant-tabs-left .streaik-ant-tab-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-.streaik-theme [data-themed-tabs=antdesign] .streaik-ant-tab:disabled { opacity: .55; cursor: default; }
+
+@media (max-width: 42rem) {
+  .streaik-theme [data-themed-tabs=antdesign].settings-side-tabs .streaik-ant-tab-label { display: none; }
+  .streaik-theme [data-themed-tabs=antdesign].settings-side-tabs .ant-tabs-tab-icon { margin-inline-end: 0; }
+  .streaik-theme [data-themed-tabs=antdesign].settings-side-tabs .ant-tabs-tab { justify-content: center; }
+}
+
 .streaik-theme[data-theme=antdesign] .ui-csv-ant .ant-table-container table { width: max-content; }

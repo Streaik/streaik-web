@@ -1,5 +1,6 @@
 import type { CatalogModel, ChatModel } from '@streaik/gateway';
-import { useId, useState } from 'react';
+import { TabList } from '@streaik/themes';
+import { useId, useRef, useState } from 'react';
 import { agentCatalogModel, agentModelKey } from './agentDefinition';
 import type { AgentModel } from './agentDefinition';
 import { agentProviderOptions, sharedAgentProviderOptions } from './agentProviderSettings';
@@ -36,6 +37,7 @@ export function AgentProviderFields({ provider, entries, onChange, onChangeAll, 
 }) {
   const { t } = useAppTranslation();
   const id = useId();
+  const root = useRef<HTMLDivElement>(null);
   const [selected, setSelected] = useState('all');
   const multiple = entries.length > 1;
   const active = entries.some(({ key }) => key === selected) ? selected : 'all';
@@ -50,30 +52,33 @@ export function AgentProviderFields({ provider, entries, onChange, onChangeAll, 
     }),
   ];
 
-  function select(key: string, button: HTMLButtonElement) {
+  function select(key: string) {
     if (key === active) return;
     setSelected(key);
-    button.closest('.agent-panels')?.scrollTo({ top: 0 });
+    root.current?.closest('.agent-panels')?.scrollTo({ top: 0 });
   }
 
-  return <div className={multiple ? 'agent-provider-models' : undefined}>
-    {multiple && <div className="chat-settings-tabs agent-provider-tabs" role="tablist" aria-label={t('Models')} aria-orientation="vertical">
-      {tabs.map(({ key, label, description }, index) => <button key={key} type="button" role="tab" id={`${id}-${index}-tab`}
-        aria-label={description} title={description ?? label} aria-selected={key === active} aria-controls={`${id}-${index}-panel`}
-        tabIndex={key === active ? 0 : -1} onClick={event => select(key, event.currentTarget)} onKeyDown={event => {
-          let next: number;
-          switch (event.key) {
-            case 'ArrowDown': next = (index + 1) % tabs.length; break;
-            case 'ArrowUp': next = (index + tabs.length - 1) % tabs.length; break;
-            case 'Home': next = 0; break;
-            case 'End': next = tabs.length - 1; break;
-            default: return;
-          }
-          event.preventDefault();
-          select(tabs[next].key, event.currentTarget);
-          event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
-        }}>{label}</button>)}
-    </div>}
+  return <div ref={root} className={multiple ? 'agent-provider-models' : undefined}>
+    {multiple && <TabList vertical className="agent-provider-tabs" label={t('Models')} moreLabel={t('More tabs')}
+      value={active} onValueChange={select} items={tabs.map(({ key, label, description }, index) => ({ value: key, label,
+        ariaLabel: description, title: description ?? label, id: `${id}-${index}-tab`, panelId: `${id}-${index}-panel` }))}
+      fallback={<div className="chat-settings-tabs agent-provider-tabs" role="tablist" aria-label={t('Models')} aria-orientation="vertical">
+        {tabs.map(({ key, label, description }, index) => <button key={key} type="button" role="tab" id={`${id}-${index}-tab`}
+          aria-label={description} title={description ?? label} aria-selected={key === active} aria-controls={`${id}-${index}-panel`}
+          tabIndex={key === active ? 0 : -1} onClick={() => select(key)} onKeyDown={event => {
+            let next: number;
+            switch (event.key) {
+              case 'ArrowDown': next = (index + 1) % tabs.length; break;
+              case 'ArrowUp': next = (index + tabs.length - 1) % tabs.length; break;
+              case 'Home': next = 0; break;
+              case 'End': next = tabs.length - 1; break;
+              default: return;
+            }
+            event.preventDefault();
+            select(tabs[next].key);
+            event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
+          }}>{label}</button>)}
+      </div>} />}
     {multiple && <div className="agent-provider-model-panel" role="tabpanel" id={`${id}-0-panel`} aria-labelledby={`${id}-0-tab`} hidden={active !== 'all'}>
       <fieldset className="chat-provider-fields" aria-label={chatProviders[provider].label}>
         <ProviderChatForm provider={provider} models={entries.map(({ info }) => info)} value={shared} shellSkills={active === 'all' ? shellSkills : undefined}

@@ -1,4 +1,4 @@
-import { Button, ColorModeSettings, DropdownSelect, Switch, ThemeSettings, Tooltip } from '@streaik/themes';
+import { Button, ColorModeSettings, DropdownSelect, Switch, TabList, ThemeSettings, Tooltip } from '@streaik/themes';
 import type { IconName } from '@streaik/themes';
 import { useId, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
@@ -217,25 +217,28 @@ export function SettingsDialog({ dialog, selected, onSelect, apiKeySettings, acc
       <Button className="chat-close" variant="subtle" aria-label={t('Close')} title={t('Close')} onClick={() => dialog.current?.close()}><ChatIcon name="close" /></Button>
     </div>
     <div className="chat-settings-layout">
-      <div className="chat-settings-tabs" role="tablist" aria-label={t('Settings sections')} aria-orientation="vertical">
-        {tabs.map((tab, index) => <Tooltip key={tab.id} content={tab.label}><button type="button" role="tab" id={`${id}-tab-${tab.id}`}
-          aria-label={tab.label} aria-selected={tab.id === active} aria-controls={`${id}-panel-${tab.id}`}
-          tabIndex={tab.id === active ? 0 : -1} onClick={() => onSelect(tab.id)} onKeyDown={(event) => {
-            let next: number;
-            switch (event.key) {
-              case 'ArrowDown': next = (index + 1) % tabs.length; break;
-              case 'ArrowUp': next = (index - 1 + tabs.length) % tabs.length; break;
-              case 'Home': next = 0; break;
-              case 'End': next = tabs.length - 1; break;
-              default: return;
-            }
-            event.preventDefault();
-            onSelect(tabs[next].id);
-            event.currentTarget.closest('[role="tablist"]')?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
-          }}>
-          <ChatIcon name={tab.icon} /><span>{tab.label}</span>
+      <TabList vertical className="settings-side-tabs" label={t('Settings sections')} moreLabel={t('More tabs')}
+        value={active} onValueChange={onSelect} items={tabs.map(tab => ({ value: tab.id, label: tab.label, title: tab.label,
+          id: `${id}-tab-${tab.id}`, panelId: `${id}-panel-${tab.id}`, icon: <ChatIcon name={tab.icon} /> }))}
+        fallback={<div className="chat-settings-tabs" role="tablist" aria-label={t('Settings sections')} aria-orientation="vertical">
+          {tabs.map((tab, index) => <Tooltip key={tab.id} content={tab.label}><button type="button" role="tab" id={`${id}-tab-${tab.id}`}
+            aria-label={tab.label} aria-selected={tab.id === active} aria-controls={`${id}-panel-${tab.id}`}
+            tabIndex={tab.id === active ? 0 : -1} onClick={() => onSelect(tab.id)} onKeyDown={(event) => {
+              let next: number;
+              switch (event.key) {
+                case 'ArrowDown': next = (index + 1) % tabs.length; break;
+                case 'ArrowUp': next = (index - 1 + tabs.length) % tabs.length; break;
+                case 'Home': next = 0; break;
+                case 'End': next = tabs.length - 1; break;
+                default: return;
+              }
+              event.preventDefault();
+              onSelect(tabs[next].id);
+              event.currentTarget.closest('[role="tablist"]')?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
+            }}>
+            <ChatIcon name={tab.icon} /><span>{tab.label}</span>
           </button></Tooltip>)}
-      </div>
+        </div>} />
       {tabs.map((tab) => <div key={tab.id} className="chat-settings-panel" role="tabpanel" id={`${id}-panel-${tab.id}`}
         aria-labelledby={`${id}-tab-${tab.id}`} hidden={tab.id !== active} tabIndex={0}>
         {tab.id === active && tab.content}

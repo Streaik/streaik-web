@@ -1,4 +1,4 @@
-import { Button, Select, Switch } from '@streaik/themes';
+import { Button, Select, Switch, TabList } from '@streaik/themes';
 import type { CatalogModel, ChatModel, HostedMcpTool, RemoteSkill } from '@streaik/gateway';
 import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { RefObject } from 'react';
@@ -278,23 +278,26 @@ export function ChatSettingsDialog({ dialog, value, onChange, saveConfiguration,
         onChange={modelContext => onChange({ ...value, modelContext })} />}
     </div>}
     <div id={`${id}-tools-panel`} className="chat-tool-sections" role="tabpanel" aria-labelledby={`${id}-tools-tab`} hidden={tab !== 'tools'}>
-      <div className="chat-settings-tabs" role="tablist" aria-label={t('Tool sections')} aria-orientation="vertical">
-        {toolSections.map(([key, label], index) => <button key={key} type="button" role="tab" id={`${id}-tools-${key}-tab`}
-          aria-label={t(label)} aria-selected={toolSection === key} aria-controls={`${id}-tools-${key}-panel`} tabIndex={toolSection === key ? 0 : -1}
-          onClick={() => setToolSection(key)} onKeyDown={event => {
-            let next: number;
-            switch (event.key) {
-              case 'ArrowDown': next = (index + 1) % toolSections.length; break;
-              case 'ArrowUp': next = (index + toolSections.length - 1) % toolSections.length; break;
-              case 'Home': next = 0; break;
-              case 'End': next = toolSections.length - 1; break;
-              default: return;
-            }
-            event.preventDefault();
-            setToolSection(toolSections[next][0]);
-            event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
-          }}><ChatIcon name={key} /><span className="chat-tool-section-label">{t(label)}</span></button>)}
-      </div>
+      <TabList vertical className="settings-side-tabs" label={t('Tool sections')} moreLabel={t('More tabs')}
+        value={toolSection} onValueChange={setToolSection} items={toolSections.map(([key, label]) => ({ value: key, label: t(label), title: t(label),
+          id: `${id}-tools-${key}-tab`, panelId: `${id}-tools-${key}-panel`, icon: <ChatIcon name={key} /> }))}
+        fallback={<div className="chat-settings-tabs" role="tablist" aria-label={t('Tool sections')} aria-orientation="vertical">
+          {toolSections.map(([key, label], index) => <button key={key} type="button" role="tab" id={`${id}-tools-${key}-tab`}
+            aria-label={t(label)} aria-selected={toolSection === key} aria-controls={`${id}-tools-${key}-panel`} tabIndex={toolSection === key ? 0 : -1}
+            onClick={() => setToolSection(key)} onKeyDown={event => {
+              let next: number;
+              switch (event.key) {
+                case 'ArrowDown': next = (index + 1) % toolSections.length; break;
+                case 'ArrowUp': next = (index + toolSections.length - 1) % toolSections.length; break;
+                case 'Home': next = 0; break;
+                case 'End': next = toolSections.length - 1; break;
+                default: return;
+              }
+              event.preventDefault();
+              setToolSection(toolSections[next][0]);
+              event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
+            }}><ChatIcon name={key} /><span className="chat-tool-section-label">{t(label)}</span></button>)}
+        </div>} />
       <div id={`${id}-tools-hosted-panel`} role="tabpanel" aria-labelledby={`${id}-tools-hosted-tab`} hidden={toolSection !== 'hosted'}>
         <div className="chat-tool-list">
           <ChatToolExecutionCard title={t('Date time')} value={value.dateTime} locked={locked} approval

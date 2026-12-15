@@ -170,9 +170,12 @@ export function Tooltip(props: TooltipProps) {
   return <Hint {...props} {...(active?.env ?? fallback)} />;
 }
 
-export function TabList<T extends string>({ items, onValueChange, ...props }: TabListProps<T>) {
+export function TabList<T extends string>({ items, onValueChange, vertical, fallback: fallbackList, ...props }: TabListProps<T> &
+  ({ vertical?: false; fallback?: never } | { vertical: true; fallback: ReactNode })) {
   const active = useContext(Appearance);
-  const List = (active?.adapter ?? html).TabList;
+  const adapter = active?.adapter ?? html;
+  const List = vertical ? adapter.VerticalTabList : adapter.TabList;
+  if (!List) return fallbackList;
   return <List {...props} {...(active?.env ?? fallback)} items={items} onValueChange={value => {
     const item = items.find(item => item.value === value);
     if (item && !item.disabled) onValueChange(item.value);
