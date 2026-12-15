@@ -4,7 +4,7 @@ import { selectDropdown, selectTheme } from './settings-dropdown';
 
 const agentsFixture = 'http://localhost:15175/';
 
-async function openTheme(page: Page, theme: 'bootstrap' | 'fluent' | 'html' | 'material', scheme: 'light' | 'dark', url = '/') {
+async function openTheme(page: Page, theme: 'bootstrap' | 'fluent' | 'html' | 'material' | 'antdesign', scheme: 'light' | 'dark', url = '/') {
   await page.addInitScript(({ theme, scheme }) => {
     localStorage.setItem('streaik.theme', theme);
     localStorage.setItem('streaik.color-mode', scheme);
@@ -136,6 +136,19 @@ test('Material switches and readonly inputs keep their accessible names and nati
   await expect(panel.getByRole('textbox', { name: 'Agents URL', exact: true })).toHaveAttribute('readonly', '');
   const agents = panel.getByRole('switch', { name: 'Agents', exact: true });
   await expect(agents).toHaveClass(/\bMuiSwitch-input\b/);
+  await expect(agents).toBeChecked();
+  await agents.press('Space');
+  await expect(agents).not.toBeChecked();
+});
+
+test('Ant Design switches and readonly inputs keep their accessible names and behavior', async ({ page }) => {
+  await openTheme(page, 'antdesign', 'dark', agentsFixture);
+  const settings = await openSettings(page);
+  await settings.getByRole('tab', { name: 'Routes', exact: true }).click();
+  const panel = settings.getByRole('tabpanel', { name: 'Routes', exact: true });
+  await expect(panel.getByRole('textbox', { name: 'Agents URL', exact: true })).toHaveAttribute('readonly', '');
+  const agents = panel.getByRole('switch', { name: 'Agents', exact: true });
+  await expect(agents).toHaveClass(/\bant-switch\b/);
   await expect(agents).toBeChecked();
   await agents.press('Space');
   await expect(agents).not.toBeChecked();
