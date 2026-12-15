@@ -13,12 +13,15 @@ type Item = Record<string, unknown>;
 const records = (values: unknown[]): Item[] => values.map(asRecord).filter((item): item is Item => item !== undefined);
 const replayKey = 'responsesReplay';
 const hostedKey = 'responsesHosted';
+const compactionTool = 'openai_compaction';
+const compactionItem = (item: Item) => item.type === 'compaction' && typeof item.id === 'string' && !!item.id &&
+  typeof item.encrypted_content === 'string' && !!item.encrypted_content;
 const programItem = (item: Item) => item.type === 'program' || item.type === 'program_output';
 const legacyProgram = (part: Part) => 'toolCallId' in part && part.providerExecuted === true &&
   (part.type === 'dynamic-tool' && part.toolName === 'programmatic_tool_calling' || part.type === 'tool-programmatic_tool_calling') && !isOpenAIHostedTool(part);
 export const isHostedMcpExecution = (item: Item) => item.type === 'mcp_call' && item.approval_request_id == null
   && typeof item.id === 'string' && item.id.startsWith('mcp_streaik_');
-type Replay = { model: string; items: Item[]; programPending?: boolean; containers?: Item[] };
+type Replay = { model: string; items: Item[]; programPending?: boolean; containers?: Item[]; automaticCompaction?: boolean };
 const hostedShell = (item: Item) => item.type === 'shell_call' &&
   ['container_auto', 'container_reference'].includes(String(asRecord(item.environment)?.type));
 const programInterpreter = (item: Item) => item.type === 'code_interpreter_call' && asRecord(item.caller)?.type === 'program';
@@ -35,6 +38,11 @@ export function isOpenAIHostedTool(part: Part) {
   return 'toolCallId' in part && part.providerExecuted === true && !part.approval && part.callProviderMetadata?.openai?.[hostedKey] === true;
 }
 
+export function isOpenAICompaction(part: Part) {
+  return part.type === 'dynamic-tool' && part.toolName === compactionTool && isOpenAIHostedTool(part) &&
+    part.toolCallId.startsWith('openai-compaction:');
+}
+
 function readReplay(part: Part) {
   const metadata = 'toolCallId' in part
     ? isOpenAIHostedTool(part) ? ('resultProviderMetadata' in part && part.resultProviderMetadata?.openai?.[replayKey]
@@ -42,7 +50,7 @@ function readReplay(part: Part) {
     : part.type === 'text' || part.type === 'reasoning' ? part.providerMetadata : undefined;
   const replay = asRecord(asRecord(metadata?.openai)?.[replayKey]);
   if (typeof replay?.model !== 'string' || !Array.isArray(replay.items)) return;
-  return { model: replay.model, items: records(replay.items), programPending: replay.programPending === true,
+  return { model: replay.model, items: records(replay.items), programPending: replay.programPending === true, automaticCompaction: replay.automaticCompaction === true,
     containers: Array.isArray(replay.containers) ? records(replay.containers) : undefined };
 }
 
@@ -66,6 +74,7 @@ export function apiChatResponsesHistory(messages: ChatMessage[], model: unknown,
       const replay = readReplay(part);
       if (isOpenAIHostedTool(part) && 'toolCallId' in part) {
         const scope = part.callProviderMetadata?.openai?.model ?? replay?.model ?? message.metadata?.model;
+        if (isOpenAICompaction(part)) return compatible && scope === model ? [part] : [];
         const native = scopedItem(part);
         return compatible && (scope === model || scope == null && multiAgent) &&
           (multiAgent || !!native && (nativeHosted(native) || programItem(native)) && !needsMultiAgent(native)) ? [part] : [];
@@ -140,7 +149,30 @@ export function openAIResponsesCapture(model: string, multiAgent: boolean, obser
   const hostedCalls = new Set<string>();
   const searchOutputs = new Set<string>();
   const pendingSearches: { id: string; callId: unknown }[] = [];
+  const compactionStarted = new Set<string>();
+  const compactionCompleted = new Set<string>();
+  let automaticCompaction = false;
   let fallback: Replay | undefined;
+
+  const startCompaction = (item: Item) => {
+    const id = String(item.id);
+    if (compactionStarted.has(id)) return;
+    compactionStarted.add(id);
+    write({ type: 'tool-input-available', toolCallId: `openai-compaction:${id}`, toolName: compactionTool, dynamic: true,
+      providerExecuted: true, input: {}, providerMetadata: { openai: { [hostedKey]: true, model, itemId: id } } });
+  };
+
+  const completeCompactions = (items: Item[], replay?: Replay) => {
+    for (const item of items) {
+      const id = String(item.id);
+      if (compactionCompleted.has(id)) continue;
+      compactionCompleted.add(id);
+      startCompaction(item);
+      write({ type: 'tool-output-available', toolCallId: `openai-compaction:${id}`, dynamic: true, providerExecuted: true,
+        output: { status: 'completed' }, ...(replay && { providerMetadata: { openai: replayMetadata(replay) } }) });
+      replay = undefined;
+    }
+  };
 
   function projectPrograms(replay: Replay) {
     const programs = new Map(replay.items.filter(item => item.type === 'program').map(item => [item.call_id, item]));
@@ -241,6 +273,12 @@ export function openAIResponsesCapture(model: string, multiAgent: boolean, obser
   }
 
   return {
+    request(value: RequestInit['body']) {
+      if (typeof value !== 'string') return;
+      const request = JSON.parse(value);
+      automaticCompaction = isStateless(request) && Array.isArray(request.context_management) &&
+        records(request.context_management).some(rule => rule.type === 'compaction');
+    },
     tap(response: Response) {
       if (!response.ok || !response.body || !response.headers.get('content-type')?.includes('text/event-stream')) return response;
       const encoder = new TextEncoder();
@@ -293,6 +331,7 @@ export function openAIResponsesCapture(model: string, multiAgent: boolean, obser
                 }
               }
               // The output item only contains a result on done; give the actual action the visible slot.
+              if (type === 'response.output_item.done' && compactionItem(item)) startCompaction(item);
               observeNative(item, type === 'response.output_item.done');
               if (multiAgent && (item.type !== 'multi_agent_call_output' || type === 'response.output_item.done'))
                 observeTool(item, type === 'response.output_item.done');
@@ -305,6 +344,7 @@ export function openAIResponsesCapture(model: string, multiAgent: boolean, obser
                 const agent = typeof entry.id === 'string' ? ids.get(entry.id)?.agent : undefined;
                 return visibleItem(entry.agent == null && agent != null ? { ...entry, agent } : entry);
               });
+              const compactions = items.filter(compactionItem);
               const results = new Set(items.filter(entry => entry.type === 'multi_agent_call_output').map(entry => entry.call_id));
               for (const [index, item] of items.entries()) {
                 observeNative(item, true, `openai-hosted:${String(response.id ?? model)}:${index}`);
@@ -325,21 +365,25 @@ export function openAIResponsesCapture(model: string, multiAgent: boolean, obser
                 const replay = { model, items: items.filter(item => replayableReasoning(item) && (item.type === 'function_call' || replayTypes.has(String(item.type)) || nativeHosted(item) || hidden(item) ||
                   hostedShell(item) || item.type === 'shell_call_output' && shellCalls.has(item.call_id) || programInterpreter(item))),
                   ...(Array.isArray(containers) && { containers: records(containers) }),
-                  programPending: type === 'response.completed' && !items.some(item => item.type === 'message' && item.role === 'assistant' && !internalMessage(item)) };
+                  programPending: type === 'response.completed' && !items.some(item => item.type === 'message' && item.role === 'assistant' && !internalMessage(item)),
+                  ...(automaticCompaction && compactions.length > 0 && { automaticCompaction: true }) };
+                completeCompactions(compactions);
                 projectPrograms(replay);
               } else {
                 const replay = { model, items: items.filter(item => replayableReasoning(item) &&
-                  (item.type === 'function_call' || replayTypes.has(String(item.type)) || nativeHosted(item) || hidden(item))) };
+                  (item.type === 'function_call' || replayTypes.has(String(item.type)) || nativeHosted(item) || hidden(item))),
+                  ...(automaticCompaction && compactions.length > 0 && { automaticCompaction: true }) };
                 const anchor = [...tools.values()].findLast(tool => tool.output)?.output;
-                if (replay.items.length && anchor) write({ ...anchor, providerMetadata: { openai: { ...anchor.providerMetadata?.openai, ...replayMetadata(replay) } } });
+                if (compactions.length) completeCompactions(compactions, replay);
+                else if (replay.items.length && anchor) write({ ...anchor, providerMetadata: { openai: { ...anchor.providerMetadata?.openai, ...replayMetadata(replay) } } });
                 else if (replay.items.length) fallback = replay;
               }
               // The SDK operates on the visible root transcript. Hosted actions use standard UI tool chunks.
               send(JSON.stringify({ ...frame, response: { ...response,
-                output: items.filter(entry => !programItem(entry) && !hidden(entry) && !nativeHosted(entry) && (!multiAgent || !activity(entry) && !internalMessage(entry))) } }), event.event);
+                 output: items.filter(entry => !isCompactionRecord(entry) && !programItem(entry) && !hidden(entry) && !nativeHosted(entry) && (!multiAgent || !activity(entry) && !internalMessage(entry))) } }), event.event);
               return;
             }
-            if (item && (programItem(item) || observeMcp && isHostedMcpExecution(item) || nativeHosted(item) || multiAgent && (internalMessage(item) || activity(item)))) return;
+            if (item && (isCompactionRecord(item) || programItem(item) || observeMcp && isHostedMcpExecution(item) || nativeHosted(item) || multiAgent && (internalMessage(item) || activity(item)))) return;
             if (multiAgent && agent !== '/root' && /^(response\.(output_text|refusal|reasoning|content_part))/.test(type)) return;
             if (streamed !== original) send(JSON.stringify({ ...frame, item: streamed }), event.event);
             else forward();
@@ -386,7 +430,38 @@ export function openAIResponsesCapture(model: string, multiAgent: boolean, obser
   };
 }
 
-const replayTypes = new Set(['message', 'reasoning', 'program', 'program_output', 'web_search_call', 'file_search_call', 'multi_agent_call', 'multi_agent_call_output', 'agent_message', 'compaction']);
+const isCompactionRecord = (item: Item) => item.type === 'compaction' || item.type === 'configuration_update';
+const replayTypes = new Set(['message', 'reasoning', 'program', 'program_output', 'web_search_call', 'file_search_call',
+  'multi_agent_call', 'multi_agent_call_output', 'agent_message', 'compaction', 'configuration_update']);
+
+const isStateless = (body: Item) => body.store !== true && body.previous_response_id == null && body.conversation == null &&
+  !(Array.isArray(body.input) && records(body.input).some(item => item.type === 'compaction_trigger' || item.type === 'item_reference'));
+
+function pruneCompaction(input: unknown[], checkpoints: Set<string>) {
+  const boundary = input.findLastIndex(value => asRecord(value)?.type === 'compaction');
+  const latest = asRecord(input[boundary]);
+  if (!latest || !compactionItem(latest) || !checkpoints.has(String(latest.id))) return input;
+  const firstTurn = input.findIndex(value => !['system', 'developer'].includes(String(asRecord(value)?.role)));
+  if (firstTurn < 0 || firstTurn >= boundary) return input;
+  const before = new Set<unknown>(), after = new Set<unknown>();
+  const crosses = (key: unknown) => typeof key === 'string' && before.has(key) && !after.has(key);
+  for (let index = firstTurn; index < input.length; index++) {
+    const item = asRecord(input[index]);
+    if (!item) continue;
+    const type = String(item.type);
+    const callKey = item.call_id ?? (item.execution === 'server' && (type === 'tool_search_call' || type === 'tool_search_output') ? 'tool_search:server' : undefined);
+    const caller = asRecord(item.caller);
+    if (index > boundary && (type.endsWith('_output') && crosses(callKey) || crosses(item.approval_request_id) ||
+      caller?.type === 'program' && crosses(caller.caller_id))) return input;
+    if (type.endsWith('_call') || type === 'program' || type === 'mcp_approval_request') {
+      const retained = index < boundary ? before : after;
+      retained.add(item.id);
+      retained.add(callKey);
+    }
+  }
+  // Keep the current leading instructions, then the native checkpoint and the tail verbatim.
+  return [...input.slice(0, firstTurn), ...input.slice(boundary)];
+}
 
 function pairedSearchItems(items: Item[], emitted: Set<string>) {
   const pairs = new Set<Item>();
@@ -431,6 +506,7 @@ function replayableMessage(item: Item) {
 export function prepareOpenAIResponsesHistory(messages: ChatMessage[], model: string, enabled: boolean, multiAgent: boolean,
   hostedMcp?: ReadonlyMap<string, Item>, useContainerReferences = false, includeEncryptedReasoning = true) {
   const snapshots = new Map<string, Replay>();
+  const checkpoints = new Set<string>();
   const mark = (snapshot: Replay): Part => {
     const marker = `streaik-native-history:${crypto.randomUUID()}`;
     snapshots.set(marker, snapshot);
@@ -490,7 +566,7 @@ export function prepareOpenAIResponsesHistory(messages: ChatMessage[], model: st
       const serverLabels = new Set(configured.filter(tool => tool.type === 'mcp').map(tool => tool.server_label));
       const interpreter = configured.find(tool => tool.type === 'code_interpreter');
       const shell = configured.find(tool => tool.type === 'shell');
-      const append = ({ items, containers }: Replay) => {
+      const append = ({ items, containers, automaticCompaction }: Replay) => {
         const search = hostedSearch ? pairedSearchItems(items, emitted) : new Set<Item>();
         const shellResults = new Set(items.filter(item => item.type === 'shell_call_output').map(item => item.call_id));
         const shellCalls = new Set(shell && asRecord(shell.environment)?.type !== 'local'
@@ -498,7 +574,7 @@ export function prepareOpenAIResponsesHistory(messages: ChatMessage[], model: st
         for (const native of items) {
           const id = typeof native.id === 'string' ? native.id : undefined;
           if (native.type === 'program' && (!id || id === native.call_id || id.startsWith('call_'))) throw missingProgramId();
-          if (id ? emitted.has(id) : !search.has(native)) continue;
+          if (id ? emitted.has(id) : native.type !== 'configuration_update' && !search.has(native)) continue;
           if (id && isHostedMcpExecution(native)) {
             // The snapshot provides position, not a trusted result. Use the item paired with a receipt.
             const item = hostedMcp?.get(id);
@@ -521,8 +597,10 @@ export function prepareOpenAIResponsesHistory(messages: ChatMessage[], model: st
             if (typeof reference === 'string') interpreter.streaik_container_ref = reference;
           }
           if (native.type === 'reasoning' && (!includeEncryptedReasoning || typeof native.encrypted_content !== 'string' || !native.encrypted_content.length)) continue;
+          if (native.type === 'compaction' && !compactionItem(native)) continue;
           if (native.type === 'message' && !replayableMessage(native)) continue;
           if (id) emitted.add(id);
+          if (id && automaticCompaction && compactionItem(native)) checkpoints.add(id);
           input.push(native);
         }
       };
@@ -562,6 +640,13 @@ export function prepareOpenAIResponsesHistory(messages: ChatMessage[], model: st
       if (records(input).some(item => item.type === 'program' &&
         (typeof item.id !== 'string' || item.id === item.call_id || item.id.startsWith('call_')))) throw missingProgramId();
       return JSON.stringify({ ...body, input });
+    },
+    prune(value: RequestInit['body']) {
+      if (!checkpoints.size || typeof value !== 'string') return value;
+      const body = JSON.parse(value);
+      if (!Array.isArray(body.input) || !isStateless(body)) return value;
+      const input = pruneCompaction(body.input, checkpoints);
+      return input === body.input ? value : JSON.stringify({ ...body, input });
     },
   };
 }

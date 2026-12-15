@@ -283,6 +283,8 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
         body = asyncHistory.body(body);
         if (forms) body = forms.body(body, endpoint);
         if (dialect) body = configureNativeAsync(body, definitionsList, dialect);
+        body = nativeHistory.prune(body);
+        agentOutput?.request(body);
         if (selection) body = withResponsesModelSelection(body, selection);
         if (copilotRequest && typeof body === 'string') body = JSON.stringify({ ...JSON.parse(body), copilot: copilotRequest });
         if (managedProvider && typeof body === 'string') {

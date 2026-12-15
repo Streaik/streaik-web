@@ -1,4 +1,4 @@
-import type { ChatMessage } from '@streaik/gateway';
+import { isOpenAICompaction, type ChatMessage } from '@streaik/gateway';
 import { Button } from '@streaik/themes';
 import { useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
@@ -76,6 +76,7 @@ export function ChatActivity({ parts, renderMarkdown, replyAttachments }: {
   const page = Math.min(manualPage ?? lastPage, lastPage);
   const part = parts[page];
   const reasoning = part.type === 'reasoning';
+  const compaction = isOpenAICompaction(part);
   const decision = decisionActivityKind(part);
   const input = reasoning ? undefined : part.input;
   const displayInput = useMemo(() => decision ? decisionActivityDisplayInput(input) : input, [decision, input]);
@@ -88,9 +89,9 @@ export function ChatActivity({ parts, renderMarkdown, replyAttachments }: {
   }, [world, output]);
   const preview = useMemo(() => editorMarkdown(part), [part]);
   const title = world ? t('Generated world') : reasoning ? t('Reasoning') : decision === 'route' ? t('Route decision')
-    : decision ? t('Decision', { context: 'card' }) : invocationName(part);
+    : decision ? t('Decision', { context: 'card' }) : compaction ? t(part.state === 'output-available' ? 'Context compacted' : 'Compacting context') : invocationName(part);
   const fallback = decision && output && typeof output === 'object' && 'fallback' in output && output.fallback === true;
-  const state = world || reasoning ? undefined : part.approval?.approved === false ? 'Declined'
+  const state = world || reasoning || compaction ? undefined : part.approval?.approved === false ? 'Declined'
     : fallback ? 'Fallback used' : result.isError ? 'Tool failed' : toolStates[part.state];
   return <section className="chat-activity" aria-label={t('Assistant activity')}>
     <header className="chat-activity-header">
@@ -105,7 +106,7 @@ export function ChatActivity({ parts, renderMarkdown, replyAttachments }: {
           onClick={() => setManualPage(page + 1)}><span aria-hidden="true">›</span></Button>
       </div>}
     </header>
-    {reasoning ? <div className="chat-activity-body">{renderMarkdown(part.text)}</div> : <div className="chat-activity-body" key={part.toolCallId}>
+    {reasoning ? <div className="chat-activity-body">{renderMarkdown(part.text)}</div> : !compaction && <div className="chat-activity-body" key={part.toolCallId}>
       {part.errorText && <p>{decision ? t(part.errorText) : part.errorText}</p>}
       <ToolDetails input={displayInput} result={result} preview={preview} replyAttachments={replyAttachments}
         world={world && <WorldPlayer id={part.toolCallId} output={world} />} />

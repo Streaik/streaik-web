@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { readUIMessageStream } from 'ai';
-import { createDirectChat, createGateway, gatewayChatEndpoints, nativeChatEndpoints, openAIProgramContinuation } from '../packages/gateway/src/index.ts';
+import { createDirectChat, createGateway, gatewayChatEndpoints, isOpenAICompaction, nativeChatEndpoints, openAIProgramContinuation } from '../packages/gateway/src/index.ts';
 import { isClientToolSearch, searchClientTools, searchLocalToolCatalog } from '../packages/chat/src/clientToolSearch.ts';
 import { activeChatTools, runLocalTool } from '../packages/chat/src/localPlugins.ts';
 import { chatRequestTools, configureChatTools } from '../packages/chat/src/chatToolRequest.ts';
@@ -227,6 +227,76 @@ test('ordinary Responses replay keeps opaque reasoning and assistant phases acro
   assert.match(JSON.stringify(requests.at(-1)), /The final reply/);
   await send(makeGateway().chatTransport('/api/chat'), other, { messages: [user, legacy, followUp] });
   assert.doesNotMatch(JSON.stringify(requests.at(-1)), /opaque-history-token/);
+});
+
+test('OpenAI compaction saves the same non-executable activity across both routes and replays only the latest window', async () => {
+  const model = 'openai/gpt-test';
+  const older = { type: 'compaction', id: 'cmp_old', encrypted_content: 'old-token' };
+  const latest = { type: 'compaction', id: 'cmp_latest', encrypted_content: 'last-token', future_field: { version: 1 } };
+  const config = { type: 'configuration_update', reasoning: { effort: 'high' }, text: { format: { type: 'text' } }, future_field: true };
+  const output = [older, latest, config];
+  const requests = [];
+  const makeGateway = () => createGateway(root, id => keys[id], async (url, init) => {
+    const body = JSON.parse(init.body);
+    requests.push(body);
+    if (String(url).endsWith('/api/chat')) return sse([{ type: 'finish', finishReason: 'stop' }, '[DONE]']);
+    if (String(url).endsWith(chat)) return response(chat, body.model);
+    if (requests.length !== 1) return response(responses, body.model);
+    const envelope = { id: 'resp_compaction', created_at: 1, model: body.model, usage: { input_tokens: 1200, output_tokens: 20 } };
+    return sse([{ type: 'response.created', response: { ...envelope, output: [] } },
+      { type: 'response.output_item.added', output_index: 0, item: { ...older, encrypted_content: '' } },
+      { type: 'response.output_item.done', output_index: 0, item: older },
+      { type: 'response.completed', response: { ...envelope, output } }]);
+  });
+  const history = [messages[0]];
+  const settings = { model, providerMetadata: { openai: { context_management: [{ type: 'compaction', compact_threshold: 1000 }], include: [] } } };
+  const chunks = await send(makeGateway().chatTransport(responses), model, { messages: history, body: settings });
+  const saved = JSON.parse(JSON.stringify((await Array.fromAsync(readUIMessageStream({ stream: ReadableStream.from(chunks) }))).at(-1)));
+  const cards = saved.parts.filter(isOpenAICompaction);
+  assert.deepEqual(cards.map(part => [part.toolCallId, part.state, part.providerExecuted, part.output]), [older, latest].map(item =>
+    [`openai-compaction:${item.id}`, 'output-available', true, { status: 'completed' }]));
+  assert.deepEqual(chunks.filter(chunk => chunk.type === 'tool-input-available').map(chunk => chunk.toolName), ['openai_compaction', 'openai_compaction']);
+  assert.equal(chunks.filter(chunk => chunk.type === 'tool-output-available').length, 2);
+  assert.equal(chunks.some(chunk => chunk.type === 'tool-approval-request'), false);
+  assert.equal(openAIProgramContinuation(saved.parts, model), false);
+  assert.deepEqual(cards[0].resultProviderMetadata.openai.responsesReplay, { model, automaticCompaction: true, items: output });
+
+  const continuation = [history[0], saved, messages[2]];
+  await send(makeGateway().chatTransport('/api/chat'), model, { messages: continuation });
+  const persistedByCompatibilityRoute = requests.at(-1).messages[1];
+  assert.deepEqual(persistedByCompatibilityRoute, saved);
+  await send(makeGateway().chatTransport(responses), model, { messages: [history[0], persistedByCompatibilityRoute, messages[2]],
+    body: { model, instructions: ['Current developer instructions'] } });
+  const wire = requests.at(-1);
+  assert.deepEqual(wire.input.slice(1, -1), [latest, config]);
+  assert.match(JSON.stringify(wire.input[0]), /Current developer instructions/);
+  assert.match(JSON.stringify(wire.input.at(-1)), /Follow-up/);
+  assert.doesNotMatch(JSON.stringify(wire), /old-token|Hello|openai_compaction|function_call/);
+  assert.equal(wire.store, false);
+
+  for (const [endpoint, nextModel] of [[responses, 'openai/another-model'], [chat, model], ['/api/chat', 'openai/another-model']]) {
+    await send(makeGateway().chatTransport(endpoint), nextModel, { messages: continuation });
+    assert.doesNotMatch(JSON.stringify(requests.at(-1)), /last-token|openai_compaction/);
+    assert.match(JSON.stringify(requests.at(-1)), /Hello/);
+  }
+});
+
+test('a later tool result, unverified checkpoint or stateful request keeps the original Responses prefix', () => {
+  const model = 'openai/gpt-test';
+  const latest = { type: 'compaction', id: 'cmp_latest', encrypted_content: 'opaque' };
+  const turn = { id: 'assistant', role: 'assistant', parts: [{ type: 'reasoning', text: '',
+    providerMetadata: { openai: { responsesReplay: { model, automaticCompaction: true, items: [latest] } } } }] };
+  const call = { type: 'function_call', call_id: 'call_inflight', name: 'lookup', arguments: '{}' };
+  const reply = { type: 'function_call_output', call_id: call.call_id, output: 'finished' };
+  const user = { role: 'user', content: 'original' };
+  for (const [suffix, options] of [[[reply], {}], [[{ ...latest, id: 'cmp_unknown' }], {}], [[], { previous_response_id: 'resp_stored' }],
+    [[{ type: 'compaction_trigger' }], {}]]) {
+    const history = prepareOpenAIResponsesHistory([turn], model, true, false);
+    const original = JSON.stringify({ ...options, input: [user, call, { role: 'assistant', content: history.messages[0].parts[0].text }, ...suffix] });
+    const assembled = history.body(original);
+    assert.deepEqual(JSON.parse(assembled).input, [user, call, latest, ...suffix]);
+    assert.equal(history.prune(assembled), assembled);
+  }
 });
 
 test('stateless Responses replays native program IDs, hosted search and calls, and parallel client results', async () => {

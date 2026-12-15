@@ -6194,6 +6194,56 @@ const lookupActivity = [
   { type: 'tool-output-available', toolCallId: 'lookup', output: 'Found', dynamic: true, providerExecuted: true },
 ];
 
+test('OpenAI compaction is visible and replayable when switching Gateway chat routes', async ({ page }) => {
+  await mockModels(page);
+  const first = { type: 'compaction', id: 'cmp_api', encrypted_content: 'encrypted-api-checkpoint' };
+  const native = { type: 'compaction', id: 'cmp_native', encrypted_content: 'encrypted-native-checkpoint' };
+  const update = { type: 'configuration_update', reasoning: { effort: 'high' } };
+  const answer = { type: 'message', id: 'msg_before', role: 'assistant', status: 'completed',
+    content: [{ type: 'output_text', text: 'The saved answer stays visible.', annotations: [] }] };
+  const flags = { toolCallId: 'openai-compaction:cmp_api', dynamic: true, providerExecuted: true };
+  const frames = (events: object[]) => events.map(event => `data: ${JSON.stringify(event)}\n\n`).join('');
+  let apiCalls = 0;
+  await page.route('**/gateway/api/chat', route => {
+    apiCalls++;
+    return route.fulfill({ headers: { 'content-type': 'text/event-stream', 'x-vercel-ai-ui-message-stream': 'v1' }, body: frames([
+      { type: 'start', messageId: 'cmp-api-reply' }, { type: 'start-step' },
+      ...activityFrames('text', 'answer-before', answer.content[0].text),
+      { type: 'tool-input-available', ...flags, toolName: 'openai_compaction', input: {},
+        providerMetadata: { openai: { responsesHosted: true, itemId: first.id, model } } },
+      { type: 'tool-output-available', ...flags, output: { status: 'completed' },
+        providerMetadata: { openai: { responsesReplay: { model, items: [answer, first, update], automaticCompaction: true } } } },
+      { type: 'finish-step' }, { type: 'finish', finishReason: 'stop' },
+    ]) + 'data: [DONE]\n\n' });
+  });
+  let nativeCalls = 0;
+  await page.route('**/gateway/v1/responses', route => {
+    nativeCalls++;
+    const body = route.request().postDataJSON();
+    expect(body.input.slice(-3, -1)).toEqual([first, update]);
+    expect(JSON.stringify(body.input)).not.toMatch(/Before checkpoint|saved answer|openai_compaction|function_call/);
+    const response = { id: 'resp_native_compaction', created_at: 1, model, usage: { input_tokens: 8, output_tokens: 2 } };
+    return route.fulfill({ contentType: 'text/event-stream', body: frames([
+      { type: 'response.created', response: { ...response, output: [] } },
+      { type: 'response.output_item.done', output_index: 0, item: native },
+      { type: 'response.completed', response: { ...response, output: [native] } },
+    ]) });
+  });
+  await page.goto('/');
+  await showSettings(page); await addKey(page); await closeSettings(page);
+  await chooseChatModel(page);
+  const composer = page.getByRole('textbox', { name: 'Message', exact: true });
+  await composer.fill('Before checkpoint'); await composer.press('Enter');
+  await expect(page.getByText('Context compacted', { exact: true })).toHaveCount(1);
+  await openRoute(page, 'Gateway');
+  await page.getByRole('menuitemradio', { name: '/v1/responses', exact: true }).click();
+  await composer.fill('After checkpoint'); await composer.press('Enter');
+  await expect(page.getByText('Context compacted', { exact: true })).toHaveCount(2);
+  await expect(page.getByText('The saved answer stays visible.', { exact: true })).toBeVisible();
+  await expect(page.getByText(/encrypted-(api|native)-checkpoint|openai_compaction/)).toHaveCount(0);
+  expect([apiCalls, nativeCalls]).toEqual([1, 1]);
+});
+
 test('Activity pager follows streamed items until the user navigates', async ({ page }) => {
   await mockModels(page);
   const append = await mockActivityStream(page, activityFrames('reasoning', 'first', 'First reasoning item.'));
