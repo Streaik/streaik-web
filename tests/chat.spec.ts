@@ -4250,6 +4250,62 @@ test('a tool CSV keeps its inline download when the reply attaches different byt
   expect(readFileSync(await file.path())).toEqual(Buffer.from(preview));
 });
 
+test('native OpenAI Shell Word attachment downloads with its filename and exact bytes', async ({ page }) => {
+  const endpoint = '/v1/responses';
+  const model = 'openai/gpt-4.1-mini';
+  const filename = 'Bouwplan (Concept).docx';
+  const bytes = Buffer.from([0x50, 0x4b, 3, 4, 0xff]);
+  const mediaType = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+  const input = { container_id: 'cntr_demo', file_id: 'cfile_word', filename };
+  const uri = `urn:openai:container-file:${input.container_id}:${input.file_id}`;
+  const artifact = {
+    type: 'mcp_call', id: 'mcp_word', name: 'download_file', server_label: 'streaik', status: 'completed',
+    arguments: JSON.stringify(input), output: JSON.stringify({
+      _meta: { 'streaik/gateway': { provider: 'openai' } }, structuredContent: { ...input, uri, media_type: mediaType },
+      content: [{ type: 'resource', resource: { uri, mimeType: mediaType, blob: bytes.toString('base64') } }],
+    }),
+  };
+  const shell = { type: 'shell_call', id: 'sh_word', call_id: 'call_word', status: 'completed',
+    action: { commands: ['generate Word document'], timeout_ms: null, max_output_length: null },
+    environment: { type: 'container_reference', container_id: input.container_id } };
+  const shellResult = { type: 'shell_call_output', id: 'sho_word', call_id: shell.call_id, status: 'completed', max_output_length: null,
+    output: [{ stdout: `/mnt/data/${filename}`, stderr: '', outcome: { type: 'exit', exit_code: 0 } }] };
+  const text = 'Het Word-document is klaar. [Download Word](sandbox:/mnt/data/Bouwplan%20(Concept).docx)';
+  const answer = { type: 'message', id: 'msg_word', role: 'assistant', status: 'completed', phase: 'final_answer',
+    content: [{ type: 'output_text', text, annotations: [] }] };
+  const response = { id: 'resp_word', object: 'response', model, created_at: 1,
+    usage: { input_tokens: 5, output_tokens: 2, total_tokens: 7 } };
+  const frames = [
+    { type: 'response.created', response: { ...response, status: 'in_progress', output: [] } },
+    { type: 'response.output_item.done', output_index: 0, item: shell },
+    { type: 'response.output_item.done', output_index: 1, item: shellResult },
+    { type: 'response.output_item.added', output_index: 2, item: { ...answer, status: 'in_progress', content: [] } },
+    { type: 'response.output_text.delta', output_index: 2, item_id: answer.id, content_index: 0, delta: text, logprobs: [] },
+    { type: 'response.output_item.done', output_index: 2, item: answer },
+    { type: 'response.output_item.added', output_index: 3, item: { ...artifact, status: 'in_progress', output: undefined } },
+    { type: 'response.mcp_call_arguments.done', output_index: 3, item_id: artifact.id, arguments: artifact.arguments },
+    { type: 'response.output_item.done', output_index: 3, item: artifact },
+    { type: 'response.completed', response: { ...response, status: 'completed', output: [shell, shellResult, answer, artifact] } },
+  ];
+  await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [{ id: model }] } }));
+  await page.route(`**/gateway${endpoint}`, route => route.fulfill({ contentType: 'text/event-stream',
+    body: frames.map((frame, sequence_number) => `event: ${frame.type}\ndata: ${JSON.stringify({ ...frame, sequence_number })}\n\n`).join('') }));
+  await page.goto('/');
+  await showSettings(page); await addKey(page); await closeSettings(page);
+  await openRoute(page, 'Gateway');
+  await page.getByRole('menuitemradio', { name: endpoint, exact: true }).click();
+  await chooseModel(page, 'gpt-4.1-mini');
+  const composer = page.getByRole('textbox', { name: 'Message', exact: true });
+  await composer.fill('Generate a Word document'); await composer.press('Enter');
+  const reply = page.getByRole('article', { name: 'Assistant', exact: true }).filter({ hasText: 'Het Word-document is klaar.' });
+  await reply.getByRole('button', { name: 'Attachments', exact: true }).click();
+  const menu = page.getByRole('menu', { name: 'Attachments', exact: true });
+  await expect(menu.getByRole('menuitem')).toHaveCount(1);
+  const [download] = await Promise.all([page.waitForEvent('download'), menu.getByRole('menuitem', { name: `Download ${filename}`, exact: true }).click()]);
+  expect(download.suggestedFilename()).toBe(filename);
+  expect(readFileSync(await download.path())).toEqual(bytes);
+});
+
 for (const endpoint of ['/api/chat', '/v1/messages'] as const) {
   test(`Anthropic workbook downloads survive reload on ${endpoint} without replaying the artifact`, async ({ page }) => {
     const model = 'anthropic/claude-sonnet-4-6';

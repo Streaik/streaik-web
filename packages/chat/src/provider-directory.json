@@ -1,5 +1,5 @@
 {
-  "sourceManifestSha256": "f36dc72ab20bf8fe308a6eb41aad2005e43cffecb9ef18eb0db7e0e88628f1c6",
+  "sourceManifestSha256": "8de17a7cca52b7b70e9a7e41b174d983de297bbe8cac3fde993d34369b951db3",
   "providers": [
     {
       "id": "openai",
@@ -12752,6 +12752,38 @@
         "pricing": "https://platform.sand.ai/docs/model-pricing",
         "privacyPolicy": "https://sand.ai/privacy-policy",
         "termsOfService": "https://sand.ai/terms-of-service"
+      }
+    },
+    {
+      "id": "tilde",
+      "name": "Tilde",
+      "description": "Translate text with Tilde and TildeOpen machine translation engines.",
+      "category": "model_provider",
+      "country": "LV",
+      "regions": [
+        "World"
+      ],
+      "urls": {
+        "homepage": "https://tilde.ai",
+        "console": "https://translate.tilde.ai"
+      }
+    },
+    {
+      "id": "octen",
+      "name": "Octen",
+      "description": "Search infrastructure for AI with real-time web, image, and video search, extraction, monitoring, and embeddings for LLM and agent workflows.",
+      "category": "search_data",
+      "country": "US",
+      "regions": [
+        "World"
+      ],
+      "urls": {
+        "homepage": "https://octen.ai",
+        "docs": "https://docs.octen.ai",
+        "pricing": "https://octen.ai/pricing",
+        "console": "https://octen.ai/platform",
+        "privacyPolicy": "https://octen.ai/privacy-policy",
+        "termsOfService": "https://octen.ai/terms-of-service"
       }
     }
   ]
