@@ -773,3 +773,4 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
 export type Gateway = ReturnType<typeof createGateway>;
 export { clientToolSearchName } from './toolSearch.ts';
 export { anthropicEditor, applyPatchName, hasApplyPatch, isAnthropicEditorName } from './nativeEditors.ts';
+export { lyriaChatHistory, lyriaChatModel } from './lyriaChat.ts';

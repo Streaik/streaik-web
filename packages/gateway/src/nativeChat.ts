@@ -26,6 +26,7 @@ import { normalizeDirectAnthropicCallers, prepareAnthropicProgramHistory } from 
 import { asyncDialect, captureNativeAsync, configureNativeAsync, nativeAsyncKey, prepareNativeAsyncReplay } from './nativeAsyncTools.ts';
 import { managedAgentOptions, managedAgentProvider, managedAgentRequestOptions, managedSessionReference, nativeManagedAgentRelay, scopeManagedHistory } from './managedAgentHistory.ts';
 import { copilotContinuation, copilotCreationTool, copilotModel, readCopilotCreation, withoutCopilotActivities } from './copilotHistory.ts';
+import { lyriaChatModel, sendLyriaNative } from './lyriaChat.ts';
 
 function copilotOptions(messages: ChatMessage[], metadata: unknown) {
   const options = asRecord(asRecord(metadata)?.copilot);
@@ -199,6 +200,8 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
       const hosted = Array.isArray(hostedMcp) ? hostedMcp as HostedMcpTool[] : [];
       const requestedSelection = endpoint === '/v1/responses' ? modelSelection(hostedModelSelection) : undefined;
       const target = resolve(model, skills, hosted, requestedSelection);
+      if (target.gateway && !requestedSelection && model === lyriaChatModel)
+        return sendLyriaNative(endpoint, target, messages, asRecord(providerMetadata)?.google, headers, abortSignal);
       const selection = target.gateway ? requestedSelection : undefined;
       const copilot = target.gateway && !selection && model === copilotModel;
       const copilotRequest = copilot ? copilotOptions(messages, providerMetadata) : undefined;

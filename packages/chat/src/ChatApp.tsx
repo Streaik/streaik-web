@@ -51,7 +51,7 @@ import type { VoiceCallbacks, VoiceSession } from './voiceConversation';
 import { startSocketVoiceConversation } from './socketVoiceConversation';
 import { socketVoiceSetup } from './socketVoiceSettings';
 import { pageRouteMenu } from './routeMenu';
-import { createGateway, roboticsModel } from '@streaik/gateway';
+import { createGateway, lyriaChatHistory, lyriaChatModel, roboticsModel } from '@streaik/gateway';
 import { loadDisabledRoutes, resolveRouteOptions } from './routePreferences';
 import type { RouteKind, RouteOption } from './routePreferences';
 import { directAgentRoutes, directModelRoutes } from './directRoutes';
@@ -1224,6 +1224,14 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
           if (failure) return failure;
         }
         const configured = chatProviderRequest(providerSettings, model, clientToolSearch === true, undefined, route?.mode !== 'direct');
+        if (route?.mode === 'gateway' && model === lyriaChatModel && !hostedModelSelection) {
+          const headers = new Headers(request.headers);
+          for (const [key, value] of Object.entries(configured?.headers ?? {})) headers.set(key, value);
+          const music = { ...request, headers, messages: lyriaChatHistory(request.messages),
+            body: { model, ...(configured && { providerMetadata: configured.providerMetadata }) } };
+          if (isApiChat(route)) return reply(apiChat.sendMessages(music));
+          if (gatewayChatEndpoints.includes(route.endpoint)) return reply(gateway.chatTransport(route.endpoint, setRetryWait).sendMessages(music));
+        }
         const patch = hasApplyPatch(configured?.providerMetadata.openai);
         const editor = anthropicEditor(configured?.providerMetadata.anthropic);
         if (!hosted && !hostedModelSelection && body.toolChoice !== 'none' && !apiRoute &&
