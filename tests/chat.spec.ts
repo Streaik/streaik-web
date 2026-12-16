@@ -1442,6 +1442,7 @@ test('Soniox Omnio runs a native voice session with immediate tools and portable
   const url = `wss://interactions-rt.soniox.com/v1/interactions-websocket?interaction_id=${interaction}`;
   const audio = Buffer.alloc(96_000, 0).toString('base64');
   let binary = 0, continued = false, stops = 0, results = 0;
+  let audibleFrames = 0, consecutiveSilentFrames = 0;
   const positions: { output_index: number; played_s: number; done: boolean }[] = [];
   await page.addInitScript(() => {
     Object.defineProperty(navigator.mediaDevices, 'getUserMedia', { value: async () => {
@@ -1469,6 +1470,8 @@ test('Soniox Omnio runs a native voice session with immediate tools and portable
     socket.onMessage(data => {
       if (typeof data !== 'string') {
         binary++;
+        if (data.some(byte => byte !== 0)) { audibleFrames++; consecutiveSilentFrames = 0; }
+        else consecutiveSilentFrames++;
         if (binary === 1) {
           send({ type: 'user_hearing', final: 'Voice', nonfinal: ' caption' });
           send({ type: 'user_input', text: 'Spoken Omnio question', typed: false });
@@ -1532,6 +1535,17 @@ test('Soniox Omnio runs a native voice session with immediate tools and portable
   const stop = page.getByRole('button', { name: 'Stop voice session', exact: true });
   await start.click(); await expect(stop).toBeVisible();
   await expect(page.getByText('Spoken Omnio question', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Interrupt', exact: true })).toHaveCount(0);
+  const mute = page.getByRole('button', { name: 'Mute microphone', exact: true });
+  const unmute = page.getByRole('button', { name: 'Unmute microphone', exact: true });
+  await expect.poll(() => audibleFrames).toBeGreaterThan(0);
+  await mute.click();
+  await expect(unmute).toBeVisible();
+  await expect.poll(() => consecutiveSilentFrames).toBeGreaterThanOrEqual(2);
+  const audibleWhileMuted = audibleFrames;
+  await unmute.click();
+  await expect(mute).toBeVisible();
+  await expect.poll(() => audibleFrames).toBeGreaterThan(audibleWhileMuted);
   const composer = page.getByRole('textbox', { name: 'Message', exact: true });
   await composer.fill('Typed Omnio question'); await composer.press('Enter');
   await expect(page.getByText('Heard answer', { exact: true })).toBeVisible();

@@ -295,7 +295,6 @@ export async function startOmnioVoice(gateway: Gateway, options: Options, signal
       manualTurn() {}, comment() {}, toolResult() {}, continueTools() {},
       setMuted(muted) { stream?.getAudioTracks().forEach(track => { track.enabled = !muted; }); },
       sendText(text) { if (!stopping && !running.aborted && text.trim()) send({ type: 'user_text', text }); },
-      interrupt() { if (!stopping && !running.aborted) send({ type: 'stop_agent_output' }); },
       stop() {
         if (stopping || running.aborted) return;
         stopping = true;
