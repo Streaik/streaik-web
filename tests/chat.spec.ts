@@ -1412,6 +1412,31 @@ for (const provider of ['opperai', 'palabraai'] as const) test(`Provider realtim
   expect(frames[0]).toBe(translation ? 'set_task' : 'session.start');
 });
 
+test('Soniox Omnio shows the rejected fields when a voice session cannot start', async ({ page }) => {
+  const id = 'soniox/omnio-v1';
+  const message = 'Soniox Omnio (invalid_request): voice: Choose a voice from this model.; opening.text: Text is only allowed for agent opening. (Soniox request ID: req-omnio-400)';
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {
+      value: async () => new AudioContext().createMediaStreamDestination().stream,
+    });
+  });
+  await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [{ id, type: 'audio', tags: ['realtime'] }] } }));
+  await page.route(`**/gateway/api/realtime/token/${id}`, route => {
+    expect(route.request().headers()['x-soniox-key']).toBe('test-soniox-key');
+    expect(route.request().postDataJSON().sessionConfig.providerOptions.soniox.tools).toEqual([]);
+    return route.fulfill({ status: 400, json: { error: { message, type: 'invalid_request_error' } } });
+  });
+  await page.goto('/');
+  await showSettings(page);
+  await addKey(page, 'Soniox', 'test-soniox-key');
+  await closeSettings(page);
+  await chooseModel(page, 'omnio-v1');
+  const start = page.getByRole('button', { name: 'Start voice session', exact: true });
+  await start.click();
+  await expect(page.getByText(message, { exact: true })).toBeVisible();
+  await expect(start).toBeEnabled();
+});
+
 test('Soniox Omnio runs a native voice session with immediate tools and portable heard text', async ({ page }) => {
   const id = 'soniox/omnio-v1', interaction = '3f9d1c2e-7b0a-4f7e-9a51-2c64d0b8e1aa';
   const url = `wss://interactions-rt.soniox.com/v1/interactions-websocket?interaction_id=${interaction}`;
