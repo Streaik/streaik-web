@@ -211,7 +211,7 @@ export const localPlugins = [
       return searchSkills((query as string | undefined)?.trim() ?? '', limit(max, 10, 20));
     }),
   ] },
-  { id: skillEditorPluginId, label: 'Skill editor', requiresHistory: false, tools: skillEditorTools },
+  { id: skillEditorPluginId, label: 'Skill Editor', requiresHistory: false, tools: skillEditorTools },
   { id: structurePluginId, label: 'Structure', requiresHistory: false, tools: structureTools },
   { id: agentRuntimePluginId, label: 'Agent Runtime', requiresHistory: false, tools: agentRuntimeTools },
   { id: agentEditorPluginId, label: 'Agent Editor', requiresHistory: false, tools: agentEditorTools },

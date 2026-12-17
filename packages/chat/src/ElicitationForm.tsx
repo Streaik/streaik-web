@@ -1,7 +1,7 @@
-import { Button, Input, Select, Textarea } from '@streaik/themes';
+import { Button, DateTimeInput, Input, Select, Textarea } from '@streaik/themes';
 import { useId, useState } from 'react';
 import type { ElicitRequestFormParams, ElicitResult } from '@modelcontextprotocol/client';
-import { elicitationDefaults, elicitationFields, isMultilineElicitationText, validateElicitation } from './elicitation';
+import { elicitationDateTimeLocal, elicitationDateTimeValue, elicitationDefaults, elicitationFields, isMultilineElicitationText, validateElicitation } from './elicitation';
 import { useAppTranslation } from './i18n';
 
 type Value = NonNullable<ElicitResult['content']>[string];
@@ -12,6 +12,7 @@ export function ElicitationForm({ request, onAnswer }: { request: ElicitRequestF
   const id = useId();
   const [fields] = useState(() => elicitationFields(request.requestedSchema));
   const [values, setValues] = useState(() => elicitationDefaults(fields));
+  const [invalidDates, setInvalidDates] = useState(() => new Set<string>());
   const [submitted, setSubmitted] = useState(false);
   const { content, errors } = validateElicitation(fields, values);
   const missingSchema = request.requestedSchema.required?.some(name => !Object.hasOwn(request.requestedSchema.properties, name));
@@ -26,13 +27,13 @@ export function ElicitationForm({ request, onAnswer }: { request: ElicitRequestF
   return <form className="elicitation-form" noValidate autoComplete="off" onSubmit={event => {
     event.preventDefault();
     setSubmitted(true);
-    if (!missingSchema && !errors.size) onAnswer({ action: 'accept', content });
+    if (!missingSchema && !errors.size && !invalidDates.size) onAnswer({ action: 'accept', content });
   }}>
     <p className="elicitation-message">{request.message}</p>
     {fields.map(({ name, property, required, options }, index) => {
       const fieldId = `${id}-${index}`;
       const value = values.get(name);
-      const error = submitted && errors.get(name);
+      const error = submitted && (invalidDates.has(name) ? 'invalid' : errors.get(name));
       const descriptionId = property.description ? `${fieldId}-description` : undefined;
       const errorId = error ? `${fieldId}-error` : undefined;
       const accessibility = { 'aria-describedby': [descriptionId, errorId].filter(Boolean).join(' ') || undefined,
@@ -72,15 +73,25 @@ export function ElicitationForm({ request, onAnswer }: { request: ElicitRequestF
       } else {
         const format = 'format' in property ? property.format : undefined;
         const text = value === undefined ? '' : String(value);
-        field = isMultilineElicitationText(property)
+        field = format === 'date-time' ? <DateTimeInput {...control} aria-labelledby={`${fieldId}-label`}
+          value={elicitationDateTimeLocal(text)} onValueChange={local => {
+            const next = local ? elicitationDateTimeValue(local) : undefined;
+            const invalid = local === null || (!!local && next === undefined);
+            setInvalidDates(current => {
+              if (current.has(name) === invalid) return current;
+              const dates = new Set(current);
+              if (invalid) dates.add(name); else dates.delete(name);
+              return dates;
+            });
+            if (!invalid) set(name, next);
+          }} /> : isMultilineElicitationText(property)
           ? <Textarea {...control} rows={3} value={text} onChange={event => set(name, event.currentTarget.value || undefined)} />
-          : <Input {...control} type={format === 'uri' ? 'url' : format === 'date-time' ? 'text' : format ?? 'text'}
+          : <Input {...control} type={format === 'uri' ? 'url' : format ?? 'text'}
               inputMode={property.type === 'integer' || property.type === 'number' ? 'decimal' : undefined}
-              placeholder={format === 'date-time' ? '2026-07-28T12:00:00Z' : undefined}
               value={text} onChange={event => set(name, event.currentTarget.value || undefined)} />;
       }
       return <div key={name} className="elicitation-field">
-        <label htmlFor={fieldId}>{label}</label>{description}{field}{validation}
+        <label id={`${fieldId}-label`} htmlFor={fieldId}>{label}</label>{description}{field}{validation}
       </div>;
     })}
     {missingSchema && <p role="alert" className="chat-error">{t('This form cannot be completed.')}</p>}

@@ -55,7 +55,12 @@ export type MultiSelectProps = Omit<SelectProps, 'multiple' | 'value' | 'onValue
   selectionSummary?: string;
 };
 export type InputProps = Omit<ComponentPropsWithRef<'input'>, 'children' | 'size' | 'value' | 'defaultValue' | 'type'> & {
-  type?: 'text' | 'email' | 'url' | 'date'; value?: string; defaultValue?: string;
+  type?: 'text' | 'email' | 'url' | 'date' | 'datetime-local'; value?: string; defaultValue?: string;
+};
+export type DateTimeInputProps = Pick<InputProps, 'id' | 'className' | 'required' | 'aria-labelledby' | 'aria-describedby' | 'aria-invalid'> & {
+  value: string;
+  // Local date/time, an empty string when cleared, or null for an incomplete/invalid edit.
+  onValueChange: (value: string | null) => void;
 };
 export type TextareaProps = Omit<ComponentPropsWithRef<'textarea'>, 'value' | 'defaultValue'> & { value?: string; defaultValue?: string };
 export type ThemeSettingsProps = ThemeEnv & { onChange: (value: Preferences) => void; translate: (key: string) => string };
@@ -77,6 +82,7 @@ export type ThemeAdapter = {
   VerticalTabList?: ComponentType<TabListProps & ThemeEnv>;
   Select: ComponentType<SelectProps & ThemeEnv>;
   Input: ComponentType<InputProps & ThemeEnv>;
+  DateTimeInput?: ComponentType<DateTimeInputProps & ThemeEnv>;
   Textarea: ComponentType<TextareaProps & ThemeEnv>;
   icons: IconSet;
   Settings?: ComponentType<ThemeSettingsProps>;

@@ -2,6 +2,7 @@ import type { ChatModel } from '@streaik/gateway';
 import { Switch } from '@streaik/themes';
 import { useId, useState } from 'react';
 import type { ReactNode } from 'react';
+import { ChatToolCard } from '../ChatToolCard';
 import { useAppTranslation } from '../i18n';
 import { nativeObject } from './settings';
 import type { NativeOptions, NativeValue } from './settings';
@@ -14,9 +15,9 @@ export function setOption(value: NativeOptions, key: string, next?: NativeValue)
   return next === undefined ? rest : { ...rest, [key]: next };
 }
 
-export function Card({ title, children }: { title: string; children: ReactNode }) {
+export function Card({ title, children, toggle }: React.ComponentProps<typeof ChatToolCard>) {
   const { t } = useAppTranslation();
-  return <section className="chat-tool-card"><h3>{t(title)}</h3>{children}</section>;
+  return <ChatToolCard title={t(title)} toggle={toggle}>{children}</ChatToolCard>;
 }
 
 export function FieldGrid({ children }: { children: ReactNode }) {
@@ -51,8 +52,7 @@ export function Toggle({ label, checked, onChange, disabled }: {
 export function OptionalCard({ title, enabled, onToggle, children, disabled }: {
   title: string; enabled: boolean; onToggle: (enabled: boolean) => void; children?: ReactNode; disabled?: boolean;
 }) {
-  return <Card title={title}>
-    <Toggle label={`Enable ${title}`} checked={enabled} onChange={onToggle} disabled={disabled} />
+  return <Card title={title} toggle={{ checked: enabled, disabled, onChange: onToggle }}>
     {enabled && children}
   </Card>;
 }

@@ -18,8 +18,7 @@ export function WebSearch(props: OptionsEditor) {
   const imageSettings = object(web?.image_settings);
   const contentTypes = list(web?.search_content_types);
   const enabledContent = contentTypes.length ? contentTypes : ['text'];
-  return <Card title="Web search">
-    <Toggle label="Web search" checked={!!web} onChange={on => set(on ? { search_context_size: 'medium' } : undefined)} />
+  return <Card title="Web search" toggle={{ checked: !!web, onChange: on => set(on ? { search_context_size: 'medium' } : undefined) }}>
     {web && <>
       <FieldGrid>
         <Choice label="Search context size" value={web.search_context_size} choices={['low', 'medium', 'high']}
@@ -63,8 +62,7 @@ export function WebSearch(props: OptionsEditor) {
 export function ImageGeneration(props: OptionsEditor) {
   const { tool: image, set, patch } = toolEditor(props, 'image_generation');
   const svg = object(image?.svg);
-  return <Card title="Image generation">
-    <Toggle label="Image generation" checked={!!image} onChange={on => set(on ? {} : undefined)} />
+  return <Card title="Image generation" toggle={{ checked: !!image, onChange: on => set(on ? {} : undefined) }}>
     {image && <>
       <FieldGrid>
         {([
@@ -101,9 +99,8 @@ export function ImageGeneration(props: OptionsEditor) {
 
 export function FileSearch(props: OptionsEditor) {
   const { tool: file, set, patch } = toolEditor(props, 'file_search');
-  return <Card title="File search">
-    <Toggle label="File search" checked={!!file}
-      onChange={on => set(on ? { max_num_results: 10, vector_store_ids: [] } : undefined)} />
+  return <Card title="File search" toggle={{ checked: !!file,
+    onChange: on => set(on ? { max_num_results: 10, vector_store_ids: [] } : undefined) }}>
     {file && <>
       <ListField label="File search vector store IDs (one per line)" value={file.vector_store_ids}
         onChange={next => patch('vector_store_ids', next ?? [])} />

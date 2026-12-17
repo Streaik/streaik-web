@@ -3,6 +3,7 @@ import type { CatalogModel, ChatModel, HostedMcpTool, RemoteSkill } from '@strea
 import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 import { ChatIcon } from './ChatIcon';
+import { ChatToolCard } from './ChatToolCard';
 import { ChatConfigurationSaveCard } from './ChatConfigurationSaveCard';
 import type { ChatConfigurationSaveCardProps } from './ChatConfigurationSaveCard';
 import { AgentWorkflowCard } from './AgentWorkflowCard';
@@ -105,14 +106,10 @@ function ChatToolExecutionCard({ title, value = defaultChatSearch, models, onCha
 }) {
   const { t } = useAppTranslation();
   const selectSearch = useSelectSearch();
-  const id = useId();
   const modelOptions = new Map(models?.map(model => [model.id, model.name || model.id]));
   if (value.model && !modelOptions.has(value.model)) modelOptions.set(value.model, value.model);
-  return <section className="chat-tool-card" aria-labelledby={id}>
-    <header className="agent-mcp-heading"><h3 id={id}>{title}</h3>
-      <AgentSwitch label={title} hideLabel checked={available && value.enabled}
-        onChange={locked || !available ? undefined : enabled => onChange({ ...value, enabled })} />
-    </header>
+  return <ChatToolCard title={title} toggle={{ checked: available && value.enabled, disabled: locked || !available,
+    onChange: enabled => onChange({ ...value, enabled }) }}>
     {available && value.enabled && <div className="chat-search-fields">
       <AgentSelectField label={t('Execution')} value={value.execution} disabled={locked} options={[
         { value: 'client', label: t('Client') }, { value: 'hosted', label: t('Hosted') },
@@ -127,7 +124,7 @@ function ChatToolExecutionCard({ title, value = defaultChatSearch, models, onCha
       <AgentSwitch label={t('Read-only')} checked={value.allowed_tools?.read_only === true}
         onChange={locked ? undefined : checked => onChange({ ...value, allowed_tools: checked ? { read_only: true } : undefined })} />
     </div>}
-  </section>;
+  </ChatToolCard>;
 }
 
 export function ChatSettingsDialog({ dialog, value, onChange, saveConfiguration, gateway, hostedSkillsSupported, hostedPluginsSupported, browserToolsSupported, localToolsSupported, localPluginCapabilities, hasHistory, locked, localSkills, remoteSkills, agentPlugins, embeddedPlugins, partialPluginIds, onPluginChange, pluginSkills, pluginMcp, pluginSettingsRequest, providerModels, decisionModels, searchAvailable, toolRows, hostedConfigTools, hostedPluginMcpKeys, namespaceSupported, toolOptionsSupported, toolUsageSupported, voice, modelContext, workflow, activeCounts, structures }: {

@@ -48,8 +48,7 @@ export function ManagedSessions({ value, onChange }: OptionsEditor) {
   const computer = tool('computer_use');
   const programmatic = tool('programmatic_tool_calling');
   return <>
-    <Card title="Agent">
-      <Toggle label="Use agent" checked={!!value.agent} onChange={on => onChange(setOption(value, 'agent', on ? {} : undefined))} />
+    <Card title="Agent" toggle={{ checked: !!value.agent, onChange: on => onChange(setOption(value, 'agent', on ? {} : undefined)) }}>
       {!!value.agent && <>
         <Text label="Instructions" multiline value={agent.instructions} onChange={next => setAgent('instructions', next)} />
         <FieldGrid>
@@ -94,9 +93,8 @@ export function ManagedSessions({ value, onChange }: OptionsEditor) {
         </>}
       </>}
     </Card>
-    <Card title="Environment">
-      <Toggle label="Configure environment" checked={!!value.environment}
-        onChange={on => onChange(setOption(value, 'environment', on ? { type: 'openai_hosted' } : undefined))} />
+    <Card title="Environment" toggle={{ checked: !!value.environment,
+      onChange: on => onChange(setOption(value, 'environment', on ? { type: 'openai_hosted' } : undefined)) }}>
       {!!value.environment && <>
         <FieldGrid>
           <Choice label="Type" value={environment.type} choices={{ none: 'None', openai_hosted: 'OpenAI hosted' }}

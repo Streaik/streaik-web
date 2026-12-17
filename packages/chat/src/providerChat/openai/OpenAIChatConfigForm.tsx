@@ -1,6 +1,6 @@
 import { Button } from '@streaik/themes';
 import { useAppTranslation } from '../../i18n';
-import { Card, Choice, FieldGrid, Integer, ParallelCalls, Text, Toggle, setOption } from '../fields';
+import { Card, Choice, FieldGrid, Integer, ParallelCalls, Text, setOption } from '../fields';
 import type { OptionsEditor, ProviderFormProps } from '../fields';
 import type { NativeValue } from '../settings';
 import { efforts, encryptedReasoningInclude, list, object, setOpenAIReasoningChoice, summaries, tiers, typedItem, updateTypedItem } from './options';
@@ -57,8 +57,7 @@ export function OpenAIChatConfigForm({ value, onChange, shellSkills }: ProviderF
   const multi = object(value.multi_agent);
   const text = object(value.text);
   return <>
-    <Card title="Reasoning">
-      <Toggle label="Configure reasoning" checked={!!value.reasoning} onChange={on => set('reasoning', on ? defaultReasoning : undefined)} />
+    <Card title="Reasoning" toggle={{ checked: !!value.reasoning, onChange: on => set('reasoning', on ? defaultReasoning : undefined) }}>
       {!!value.reasoning && <FieldGrid>
         <Choice label="Reasoning effort" value={persistent ? 'persistent' : reasoning.effort}
           choices={{ ...Object.fromEntries(efforts.map(effort => [effort, effort])), persistent: 'Persistent' }}
@@ -73,28 +72,23 @@ export function OpenAIChatConfigForm({ value, onChange, shellSkills }: ProviderF
     <WebSearch {...props} />
     <ImageGeneration {...props} />
     <ExecutionTools {...props} shellSkills={shellSkills} />
-    <Card title="Clock">
-      <Toggle label="Clock" checked={persistent || !!typedItem(value.tools, 'clock')} disabled={persistent}
-        onChange={on => set('tools', updateTypedItem(value.tools, 'clock', on ? {} : undefined))} />
-    </Card>
-    <Card title="Multi-agent">
-      <Toggle label="Enable multi-agent responses" checked={multi.enabled === true}
-        onChange={on => set('multi_agent', on ? { ...multi, enabled: true, max_concurrent_subagents: multi.max_concurrent_subagents ?? 3 } : undefined)} />
+    <Card title="Clock" toggle={{ checked: persistent || !!typedItem(value.tools, 'clock'), disabled: persistent,
+      onChange: on => set('tools', updateTypedItem(value.tools, 'clock', on ? {} : undefined)) }} />
+    <Card title="Multi-agent" toggle={{ checked: multi.enabled === true,
+      onChange: on => set('multi_agent', on ? { ...multi, enabled: true, max_concurrent_subagents: multi.max_concurrent_subagents ?? 3 } : undefined) }}>
       {multi.enabled === true && <Integer label="Maximum concurrent subagents" min={1} value={multi.max_concurrent_subagents}
         onChange={next => merge('multi_agent', 'max_concurrent_subagents', next)} />}
     </Card>
     <FileSearch {...props} />
-    <Card title="Prompt caching">
-      <Toggle label="Configure prompt caching" checked={!!value.prompt_cache_options}
-        onChange={on => set('prompt_cache_options', on ? defaultCache : undefined)} />
+    <Card title="Prompt caching" toggle={{ checked: !!value.prompt_cache_options,
+      onChange: on => set('prompt_cache_options', on ? defaultCache : undefined) }}>
       {!!value.prompt_cache_options && <FieldGrid>
         <Choice label="Cache mode" value={cache.mode} choices={['implicit', 'explicit']} onChange={next => merge('prompt_cache_options', 'mode', next)} />
         <Choice label="Cache lifetime" value={cache.ttl} choices={['30m', '12h']} onChange={next => merge('prompt_cache_options', 'ttl', next)} />
       </FieldGrid>}
     </Card>
     <ContextManagement {...props} />
-    <Card title="Moderation">
-      <Toggle label="Enable moderation" checked={!!value.moderation} onChange={on => set('moderation', on ? defaultModeration : undefined)} />
+    <Card title="Moderation" toggle={{ checked: !!value.moderation, onChange: on => set('moderation', on ? defaultModeration : undefined) }}>
       {!!value.moderation && <>
         <Text label="Moderation model" value={moderation.model} onChange={next => merge('moderation', 'model', next)} />
         <FieldGrid>

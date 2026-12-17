@@ -33,6 +33,25 @@ function validDate(value: string) {
   return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === value;
 }
 
+function localDateTime(date: Date) {
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 23);
+}
+
+// Keep the original RFC 3339 string in form state until the user actually edits it.
+export function elicitationDateTimeLocal(value: string) {
+  const date = new Date(value);
+  return Number.isFinite(date.getTime()) ? localDateTime(date) : '';
+}
+
+export function elicitationDateTimeValue(value: string) {
+  const match = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?$/.exec(value);
+  if (!match) return;
+  const local = `${match[1]}:${match[2] ?? '00'}.${(match[3] ?? '').padEnd(3, '0')}`;
+  const date = new Date(local);
+  // The browser accepts some out-of-range dates and nonexistent DST times by rolling them forward.
+  if (Number.isFinite(date.getTime()) && localDateTime(date) === local) return date.toISOString().replace(/\.000Z$/, 'Z');
+}
+
 function validText(property: Extract<Property, { format?: unknown }>, value: string) {
   const length = [...value].length;
   if (length < (property.minLength ?? 0) || length > (property.maxLength ?? Infinity)) return false;

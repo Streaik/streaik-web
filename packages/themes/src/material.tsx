@@ -58,6 +58,7 @@ const TabList: ThemeAdapter['TabList'] = ({ scheme, label, className, items, val
 export const material: ThemeAdapter = {
   Chart: lazy(() => import('./charts/MaterialChart')),
   CsvTable: lazy(() => import('./csv/MaterialCsvTable')),
+  DateTimeInput: lazy(() => import('./MaterialDateTimeInput')),
   icons: lucideIcons,
   parse: () => ({}),
   style: materialStyle,

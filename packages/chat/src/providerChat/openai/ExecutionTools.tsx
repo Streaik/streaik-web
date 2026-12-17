@@ -77,26 +77,21 @@ export function ExecutionTools({ value, onChange, shellSkills }: OptionsEditor &
     onChange(setOption(value, 'tools', tools));
   };
   return <>
-    <Card title="Tool search">
-      <Toggle label="Tool search" checked={!!search} onChange={on => setTool('tool_search', on ? {} : undefined)} />
+    <Card title="Tool search" toggle={{ checked: !!search, onChange: on => setTool('tool_search', on ? {} : undefined) }}>
       {search && <>
         <Choice label="Tool search execution" choices={{ hosted: 'Hosted', client: 'Client' }} value={search.execution ?? 'hosted'}
           onChange={mode => setTool('tool_search', mode === 'client' ? { ...search, ...clientSearch }
             : setOption(setOption(setOption(search, 'execution'), 'parameters'), 'description'))} />
       </>}
     </Card>
-    <Card title="Video read">
-      <Toggle label="Video read" checked={!!video} onChange={on => setTool('video_read', on ? { execution: 'server' } : undefined)} />
+    <Card title="Video read" toggle={{ checked: !!video, onChange: on => setTool('video_read', on ? { execution: 'server' } : undefined) }}>
       {video && <Choice label="Execution" choices={{ server: 'Server', client: 'Client' }} value={video.execution ?? 'server'}
         onChange={execution => setTool('video_read', { ...video, execution: execution ?? 'server' })} />}
     </Card>
-    <Card title="Programmatic tool calling">
-      <Toggle label="Programmatic tool calling" checked={programmatic} onChange={setProgrammatic} />
-    </Card>
-    <Card title="Code interpreter">
-      <Toggle label="Code interpreter" checked={!!code} onChange={on => setTool('code_interpreter', on ? {
-        container: { type: 'auto' }, ...(programmatic && { allowed_callers: ['direct', 'programmatic'] }),
-      } : undefined)} />
+    <Card title="Programmatic tool calling" toggle={{ checked: programmatic, onChange: setProgrammatic }} />
+    <Card title="Code interpreter" toggle={{ checked: !!code, onChange: on => setTool('code_interpreter', on ? {
+      container: { type: 'auto' }, ...(programmatic && { allowed_callers: ['direct', 'programmatic'] }),
+    } : undefined) }}>
       {code && <>
         {callers('code_interpreter', code)}
         <FieldGrid>
@@ -110,10 +105,9 @@ export function ExecutionTools({ value, onChange, shellSkills }: OptionsEditor &
         <ResponseInclude value={value} onChange={onChange} name="code_interpreter_call.outputs" label="Include Code Interpreter outputs" />
       </>}
     </Card>
-    <Card title="Shell">
-      <Toggle label="Shell" checked={!!shell} onChange={on => setTool('shell', on ? {
-        environment: { type: 'container_auto' }, ...(programmatic && { allowed_callers: ['direct', 'programmatic'] }),
-      } : undefined)} />
+    <Card title="Shell" toggle={{ checked: !!shell, onChange: on => setTool('shell', on ? {
+      environment: { type: 'container_auto' }, ...(programmatic && { allowed_callers: ['direct', 'programmatic'] }),
+    } : undefined) }}>
       {shell && <>
         {callers('shell', shell)}
         <FieldGrid>
@@ -132,8 +126,6 @@ export function ExecutionTools({ value, onChange, shellSkills }: OptionsEditor &
           </>}
       </>}
     </Card>
-    <Card title="Apply Patch">
-      <Toggle label="Apply Patch" checked={!!tool('apply_patch')} onChange={on => setTool('apply_patch', on ? {} : undefined)} />
-    </Card>
+    <Card title="Apply Patch" toggle={{ checked: !!tool('apply_patch'), onChange: on => setTool('apply_patch', on ? {} : undefined) }} />
   </>;
 }

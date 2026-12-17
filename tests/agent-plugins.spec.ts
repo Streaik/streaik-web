@@ -108,7 +108,7 @@ test('saves and reopens an agent with a portable plugin selection', async ({ pag
   await expect(toggle).not.toBeChecked();
 });
 
-test('chat Skills and Plugins search placeholders use the common translation', async ({ page }) => {
+test('Dutch chat settings localize search and keep editor plugin names consistent', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('streaik.language', 'nl'));
   const plugin = await loadPlugin([
     { path: 'plugin.json', data: new Blob([JSON.stringify({ $schema: pluginSchema, name: 'placeholder-fixture' })]) },
@@ -126,6 +126,11 @@ test('chat Skills and Plugins search placeholders use the common translation', a
   for (const [tab, label] of [['Skills (1)', 'Skills zoeken'], ['Plugins (1)', 'Plugins zoeken']]) {
     await settings.getByRole('tab', { name: tab, exact: true }).click();
     await expect(settings.getByRole('searchbox', { name: label, exact: true })).toHaveAttribute('placeholder', 'Zoeken...');
+  }
+  await settings.getByRole('tab', { name: /^Tools(?: \(\d+\))?$/ }).click();
+  await settings.getByRole('tab', { name: 'Lokaal', exact: true }).click();
+  for (const name of ['Skill editor', 'Agent editor', 'Agent runtime', 'Chatgeschiedenis']) {
+    await expect(settings.getByRole('switch', { name, exact: true })).toBeVisible();
   }
 });
 

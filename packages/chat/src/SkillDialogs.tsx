@@ -100,7 +100,7 @@ export function SkillEditor({ skill, onSave, onClose }: { skill?: LocalSkill; on
       event.preventDefault();
       try { onSave(bundle()); onClose(); } catch (error) { setError(skillError(error)); }
     }}>
-      <SkillTabs label={t('Skill editor')} tabs={[
+      <SkillTabs label={t('Skill Editor')} tabs={[
         { title: t('General'), panel: <div className="skill-fields">
           <label>{t('Name')}<input value={fields.name} maxLength={64} placeholder={t('e.g. weekly-digest')}
             onChange={event => field('name', event.currentTarget.value)} /></label>

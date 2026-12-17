@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { elicitationDefaults, elicitationFields, isMultilineElicitationText, validateElicitation } from '../packages/chat/src/elicitation.ts';
+import { elicitationDateTimeLocal, elicitationDateTimeValue, elicitationDefaults, elicitationFields, isMultilineElicitationText, validateElicitation } from '../packages/chat/src/elicitation.ts';
 import { defaultMcpPreferences } from '../packages/chat/src/mcpPreferences.ts';
 import { callMcpTool, discoverMcpServer, getMcpPrompt, mcpFailureOutput, readMcpResource } from '../packages/chat/src/mcp.ts';
 
@@ -44,6 +44,20 @@ test('elicitation validates and preserves primitive values and titled or untitle
     number: 0, allowed: false, rating: 0.5, color: '', sizes: ['s', 'l'], stamp: '2024-02-29T12:00:00+01:00', date: '2024-02-29',
     address: 'a@example.test', note: '💬a', uri: 'mailto:a@example.test',
   } });
+});
+
+test('elicitation date-time edits respect local offsets, seconds, and daylight saving', () => {
+  const tz = process.env.TZ;
+  process.env.TZ = 'Europe/Amsterdam';
+  try {
+    assert.equal(elicitationDateTimeLocal('2026-07-28T12:00:01.23-04:00'), '2026-07-28T18:00:01.230');
+    assert.equal(elicitationDateTimeValue('2026-07-28T18:00:01.23'), '2026-07-28T16:00:01.230Z');
+    assert.equal(elicitationDateTimeValue('2026-12-28T00:00'), '2026-12-27T23:00:00Z');
+    assert.equal(elicitationDateTimeValue('2026-03-29T02:30'), undefined); // Skipped by the DST transition.
+    assert.equal(elicitationDateTimeValue('2026-02-30T12:00'), undefined);
+  } finally {
+    if (tz === undefined) delete process.env.TZ; else process.env.TZ = tz;
+  }
 });
 
 const server = { id: 'fixture', title: 'Model Context Utils', endpoint: 'https://fixture.example.test/mcp', requestHeaders: () => ({}) };

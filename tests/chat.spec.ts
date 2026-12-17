@@ -360,7 +360,7 @@ test('client Skill Discovery activates local and Gateway skills for one turn thr
   await settings.getByRole('tab', { name: /^Tools(?: \(\d+\))?$/ }).click();
   await settings.getByRole('switch', { name: 'Skill Discovery', exact: true }).check();
   await settings.getByRole('tab', { name: 'Local', exact: true }).click();
-  await settings.getByRole('switch', { name: 'Skill editor', exact: true }).check();
+  await settings.getByRole('switch', { name: 'Skill Editor', exact: true }).check();
   await settings.getByRole('button', { name: 'Close', exact: true }).click();
   const composer = page.getByRole('textbox', { name: 'Message', exact: true });
   const send = async (text: string) => { await composer.fill(text); await composer.press('Enter'); };
@@ -1778,6 +1778,77 @@ for (const action of ['accept', 'decline', 'cancel'] as const) {
   });
 }
 
+test.describe('MCP date-time input', () => {
+  test.use({ timezoneId: 'Europe/Amsterdam' });
+  for (const theme of ['html', 'antdesign', 'material']) test(`edits local time and returns RFC 3339 (${theme})`, async ({ page }) => {
+    await page.addInitScript(value => localStorage.setItem('streaik.theme', value), theme);
+    await mockModels(page);
+    const fields = {
+      start: { type: 'string', title: 'Start', format: 'date-time', default: '2026-07-28T12:05:09Z', description: 'Start of the appointment' },
+      end: { type: 'string', title: 'End', format: 'date-time', default: '2026-07-28T16:00:00.123456+02:00' },
+      reminder: { type: 'string', title: 'Reminder', format: 'date-time' },
+    };
+    const request = { mode: 'form', message: 'Set an appointment date',
+      requestedSchema: { type: 'object', properties: fields, required: ['start'] } };
+    const toolCallId = 'date-time-fixture';
+    const submissions: { messages: { parts: Record<string, unknown>[] }[] }[] = [];
+    await page.route('**/gateway/api/chat', route => {
+      submissions.push(route.request().postDataJSON());
+      const frames = [
+        { type: 'start', messageId: 'date-time-reply' }, { type: 'start-step' },
+        { type: 'tool-input-available', toolCallId, toolName: 'ai_input_required', input: request, dynamic: true, providerExecuted: false },
+        { type: 'tool-approval-request', toolCallId, approvalId: 'date-time-review', signature: 'fixture-signature' },
+        { type: 'finish-step' }, { type: 'finish', finishReason: 'tool-calls' },
+      ];
+      return route.fulfill({ contentType: 'text/event-stream', headers: { 'x-vercel-ai-ui-message-stream': 'v1' },
+        body: submissions.length === 1 ? frames.map(frame => `data: ${JSON.stringify(frame)}\n\n`).join('') + 'data: [DONE]\n\n'
+          : sse('Date-time accepted', 2) });
+    });
+    await page.goto('/');
+    await showSettings(page); await addKey(page); await closeSettings(page);
+    await chooseChatModel(page);
+    const composer = page.getByRole('textbox', { name: 'Message', exact: true });
+    await composer.fill('Set a date and time.'); await composer.press('Enter');
+    const form = page.getByRole('dialog', { name: 'Elicitation', exact: true });
+    await expect(form.getByText(request.message)).toBeVisible();
+    const start = form.getByLabel('Start *', { exact: true });
+    const accept = form.getByRole('button', { name: 'Accept', exact: true });
+    if (theme === 'material') {
+      const field = form.getByRole('group', { name: 'Start *', exact: true });
+      const day = field.getByRole('spinbutton', { name: 'Day' });
+      await expect(day).toHaveAttribute('aria-valuenow', '28');
+      await expect(field.getByRole('spinbutton', { name: 'Hours' })).toHaveAttribute('aria-valuenow', '14');
+      await expect(field).toHaveAccessibleDescription(fields.start.description);
+      const pickerButton = field.getByRole('button', { name: /Choose date/ });
+      await pickerButton.click();
+      await expect(form.getByRole('grid')).toBeVisible();
+      await form.getByRole('gridcell', { name: '28', exact: true }).press('Escape');
+      await expect(form.getByRole('grid')).toBeHidden();
+      await day.click();
+      await day.press('ArrowUp');
+      await expect(day).toHaveAttribute('aria-valuenow', '29');
+    } else if (theme === 'antdesign') {
+      await expect(start).toHaveValue('2026-07-28 14:05:09');
+      await expect(start).toHaveAccessibleDescription(fields.start.description);
+      await start.click();
+      await expect(form.locator('.ant-picker-dropdown')).toBeVisible();
+      await start.fill('2026-07-29 14:05:09');
+      await start.press('Tab');
+    } else {
+      await expect(start).toHaveAttribute('type', 'datetime-local');
+      await expect(start).toHaveValue('2026-07-28T14:05:09');
+      await start.fill('');
+      await accept.click();
+      await expect(start).toHaveAccessibleDescription(`${fields.start.description} This field is required.`);
+      await start.fill('2026-07-29T14:05:09');
+    }
+    await accept.click();
+    await expect(page.getByText('Date-time accepted')).toBeVisible();
+    expect(submissions[1].messages.flatMap(message => message.parts).find(part => part.toolCallId === toolCallId)?.output)
+      .toEqual({ action: 'accept', content: { start: '2026-07-29T12:05:09Z', end: fields.end.default } });
+  });
+});
+
 test('chat tool configuration sends namespaced options and defaults leave the tools attached', async ({ page }) => {
   await mockModels(page);
   const requests: Record<string, unknown>[] = [];
@@ -2020,7 +2091,7 @@ test('Google Client tool search approves retrieval and then the discovered brows
   await settings.getByRole('tab', { name: 'Configuration', exact: true }).click();
   await settings.getByRole('switch', { name: `Search for ${browserTool}`, exact: true }).check();
   await settings.getByRole('tab', { name: 'Google', exact: true }).click();
-  await settings.getByRole('switch', { name: 'Enable Tool search', exact: true }).check();
+  await settings.getByRole('switch', { name: 'Tool search', exact: true }).check();
   await settings.getByLabel('Tool search execution', { exact: true }).selectOption('client');
   await settings.getByRole('button', { name: 'Save', exact: true }).click();
   const composer = page.getByRole('textbox', { name: 'Message', exact: true });
@@ -6357,12 +6428,18 @@ test('OpenAI chat settings pair fields when wide and persist native include togg
     'Agent', 'Environment', 'Other',
   ]);
   await expect(videoToggle).not.toBeChecked();
+  const videoTitle = video.getByRole('heading', { name: 'Video read', exact: true });
+  await expect(video.getByText('Video read', { exact: true })).toHaveCount(1);
+  const [titleBox, switchBox] = await Promise.all([videoTitle.boundingBox(), videoToggle.boundingBox()]);
+  expect(switchBox!.x).toBeGreaterThan(titleBox!.x + titleBox!.width);
+  expect(switchBox!.y + switchBox!.height / 2).toBeCloseTo(titleBox!.y + titleBox!.height / 2, 0);
+  await expect(videoExecution).toHaveCount(0);
   for (const title of ['Reasoning', 'Apply Patch', 'Agent', 'Environment']) {
     const card = openAI.locator('section').filter({ has: page.getByRole('heading', { name: title, exact: true }) });
     await expect(card.locator('p')).toHaveCount(0);
   }
 
-  await openAI.getByRole('switch', { name: 'Configure reasoning', exact: true }).check();
+  await openAI.getByRole('switch', { name: 'Reasoning', exact: true }).check();
   await openAI.getByRole('switch', { name: 'Image generation', exact: true }).check();
   const pairs = [['Reasoning effort', 'Reasoning summary'], ['Image model', 'Image action'], ['Service tier', 'Text verbosity']];
   for (const [first, second] of pairs) {
@@ -6379,7 +6456,7 @@ test('OpenAI chat settings pair fields when wide and persist native include togg
     expect(bottom.y).toBeGreaterThan(top.y + top.height);
   }
   await page.setViewportSize({ width: 1280, height: 720 });
-  await openAI.getByRole('switch', { name: 'Configure reasoning', exact: true }).uncheck();
+  await openAI.getByRole('switch', { name: 'Reasoning', exact: true }).uncheck();
   await openAI.getByRole('switch', { name: 'Image generation', exact: true }).uncheck();
   await encrypted.uncheck();
   await settings.getByRole('button', { name: 'Save', exact: true }).click();
@@ -6428,11 +6505,11 @@ test('OpenAI chat settings pair fields when wide and persist native include togg
   await showOpenAI();
   await videoToggle.uncheck();
   const agent = openAI.locator('section').filter({ has: page.getByRole('heading', { name: 'Agent', exact: true }) });
-  await agent.getByRole('switch', { name: 'Use agent', exact: true }).check();
+  await agent.getByRole('switch', { name: 'Agent', exact: true }).check();
   await expect(agent.getByRole('textbox', { name: 'Model', exact: true })).toHaveCount(0);
   await agent.getByLabel('Instructions', { exact: true }).fill('Keep replies short.');
   const environment = openAI.locator('section').filter({ has: page.getByRole('heading', { name: 'Environment', exact: true }) });
-  await environment.getByRole('switch', { name: 'Configure environment', exact: true }).check();
+  await environment.getByRole('switch', { name: 'Environment', exact: true }).check();
   await environment.getByLabel('Type', { exact: true }).selectOption('none');
   await settings.getByRole('button', { name: 'Save', exact: true }).click();
   const inline = page.waitForRequest(request => request.url().endsWith('/gateway/api/chat'));
@@ -6690,12 +6767,12 @@ test('Gateway chat shares context, keeps composer reasoning through approval, an
   await ai.check(); await history.check();
   await settings.getByRole('tab', { name: 'OpenAI', exact: true }).click();
   await settings.getByLabel('Service tier', { exact: true }).selectOption('flex');
-  await settings.getByRole('switch', { name: 'Configure reasoning', exact: true }).check();
+  await settings.getByRole('switch', { name: 'Reasoning', exact: true }).check();
   await settings.getByLabel('Reasoning effort', { exact: true }).selectOption('xhigh');
   await settings.getByLabel('Reasoning context', { exact: true }).selectOption('all_turns');
   await settings.getByRole('button', { name: 'Add compaction rule', exact: true }).click();
   await settings.getByRole('spinbutton', { name: 'Compaction threshold', exact: true }).fill('4096');
-  await settings.getByRole('switch', { name: 'Enable multi-agent responses', exact: true }).check();
+  await settings.getByRole('switch', { name: 'Multi-agent', exact: true }).check();
   await settings.getByRole('spinbutton', { name: 'Maximum concurrent subagents', exact: true }).fill('4');
   await settings.getByRole('switch', { name: 'Web search', exact: true }).check();
   await settings.getByLabel('Allowed web domains', { exact: true }).fill('example.org\nexample.net');
@@ -9098,9 +9175,9 @@ test('Anthropic chat settings send native fields and headers, persist edits, and
   await expect(limit).toHaveValue('128000');
   await limit.fill('2048');
   await version.selectOption('2023-06-01');
-  await settings.getByRole('switch', { name: 'Enable Cache', exact: true }).check();
+  await settings.getByRole('switch', { name: 'Cache', exact: true }).check();
   await settings.getByLabel('Cache duration', { exact: true }).selectOption('1h');
-  await settings.getByRole('switch', { name: 'Enable Web fetch', exact: true }).check();
+  await settings.getByRole('switch', { name: 'Web fetch', exact: true }).check();
   await betaSwitch.check();
   await save.click();
   await send(2);
@@ -9281,7 +9358,7 @@ test('native provider settings match active chat models and send only the Decisi
   await expect(settings.getByRole('tab', { name: 'Together AI', exact: true })).toHaveCount(0);
 });
 
-test('Google settings and composer tool badges persist native values and clear independently', async ({ page }) => {
+test('Google settings and composer tool badges persist native values and clear independently', { tag: '@provider-forms' }, async ({ page }) => {
   const gemini = 'google/gemini-3.8-flash';
   const requests: { model: string; providerMetadata?: unknown }[] = [];
   let clip: string;
@@ -9323,19 +9400,19 @@ test('Google settings and composer tool badges persist native values and clear i
   };
 
   await openGoogle();
-  await expect(toggle('Enable Thinking')).not.toBeChecked();
+  await expect(toggle('Thinking')).not.toBeChecked();
   await expect(dialog.getByLabel('Service tier', { exact: true })).toHaveValue('');
   for (const title of ['Safety settings', 'Labels', 'Generation settings'])
     await expect(dialog.getByRole('heading', { name: title, exact: true })).toHaveCount(0);
   await expect(toggle('Enable Service tier')).toHaveCount(0);
-  await expect(toggle('Enable Google Search')).not.toBeChecked();
-  await toggle('Enable Thinking').check();
+  await expect(toggle('Google Search')).not.toBeChecked();
+  await toggle('Thinking').check();
   await expect(dialog.getByLabel('Thinking level', { exact: true })).toHaveValue('');
   await dialog.getByRole('button', { name: 'Close', exact: true }).click();
   expect(await send(1)).toBeUndefined();
 
   await openGoogle();
-  await toggle('Enable Thinking').check();
+  await toggle('Thinking').check();
   await dialog.getByLabel('Thinking level', { exact: true }).selectOption('low');
   await dialog.getByLabel('Service tier', { exact: true }).selectOption('priority');
   for (const type of ['Text', 'Image', 'Video', 'Audio']) await toggle(type).check();
@@ -9347,15 +9424,15 @@ test('Google settings and composer tool badges persist native values and clear i
   await dialog.getByLabel('Resolution', { exact: true }).selectOption('1080p');
   await dialog.getByLabel('Audio MIME type', { exact: true }).selectOption('audio/mp3');
   await dialog.getByLabel('Bitrate (bps)', { exact: true }).fill('64000');
-  await toggle('Enable Google Search').check();
+  await toggle('Google Search').check();
   await toggle('Image search').check();
-  await toggle('Enable Google Maps').check();
+  await toggle('Google Maps').check();
   await toggle('Enable Maps widget').check();
   await toggle('Enable Maps widget').uncheck();
   await dialog.getByRole('spinbutton', { name: 'Latitude', exact: true }).fill('0');
   await dialog.getByRole('spinbutton', { name: 'Longitude', exact: true }).fill('4.8');
-  await toggle('Enable URL context').check();
-  await toggle('Enable Tool search').check();
+  await toggle('URL context').check();
+  await toggle('Tool search').check();
   const searchExecution = dialog.getByLabel('Tool search execution', { exact: true });
   await expect(searchExecution).toHaveValue('hosted');
   await save.click();
@@ -9394,9 +9471,9 @@ test('Google settings and composer tool badges persist native values and clear i
   await dialog.getByLabel('Service tier', { exact: true }).selectOption('');
   for (const type of ['Text', 'Image', 'Audio', 'Video']) await toggle(type).uncheck();
   await expect(dialog.getByLabel('Image size', { exact: true })).toHaveCount(0);
-  await expect(toggle('Enable URL context')).not.toBeChecked();
-  await toggle('Enable Thinking').uncheck();
-  await toggle('Enable Google Maps').uncheck();
+  await expect(toggle('URL context')).not.toBeChecked();
+  await toggle('Thinking').uncheck();
+  await toggle('Google Maps').uncheck();
   await searchExecution.selectOption('client');
   await save.click();
   expect(await send(3)).toEqual({ google: { tools: [search,
@@ -9405,13 +9482,13 @@ test('Google settings and composer tool badges persist native values and clear i
       parameters: { type: 'object', properties: { query: { type: 'string', description: 'The tool name or capability to look for.' } }, required: ['query'] } }] } });
 
   await openGoogle();
-  await toggle('Enable URL context').check();
+  await toggle('URL context').check();
   await save.click();
   await expect(urlBadge).toBeVisible();
 
   await openGoogle();
   await dialog.getByRole('button', { name: 'Reset provider settings', exact: true }).click();
-  await expect(toggle('Enable Google Search')).not.toBeChecked();
+  await expect(toggle('Google Search')).not.toBeChecked();
   await expect(dialog.getByLabel('Service tier', { exact: true })).toHaveValue('');
   await save.click();
   await expect(urlBadge).toHaveCount(0);

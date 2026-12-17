@@ -1,6 +1,6 @@
 import { Suspense, createContext, lazy, useContext, useEffect, useId, useState, useSyncExternalStore } from 'react';
 import type { ReactNode } from 'react';
-import type { ButtonProps, ColorMode, IconName, InputProps, JsonViewerProps, MultiSelectProps, Preferences, SelectProps, SwitchProps, TabListProps, TextareaProps, ThemeAdapter, ThemeEnv, TooltipProps } from './contract';
+import type { ButtonProps, ColorMode, DateTimeInputProps, IconName, InputProps, JsonViewerProps, MultiSelectProps, Preferences, SelectProps, SwitchProps, TabListProps, TextareaProps, ThemeAdapter, ThemeEnv, TooltipProps } from './contract';
 import { ChartFigure } from './charts/ChartFigure';
 import type { ChartProps } from './charts/ChartFigure';
 import type { CsvViewerProps } from './csv/types';
@@ -205,6 +205,18 @@ export function Input({ className = '', ...props }: InputProps) {
   const active = useContext(Appearance);
   const Control = active?.adapter.Input ?? html.Input;
   return <Control {...props} {...(active?.env ?? fallback)} className={`ui-input ${className}`} />;
+}
+
+export function DateTimeInput({ onValueChange, ...props }: DateTimeInputProps) {
+  const active = useContext(Appearance);
+  const Picker = active?.adapter.DateTimeInput;
+  const native = <Input {...props} type="datetime-local" step="any"
+    onChange={({ currentTarget: input }) => onValueChange(input.validity.badInput ? null : input.value)}
+    onInput={({ currentTarget: input }) => { if (input.validity.badInput) onValueChange(null); }}
+    onBlur={({ currentTarget: input }) => { if (!input.value) onValueChange(input.validity.badInput ? null : ''); }} />;
+  return Picker ? <Suspense fallback={native}>
+    <Picker {...props} {...(active?.env ?? fallback)} onValueChange={onValueChange} />
+  </Suspense> : native;
 }
 
 export function Textarea({ className = '', ...props }: TextareaProps) {

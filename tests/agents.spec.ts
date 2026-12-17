@@ -1135,7 +1135,7 @@ test('Agents share provider forms and use the selected model’s saved native se
   await tier.selectOption('priority');
   await editor.getByRole('button', { name: 'Add compaction rule' }).click();
   await editor.getByRole('spinbutton', { name: 'Compaction threshold' }).fill('4096');
-  await editor.getByRole('switch', { name: 'Enable multi-agent responses' }).check();
+  await editor.getByRole('switch', { name: 'Multi-agent' }).check();
   await tab(alternateLabel).press('Home');
   await expect(tab('All')).toBeFocused();
   await expect(tier).toHaveValue('');
@@ -1176,7 +1176,8 @@ test('Agents share provider forms and use the selected model’s saved native se
   await expect.poll(() => requests.find(request => request.textAgent && !request.welcome)).toMatchObject({
     model: alternate, metadata: native, beta: 'responses_multi_agent=v1',
   });
-  expect(requests.find(request => !request.textAgent)?.metadata).toBeUndefined();
+  // Regular chat keeps its default include without inheriting the agent's model options.
+  expect(requests.find(request => !request.textAgent)?.metadata).toEqual({ openai: { include: ['reasoning.encrypted_content'] } });
 
   await page.reload();
   await agents(page).click();

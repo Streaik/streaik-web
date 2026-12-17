@@ -1,4 +1,5 @@
-import { Button, Input, Select, Switch, Tooltip as AntTooltip } from 'antd';
+import { Button, DatePicker, Input, Select, Switch, Tooltip as AntTooltip } from 'antd';
+import dayjs from 'dayjs';
 import { cloneElement, lazy, useState } from 'react';
 import type { HTMLAttributes, ReactElement, Ref } from 'react';
 import { AntDesignTabs } from './AntDesignTabs';
@@ -82,6 +83,11 @@ export const antdesign: ThemeAdapter = {
       placeholder={placeholder} status={invalid ? 'error' : undefined} onChange={next => onValueChange(String(next))} />
   </AntDesignScope>,
   Input: ({ scheme, preferences: _preferences, ref: _ref, ...props }) => <AntDesignScope scheme={scheme}><Input {...props} /></AntDesignScope>,
+  DateTimeInput: ({ scheme, preferences: _preferences, value, onValueChange, required, ...props }) => <AntDesignScope scheme={scheme}>
+    <DatePicker {...props} aria-required={required} status={props['aria-invalid'] ? 'error' : undefined}
+      value={value ? dayjs(new Date(value)) : null} showTime needConfirm={false} format="YYYY-MM-DD HH:mm:ss"
+      onChange={next => onValueChange(next?.format('YYYY-MM-DDTHH:mm:ss.SSS') ?? '')} />
+  </AntDesignScope>,
   Textarea: ({ scheme, preferences: _preferences, ref: _ref, ...props }) => <AntDesignScope scheme={scheme}>
     <Input.TextArea {...props} autoSize={{ minRows: 3, maxRows: 12 }} />
   </AntDesignScope>,
