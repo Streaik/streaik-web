@@ -378,7 +378,10 @@ export function openAIResponsesCapture(model: string, multiAgent: boolean, obser
             if (type === 'response.output_text.delta' && agent === '/root' && typeof frame.item_id === 'string')
               textSeen.add(JSON.stringify([frame.item_id, frame.content_index]));
             if (response && (type === 'response.completed' || type === 'response.incomplete') && Array.isArray(response.output)) {
-              const items = records(response.output).map(entry => {
+              const terminal = records(response.output);
+              const items = (terminal.length || ![...indexed.values()].some(timingItem) ? terminal
+                : [...indexed.entries()].sort(([a], [b]) => a - b).map(([, entry]) => entry)
+                  .filter(entry => typeof entry.id === 'string' && done.has(entry.id))).map(entry => {
                 const agent = typeof entry.id === 'string' ? ids.get(entry.id)?.agent : undefined;
                 return visibleItem(entry.agent == null && agent != null ? { ...entry, agent } : entry);
               });
@@ -420,11 +423,11 @@ export function openAIResponsesCapture(model: string, multiAgent: boolean, obser
               // The SDK operates on the visible root transcript. Hosted actions use standard UI tool chunks.
               send(JSON.stringify({ ...frame, response: { ...response,
                  output: items.filter(entry => !isCompactionRecord(entry) && !programItem(entry) && !hidden(entry) && !nativeHosted(entry)
-                   && !videoItem(entry) && !nativeVideoReceipt(entry) && (!multiAgent || !activity(entry) && !internalMessage(entry))) } }), event.event);
+                   && !videoItem(entry) && !timingItem(entry) && !nativeVideoReceipt(entry) && (!multiAgent || !activity(entry) && !internalMessage(entry))) } }), event.event);
               return;
             }
             if (item && (isCompactionRecord(item) || programItem(item) || observeMcp && isHostedMcpExecution(item) || nativeHosted(item)
-              || videoItem(item) || nativeVideoReceipt(item) || multiAgent && (internalMessage(item) || activity(item)))) return;
+              || videoItem(item) || timingItem(item) || nativeVideoReceipt(item) || multiAgent && (internalMessage(item) || activity(item)))) return;
             if (multiAgent && agent !== '/root' && /^(response\.(output_text|refusal|reasoning|content_part))/.test(type)) return;
             if (streamed !== original) send(JSON.stringify({ ...frame, item: streamed }), event.event);
             else forward();
@@ -472,8 +475,10 @@ export function openAIResponsesCapture(model: string, multiAgent: boolean, obser
 }
 
 const isCompactionRecord = (item: Item) => item.type === 'compaction' || item.type === 'configuration_update';
+const timingTypes = new Set(['reasoning_deadline', 'current_time_reminder', 'clock_call', 'clock_call_output']);
+const timingItem = (item: Item) => timingTypes.has(String(item.type));
 const replayTypes = new Set(['message', 'reasoning', 'program', 'program_output', 'web_search_call', 'file_search_call',
-  'multi_agent_call', 'multi_agent_call_output', 'agent_message', 'compaction', 'configuration_update']);
+  'multi_agent_call', 'multi_agent_call_output', 'agent_message', 'compaction', 'configuration_update', ...timingTypes]);
 
 const isStateless = (body: Item) => body.store !== true && body.previous_response_id == null && body.conversation == null &&
   !(Array.isArray(body.input) && records(body.input).some(item => item.type === 'compaction_trigger' || item.type === 'item_reference'));
@@ -612,12 +617,14 @@ export function prepareOpenAIResponsesHistory(messages: ChatMessage[], model: st
       const serverLabels = new Set(configured.filter(tool => tool.type === 'mcp').map(tool => tool.server_label));
       const interpreter = configured.find(tool => tool.type === 'code_interpreter');
       const shell = configured.find(tool => tool.type === 'shell');
+      const clock = configured.some(tool => tool.type === 'clock');
       const append = ({ items, containers, automaticCompaction, videoResults }: Replay) => {
         const search = hostedSearch ? pairedSearchItems(items, emitted) : new Set<Item>();
         const shellResults = new Set(items.filter(item => item.type === 'shell_call_output').map(item => item.call_id));
         const shellCalls = new Set(shell && asRecord(shell.environment)?.type !== 'local'
           ? items.filter(item => hostedShell(item) && shellResults.has(item.call_id)).map(item => item.call_id) : []);
         for (const native of items) {
+          if (timingItem(native) && !clock) continue;
           const id = typeof native.id === 'string' ? native.id : undefined;
           if (native.type === 'program' && (!id || id === native.call_id || id.startsWith('call_'))) throw missingProgramId();
           if (id ? emitted.has(id) : native.type !== 'configuration_update' && !search.has(native) && !videoItem(native)) continue;

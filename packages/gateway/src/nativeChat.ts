@@ -87,6 +87,7 @@ function withNativeReasoning(body: RequestInit['body'], endpoint: NativeChatEndp
   const addEffort = (name: string) => {
     const field = key(name);
     const config = asRecord(request[field]);
+    if (name === 'reasoning' && asRecord(asRecord(config?.experimental)?.persistent)) return;
     if (field in request && (!config || Object.keys(config).some(key => key.toLowerCase() === 'effort'))) return;
     request[field] = { ...config, effort };
   };

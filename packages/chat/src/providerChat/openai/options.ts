@@ -23,6 +23,17 @@ export function toggleInclude(value: NativeValue | undefined, key: string, enabl
 
 export const encryptedReasoningInclude = 'reasoning.encrypted_content';
 
+export function setOpenAIReasoningChoice(value: NativeOptions, choice?: string): NativeOptions {
+  const { effort: _effort, experimental: original, ...reasoning } = object(value.reasoning);
+  const { persistent: _persistent, ...experimental } = object(original);
+  if (choice === 'persistent') return {
+    ...value, reasoning: { ...reasoning, experimental: { ...experimental, persistent: { deadline: '24h' } } },
+    tools: updateTypedItem(value.tools, 'clock', {})!,
+  };
+  return { ...value, reasoning: { ...reasoning, ...(choice && { effort: choice }),
+    ...(Object.keys(experimental).length && { experimental }) } };
+}
+
 export function normalizeOpenAIOptions(value: NativeOptions): NativeOptions {
   if (!Object.hasOwn(value, 'includeEncryptedReasoning')) return value;
   const { includeEncryptedReasoning, ...native } = value;
@@ -95,7 +106,13 @@ export function openAIChatOptions(value: NativeOptions, allowClientSearch = fals
     if (tool.type === 'file_search' && Array.isArray(tool.vector_store_ids) && !tool.vector_store_ids.length) return [];
     return includeTool(item);
   });
-  return { ...response, include: openAIResponseIncludes(native), ...(tools.length && { tools }) };
+  const reasoning = object(response.reasoning);
+  const persistent = !!object(reasoning.experimental).persistent;
+  const include = openAIResponseIncludes(native);
+  if (!persistent) return { ...response, include, ...(tools.length && { tools }) };
+  const { effort: _effort, ...settings } = reasoning;
+  return { ...response, reasoning: settings,
+    include: toggleInclude(include, encryptedReasoningInclude, true)!, tools: updateTypedItem(tools, 'clock', {})! };
 }
 
 export const openAIChatHeaders = (config: NativeOptions) => object(config.multi_agent).enabled === true

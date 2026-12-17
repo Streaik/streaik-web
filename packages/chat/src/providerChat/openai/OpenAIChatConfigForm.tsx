@@ -3,7 +3,7 @@ import { useAppTranslation } from '../../i18n';
 import { Card, Choice, FieldGrid, Integer, ParallelCalls, Text, Toggle, setOption } from '../fields';
 import type { OptionsEditor, ProviderFormProps } from '../fields';
 import type { NativeValue } from '../settings';
-import { efforts, encryptedReasoningInclude, list, object, summaries, tiers } from './options';
+import { efforts, encryptedReasoningInclude, list, object, setOpenAIReasoningChoice, summaries, tiers, typedItem, updateTypedItem } from './options';
 import { ResponseInclude } from './ResponseInclude';
 import { FileSearch, ImageGeneration, WebSearch } from './HostedTools';
 import { ExecutionTools } from './ExecutionTools';
@@ -50,6 +50,7 @@ export function OpenAIChatConfigForm({ value, onChange, shellSkills }: ProviderF
   const set = (key: string, next?: NativeValue) => onChange(setOption(value, key, next));
   const merge = (key: string, field: string, next?: NativeValue) => set(key, setOption(object(value[key]), field, next));
   const reasoning = object(value.reasoning);
+  const persistent = !!object(reasoning.experimental).persistent;
   const moderation = object(value.moderation);
   const policy = object(moderation.policy);
   const cache = object(value.prompt_cache_options);
@@ -59,7 +60,9 @@ export function OpenAIChatConfigForm({ value, onChange, shellSkills }: ProviderF
     <Card title="Reasoning">
       <Toggle label="Configure reasoning" checked={!!value.reasoning} onChange={on => set('reasoning', on ? defaultReasoning : undefined)} />
       {!!value.reasoning && <FieldGrid>
-        <Choice label="Reasoning effort" value={reasoning.effort} choices={efforts} onChange={next => merge('reasoning', 'effort', next)} />
+        <Choice label="Reasoning effort" value={persistent ? 'persistent' : reasoning.effort}
+          choices={{ ...Object.fromEntries(efforts.map(effort => [effort, effort])), persistent: 'Persistent' }}
+          onChange={next => onChange(setOpenAIReasoningChoice(value, next))} />
         <Choice label="Reasoning summary" value={reasoning.summary} choices={summaries} onChange={next => merge('reasoning', 'summary', next)} />
         <Choice label="Reasoning context" value={reasoning.context} choices={['auto', 'current_turn', 'all_turns']}
           onChange={next => merge('reasoning', 'context', next)} />
@@ -70,6 +73,10 @@ export function OpenAIChatConfigForm({ value, onChange, shellSkills }: ProviderF
     <WebSearch {...props} />
     <ImageGeneration {...props} />
     <ExecutionTools {...props} shellSkills={shellSkills} />
+    <Card title="Clock">
+      <Toggle label="Clock" checked={persistent || !!typedItem(value.tools, 'clock')} disabled={persistent}
+        onChange={on => set('tools', updateTypedItem(value.tools, 'clock', on ? {} : undefined))} />
+    </Card>
     <Card title="Multi-agent">
       <Toggle label="Enable multi-agent responses" checked={multi.enabled === true}
         onChange={on => set('multi_agent', on ? { ...multi, enabled: true, max_concurrent_subagents: multi.max_concurrent_subagents ?? 3 } : undefined)} />

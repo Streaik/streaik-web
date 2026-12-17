@@ -79,6 +79,10 @@ export function mergeOpenAIResponsesOptions(body: BodyInit | null | undefined, o
   for (const [key, value] of Object.entries(options ?? {})) {
     if (!ownedResponsesFields.has(key.toLowerCase())) request[key] = value;
   }
+  if (asRecord(asRecord(asRecord(request.reasoning)?.experimental)?.persistent)) {
+    request.background = false;
+    request.store = false;
+  }
   if (tools.length) request.tools = tools;
   else { delete request.tools; delete request.tool_choice; }
   return JSON.stringify(request);

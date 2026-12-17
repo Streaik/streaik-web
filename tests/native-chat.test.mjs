@@ -10,6 +10,7 @@ import { continueToolPolicy } from '../packages/chat/src/chatToolPolicy.ts';
 import { chatProviderRequest, persistentProviderChatSettings } from '../packages/chat/src/providerChat/settings.ts';
 import { agentProviderRequest, withAgentProviderOptions } from '../packages/chat/src/agentProviderSettings.ts';
 import { prepareOpenAIResponsesHistory } from '../packages/gateway/src/openAIResponsesHistory.ts';
+import { setOpenAIReasoningChoice } from '../packages/chat/src/providerChat/openai/options.ts';
 
 const { providers } = JSON.parse(readFileSync(new URL('../packages/chat/src/provider-directory.json', import.meta.url)));
 const root = new URL('https://gateway.example.test/prefix/');
@@ -223,6 +224,57 @@ test('OpenAI include is native and independent of the generic reasoning effort',
     assert.deepEqual(requests.at(-1).include, include);
     assert.deepEqual(requests.at(-1).reasoning, nativeReasoning ?? { effort: 'low' });
   }
+});
+
+test('Persistent is native on the wire and replays a saved tool-only turn in order', async () => {
+  const model = 'openai/gpt-test';
+  const output = [
+    { type: 'reasoning_deadline', id: 'rd_1', deadline: '2026-12-08T14:00:00Z', reason: 'activated' },
+    { type: 'current_time_reminder', id: 'ctr_1', current_time: '2026-12-07T14:00:00Z' },
+    { type: 'reasoning', id: 'rs_1', summary: [], encrypted_content: 'opaque-state' },
+    { type: 'clock_call', id: 'cc_1', call_id: 'clk_1' },
+    { type: 'clock_call_output', id: 'cco_1', call_id: 'clk_1', output: '2026-12-07T14:20:00Z' },
+    { type: 'function_call', id: 'fc_1', call_id: 'call_lookup', name: 'lookup', arguments: '{}', status: 'completed' },
+  ];
+  const original = { reasoning: { effort: 'high' }, include: ['file_search_call.results'] };
+  const selected = setOpenAIReasoningChoice(original, 'persistent');
+  assert.deepEqual(original.reasoning, { effort: 'high' });
+  assert.deepEqual(setOpenAIReasoningChoice(selected, 'medium').reasoning, { effort: 'medium' });
+  const config = chatProviderRequest({ openai: selected }, model);
+  const requests = [];
+  const makeGateway = () => createGateway(root, id => keys[id], async (url, init) => {
+    const body = JSON.parse(init.body);
+    requests.push(body);
+    if (String(url).endsWith('/api/chat')) return sse([{ type: 'finish', finishReason: 'stop' }, '[DONE]']);
+    const envelope = { id: 'resp_persistent', created_at: 1, model: body.model, usage: { input_tokens: 5, output_tokens: 2 } };
+    return sse([{ type: 'response.created', response: { ...envelope, output: [] } },
+      { type: 'response.completed', response: { ...envelope, output: requests.length === 1 ? output : [] } }]);
+  });
+  const read = async history => (await Array.fromAsync(readUIMessageStream({
+    stream: await makeGateway().chatTransport(responses).sendMessages({ chatId: 'persistent', messages: history,
+      body: { model, ...config, reasoning: 'high' }, trigger: 'submit-message' }),
+  }))).at(-1);
+  const user = messages[0];
+  const saved = JSON.parse(JSON.stringify(await read([user])));
+  const replay = saved.parts.find(part => part.providerMetadata?.openai?.responsesReplay).providerMetadata.openai.responsesReplay;
+  assert.deepEqual(replay.items, output);
+  const call = saved.parts.find(part => part.toolCallId === 'call_lookup');
+  assert.equal(saved.parts.filter(part => part.toolCallId).length, 1);
+  Object.assign(call, { state: 'output-available', output: 'Found it' });
+  await read([user, saved]);
+  for (const body of requests) {
+    assert.equal(body.background, false);
+    assert.equal(body.store, false);
+    assert.deepEqual(body.reasoning, { experimental: { persistent: { deadline: '24h' } } });
+    assert.deepEqual(body.include, ['file_search_call.results', 'reasoning.encrypted_content']);
+    assert.equal(body.tools.filter(tool => tool.type === 'clock').length, 1);
+  }
+  const input = requests[1].input.slice(1);
+  assert.deepEqual(input.slice(0, -1), output);
+  assert.equal(input.at(-1).type, 'function_call_output');
+  assert.equal(input.at(-1).call_id, 'call_lookup');
+  await send(makeGateway().chatTransport('/api/chat'), model, { ...config, messages: [user, saved] });
+  assert.deepEqual(requests.at(-1).messages[1], saved);
 });
 
 test('ordinary Responses replay keeps opaque reasoning and assistant phases across saved UI history and routes', async () => {
