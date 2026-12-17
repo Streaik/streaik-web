@@ -6353,7 +6353,7 @@ test('OpenAI chat settings pair fields when wide and persist native include togg
   await expect(encrypted).toBeEnabled();
   await expect(openAI.getByRole('heading')).toHaveText([
     'Reasoning', 'Web search', 'Image generation', 'Tool search', 'Video read', 'Programmatic tool calling', 'Code interpreter',
-    'Shell', 'Apply Patch', 'Multi-agent', 'File search', 'Prompt caching', 'Context management', 'Moderation',
+    'Shell', 'Apply Patch', 'Clock', 'Multi-agent', 'File search', 'Prompt caching', 'Context management', 'Moderation',
     'Agent', 'Environment', 'Other',
   ]);
   await expect(videoToggle).not.toBeChecked();
