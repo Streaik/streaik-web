@@ -255,14 +255,17 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
       const beta = openAIResponses ? new Headers(headers).get('openai-beta') : null;
       const multiAgent = openAIResponses && !managed && isOpenAIMultiAgent(providerMetadata);
       const replayOpenAI = openAIResponses && !managed && !selection && !copilot;
-      const include = nativeOptions?.include;
+      const videoMode = replayOpenAI ? videoReadMode(nativeOptions) : undefined;
+      const video = await prepareVideoAttachments(mcpReplay?.messages ?? cleanHistory, videoMode, true);
+      const requestedInclude = nativeOptions?.include;
+      const include = videoMode ? [...new Set([...(Array.isArray(requestedInclude) ? requestedInclude : []), 'reasoning.encrypted_content'])] : requestedInclude;
       const replayReasoning = include === undefined || Array.isArray(include) && include.includes('reasoning.encrypted_content');
       const agentOutput = replayOpenAI
         ? openAIResponsesCapture(model, multiAgent, mcpRoute === 'gateway' ? mcpOutput?.observe : undefined, replayReasoning) : undefined;
       const dialect = clientAsync === true && !target.requestBody && !managed && !selection && !multiAgent ? asyncDialect(endpoint, model) : undefined;
       if (clientAsync === true && !dialect) throw new GatewayError('Client Wait requires native Responses or Messages.');
       const asyncCapture = dialect ? captureNativeAsync(dialect) : undefined;
-      const asyncHistory = prepareNativeAsyncReplay(mcpReplay?.messages ?? cleanHistory, endpoint, model);
+      const asyncHistory = prepareNativeAsyncReplay(video.messages, endpoint, model);
       const nativeHistory = prepareOpenAIResponsesHistory(asyncHistory.messages,
         model, replayOpenAI, multiAgent, mcpReplay?.hostedHistory, target.gateway, replayReasoning);
       const anthropicMessages = anthropic && endpoint === '/v1/messages' && !managed;
@@ -289,7 +292,7 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
         if (input !== target.url || init?.method !== 'POST') throw new GatewayError('Unexpected chat request.');
         direct?.start();
         let body = target.requestBody ? target.requestBody(init.body) : extendNativeTools(init.body, definitions, endpoint, model);
-        if (openAIResponses) body = mergeOpenAIResponsesOptions(body, nativeOptions, registerSearch);
+        if (openAIResponses) body = mergeOpenAIResponsesOptions(body, videoMode ? { ...nativeOptions, include } : nativeOptions, registerSearch);
         if (anthropic && endpoint === '/v1/messages') body = mergeAnthropicMessagesOptions(body, anthropicOptions, toolChoice);
         if (!target.requestBody) body = withNativeReasoning(body, endpoint, reasoning);
         if (structure !== undefined && (target.requestBody || managed)) throw new GatewayError('This route does not support Structure.');
@@ -298,6 +301,7 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
         body = withNativeHostedPlugins(body, endpoint, plugins, toolChoice);
         body = withNativeHostedMcp(body, endpoint, mcp, toolChoice);
         body = nativeHistory.body(body);
+        body = withVideoAttachments(body, video.replacements);
         body = anthropicHistory.body(body);
         body = anthropicProgram.body(body);
         if (anthropicMessages && !target.gateway) body = normalizeDirectAnthropicCallers(body);
@@ -454,3 +458,4 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
     async reconnectToStream() { return null; },
   };
 }
+import { prepareVideoAttachments, videoReadMode, withVideoAttachments } from './videoRead.ts';

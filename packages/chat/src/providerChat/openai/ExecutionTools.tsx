@@ -56,6 +56,7 @@ export function ExecutionTools({ value, onChange, shellSkills }: OptionsEditor &
   const shell = tool('shell');
   const programmatic = !!tool('programmatic_tool_calling');
   const search = tool('tool_search');
+  const video = tool('video_read');
   const environment = object(shell?.environment);
   const useContainerId = typeof code?.container === 'string';
   const callers = (kind: string, current: NativeOptions) => programmatic && <fieldset><legend>{t('Allowed callers')}</legend>
@@ -83,6 +84,11 @@ export function ExecutionTools({ value, onChange, shellSkills }: OptionsEditor &
           onChange={mode => setTool('tool_search', mode === 'client' ? { ...search, ...clientSearch }
             : setOption(setOption(setOption(search, 'execution'), 'parameters'), 'description'))} />
       </>}
+    </Card>
+    <Card title="Video read">
+      <Toggle label="Video read" checked={!!video} onChange={on => setTool('video_read', on ? { execution: 'server' } : undefined)} />
+      {video && <Choice label="Execution" choices={{ server: 'Server', client: 'Client' }} value={video.execution ?? 'server'}
+        onChange={execution => setTool('video_read', { ...video, execution: execution ?? 'server' })} />}
     </Card>
     <Card title="Programmatic tool calling">
       <Toggle label="Programmatic tool calling" checked={programmatic} onChange={setProgrammatic} />

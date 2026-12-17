@@ -1,4 +1,7 @@
 import { DefaultChatTransport } from 'ai';
+import { asRecord } from './directMetrics.ts';
+import { prepareVideoAttachments, videoReadMode } from './videoRead.ts';
+export { clientVideoCall, localVideoSource, videoCallName, videoReadMode } from './videoRead.ts';
 import { sendGatewayChat, type ChatRetryOptions, type ChatRetryProgress } from './chatRetry.ts';
 import type { UIMessage } from 'ai';
 import { readGatewayError, sanitizeChatErrors } from './errorDetails.ts';
@@ -728,7 +731,7 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
       });
       return new GatewayChatTransport({
         api: chatUrl,
-        prepareSendMessagesRequest: ({ id, messages, body, headers }) => {
+        prepareSendMessagesRequest: async ({ id, messages, body, headers }) => {
           const hostedMcp = Array.isArray(body?.hostedMcp) ? body.hostedMcp as HostedMcpTool[] : [];
           const skills = Array.isArray(body?.hostedSkills) ? body.hostedSkills as HostedSkill[] : [];
           const plugins = Array.isArray(body?.hostedPlugins) ? body.hostedPlugins as HostedPlugin[] : [];
@@ -736,7 +739,10 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
           const tools = [...(Array.isArray(body?.tools) ? body.tools : []), ...hostedMcp.map(apiChatHostedMcp),
             ...(skills.length ? [apiChatHostedSkills(skills)] : []), ...(plugins.length ? [apiChatHostedPlugins(plugins)] : []),
             ...(selection ? [apiChatModelSelectionTool(selection)] : [])];
-          const history = apiChatResponsesHistory(messages, selection ? undefined : body?.model, body?.providerMetadata);
+          const model = selection ? undefined : body?.model;
+          const video = await prepareVideoAttachments(messages, typeof model === 'string' && model.startsWith('openai/')
+            ? videoReadMode(asRecord(body?.providerMetadata)?.openai) : undefined, false);
+          const history = apiChatResponsesHistory(video.messages, model, body?.providerMetadata);
           const outgoing = new Headers(headers);
           if (body?.mcpContext === true) outgoing.set(mcpContextHeader, '1');
           return { headers: outgoing, body: {

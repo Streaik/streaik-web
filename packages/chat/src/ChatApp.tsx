@@ -1,5 +1,5 @@
 import { useChat } from '@ai-sdk/react';
-import { openAIProgramContinuation } from '@streaik/gateway';
+import { clientVideoCall, openAIProgramContinuation, videoReadMode } from '@streaik/gateway';
 import { GatewayError, gatewayChatEndpoints, isSpeechCatalogModel, nativeChatEndpoints, realtimeProtocolForModel, pickChatCatalogModels,
   managedAgentProvider, managedSessionReference, scopeManagedHistory } from '@streaik/gateway';
 import type { AgentBackend, ChatRoute, DirectChat, GatewayChatEndpoint, HostedAgentSelection, HostedMcpTool } from '@streaik/gateway';
@@ -1636,7 +1636,8 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const editorOptions = turn && !turn.voiceMessage && !turn.hosted ? chatProviderRequest(turn.providerSettings, turn.model)?.providerMetadata : undefined;
   const textEditor = anthropicEditor(editorOptions?.anthropic);
   const openAIPatch = hasApplyPatch(editorOptions?.openai);
-  const toolParts = parts.flatMap<{ part: Invocation; tool?: ChatTool; editor?: 'patch' | 'anthropic' }>(part => {
+  const localVideo = videoReadMode(editorOptions?.openai) === 'client';
+  const toolParts = parts.flatMap<{ part: Invocation; tool?: ChatTool; editor?: 'patch' | 'anthropic'; video?: true }>(part => {
     if (!('toolCallId' in part) || isWorldPart(part) || !turn || turn.toolProgress.seen.has(part.toolCallId)) return [];
     if (isResponsesTurn(turn) && isNativeMcpApproval(part)) return [{ part, tool: undefined }];
     if (isProviderInputCall(part)) return !turn.voiceMessage && (isApiChatTurn(turn) || turn.route.mode === 'gateway' && isHostedInputCall(part)) ? [{ part }] : [];
@@ -1647,6 +1648,8 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     if (isApiChatTurn(turn) && (isConvertedMcpReview(part) || isProviderMcpApproval(part) || isHostedMcpApproval(part))) return [{ part, tool: undefined }];
     if (part.providerExecuted || (!turn.voiceMessage && turn.toolChoice === 'none')) return [];
     const name = toolPartName(part);
+    if (localVideo && (isApiChatTurn(turn) || isResponsesTurn(turn)) && clientVideoCall(part.input, part.toolCallId) &&
+      clientVideoCall(part.callProviderMetadata?.openai?.nativeItem, part.toolCallId)) return [{ part, video: true }];
     if (name === applyPatchName && openAIPatch && (isApiChatTurn(turn) || isResponsesTurn(turn)) &&
       typeof part.callProviderMetadata?.openai?.itemId === 'string' && part.callProviderMetadata.openai.itemId &&
       part.input && typeof part.input === 'object' && 'callId' in part.input && part.input.callId === part.toolCallId) return [{ part, editor: 'patch' }];
@@ -1715,6 +1718,10 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
       if (turn.liveClient && last?.role === 'assistant' && last.id !== turn.liveClient.lastId) finishLiveClient(turn, last);
       return;
     }
+    if (pending?.video && pending.part.state === 'input-available') {
+      void completeVideo(pending.part);
+      return;
+    }
     if (pending && isApiChatTurn(turn)) {
       const { part, tool, editor } = pending;
       if (isConvertedMcpReview(part) || isProviderMcpApproval(part) || isHostedMcpApproval(part)) return;
@@ -1762,6 +1769,28 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
       }
     }
   });
+
+  async function completeVideo(part: Invocation) {
+    const target = turn;
+    const call = part.callProviderMetadata?.openai?.nativeItem;
+    if (!target || target.resolved.has(part.toolCallId) || operation.current || status !== 'ready' || !clientVideoCall(call, part.toolCallId)) return;
+    const controller = new AbortController();
+    operation.current = controller;
+    setToolBusy(true);
+    try {
+      const { readClientVideo } = await import('./clientVideoRead');
+      const output = await readClientVideo(messages, call, controller.signal);
+      if (!controller.signal.aborted) {
+        target.resolved.add(part.toolCallId);
+        await addToolOutput({ tool: String(call.type), toolCallId: part.toolCallId, output });
+      }
+    } catch {
+      if (!controller.signal.aborted) { setToolNotice('The local video read could not be completed.'); setTurn(undefined); }
+    } finally {
+      if (operation.current === controller) operation.current = null;
+      setToolBusy(false);
+    }
+  }
 
   async function completeEditor(part: Invocation, editor: 'patch' | 'anthropic') {
     if (!turn || !last || turn.resolved.has(part.toolCallId) || operation.current || status !== 'ready') return;

@@ -113,6 +113,7 @@ export const agentMessages = {
   'Conversation name': ['Gespreksnaam', 'Nombre de la conversación'],
   'Explain a tool call': ['Toolaanroep uitleggen', 'Explicar una llamada a una herramienta'],
   'Tool search': ['Tools zoeken', 'Buscar herramientas'],
+  'Video read': ['Video’s lezen', 'Leer vídeo'],
   'Date time': ['Datum en tijd', 'Fecha y hora'],
   'Resource search': ['Bronnen zoeken', 'Buscar recursos'],
   'Read resources': ['Bronnen lezen', 'Leer recursos'],
