@@ -22,6 +22,56 @@ const messages = [
 const chat = '/v1/chat/completions', responses = '/v1/responses', messagesApi = '/v1/messages';
 const metrics = { gateway: { ttft: 0.2, tps: 9, cost: 0 } };
 
+test('Google Responses preserves opaque reasoning in the client tool continuation', async () => {
+  const model = 'google/gemini-3.8-flash';
+  const name = 'get_current_date_time';
+  const call = { type: 'function_call', id: 'fc_date', call_id: 'fn_date', name, arguments: '{}', status: 'completed' };
+  const encrypted = 'streaik-google-replay-v1:' + JSON.stringify({ model: 'gemini-3.8-flash', steps: [
+    { type: 'thought', signature: 'opaque+google/signature==' },
+    { type: 'function_call', id: call.call_id, name, arguments: {} },
+  ] });
+  const reasoning = { type: 'reasoning', id: 'rs_google', encrypted_content: encrypted, summary: [] };
+  const requests = [];
+  const makeTransport = () => createGateway(root, () => ({ 'X-Google-Key': 'fixture-key' }), async (_url, init) => {
+    requests.push(JSON.parse(init.body));
+    if (requests.length > 1) return response(responses, model);
+    const envelope = { id: 'resp_google', created_at: 1, model };
+    return sse([{ type: 'response.created', response: envelope },
+      { type: 'response.output_item.added', output_index: 0, item: { ...call, arguments: '', status: 'in_progress' } },
+      { type: 'response.function_call_arguments.delta', output_index: 0, item_id: call.id, delta: '{}' },
+      { type: 'response.output_item.done', output_index: 0, item: call },
+      { type: 'response.output_item.added', output_index: 1, item: reasoning },
+      { type: 'response.output_item.done', output_index: 1, item: reasoning },
+      { type: 'response.completed', response: { ...envelope, output: [call, reasoning], usage: { input_tokens: 5, output_tokens: 2 } } }]);
+  }).chatTransport(responses);
+  const body = { model, tools: [{ name, inputSchema: { type: 'object' } }] };
+  const user = messages[0];
+  const stream = await makeTransport().sendMessages({ chatId: 'google', messages: [user], body, trigger: 'submit-message' });
+  const saved = JSON.parse(JSON.stringify((await Array.fromAsync(readUIMessageStream({ stream, terminateOnError: true }))).at(-1)));
+  assert.equal(saved.parts.find(part => part.type === 'reasoning').providerMetadata.openai.reasoningEncryptedContent, encrypted);
+  const tool = saved.parts.find(part => part.toolCallId === call.call_id);
+  assert.equal(tool.state, 'input-available');
+  tool.state = 'output-available';
+  tool.output = '2026-12-17';
+  delete saved.metadata; // Replay is scoped by the snapshot's model, not by finish metadata.
+  const next = await makeTransport().sendMessages({ chatId: 'google', messages: [user, saved], body, trigger: 'submit-message' });
+  await Array.fromAsync(readUIMessageStream({ stream: next, terminateOnError: true }));
+  const { input, store } = requests[1];
+  assert.equal(store, false);
+  assert.deepEqual(input.filter(item => ['reasoning', 'function_call', 'function_call_output'].includes(item.type)).map(item => item.type),
+    ['function_call', 'reasoning', 'function_call_output']);
+  assert.deepEqual(input.find(item => item.type === 'reasoning'), reasoning);
+  assert.equal(input.find(item => item.type === 'function_call_output').call_id, call.call_id);
+
+  // An API Chat conversation can also be continued using Responses.
+  const snapshot = JSON.parse(encrypted.slice(encrypted.indexOf(':') + 1));
+  saved.parts.find(part => part.type === 'reasoning').providerMetadata = { google: { googleInteractionsReplay: snapshot } };
+  const switched = await makeTransport().sendMessages({ chatId: 'google', messages: [user, saved], body, trigger: 'submit-message' });
+  await Array.fromAsync(readUIMessageStream({ stream: switched, terminateOnError: true }));
+  assert.equal(requests[2].input.find(item => item.type === 'reasoning').encrypted_content, encrypted);
+  assert.equal(requests[2].input.find(item => item.type === 'function_call_output').call_id, call.call_id);
+});
+
 test('Responses runs completed Apply Patch calls and replays each patch with its native result and distinct IDs', async () => {
   const { runApplyPatch } = await import('../packages/chat/src/fileEditor.ts');
   const { testEditorFiles } = await import('./fixtures/editor-files.mjs');

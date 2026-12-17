@@ -124,14 +124,31 @@ function withNativeStructure(body: RequestInit['body'], endpoint: NativeChatEndp
   return JSON.stringify(request);
 }
 
-function reasoningHistory(messages: ChatMessage[], endpoint: NativeChatEndpoint, model: string | undefined) {
-  return messages.map(message => ({ ...message, parts: message.parts.filter(part => {
-    if (part.type !== 'reasoning') return true;
+const googleReplayPrefix = 'streaik-google-replay-v1:';
+
+function reasoningHistory(messages: ChatMessage[], endpoint: NativeChatEndpoint, model: string | undefined, googleResponses: boolean) {
+  const googleModel = googleResponses && model?.startsWith('google/') ? model.slice('google/'.length) : undefined;
+  return messages.map(message => ({ ...message, parts: message.parts.flatMap<ChatMessage['parts'][number]>(part => {
+    if (part.type !== 'reasoning') return [part];
+    const encrypted = part.providerMetadata?.openai?.reasoningEncryptedContent;
+    if (typeof encrypted === 'string' && encrypted.startsWith(googleReplayPrefix)) {
+      if (!googleModel) return [];
+      try {
+        // The finish frame's model metadata may not have landed when a fast client tool completes.
+        return asRecord(JSON.parse(encrypted.slice(googleReplayPrefix.length)))?.model === googleModel ? [part] : [];
+      } catch { return []; }
+    }
+    const google = asRecord(part.providerMetadata?.google?.googleInteractionsReplay);
+    if (googleModel && google?.model === googleModel && google.media !== true) {
+      // API Chat snapshots have the same ordered steps. Media slots need their API Chat payloads.
+      return [{ ...part, providerMetadata: { ...part.providerMetadata,
+        openai: { reasoningEncryptedContent: googleReplayPrefix + JSON.stringify(google) } } }];
+    }
     const anthropic = part.providerMetadata?.anthropic;
-    if (endpoint === '/v1/messages' && model && asRecord(anthropic?.nativeMessagesStep)?.model === model) return true;
-    if (model === undefined || model !== message.metadata?.model) return false;
-    return endpoint === '/v1/messages' && (!!anthropic?.signature || !!anthropic?.redactedData)
-      || endpoint === '/v1/responses' && !!part.providerMetadata?.openai?.reasoningEncryptedContent;
+    if (endpoint === '/v1/messages' && model && asRecord(anthropic?.nativeMessagesStep)?.model === model) return [part];
+    if (model === undefined || model !== message.metadata?.model) return [];
+    return (endpoint === '/v1/messages' && (!!anthropic?.signature || !!anthropic?.redactedData)
+      || endpoint === '/v1/responses' && !!encrypted) ? [part] : [];
   }) }));
 }
 
@@ -223,6 +240,8 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
       const plugins = target.gateway && Array.isArray(hostedPlugins) ? hostedPlugins as HostedPlugin[] : [];
       const hostedActivity = target.gateway && !managed && (endpoint === '/v1/responses' || endpoint === '/v1/messages') && (mcp.length || skills.length || plugins.length)
         ? hostedActivityRelay() : undefined;
+      const googleResponses = target.gateway === true && !managed && !selection && !target.requestBody
+        && endpoint === '/v1/responses' && model.startsWith('google/');
       const openAIResponses = !managed && !target.requestBody && endpoint === '/v1/responses' && model.startsWith('openai/');
       const anthropic = !target.requestBody && model.startsWith('anthropic/');
       const anthropicOptions = anthropic ? asRecord(asRecord(providerMetadata)?.anthropic) : undefined;
@@ -351,7 +370,7 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
       const requiredByGateway = toolChoice === 'required' && target.gateway && (skills.length > 0 || mcp.length > 0);
       const result = streamText({
         model: adapter, messages: await convertToModelMessages(nativeAttachmentMessages(withoutHostedActivity(
-          reasoningHistory(anthropicHistory.messages, endpoint, replayReasoning ? historyModel : undefined)), endpoint), { tools, ignoreIncompleteToolCalls: true }),
+          reasoningHistory(anthropicHistory.messages, endpoint, replayReasoning ? historyModel : undefined, googleResponses)), endpoint), { tools, ignoreIncompleteToolCalls: true }),
         instructions, tools, toolChoice: !requiredByGateway && (Object.keys(tools).length || nativeTools.length || target.gateway && skills.length || mcp.length)
           ? chatToolChoice(toolChoice) : undefined,
         ...(typeof anthropicLimit === 'number' && { maxOutputTokens: anthropicLimit }),
