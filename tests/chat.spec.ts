@@ -6339,6 +6339,10 @@ test('OpenAI chat settings pair fields when wide and persist native include togg
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
   const openAI = settings.getByRole('tabpanel', { name: 'OpenAI', exact: true });
   const encrypted = openAI.getByRole('switch', { name: 'Include encrypted reasoning', exact: true });
+  const video = openAI.locator('section').filter({ has: page.getByRole('heading', { name: 'Video read', exact: true }) });
+  const videoToggle = video.getByRole('switch', { name: 'Video read', exact: true });
+  const videoExecution = video.getByLabel('Execution', { exact: true });
+  const formContext = { provider: 'openai', type: 'language', model, route: '/api/chat' };
   async function showOpenAI() {
     await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
     await settings.getByRole('tab', { name: 'OpenAI', exact: true }).click();
@@ -6348,10 +6352,11 @@ test('OpenAI chat settings pair fields when wide and persist native include togg
   await expect(encrypted).toBeChecked();
   await expect(encrypted).toBeEnabled();
   await expect(openAI.getByRole('heading')).toHaveText([
-    'Reasoning', 'Web search', 'Image generation', 'Tool search', 'Programmatic tool calling', 'Code interpreter',
+    'Reasoning', 'Web search', 'Image generation', 'Tool search', 'Video read', 'Programmatic tool calling', 'Code interpreter',
     'Shell', 'Apply Patch', 'Multi-agent', 'File search', 'Prompt caching', 'Context management', 'Moderation',
     'Agent', 'Environment', 'Other',
   ]);
+  await expect(videoToggle).not.toBeChecked();
   for (const title of ['Reasoning', 'Apply Patch', 'Agent', 'Environment']) {
     const card = openAI.locator('section').filter({ has: page.getByRole('heading', { name: title, exact: true }) });
     await expect(card.locator('p')).toHaveCount(0);
@@ -6390,7 +6395,7 @@ test('OpenAI chat settings pair fields when wide and persist native include togg
   await composer.press('Enter');
   await expect(page.getByText('Opt-out reply', { exact: true })).toBeVisible();
   expect(requests[0].providerMetadata).toEqual({ openai: { include: [] } });
-  assertFormOutput({ provider: 'openai', type: 'language', model, route: '/api/chat' }, requests[0].providerMetadata?.openai);
+  assertFormOutput(formContext, requests[0].providerMetadata?.openai);
 
   await showOpenAI();
   await encrypted.check();
@@ -6404,7 +6409,24 @@ test('OpenAI chat settings pair fields when wide and persist native include togg
   expect((await next).postDataJSON().providerMetadata).toEqual({ openai: { include: ['reasoning.encrypted_content'] } });
   await expect(page.getByText('Opt-out reply', { exact: true })).toHaveCount(2);
 
+  for (const [index, execution] of ['server', 'client'].entries()) {
+    await showOpenAI();
+    if (execution === 'server') await videoToggle.check();
+    else await videoExecution.selectOption('client');
+    await expect(videoExecution).toHaveValue(execution);
+    await settings.getByRole('button', { name: 'Save', exact: true }).click();
+
+    await composer.fill(`Use video read in ${execution} mode.`);
+    await composer.press('Enter');
+    await expect(page.getByText('Opt-out reply', { exact: true })).toHaveCount(index + 3);
+    expect(requests[index + 2].providerMetadata).toEqual({ openai: {
+      include: ['reasoning.encrypted_content'], tools: [{ type: 'video_read', execution }],
+    } });
+    assertFormOutput(formContext, requests[index + 2].providerMetadata?.openai);
+  }
+
   await showOpenAI();
+  await videoToggle.uncheck();
   const agent = openAI.locator('section').filter({ has: page.getByRole('heading', { name: 'Agent', exact: true }) });
   await agent.getByRole('switch', { name: 'Use agent', exact: true }).check();
   await expect(agent.getByRole('textbox', { name: 'Model', exact: true })).toHaveCount(0);
