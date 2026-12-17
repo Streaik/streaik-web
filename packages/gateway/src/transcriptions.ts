@@ -15,7 +15,7 @@ export type TranscriptionConfig = { [key: string]: TranscriptionValue | undefine
 export type TranscriptionOptions = { providerOptions?: Readonly<Record<string, TranscriptionConfig>>; language?: string; prompt?: string; diarization?: boolean };
 export type GoogleLiveTranscriptionConfig = { languageCodes?: string[]; customVocabulary?: string[]; mode?: 'VERBATIM' | 'SMART'; sourceText?: string };
 export type LiveTranscriptionOptions = { language?: string; google?: GoogleLiveTranscriptionConfig };
-export type NativeSocketTranscriptionProvider = 'elevenlabs' | 'soniox' | 'mistral' | 'deepl' | 'palabraai';
+export type NativeSocketTranscriptionProvider = 'elevenlabs' | 'soniox' | 'mistral' | 'deepl' | 'palabraai' | 'fishaudio';
 export type NativeSocketTranscriptionCredential = { provider: NativeSocketTranscriptionProvider; url: string; secret: string };
 export type TogetherTranscriptionCredential = { provider: 'together'; model: string; secret: string };
 export type LiveTranscriptionCredential = { provider: 'openai'; secret: string }
@@ -74,6 +74,7 @@ export function liveTranscriptionProvider(model: string) {
   if (/^mistral\/voxtral-mini-transcribe-realtime-(?:2602|3|3-0)$/.test(model)) return 'mistral';
   if (model.length <= 96 && deepLModel.test(model)) return 'deepl';
   if (model === 'palabraai/stt') return 'palabraai';
+  if (/^fishaudio\/transcribe-stream-[12]$/.test(model)) return 'fishaudio';
 }
 
 export function usesTranscriptionWebSocket(model: string) {
@@ -102,6 +103,7 @@ export function googleLiveTranscriptionSetup(model: string, config?: GoogleLiveT
 }
 
 export function supportsFileTranscription(route: GatewayTranscriptionEndpoint, model: string) {
+  if (/^fishaudio\/transcribe-[12]-pro$/.test(model)) return route !== '/api/transcriptions/stream';
   if (togetherBatch.has(model)) return route !== '/api/transcriptions/stream';
   if (googleLiveTranscription(model) || !/^(openai|openrouter|google|gladia|deepgram)\//.test(model) ||
       openAITranscriptionSocket(model) || /^openai\/gpt-(?:4o-)?realtime/.test(model)) return false;
@@ -162,6 +164,10 @@ function fileOptions(route: GatewayTranscriptionEndpoint, model: string, setting
       copy('language_config', 'diarization', 'diarization_config', 'custom_vocabulary', 'custom_vocabulary_config', 'detect_entities', 'sentiment_analysis', 'summarization');
       if (options.diarization === undefined && settings.diarization) options.diarization = true;
     }
+  } else if (provider === 'fishaudio') {
+    copy('ignore_timestamps', 'diarize', 'num_speakers', 'min_speakers', 'max_speakers', 'tag_audio_events');
+    if (model === 'fishaudio/transcribe-2-pro') copy('text_format', 'verbatim', 'keyterms');
+    if (options.diarize === undefined && settings.diarization) options.diarize = true;
   } else if (provider === 'google' && batch) copy('generation_config', 'service_tier');
   if (native && provider !== 'openai') options.response_format = 'verbose_json';
   return options;
@@ -290,6 +296,10 @@ export function readLiveTranscriptionCredential(model: string, payload: unknown,
   if (provider === 'openai' && typeof value === 'string' && value.trim()) return { provider, secret: value };
   if (provider === 'together' && typeof value === 'string' && /^[!-~]{1,8192}$/.test(value) && Number.isSafeInteger(expiresAt))
     return { provider, model: model.slice('together/'.length), secret: value };
+  if (provider === 'fishaudio' && typeof token === 'string' && /^ek-fish-[\w.-]{1,4090}$/.test(token) &&
+      typeof expiresAt === 'number' && Number.isSafeInteger(expiresAt) && expiresAt > Date.now() / 1000 &&
+      url === `wss://api.fish.audio/v1/asr/realtime?model=${model.slice('fishaudio/'.length)}`)
+    return { provider, url, secret: token };
   if ((provider === 'deepl' || provider === 'palabraai') && typeof token === 'string' && /^\S{1,8192}$/.test(token) &&
       typeof expiresAt === 'number' && Number.isSafeInteger(expiresAt) && typeof url === 'string') {
     if (provider === 'palabraai' && url === 'wss://stream.palabra.ai/asr/v1/speech-to-text/stream') return { provider, url, secret: token };

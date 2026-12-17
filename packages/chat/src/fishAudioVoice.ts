@@ -3,10 +3,10 @@ import type { AgentSessionOptions } from '@fishaudio/agent-client';
 import { GatewayError } from '@streaik/gateway';
 import type { Gateway } from '@streaik/gateway';
 import { providerVoiceRows } from './providerVoiceRows.ts';
-import type { VoiceCallbacks, VoiceSession } from './voiceConversation.ts';
+import type { VoiceCall, VoiceCallbacks, VoiceSession } from './voiceConversation.ts';
 
 export async function startFishAudioVoice(gateway: Gateway, model: string, signal: AbortSignal, events: VoiceCallbacks,
-  toolNames: ReadonlySet<string>, start = AgentSession.start): Promise<VoiceSession> {
+  toolNames: ReadonlySet<string>, start = AgentSession.start, execute?: (call: VoiceCall, signal: AbortSignal) => Promise<unknown>): Promise<VoiceSession> {
   const cancelled = new AbortController();
   const setup = AbortSignal.any([signal, cancelled.signal, AbortSignal.timeout(30_000)]);
   const failed = () => new GatewayError('Fish Audio could not start or keep the voice session. Check microphone permission and agent access.');
@@ -42,6 +42,11 @@ export async function startFishAudioVoice(gateway: Gateway, model: string, signa
   for (const name of toolNames) tools[name] = (input, { callId }) => new Promise((resolve, reject) => {
     if (stopped || !callId || callId.length > 256 || pending.size >= 32 || pending.has(callId)) {
       reject(new Error('Fish Audio client tool unavailable.')); return;
+    }
+    if (execute) {
+      const deadline = AbortSignal.any([signal, cancelled.signal, AbortSignal.timeout(60_000)]);
+      void execute({ id: callId, name, input }, deadline).then(resolve, () => reject(new Error('Fish Audio client tool failed.')));
+      return;
     }
     const timer = setTimeout(() => { pending.delete(callId); reject(new Error('Fish Audio client tool timed out.')); }, 60_000);
     pending.set(callId, { resolve, reject, timer });

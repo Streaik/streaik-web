@@ -85,7 +85,7 @@ export async function runMicrophone(gateway: Gateway, model: string, options: Pa
         name: 'AssemblyAI', begin: 'Begin', stop: 'Terminate', terminal: 'Termination', minBytes: 640, message: events.turnEvent ?? assemblyAITranscript(events.update),
       });
     } else if (credential.provider === 'elevenlabs' || credential.provider === 'soniox' || credential.provider === 'mistral' ||
-      credential.provider === 'deepl' || credential.provider === 'palabraai') {
+      credential.provider === 'deepl' || credential.provider === 'palabraai' || credential.provider === 'fishaudio') {
       const language = typeof options === 'string' ? options : options?.language;
       await nativeSocket(stream, events, nativeTranscriptionProtocol(credential, model, language, { update: events.update, turns: guardedTurns }));
     } else await gladia(stream, credential.url, events);
@@ -147,6 +147,7 @@ async function nativeSocket(stream: MediaStream, events: Stop, protocol: ReturnT
   const fail = () => failure.abort(problem());
   let socket: WebSocket;
   try { socket = new WebSocket(protocol.url, protocol.subprotocols); } catch { throw problem(); }
+  if (protocol.decode) socket.binaryType = 'arraybuffer';
   const changes = new EventTarget();
   let ready = !protocol.waitsForReady, stopping = false, finished = false;
   let capture: Awaited<ReturnType<typeof capturePcm>> | undefined;
@@ -159,8 +160,8 @@ async function nativeSocket(stream: MediaStream, events: Stop, protocol: ReturnT
   function message(event: MessageEvent) {
     if (signal.aborted || finished) return;
     try {
-      if (typeof event.data !== 'string' || event.data.length > 4_000_000) throw problem();
-      const packet: unknown = JSON.parse(event.data);
+      const packet: unknown = protocol.decode ? protocol.decode(event.data) :
+        typeof event.data === 'string' && event.data.length <= 4_000_000 ? JSON.parse(event.data) : null;
       if (!packet || typeof packet !== 'object' || Array.isArray(packet)) throw problem();
       const state = protocol.receive(packet as EventData, send, stopping);
       if (state === 'ready') { ready = true; changes.dispatchEvent(new Event('ready')); }

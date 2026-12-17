@@ -3,6 +3,7 @@ import type { CatalogModel } from './index.ts';
 import { wavHeader } from './speech.ts';
 import type { SpeechRequest, SpeechResponse } from './speech.ts';
 import { StreamingWave } from './streamingWave.ts';
+import { encode as pack, decode as unpack } from '@msgpack/msgpack';
 
 const cartesiaVersion = '2026-08-14';
 const cartesiaModel = /^cartesia\/tts\/(sonic-3\.6)\/([\w-]+)$/;
@@ -21,6 +22,7 @@ export function realtimeSpeechProvider(id: string) {
   if (id === 'deepgram/aura-2-asteria-en') return 'deepgram';
   if (cartesiaModel.test(id)) return 'cartesia';
   if (smallestModel.test(id)) return 'smallestai';
+  if (/^fishaudio\/(s3-pro(?:-free)?|s2\.1-pro|s2-pro|drama-3)$/.test(id)) return 'fishaudio';
 }
 
 export const supportsRealtimeSpeech = (model?: Pick<CatalogModel, 'id' | 'type' | 'tags'>) =>
@@ -42,6 +44,7 @@ type Protocol = {
   start: (send: Send) => void;
   event: (event: Event, send: Send) => boolean | 'pending' | void;
   binary?: (bytes: Uint8Array<ArrayBuffer>) => void;
+  messagePack?: boolean;
 };
 
 const invalidSetting = (setting: string) => new GatewayError(`${setting} is not supported by this speech WebSocket. Change the setting or choose a Gateway route.`);
@@ -163,6 +166,37 @@ function protocolFor(request: SpeechRequest, output: SpeechPcm): Protocol {
   if (provider === 'openai') {
     checkOptions([]);
     return openAIProtocol(localModel, request, output);
+  }
+
+  if (provider === 'fishaudio') {
+    const sampleRate = rate(request.outputSampleRate ?? options.sample_rate, [8000, 16000, 24000, 32000, 44100]);
+    checkSpeed(speed, 0.5, 2);
+    const { model: _model, text: _text, format: _format, ...native } = options;
+    const prosody = typeof native.prosody === 'object' && native.prosody !== null && !Array.isArray(native.prosody) ? native.prosody : {};
+    const reference = (value: unknown): unknown => Array.isArray(value) ? value.map(reference) :
+      value && typeof value === 'object' && 'audio' in value ? { ...value, audio: decode(value.audio) } : value;
+    const config = { latency: 'balanced', ...native, ...(native.references != null && { references: reference(native.references) }),
+      ...(voice && { reference_id: voice }), ...(language && { language }),
+      ...(speed !== undefined && { prosody: { ...prosody, speed } }), text: '', format: 'pcm', sample_rate: sampleRate };
+    const url = new URL(`wss://api.fish.audio/v1/tts/live?model=${localModel}`);
+    return { url, messagePack: true, connect: token => new WebSocket(url, ['bearer', token]),
+      start(send) {
+        send({ event: 'start', request: config });
+        submit(text, part => send({ event: 'text', text: part }));
+        send({ event: 'stop' });
+      },
+      event(event) {
+        if (event.event === 'error') throw new Error('Fish Audio rejected synthesis');
+        if (event.event === 'finish') {
+          if (event.reason !== 'stop') throw new Error('Incomplete Fish Audio synthesis');
+          return true;
+        }
+        if (event.event === 'audio') {
+          if (!(event.audio instanceof Uint8Array)) throw new Error('Invalid Fish Audio packet');
+          output(Uint8Array.from(event.audio), sampleRate);
+        }
+      },
+    };
   }
 
   if (provider === 'palabraai') {
@@ -349,6 +383,7 @@ export async function streamRealtimeSpeech(request: SpeechRequest, credential: (
       (request.model.startsWith('mistral/') && (!token.startsWith('rt_') || !tokenPart.test(token))) ||
       (request.model.startsWith('deepgram/') && !tokenPart.test(token)) ||
       (request.model.startsWith('smallestai/') && !/^wat_[\w.-]+$/.test(token)) ||
+      (protocol.messagePack && !/^ek-fish-[\w.-]+$/.test(token)) ||
       typeof expiry !== 'number' || !Number.isFinite(expiry) || expiry <= Date.now() / 1000)
     throw new GatewayError('The gateway returned an invalid or expired speech credential.');
 
@@ -387,7 +422,7 @@ export async function streamRealtimeSpeech(request: SpeechRequest, credential: (
         clearTimeout(timer);
         timer = setTimeout(timedOut, 60_000);
       }
-      socket.send(JSON.stringify(event));
+      socket.send(protocol.messagePack ? Uint8Array.from(pack(event)) : JSON.stringify(event));
     };
     signal.addEventListener('abort', abort, { once: true });
     if (signal.aborted) { abort(); return; }
@@ -403,8 +438,10 @@ export async function streamRealtimeSpeech(request: SpeechRequest, credential: (
           protocol.binary(new Uint8Array(data));
           return;
         }
-        if (typeof data !== 'string' || data.length > frameLimit) throw new Error('Invalid speech frame');
-        const event = JSON.parse(data) as Event;
+        const event = (protocol.messagePack
+          ? data instanceof ArrayBuffer && data.byteLength <= frameLimit ? unpack(data, { maxStrLength: frameLimit, maxBinLength: frameLimit, maxArrayLength: 4096, maxMapLength: 256 }) : null
+          : typeof data === 'string' && data.length <= frameLimit ? JSON.parse(data) : null) as Event | null;
+        if (!event || typeof event !== 'object' || Array.isArray(event)) throw new Error('Invalid speech frame');
         if (event.type === 'error' || event.type === 'Error' || event.status === 'error' || event.message_type === 'error' || (typeof event.status_code === 'number' && event.status_code >= 400)) {
           fail('The provider reported a WebSocket speech error. Check the selected model and settings.');
           return;

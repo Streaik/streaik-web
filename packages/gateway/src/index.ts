@@ -234,8 +234,8 @@ export function socketVoiceProvider(id: string): SocketVoiceProvider | undefined
     !/-(?:transcribe|transcription|tts|stt|asr)(?:-|$)/.test(id)) return 'google';
 }
 
-export type VoiceProtocol = NonNullable<ReturnType<typeof openAiVoiceProtocol>> | SocketVoiceProvider | ProviderVoice | 'soniox';
-export const voiceProtocolForModel = (id: string): VoiceProtocol | undefined => id === omnioModel ? 'soniox' : openAiVoiceProtocol(id) ?? socketVoiceProvider(id) ?? providerVoiceForModel(id);
+export type VoiceProtocol = NonNullable<ReturnType<typeof openAiVoiceProtocol>> | SocketVoiceProvider | ProviderVoice | 'soniox' | 'fish-realtime';
+export const voiceProtocolForModel = (id: string): VoiceProtocol | undefined => id === omnioModel ? 'soniox' : id === 'fishaudio/realtime-1-mini' ? 'fish-realtime' : openAiVoiceProtocol(id) ?? socketVoiceProvider(id) ?? providerVoiceForModel(id);
 
 export function isVoiceCatalogModel(model: CatalogModel) {
   return model.type === 'audio' && model.tags.includes('realtime') && !!voiceProtocolForModel(model.id);
@@ -634,6 +634,23 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
       const result: unknown = await response.json().catch(() => undefined);
       signal.throwIfAborted();
       return readOmnioCredential(result);
+    },
+    async fishRealtimeCredential(signal: AbortSignal) {
+      if (!root) throw new GatewayError('No gateway is configured.');
+      const path = 'fishaudio/realtime-1-mini';
+      const response = await request(new URL(`api/realtime/token/${path}`, root).href, { kind: 'realtime', provider: 'fishaudio' }, {
+        method: 'POST', headers: { accept: 'application/json', 'content-type': 'application/json' }, body: '{}', cache: 'no-store', signal,
+      });
+      const data = await response.json();
+      signal.throwIfAborted();
+      if (!data || typeof data.token !== 'string' || !/^ek-fish-[\w.-]{1,4088}$/.test(data.token) ||
+          data.url !== 'wss://api.fish.audio/v1/realtime?model=realtime-1-mini' || !Number.isSafeInteger(data.expiresAt) || data.expiresAt <= Date.now() / 1000)
+        throw new GatewayError('The gateway returned an invalid or expired Fish Audio credential.');
+      const url = new URL(`api/realtime/socket/${path}`, root);
+      if (url.protocol !== 'https:' && !(url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)))
+        throw new GatewayError('Fish Audio voice requires a secure gateway.');
+      url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+      return { url: url.href, protocols: ['bearer', data.token as string] };
     },
     async providerVoiceCredential(model: string, options: object, signal: AbortSignal) {
       const provider = providerVoiceForModel(model);

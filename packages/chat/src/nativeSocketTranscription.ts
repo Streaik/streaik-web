@@ -1,6 +1,7 @@
 import type { NativeSocketTranscriptionCredential, Transcript } from '@streaik/gateway';
 import { translatedTranscriptionProtocol } from './translatedTranscription.ts';
 import type { TranscriptionTurns } from './chatTranscriptionTurns.ts';
+import { encode as pack, decode as unpack } from '@msgpack/msgpack';
 
 export const nativeTranscriptionSampleRate = 16000;
 const textLimit = 2_000_000;
@@ -11,6 +12,7 @@ type Callbacks = { update: (transcript: Transcript, partial: string) => void; tu
 export type NativeTranscriptionProtocol = {
   name: string; url: string; subprotocols?: string[]; waitsForReady?: boolean;
   open?: (send: Send) => void;
+  decode?: (data: unknown) => unknown;
   audio: (bytes: ArrayBuffer, send: Send) => void;
   end: (send: Send) => boolean | void;
   receive: (packet: Packet, send: Send, stopping: boolean) => 'ready' | 'done' | void;
@@ -32,6 +34,53 @@ export function nativeTranscriptionProtocol(credential: NativeSocketTranscriptio
   const { update, turns } = callbacks;
   const localModel = model.slice(provider.length + 1);
   const lang = language?.trim().toLowerCase();
+  if (provider === 'fishaudio') {
+    let text = '', detected: string | undefined;
+    const segments: Transcript['segments'] = [];
+    const frame = (data: Packet) => Uint8Array.from(pack(data)).buffer;
+    const config = { audio: { format: 'pcm_s16le', sample_rate: nativeTranscriptionSampleRate, channels: 1 },
+      results: { drafts: true, ignore_timestamps: false, diarize: false, tag_audio_events: false },
+      ...(lang && localModel === 'transcribe-stream-2' && { language_hints: [lang] }) };
+    return { name: 'Fish Audio', url, subprotocols: ['bearer', secret], waitsForReady: true,
+      decode(data) {
+        if (!(data instanceof ArrayBuffer) || data.byteLength > 1024 * 1024) throw new Error('Invalid Fish Audio frame');
+        return unpack(data, { maxBinLength: 1024 * 1024, maxStrLength: 1024 * 1024, maxArrayLength: 8192, maxMapLength: 256 });
+      },
+      open: send => send(frame({ type: 'config', ...config })),
+      audio: (bytes, send) => send(frame({ type: 'audio', data: new Uint8Array(bytes) })),
+      end: send => send(frame({ type: 'audio_done' })),
+      receive(event, _send, stopping) {
+        if (event.type === 'session_started') {
+          if (record(event.config).model !== localModel) throw new Error('Unexpected Fish Audio model');
+          return 'ready';
+        }
+        if (event.type === 'error' && (event.recoverable !== true || event.error_type === 'server_restarting'))
+          throw new Error('Fish Audio rejected the microphone session');
+        const transcript = (): Transcript => ({ text, segments: [...segments], language: detected });
+        if (event.type === 'draft') {
+          const partial = readText(event.text).trim();
+          if (turns) turns.preview(partial);
+          else update(transcript(), partial);
+        } else if (event.type === 'committed') {
+          const next = readText(event.text).trim();
+          if (turns) { turns.preview(''); if (next && !stopping && event.user_turn !== false) turns.turn(next); }
+          else {
+            if (next) text = append(text, text ? ` ${next}` : next);
+            if (typeof event.language_code === 'string') detected = event.language_code;
+            for (const raw of Array.isArray(event.words) ? event.words : []) {
+              const word = record(raw), start = milliseconds(word.start_ms), end = milliseconds(word.end_ms);
+              if (start !== undefined && end !== undefined && end >= start && segments.length < 100_000)
+                segments.push({ text: readText(word.text), startSecond: start / 1000, endSecond: end / 1000 });
+            }
+            update(transcript(), '');
+          }
+        } else if (event.type === 'session_done') {
+          if (!stopping) throw new Error('Fish Audio ended before microphone stop');
+          return 'done';
+        }
+      },
+    };
+  }
   if (provider === 'deepl' || provider === 'palabraai') return translatedTranscriptionProtocol(credential, model, lang, callbacks);
   if (lang && !/^[a-z]{2}$/.test(lang)) throw new Error('Use a two-letter transcription language code.');
 
