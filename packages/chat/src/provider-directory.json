@@ -1,5 +1,5 @@
 {
-  "sourceManifestSha256": "8de17a7cca52b7b70e9a7e41b174d983de297bbe8cac3fde993d34369b951db3",
+  "sourceManifestSha256": "da92d3ca73ee66d81fbad5955c1deee0938e6cc5dc4b35acd4640b16173cb9cf",
   "providers": [
     {
       "id": "openai",
@@ -3015,6 +3015,21 @@
         "pricing": "https://www.hyperbrowser.ai/pricing",
         "privacyPolicy": "https://www.hyperbrowser.ai/privacy-policy",
         "termsOfService": "https://www.hyperbrowser.ai/terms"
+      }
+    },
+    {
+      "id": "hyperresearch",
+      "name": "Hyperresearch",
+      "description": "Evidence-backed research workspace and API with cited answers, web plus structured-source search, and report generation.",
+      "category": "search_data",
+      "country": "US",
+      "urls": {
+        "homepage": "https://hyperresearch.ai",
+        "docs": "https://hyperresearch.ai/docs",
+        "console": "https://console.hyperresearch.ai",
+        "pricing": "https://hyperresearch.ai/pricing",
+        "privacyPolicy": "https://hyperresearch.ai/legal/privacy",
+        "termsOfService": "https://hyperresearch.ai/legal/terms"
       }
     },
     {
@@ -12784,6 +12799,42 @@
         "console": "https://octen.ai/platform",
         "privacyPolicy": "https://octen.ai/privacy-policy",
         "termsOfService": "https://octen.ai/terms-of-service"
+      }
+    },
+    {
+      "id": "sproutsdata",
+      "name": "SproutsData",
+      "description": "Business data API and MCP server for searching companies, people, and documents, with agent runs for multi-step research and enrichment.",
+      "category": "search_data",
+      "country": "US",
+      "regions": [
+        "Americas"
+      ],
+      "urls": {
+        "homepage": "https://sproutsdata.ai",
+        "docs": "https://dashboard.sproutsdata.ai/docs",
+        "console": "https://dashboard.sproutsdata.ai",
+        "pricing": "https://dashboard.sproutsdata.ai/docs/guides/billing",
+        "privacyPolicy": "https://sproutsdata.ai/privacy",
+        "termsOfService": "https://sproutsdata.ai/terms"
+      }
+    },
+    {
+      "id": "loynd",
+      "name": "Loynd",
+      "description": "European AI inference operated from Norway with an OpenAI-compatible API and zero data retention by default.",
+      "category": "inference_compute",
+      "country": "NO",
+      "regions": [
+        "Europe"
+      ],
+      "urls": {
+        "homepage": "https://loynd.no",
+        "docs": "https://loynd.no/developers/",
+        "pricing": "https://loynd.no/pricing/",
+        "privacyPolicy": "https://loynd.no/privacy/",
+        "termsOfService": "https://loynd.no/terms/",
+        "console": "https://loynd.no/login/"
       }
     }
   ]
