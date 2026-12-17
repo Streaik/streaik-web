@@ -416,7 +416,7 @@ export const chatMessages = {
   'Google Multi Speaker': ['Google Multi Speaker', 'Google Multilocutor'],
   'Add up to two speakers. Use the exact names from the transcript and choose a Google voice for each.': ['Voeg maximaal twee sprekers toe. Gebruik de exacte namen uit het transcript en kies voor elke spreker een Google-stem.', 'Añade hasta dos hablantes. Usa los nombres exactos de la transcripción y elige una voz de Google para cada uno.'],
   'Speaker {{number}}': ['Spreker {{number}}', 'Hablante {{number}}'],
-  'Speaker name': ['Naam spreker', 'Nombre del hablante'],
+  'Speaker': ['Spreker', 'Hablante'],
   'Add speaker': ['Spreker toevoegen', 'Añadir hablante'],
   'Remove speaker': ['Spreker verwijderen', 'Quitar hablante'],
   'Enter a different name for each speaker.': ['Voer voor elke spreker een andere naam in.', 'Introduce un nombre distinto para cada hablante.'],

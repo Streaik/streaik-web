@@ -1,8 +1,8 @@
 import { gatewaySpeechEndpoints, isRealtimeOnlySpeechModel, isSpeechEndpoint, speechFormats, supportsRealtimeSpeech } from '@streaik/gateway';
 import type { CatalogModel, GatewaySpeechEndpoint, SpeechOptions, SpeechProviderConfig, SpeechRequest } from '@streaik/gateway';
 import { useState } from 'react';
-import { isGoogleSpeechVoice } from './googleSpeech';
-import type { GoogleSpeaker } from './googleSpeech';
+import { isGoogleSpeechVoice, normalizeGoogleSpeech } from './googleSpeech';
+import type { GoogleSingleSpeech, GoogleSpeaker } from './googleSpeech';
 
 export type SpeechRoute = GatewaySpeechEndpoint | 'websocket';
 export type SpeechRouteSetting = { selected?: SpeechRoute; onSelect: (value: SpeechRoute) => void };
@@ -14,6 +14,7 @@ type ProviderPreferences = Record<string, Option>;
 export type SpeechPreferences = {
   general: SpeechOptions; native: NativeSpeechOptions;
   providers: Record<string, ProviderPreferences>;
+  googleSpeech?: GoogleSingleSpeech;
   googleSpeakers?: GoogleSpeaker[];
 };
 export const defaultSpeechPreferences: SpeechPreferences = { general: {}, native: {}, providers: {} };
@@ -64,13 +65,14 @@ function speechOptions(raw: unknown, min: number, max: number): SpeechOptions {
 }
 
 export function normalizeSpeechPreferences(raw: unknown): SpeechPreferences {
-  const { general, native, providers, googleSpeakers } = object(raw);
+  const { general, native, providers, googleSpeech, googleSpeakers } = object(raw);
   const { streamFormat } = object(native);
   const nativeSettings = speechOptions(native, 0.25, 4);
   delete nativeSettings.language;
   return {
     general: speechOptions(general, 0.5, 2),
     native: { ...nativeSettings, streamFormat: streamFormat === 'audio' || streamFormat === 'sse' ? streamFormat : undefined },
+    ...(googleSpeech != null && { googleSpeech: normalizeGoogleSpeech(googleSpeech) }),
     googleSpeakers: Array.isArray(googleSpeakers) ? googleSpeakers.slice(0, 2).flatMap(row => {
       const { speaker, voice } = object(row);
       const name = text(speaker, 128);

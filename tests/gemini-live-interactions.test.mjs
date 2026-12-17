@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { startGeminiLiveVoice } from '../packages/chat/src/geminiLiveVoice.ts';
+import { geminiLiveSetup, startGeminiLiveVoice } from '../packages/chat/src/geminiLiveVoice.ts';
+import { normalizeGoogleVoice, socketVoiceSetup } from '../packages/chat/src/socketVoiceSettings.ts';
 import { realtimeProtocolForModel } from '../packages/gateway/src/index.ts';
 
 test('routes both Google Live Interactions models without changing legacy Gemini Live', () => {
@@ -9,6 +10,27 @@ test('routes both Google Live Interactions models without changing legacy Gemini
   assert.equal(realtimeProtocolForModel(model('gemini-live-duplex-1')), 'google-interactions');
   assert.equal(realtimeProtocolForModel(model('gemini-4-live')), 'google');
   assert.equal(realtimeProtocolForModel({ ...model('gemini-live-1'), type: 'transcription' }), undefined);
+});
+
+test('Gemini Live settings use the native thinking and speech fields on each transport', () => {
+  const defaultSetup = { history: [], tools: [] };
+  const speech = { voice: ' voicekey_custom ', language: ' nl-NL ' };
+  assert.deepEqual(geminiLiveSetup({ ...defaultSetup, speech, reasoning: 'medium' }).generation_config,
+    { speech_config: [{ voice: 'voicekey_custom', language: 'nl-NL' }], thinking_level: 'medium' });
+  assert.equal(geminiLiveSetup({ ...defaultSetup, reasoning: 'none' }).generation_config, undefined);
+  assert.deepEqual(geminiLiveSetup({ ...defaultSetup, tools: [{ type: 'function', name: 'lookup', parameters: {} }] }).generation_config,
+    { thinking_level: 'low' });
+
+  const legacy = { bidiGenerateContentSetup: { generationConfig: { speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Kore' } } } } } };
+  const setup = (google, reasoning = 'none') => socketVoiceSetup('google', 'google/gemini-4-live', { google }, [], undefined, [], false, reasoning);
+  assert.deepEqual(setup(legacy).session.generationConfig.speechConfig, { voiceConfig: { voice: 'Kore' } });
+  assert.equal(setup({ ...legacy, speech: {} }).session.generationConfig.speechConfig, undefined);
+  const bidi = setup(normalizeGoogleVoice({ ...legacy, speech }), 'high');
+  assert.deepEqual(bidi.session.generationConfig, {
+    responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { voice: 'voicekey_custom' }, languageCode: 'nl-NL' },
+    thinkingConfig: { thinkingLevel: 'HIGH' },
+  });
+  assert.deepEqual(bidi.tokenOptions.bidiGenerateContentSetup, bidi.session);
 });
 
 test('WebRTC resumes without replaying a tool call, saves final transcripts, and releases the mic', { timeout: 5000 }, async t => {
@@ -69,6 +91,7 @@ test('WebRTC resumes without replaying a tool call, saves final transcripts, and
   const duplex = await startGeminiLiveVoice(gateway, 'google/gemini-live-duplex-1', {
     history: [{ role: 'assistant', text: 'Earlier reply' }], instructions: 'Be concise',
     tools: [{ type: 'function', name: 'lookup', parameters: { type: 'object' } }],
+    speech: { voice: 'Fola' }, reasoning: 'high',
     async execute(request) { executed++; assert.deepEqual(request.input, { id: 7 }); return { output: 'found', wire: { found: true } }; },
   }, abort.signal, { publish: message => published.push(message), failure: closed.reject, closed: closed.resolve });
   assert.equal(duplex.sendText, undefined);
@@ -80,6 +103,7 @@ test('WebRTC resumes without replaying a tool call, saves final transcripts, and
   assert.deepEqual(detached, [0]);
   assert.equal(bootstrap.length, 1);
   assert.equal(bootstrap[0].setup.input_mode, 'silent');
+  assert.deepEqual(bootstrap[0].setup.generation_config, { speech_config: [{ voice: 'Fola' }], thinking_level: 'high' });
   assert.deepEqual(bootstrap[0].setup.input, [{ type: 'model_output', content: [{ type: 'text', text: 'Earlier reply' }] }]);
   assert.deepEqual(published.filter(row => row.parts[0].type === 'text').map(row => [row.role, row.parts[0].text]),
     [['user', 'Where is it?'], ['assistant', 'Here it is.']]);

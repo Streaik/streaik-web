@@ -7,6 +7,7 @@ import { ChatIcon } from './ChatIcon';
 import { DialogTabs } from './DialogTabs';
 import { googleSpeechVoices } from './googleSpeech';
 import type { GoogleSpeaker } from './googleSpeech';
+import { GoogleSpeechFields } from './GoogleSpeechFields';
 import { useAppTranslation } from './i18n';
 import { defaultSpeechPreferences, normalizeSpeechPreferences, speechProviderFields } from './speechPreferences';
 import type { NativeSpeechOptions, SpeechPreferences, SpeechRoute } from './speechPreferences';
@@ -18,16 +19,15 @@ function GoogleSpeakerFields({ speakers, names, onChange }: {
 }) {
   const { t } = useAppTranslation();
   const update = (index: number, value: Partial<GoogleSpeaker>) => onChange(speakers.map((row, i) => i === index ? { ...row, ...value } : row));
-  return <div className="image-settings-fields">
-    <p className="speech-instructions">{t('Add up to two speakers. Use the exact names from the transcript and choose a Google voice for each.')}</p>
-    {speakers.map(({ speaker, voice }, index) => <fieldset key={index} className="speech-instructions image-settings-fields">
-      <legend>{t('Speaker {{number}}', { number: index + 1 })}</legend>
-      <label><span>{t('Speaker name')}</span><input required maxLength={128} value={speaker} onChange={event => update(index, { speaker: event.currentTarget.value })} /></label>
+  return <div className="speech-fields">
+    {speakers.map(({ speaker, voice }, index) => <div key={index} className="image-settings-fields speech-speaker-row" role="group" aria-label={t('Speaker {{number}}', { number: index + 1 })}>
+      <label><span>{t('Speaker')}</span><input required maxLength={128} value={speaker} onChange={event => update(index, { speaker: event.currentTarget.value })} /></label>
       <label><span>{t('Voice')}</span><select required value={voice} onChange={event => update(index, { voice: event.currentTarget.value })}>
         {googleSpeechVoices.map(option => <option key={option} value={option}>{option}</option>)}
       </select></label>
-      <Button type="button" variant="subtle" onClick={() => onChange(speakers.filter((_, i) => i !== index))}>{t('Remove speaker')}</Button>
-    </fieldset>)}
+      <Button type="button" variant="subtle" aria-label={t('Remove speaker')} title={t('Remove speaker')}
+        onClick={() => onChange(speakers.filter((_, i) => i !== index))}><ChatIcon name="close" /></Button>
+    </div>)}
     {speakers.length < 2 && <Button type="button" variant="subtle" onClick={() => onChange([...speakers, {
       speaker: names.find(name => !speakers.some(row => row.speaker === name)) ?? '', voice: speakers.length ? 'Kore' : 'Puck',
     }])}>{t('Add speaker')}</Button>}
@@ -40,12 +40,25 @@ function SpeechFields({ options, onChange, compatible, native, realtimeOnly, pal
 }) {
   const { t } = useAppTranslation();
   const [custom, setCustom] = useState(() => !!options.voice && !voices.includes(options.voice));
-  return <div className="image-settings-fields">
+  return <div className="speech-fields">
+    <div className="image-settings-fields">
     {!palabra && <label><span>{t('Speed')}</span><input type="number" placeholder="1" min={compatible ? 0.25 : 0.5} max={realtimeOnly ? 1.5 : compatible ? 4 : 2} step="0.01"
       value={options.speed ?? ''} onChange={event => {
         const speed = event.currentTarget.valueAsNumber;
         onChange({ ...options, speed: Number.isFinite(speed) ? speed : undefined });
       }} /></label>}
+    {!realtimeOnly && <label><span>{t('Format')}</span><select value={options.outputFormat ?? ''}
+      onChange={event => onChange({ ...options, outputFormat: event.currentTarget.value || undefined })}>
+      <option value="">{t('Default')}</option>{speechFormats.map(format => <option key={format} value={format}>{format.toUpperCase()}</option>)}
+    </select></label>}
+    {native && <label><span>{t('Stream format')}</span><select value={options.streamFormat ?? ''}
+      onChange={event => onChange({ ...options, streamFormat: event.currentTarget.value === 'sse' ? 'sse' : event.currentTarget.value === 'audio' ? 'audio' : undefined })}>
+      <option value="">{t('Default')}</option><option value="audio">{t('Audio')}</option><option value="sse">SSE</option>
+    </select></label>}
+    {!compatible && (!realtimeOnly || palabra) && <label><span>{t('Language')}</span><input maxLength={35} value={options.language ?? ''}
+      onChange={event => onChange({ ...options, language: event.currentTarget.value })} /></label>}
+    </div>
+    <div className="image-settings-fields">
     {compatible ? <>
       <label><span>{t('Voice')}</span><select value={custom ? 'custom' : options.voice ?? ''} onChange={event => {
         const value = event.currentTarget.value;
@@ -57,18 +70,9 @@ function SpeechFields({ options, onChange, compatible, native, realtimeOnly, pal
         onChange={event => onChange({ ...options, voice: event.currentTarget.value })} /></label>}
     </> : <label><span>{t('Voice')}</span><input maxLength={200} value={options.voice ?? ''}
       onChange={event => onChange({ ...options, voice: event.currentTarget.value })} /></label>}
-    {!realtimeOnly && <label><span>{t(native ? 'Response format' : 'Output format')}</span><select value={options.outputFormat ?? ''}
-      onChange={event => onChange({ ...options, outputFormat: event.currentTarget.value || undefined })}>
-      <option value="">{t('Default')}</option>{speechFormats.map(format => <option key={format} value={format}>{format.toUpperCase()}</option>)}
-    </select></label>}
-    {native && <label><span>{t('Stream format')}</span><select value={options.streamFormat ?? ''}
-      onChange={event => onChange({ ...options, streamFormat: event.currentTarget.value === 'sse' ? 'sse' : event.currentTarget.value === 'audio' ? 'audio' : undefined })}>
-      <option value="">{t('Default')}</option><option value="audio">{t('Audio')}</option><option value="sse">SSE</option>
-    </select></label>}
-    {!compatible && (!realtimeOnly || palabra) && <label><span>{t('Language')}</span><input maxLength={35} value={options.language ?? ''}
-      onChange={event => onChange({ ...options, language: event.currentTarget.value })} /></label>}
     {!palabra && <label className="speech-instructions"><span>{t('Instructions')}</span><textarea rows={3} maxLength={4096} value={options.instructions ?? ''}
       onChange={event => onChange({ ...options, instructions: event.currentTarget.value })} /></label>}
+    </div>
   </div>;
 }
 
@@ -114,8 +118,11 @@ export function SpeechSettingsDialog({ route, models, initial, transcriptNames, 
             onChange={options => setValue(current => ({ ...current, [native ? 'native' : 'general']: options }))} />
           : key === 'openai' ? <SpeechFields key={reset} options={value.native} compatible
               onChange={native => setValue(current => ({ ...current, native }))} />
-          : key === 'google' ? <GoogleSpeakerFields speakers={value.googleSpeakers ?? []} names={transcriptNames}
-              onChange={googleSpeakers => { setIssue(''); setValue(current => ({ ...current, googleSpeakers })); }} />
+          : key === 'google' ? <div className="speech-fields">
+              <GoogleSpeechFields value={value.googleSpeech ?? {}} onChange={googleSpeech => setValue(current => ({ ...current, googleSpeech }))} />
+              <GoogleSpeakerFields speakers={value.googleSpeakers ?? []} names={transcriptNames}
+                onChange={googleSpeakers => { setIssue(''); setValue(current => ({ ...current, googleSpeakers })); }} />
+            </div>
           : <div className="image-settings-fields">{speechProviderFields[key].map(field => {
             const option = value.providers[key]?.[field.key];
             const change = (option: number | boolean | undefined) => setValue(current => ({ ...current, providers: { ...current.providers,

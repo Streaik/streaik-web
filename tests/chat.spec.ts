@@ -8041,7 +8041,7 @@ test('Speech persists explicit Gateway and WebSocket overrides and never retries
 
   const settings = page.getByRole('dialog', { name: 'Speech settings' });
   await composer.getByRole('button', { name: 'Speech settings', exact: true }).click();
-  await settings.getByLabel('Output format').selectOption('mp3');
+  await settings.getByRole('tabpanel', { name: 'General' }).getByLabel('Format', { exact: true }).selectOption('mp3');
   await settings.getByRole('button', { name: 'Save', exact: true }).click();
   await submit();
   await expect(page.getByRole('alert')).toContainText('The selected output format is not supported');
@@ -8178,7 +8178,7 @@ test('Speech imports local text, routes via Decisions, and saves playable histor
   await settings.getByRole('tab', { name: 'OpenAI', exact: true }).click();
   const provider = settings.getByRole('tabpanel', { name: 'OpenAI', exact: true });
   await provider.getByRole('combobox', { name: 'Voice', exact: true }).selectOption('cedar');
-  await provider.getByRole('combobox', { name: 'Output format', exact: true }).selectOption('wav');
+  await provider.getByRole('combobox', { name: 'Format', exact: true }).selectOption('wav');
   await settings.getByRole('button', { name: 'Save', exact: true }).click();
   await input.fill('Read this.');
   await composer.locator('input[type=file]').setInputFiles({ name: 'script.txt', mimeType: 'text/plain', buffer: Buffer.from('From a file.') });
@@ -8203,8 +8203,13 @@ test('Speech imports local text, routes via Decisions, and saves playable histor
   await composer.getByRole('button', { name: 'Speech settings' }).click();
   const general = settings.getByRole('tabpanel', { name: 'General' });
   await expect(general.getByRole('combobox', { name: 'Voice', exact: true })).toHaveValue('cedar');
-  await expect(general.getByRole('combobox', { name: 'Response format', exact: true })).toHaveValue('wav');
+  await expect(general.getByRole('combobox', { name: 'Format', exact: true })).toHaveValue('wav');
   await expect(general.getByRole('combobox', { name: 'Stream format', exact: true })).toBeVisible();
+  const voice = general.getByRole('combobox', { name: 'Voice', exact: true });
+  await voice.selectOption('custom');
+  const voiceY = (await voice.boundingBox())!.y;
+  expect(Math.abs(voiceY - (await general.getByRole('textbox', { name: 'Custom voice', exact: true }).boundingBox())!.y)).toBeLessThan(2);
+  expect(voiceY).toBeGreaterThan((await general.getByRole('combobox', { name: 'Stream format', exact: true }).boundingBox())!.y);
   await expect(settings.getByRole('tab', { name: 'OpenAI', exact: true })).toHaveCount(0);
   await settings.getByRole('button', { name: 'Cancel', exact: true }).click();
   await page.reload();
@@ -8234,10 +8239,11 @@ test('Speech drops a Google transcript as a standalone draft and remembers edite
   ] }];
   await page.route('**/gateway/api/speech', route => {
     const body = route.request().postDataJSON();
-    expect(body).toMatchObject({ model: geminiSpeech, outputFormat: 'wav', providerOptions: { google: { generation_config: {
-      speech_config: { speakers: [{ speaker: 'Joe', voice: 'Charon' }, { speaker: 'Jane', voice: 'Kore' }] },
-    } } } });
-    expect(JSON.parse(body.text)).toEqual(input);
+    const speech = body.text === 'Single voice'
+      ? [{ voice: 'voice_custom', language: 'nl-NL' }]
+      : { speakers: [{ speaker: 'Joe', voice: 'Charon' }, { speaker: 'Jane', voice: 'Kore' }] };
+    expect(body).toMatchObject({ model: geminiSpeech, outputFormat: 'wav', providerOptions: { google: { generation_config: { speech_config: speech } } } });
+    if (body.text !== 'Single voice') expect(JSON.parse(body.text)).toEqual(input);
     return route.fulfill({ json: { audio: { base64: speechWav().toString('base64'), format: 'wav', mimeType: 'audio/wav' } } });
   });
   await prepareSpeech(page);
@@ -8257,11 +8263,17 @@ test('Speech drops a Google transcript as a standalone draft and remembers edite
   const settings = page.getByRole('dialog', { name: 'Speech settings' });
   await composer.getByRole('button', { name: 'Speech settings' }).click();
   await settings.getByRole('tab', { name: 'Google' }).click();
+  const googleFields = settings.getByRole('tabpanel', { name: 'Google' });
+  const singleVoice = googleFields.getByLabel('Voice', { exact: true }).first();
+  const language = googleFields.getByLabel('Language', { exact: true });
+  await singleVoice.fill('voice_custom');
+  await language.fill('nl-NL');
   const add = settings.getByRole('button', { name: 'Add speaker' });
   await add.click();
   await add.click();
   const first = settings.getByRole('group', { name: 'Speaker 1' });
-  await expect(first.getByLabel('Speaker name')).toHaveValue('Joe');
+  await expect(first.getByLabel('Speaker', { exact: true })).toHaveValue('Joe');
+  await expect(first.getByRole('button', { name: 'Remove speaker' })).toHaveText('');
   await first.getByLabel('Voice').selectOption('Charon');
   await settings.getByRole('button', { name: 'Save', exact: true }).click();
   await composer.getByRole('button', { name: 'Send', exact: true }).click();
@@ -8277,6 +8289,41 @@ test('Speech drops a Google transcript as a standalone draft and remembers edite
   await composer.getByRole('button', { name: 'Speech settings' }).click();
   await settings.getByRole('tab', { name: 'Google' }).click();
   await expect(first.getByLabel('Voice')).toHaveValue('Charon');
+  await expect(singleVoice).toHaveValue('voice_custom');
+  await expect(language).toHaveValue('nl-NL');
+  await settings.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await search.clear();
+  await textarea.fill('Single voice');
+  await composer.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(page.locator('.speech-clip .audio-card-preview').getByText('Single voice', { exact: true })).toBeVisible();
+});
+
+test('Google Live settings share voice and language across Web transports and expose reasoning', async ({ page }) => {
+  const ids = ['gemini-live-1', 'gemini-live-duplex-1', 'gemini-4-live'];
+  await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: ids.map(id => ({
+    id: `google/${id}`, type: 'audio', tags: ['realtime'],
+  })) } }));
+  await page.route('**/gateway/v1/skills?*', route => route.fulfill({ json: { data: [], has_more: false } }));
+  await page.goto('/');
+  await showSettings(page); await addKey(page, 'Google', 'test-google-key'); await closeSettings(page);
+  const config = page.getByRole('dialog', { name: 'Settings', exact: true });
+  for (const id of ids) {
+    await chooseModel(page, id);
+    await expect(page.getByRole('combobox', { name: 'Reasoning level', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
+    await config.getByRole('tab', { name: 'Google', exact: true }).click();
+    const voice = config.getByLabel('Voice', { exact: true });
+    const language = config.getByLabel('Language', { exact: true });
+    if (id === ids[0]) {
+      await voice.fill('Kore');
+      await language.fill('nl-NL');
+      await config.getByRole('button', { name: 'Save', exact: true }).click();
+    } else {
+      await expect(voice).toHaveValue('Kore');
+      await expect(language).toHaveValue('nl-NL');
+      await config.getByRole('button', { name: 'Close', exact: true }).click();
+    }
+  }
 });
 
 test('Speech plays supported MP3 while streaming and falls back to saved WAV controls', async ({ page }) => {

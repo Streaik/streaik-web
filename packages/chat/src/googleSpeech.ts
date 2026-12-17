@@ -40,3 +40,16 @@ export const transcriptSpeakers = (turns: readonly Turn[]) => [...new Set(turns.
 export function googleSpeakerConfig(speakers: readonly GoogleSpeaker[]) {
   return { generation_config: { speech_config: { speakers: speakers.map(({ speaker, voice }) => ({ speaker, voice })) } } };
 }
+
+export type GoogleSingleSpeech = { voice?: string; language?: string };
+
+export function normalizeGoogleSpeech(value: unknown): GoogleSingleSpeech {
+  const options = value as GoogleSingleSpeech | undefined;
+  const text = (input: unknown, limit: number) => typeof input === 'string' ? input.trim().slice(0, limit) || undefined : undefined;
+  return { voice: text(options?.voice, 200), language: text(options?.language, 35) };
+}
+
+export function googleSingleSpeechConfig(options?: GoogleSingleSpeech) {
+  const { voice, language } = normalizeGoogleSpeech(options);
+  return voice || language ? [{ ...(voice && { voice }), ...(language && { language }) }] : undefined;
+}

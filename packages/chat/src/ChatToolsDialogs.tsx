@@ -47,6 +47,7 @@ import { OpenAIRealtimeConfigForm } from './OpenAIRealtimeConfigForm';
 import type { LiveClientAgent } from './OpenAIRealtimeConfigForm';
 import type { ProviderVoice, VoiceProtocol } from '@streaik/gateway';
 import { GoogleRealtimeConfigForm, SpaceXSIRealtimeConfigForm } from './SocketRealtimeConfigForms';
+import { gemini4Live } from './socketVoiceSettings';
 import { normalizeRealtimeSettings } from './realtimeSettings';
 import type { RealtimeSettings } from './realtimeSettings';
 import { providerName } from './aiCatalog';
@@ -142,7 +143,7 @@ export function ChatSettingsDialog({ dialog, value, onChange, saveConfiguration,
   providerModels: readonly ChatModel[];
   decisionModels: readonly CatalogModel[];
   searchAvailable: Readonly<Record<(typeof chatSearchKinds)[number], boolean>>;
-  voice?: { protocol: Exclude<VoiceProtocol, ProviderVoice>; models: readonly ChatModel[]; agents: readonly LiveClientAgent[] };
+  voice?: { protocol: Exclude<VoiceProtocol, ProviderVoice>; model?: string; models: readonly ChatModel[]; agents: readonly LiveClientAgent[] };
   toolRows: readonly ToolConfigurationRow[]; hostedConfigTools: readonly HostedMcpTool[];
   hostedPluginMcpKeys: ReadonlyMap<string, string>;
   namespaceSupported: boolean; toolOptionsSupported: boolean; toolUsageSupported?: boolean;
@@ -184,7 +185,8 @@ export function ChatSettingsDialog({ dialog, value, onChange, saveConfiguration,
   const [shellSkillBusy, setShellSkillBusy] = useState(false);
   const providers = activeChatProviders(providerModels);
   if (voice) providers.delete('openai');
-  const voiceLabel = providerName(voice?.protocol === 'google' || voice?.protocol === 'spacexsi' ? voice.protocol : 'openai');
+  const voiceProvider = voice?.protocol === 'google-interactions' ? 'google' : voice?.protocol;
+  const voiceLabel = providerName(voiceProvider === 'google' || voiceProvider === 'spacexsi' ? voiceProvider : 'openai');
   const voiceSettings = voiceDraft ?? value.realtimeSettings ?? {};
   const hasModelContext = modelContext.servers.length > 0 || !!modelContext.route && modelContext.installed === true;
   const { online, needsLoad, load, cursor, busy, error, skills } = remoteSkills;
@@ -437,7 +439,8 @@ export function ChatSettingsDialog({ dialog, value, onChange, saveConfiguration,
     </div>}
     {voice && <div id={`${id}-realtime-panel`} role="tabpanel" aria-labelledby={`${id}-realtime-tab`} hidden={tab !== 'realtime'}>
       {tab === 'realtime' && <fieldset className="chat-provider-fields" disabled={locked} aria-label={voiceLabel}>
-        {voice.protocol === 'google' ? <GoogleRealtimeConfigForm value={voiceSettings.google ?? {}}
+        {voiceProvider === 'google' ? <GoogleRealtimeConfigForm value={voiceSettings.google ?? {}}
+          modern={voice.protocol === 'google-interactions' || voice.model === gemini4Live} interactions={voice.protocol === 'google-interactions'}
           onChange={google => setVoiceDraft({ ...voiceSettings, google })} />
           : voice.protocol === 'spacexsi' ? <SpaceXSIRealtimeConfigForm value={voiceSettings.spacexsi ?? {}}
             onChange={spacexsi => setVoiceDraft({ ...voiceSettings, spacexsi })} />
@@ -458,7 +461,7 @@ export function ChatSettingsDialog({ dialog, value, onChange, saveConfiguration,
     <footer className="chat-tool-footer">
       <Button variant="subtle" disabled={locked} onClick={() => {
         if (tab === 'realtime' && voice) {
-          setVoiceDraft(current => ({ ...(current ?? value.realtimeSettings), [voice.protocol]: undefined }));
+          setVoiceDraft(current => ({ ...(current ?? value.realtimeSettings), [voice.protocol === 'google-interactions' ? 'google' : voice.protocol]: undefined }));
         } else if (providerTab) {
           setDraft(current => ({ ...(current ?? value.providerSettings), [providerTab]: undefined }));
           setResetKey(key => key + 1);

@@ -49,7 +49,7 @@ import { liveSession, realtimeSession } from './realtimeSettings';
 import { startVoiceConversation, voiceHistory } from './voiceConversation';
 import type { VoiceCallbacks, VoiceSession } from './voiceConversation';
 import { startSocketVoiceConversation } from './socketVoiceConversation';
-import { socketVoiceSetup } from './socketVoiceSettings';
+import { gemini4Live, googleLiveSpeech, socketVoiceSetup } from './socketVoiceSettings';
 import { pageRouteMenu } from './routeMenu';
 import { createGateway, lyriaChatHistory, lyriaChatModel, roboticsModel } from '@streaik/gateway';
 import { loadDisabledRoutes, resolveRouteOptions } from './routePreferences';
@@ -2386,7 +2386,8 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     : hostedRoute && agentChat.option ? hostedAgentSelection(agentChat.option, preferred) : undefined;
   const modelId = agentMode ? hostedSelection?.id ?? browserModel?.id : selected[0]?.id;
   const socketVoice = voiceProtocol === 'google' || voiceProtocol === 'spacexsi' || voiceProtocol === 'opperai' || voiceProtocol === 'palabraai' || voiceProtocol === 'soniox';
-  const builtInVoiceSettings = voiceProtocol === 'live' || voiceProtocol === 'realtime' || voiceProtocol === 'google' || voiceProtocol === 'spacexsi' ? voiceProtocol : undefined;
+  const geminiThinking = voiceProtocol === 'google-interactions' || (voiceProtocol === 'google' && modelId === gemini4Live);
+  const builtInVoiceSettings = voiceProtocol === 'live' || voiceProtocol === 'realtime' || voiceProtocol === 'google' || voiceProtocol === 'google-interactions' || voiceProtocol === 'spacexsi' ? voiceProtocol : undefined;
   const canUseVoice = voiceProtocol === 'google' ? globalThis.isSecureContext === true && typeof WebSocket !== 'undefined'
     && (modelId === roboticsModel || typeof AudioContext !== 'undefined') : microphone && (socketVoice ? capture.socket : capture.peer);
   const voiceAgents = (agents?.entries ?? []).filter(({ definition }) => !!browserAgentModel(definition, textCatalog));
@@ -2889,7 +2890,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
         const declared = functions.filter(tool => available.has(tool.name) && nativeTurn.requestTools.some(definition =>
           definition.name === tool.name && (!definition.allowed_callers || definition.allowed_callers.includes('direct'))));
         voice = await startGeminiLiveVoice(gateway, modelId, {
-          history, instructions, tools: declared,
+          history, instructions, tools: declared, reasoning: preferences.reasoning, speech: googleLiveSpeech(preferencesVoice?.google ?? {}),
           async execute({ id, name, input }, signal) {
             const tool = available.get(name);
             if (!current() || !tool) throw new Error('The tool is not enabled.');
@@ -2902,7 +2903,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
           },
         }, run.controller.signal, events);
       } else if (voiceProtocol === 'google' || voiceProtocol === 'spacexsi') {
-        const setup = socketVoiceSetup(voiceProtocol, modelId, preferencesVoice, history, instructions, functions, nativeTurn.toolChoice !== 'none');
+        const setup = socketVoiceSetup(voiceProtocol, modelId, preferencesVoice, history, instructions, functions, nativeTurn.toolChoice !== 'none', preferences.reasoning);
         voice = await startSocketVoiceConversation(gateway, modelId, setup, run.controller.signal, events);
       } else {
         const session = voiceProtocol === 'live' ? liveSession(preferencesVoice?.live, history, instructions, functions, nativeTurn.toolChoice)
@@ -3107,7 +3108,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
                disabled: routesLocked, open: () => setModelContextOpen(true), servers: allBrowserMcp, connect: browserConnection,
                formElicitation: clientFormElicitation } : undefined}
             onChatSettings={() => chatSettings.current?.showModal()} onViewContext={() => setContextOpen(true)}
-            reasoning={!realtimeProtocol && !hostedRoute ? { value: preferences.reasoning,
+            reasoning={(!realtimeProtocol && !hostedRoute || geminiThinking) ? { value: preferences.reasoning,
               onChange: reasoning => onPreferences({ ...preferences, reasoning }) } : undefined}
             onSend={(parts) => {
               if (!textChatActive || (!canSend && !canSendWhileBusy)) return;
@@ -3141,7 +3142,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
         decisionModels={catalog.filter(model => model.type === 'decision')} searchAvailable={searchAvailable}
         modelContext={{ servers: contextMcp, registry: connection.mcp, route: mcpRoute, pluginRoute: pluginMcpRoute, installed: mcpServers.records.length > 0,
           hostedWait: !!hostedMcpWait, fixedClientEndpoints: new Set(declaredMcp.flatMap(({ endpoint }) => endpoint ? [endpoint] : [])) }}
-        voice={builtInVoiceSettings ? { protocol: builtInVoiceSettings, models: textCatalog, agents: voiceAgents.map(({ key, definition }) => ({ id: key, name: definition.name })) } : undefined}
+        voice={builtInVoiceSettings ? { protocol: builtInVoiceSettings, model: modelId, models: textCatalog, agents: voiceAgents.map(({ key, definition }) => ({ id: key, name: definition.name })) } : undefined}
         browserToolsSupported={!hostedRoute} localToolsSupported={localToolsSupported}
         localPluginCapabilities={localPluginCapabilities}
         hasHistory={hasHistory} locked={routesLocked} localSkills={localSkills} remoteSkills={remoteSkills}

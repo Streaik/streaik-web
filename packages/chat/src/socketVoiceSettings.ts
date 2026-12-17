@@ -1,11 +1,15 @@
 import type { SocketVoiceProvider } from '@streaik/gateway';
 import type { VoiceHistoryItem } from './realtimeSettings';
+import type { ReasoningLevel } from './chatPreferences';
+import { normalizeGoogleSpeech } from './googleSpeech';
+import type { GoogleSingleSpeech } from './googleSpeech';
 
 export const googleVoices = ['Achernar', 'Aoede', 'Charon', 'Fenrir', 'Kore', 'Leda', 'Orus', 'Puck', 'Zephyr'] as const;
 export const spacexsiVoices = ['eve', 'ara', 'rex', 'sal', 'leo'] as const;
 export const spacexsiPcmRates = [8000, 16000, 22050, 24000, 32000, 44100, 48000] as const;
 export type VoiceFormat = { type: 'audio/pcm'; rate: number } | { type: 'audio/pcma' | 'audio/pcmu' };
 export type GoogleVoiceSettings = {
+  speech?: GoogleSingleSpeech;
   uses?: number; expireTime?: string; newSessionExpireTime?: string;
   bidiGenerateContentSetup?: {
     generationConfig?: { speechConfig?: { voiceConfig: { prebuiltVoiceConfig: { voiceName: typeof googleVoices[number] } } } };
@@ -39,6 +43,7 @@ export function normalizeGoogleVoice(value: unknown): GoogleVoiceSettings {
   const vad = obj(obj(setup.realtimeInputConfig).automaticActivityDetection), compression = obj(setup.contextWindowCompression);
   return {
     uses: number(v.uses, 1, 100), expireTime: optionalDate(v.expireTime), newSessionExpireTime: optionalDate(v.newSessionExpireTime),
+    ...(v.speech != null && { speech: normalizeGoogleSpeech(v.speech) }),
     ...(v.bidiGenerateContentSetup != null && { bidiGenerateContentSetup: {
       generationConfig: voiceName ? { speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName } } } } : undefined,
       ...(setup.inputAudioTranscription != null && { inputAudioTranscription: {} }),
@@ -50,6 +55,12 @@ export function normalizeGoogleVoice(value: unknown): GoogleVoiceSettings {
       tools: Array.isArray(setup.tools) && setup.tools.some(tool => obj(tool).googleSearch != null) ? [{ googleSearch: {} }] : undefined,
     } }),
   };
+}
+
+export const gemini4Live = 'google/gemini-4-live';
+
+export function googleLiveSpeech(settings: GoogleVoiceSettings) {
+  return settings.speech ?? { voice: settings.bidiGenerateContentSetup?.generationConfig?.speechConfig?.voiceConfig.prebuiltVoiceConfig.voiceName };
 }
 
 function format(value: unknown): VoiceFormat | undefined {
@@ -74,7 +85,7 @@ export type SocketVoiceSetup = { provider: SocketVoiceProvider; tokenOptions: ob
   output: VoiceFormat; manual: boolean; history: readonly VoiceHistoryItem[]; initialHistory?: boolean; textOnly?: boolean; toolNames: ReadonlySet<string> };
 
 export function socketVoiceSetup(provider: SocketVoiceProvider, model: string, settings: { google?: GoogleVoiceSettings; spacexsi?: SpaceXSIVoiceSettings } | undefined,
-  history: readonly VoiceHistoryItem[], instructions: string | undefined, tools: readonly FunctionTool[], allowBuiltIns: boolean): SocketVoiceSetup {
+  history: readonly VoiceHistoryItem[], instructions: string | undefined, tools: readonly FunctionTool[], allowBuiltIns: boolean, reasoning?: ReasoningLevel): SocketVoiceSetup {
   const common = { provider, history, toolNames: new Set(tools.map(tool => tool.name)) };
   if (provider === 'google') {
     if (model === roboticsModel) {
@@ -88,8 +99,13 @@ export function socketVoiceSetup(provider: SocketVoiceProvider, model: string, s
     const nativeTools = [...(allowBuiltIns ? setup.tools ?? [] : []), ...(tools.length ? [{ functionDeclarations:
       tools.map(({ name, description, parameters }) => ({ name, description, parametersJsonSchema: parameters })) }] : [])];
     const initialHistory = history.length > 0 && /^google\/gemini-3\.1-flash-live(?:-|$)/.test(model);
+    const { voice, language } = googleLiveSpeech(config);
+    const generationConfig = model === gemini4Live ? {
+      ...(voice || language ? { speechConfig: { ...(voice && { voiceConfig: { voice } }), ...(language && { languageCode: language }) } } : {}),
+      ...(reasoning && reasoning !== 'none' ? { thinkingConfig: { thinkingLevel: reasoning.toUpperCase() } } : {}),
+    } : setup.generationConfig;
     const session = { ...setup, model: `models/${model.slice('google/'.length)}`,
-      generationConfig: { ...setup.generationConfig, responseModalities: ['AUDIO'] },
+      generationConfig: { ...generationConfig, responseModalities: ['AUDIO'] },
       ...(initialHistory && { historyConfig: { initialHistoryInClientContent: true } }),
       systemInstruction: instructions ? { parts: [{ text: instructions }] } : undefined, tools: nativeTools.length ? nativeTools : undefined };
     // The constrained connection receives the same native setup that was locked into the token.

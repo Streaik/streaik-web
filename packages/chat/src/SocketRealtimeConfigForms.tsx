@@ -1,6 +1,7 @@
 import { Switch } from '@streaik/themes';
 import { useAppTranslation } from './i18n';
-import { defaultGoogleVoiceSetup, googleVoices, spacexsiPcmRates, spacexsiVoices } from './socketVoiceSettings';
+import { GoogleSpeechFields } from './GoogleSpeechFields';
+import { defaultGoogleVoiceSetup, googleLiveSpeech, googleVoices, spacexsiPcmRates, spacexsiVoices } from './socketVoiceSettings';
 import type { GoogleVoiceSettings, VoiceFormat, SpaceXSIVoiceSettings } from './socketVoiceSettings';
 
 function useFields() {
@@ -22,7 +23,9 @@ function useFields() {
   };
 }
 
-export function GoogleRealtimeConfigForm({ value, onChange }: { value: GoogleVoiceSettings; onChange: (value: GoogleVoiceSettings) => void }) {
+export function GoogleRealtimeConfigForm({ value, onChange, modern, interactions }: {
+  value: GoogleVoiceSettings; onChange: (value: GoogleVoiceSettings) => void; modern: boolean; interactions: boolean;
+}) {
   const { t, select, number, toggle, text } = useFields();
   const setup = value.bidiGenerateContentSetup ?? defaultGoogleVoiceSetup;
   const vad = setup.realtimeInputConfig?.automaticActivityDetection ?? {};
@@ -32,13 +35,14 @@ export function GoogleRealtimeConfigForm({ value, onChange }: { value: GoogleVoi
   return <div className="chat-preference-cards">
     <section className="chat-tool-card" aria-label="Gemini Live">
       <h3>Gemini Live</h3>
-      {select('Voice', setup.generationConfig?.speechConfig?.voiceConfig.prebuiltVoiceConfig.voiceName, googleVoices, voiceName =>
-        update({ generationConfig: voiceName ? { speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName } } } } : undefined }))}
-      {toggle('Input audio transcription', setup.inputAudioTranscription !== undefined, value => update({ inputAudioTranscription: value ? {} : undefined }))}
+      {modern ? <GoogleSpeechFields value={googleLiveSpeech(value)} onChange={speech => onChange({ ...value, speech })} />
+        : select('Voice', setup.generationConfig?.speechConfig?.voiceConfig.prebuiltVoiceConfig.voiceName, googleVoices, voiceName =>
+          update({ generationConfig: voiceName ? { speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName } } } } : undefined }))}
+      {!interactions && <>{toggle('Input audio transcription', setup.inputAudioTranscription !== undefined, value => update({ inputAudioTranscription: value ? {} : undefined }))}
       {toggle('Output audio transcription', setup.outputAudioTranscription !== undefined, value => update({ outputAudioTranscription: value ? {} : undefined }))}
-      {toggle('Google Search', !!setup.tools?.length, value => update({ tools: value ? [{ googleSearch: {} }] : undefined }))}
+      {toggle('Google Search', !!setup.tools?.length, value => update({ tools: value ? [{ googleSearch: {} }] : undefined }))}</>}
     </section>
-    <section className="chat-tool-card" aria-label={t('Activity detection')}>
+    {!interactions && <><section className="chat-tool-card" aria-label={t('Activity detection')}>
       <h3>{t('Activity detection')}</h3>
       {toggle('Automatic activity detection', vad.disabled !== true, enabled => updateVad({ disabled: !enabled }))}
       {vad.disabled !== true && <>
@@ -56,7 +60,7 @@ export function GoogleRealtimeConfigForm({ value, onChange }: { value: GoogleVoi
       {number('Token uses', value.uses, uses => onChange({ ...value, uses }), 1, 100)}
       {text('Token expiry (RFC 3339)', value.expireTime, expireTime => onChange({ ...value, expireTime }))}
       {text('New session expiry (RFC 3339)', value.newSessionExpireTime, newSessionExpireTime => onChange({ ...value, newSessionExpireTime }))}
-    </section>
+    </section></>}
   </div>;
 }
 

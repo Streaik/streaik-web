@@ -1,6 +1,6 @@
 import { GatewayError, supportsRealtimeSpeech } from '@streaik/gateway';
 import type { CatalogModel, Gateway } from '@streaik/gateway';
-import { googleSpeakerConfig, parseGoogleTranscript, transcriptSpeakers } from './googleSpeech';
+import { googleSingleSpeechConfig, googleSpeakerConfig, parseGoogleTranscript, transcriptSpeakers } from './googleSpeech';
 import { speechOptionsForModel } from './speechPreferences';
 import type { SpeechPreferences, SpeechRoute } from './speechPreferences';
 
@@ -23,6 +23,9 @@ export function synthesizeSpeech(gateway: Gateway, route: SpeechRoute, model: Ca
     // Structured turns carry their own style and speak using the configured speakers.
     delete request.instructions;
     delete request.voice;
+  } else if ((settings.googleSpeech?.voice || settings.googleSpeech?.language) && model.id.startsWith('google/') && !model.id.startsWith('google/lyria') && route !== 'websocket') {
+    const speech_config = googleSingleSpeechConfig({ voice: settings.googleSpeech?.voice || request.voice, language: settings.googleSpeech?.language });
+    if (speech_config) request.providerOptions = { ...request.providerOptions, google: { generation_config: { speech_config } } };
   }
   if (route !== 'websocket') return gateway.generateSpeech(route, request, signal, callbacks?.audio);
   if (!supportsRealtimeSpeech(model)) throw new GatewayError('This speech model does not support Direct WebSocket. Choose a Gateway route or a compatible model.');

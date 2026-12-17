@@ -1,4 +1,7 @@
 import { geminiLiveDuplex, type ChatMessage, type Gateway } from '@streaik/gateway';
+import type { ReasoningLevel } from './chatPreferences';
+import { googleSingleSpeechConfig } from './googleSpeech';
+import type { GoogleSingleSpeech } from './googleSpeech';
 import { googleLiveVideo } from './googleLiveVideo';
 import type { VoiceHistoryItem } from './realtimeSettings';
 import type { VoiceCall, VoiceCallbacks, VoiceSession } from './voiceConversation';
@@ -6,12 +9,16 @@ import type { VoiceCall, VoiceCallbacks, VoiceSession } from './voiceConversatio
 type GoogleSession = Awaited<ReturnType<Awaited<ReturnType<Gateway['geminiLiveTransport']>>>>;
 type Tool = { type: string; name: string; description?: string; parameters: unknown };
 type Execution = { output: unknown; wire: unknown };
-type Setup = { history: VoiceHistoryItem[]; instructions?: string; tools: Tool[]; execute: (call: VoiceCall, signal: AbortSignal) => Promise<Execution> };
+type Setup = { history: VoiceHistoryItem[]; instructions?: string; tools: Tool[]; speech?: GoogleSingleSpeech; reasoning?: ReasoningLevel;
+  execute: (call: VoiceCall, signal: AbortSignal) => Promise<Execution> };
 
-export function geminiLiveSetup({ history, instructions, tools }: Pick<Setup, 'history' | 'instructions' | 'tools'>) {
+export function geminiLiveSetup({ history, instructions, tools, speech, reasoning }: Omit<Setup, 'execute'>) {
+  const speech_config = googleSingleSpeechConfig(speech);
+  const thinking_level = reasoning && reasoning !== 'none' ? reasoning : tools.length ? 'low' : undefined;
   return {
     ...(instructions ? { system_instruction: instructions } : {}),
-    ...(tools.length ? { tools, generation_config: { thinking_level: 'low' } } : {}),
+    ...(tools.length ? { tools } : {}),
+    ...(speech_config || thinking_level ? { generation_config: { ...(speech_config && { speech_config }), ...(thinking_level && { thinking_level }) } } : {}),
     ...(history.length ? { input_mode: 'silent', input: history.map(({ role, text }) => ({
       type: role === 'user' ? 'user_input' : 'model_output', content: [{ type: 'text', text }],
     })) } : {}),
