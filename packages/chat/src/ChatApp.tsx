@@ -2882,6 +2882,24 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
         voice = await startProviderVoiceSocket(gateway, modelId, voiceProtocol === 'opperai'
           ? { provider: voiceProtocol, instructions, tools: functions }
           : { provider: voiceProtocol, languages: { source: translationLanguages.source.trim(), target: translationLanguages.target.trim() } }, run.controller.signal, events);
+      } else if (voiceProtocol === 'google-interactions') {
+        const { startGeminiLiveVoice } = await import('./geminiLiveVoice');
+        const available = new Map(nativeTurn.tools.map(tool => [tool.definition.name, tool]));
+        const declared = functions.filter(tool => available.has(tool.name) && nativeTurn.requestTools.some(definition =>
+          definition.name === tool.name && (!definition.allowed_callers || definition.allowed_callers.includes('direct'))));
+        voice = await startGeminiLiveVoice(gateway, modelId, {
+          history, instructions, tools: declared,
+          async execute({ id, name, input }, signal) {
+            const tool = available.get(name);
+            if (!current() || !tool) throw new Error('The tool is not enabled.');
+            signal.throwIfAborted();
+            const part = { type: 'dynamic-tool', toolCallId: id, toolName: name, state: 'input-available', input } as const;
+            const { output } = await executeTool(nativeTurn, part, tool, signal, false);
+            const [filtered] = filterToolOutputContent([{ id, role: 'assistant', parts: [{ ...part, state: 'output-available', output }] }], preferences.toolOutput);
+            const filteredPart = filtered.parts[0];
+            return { output, wire: 'output' in filteredPart ? filteredPart.output : output };
+          },
+        }, run.controller.signal, events);
       } else if (voiceProtocol === 'google' || voiceProtocol === 'spacexsi') {
         const setup = socketVoiceSetup(voiceProtocol, modelId, preferencesVoice, history, instructions, functions, nativeTurn.toolChoice !== 'none');
         voice = await startSocketVoiceConversation(gateway, modelId, setup, run.controller.signal, events);

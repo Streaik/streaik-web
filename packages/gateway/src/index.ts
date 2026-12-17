@@ -229,16 +229,20 @@ export function openAiVoiceProtocol(id: string): 'live' | 'realtime' | undefined
 }
 
 export type SocketVoiceProvider = 'google' | 'spacexsi';
+export const geminiLiveDuplex = 'google/gemini-live-duplex-1';
+export const isGeminiLiveInteraction = (id: string) => id === 'google/gemini-live-1' || id === geminiLiveDuplex;
 
 export function socketVoiceProvider(id: string): SocketVoiceProvider | undefined {
+  if (isGeminiLiveInteraction(id)) return;
   if (id === 'spacexsi/grok-voice-latest') return 'spacexsi';
   if (id === roboticsModel) return 'google';
   if (/^google\/gemini-[a-z0-9.-]+$/.test(id) && /-(?:live|native-audio)(?:-|$)/.test(id) &&
     !/-(?:transcribe|transcription|tts|stt|asr)(?:-|$)/.test(id)) return 'google';
 }
 
-export type VoiceProtocol = NonNullable<ReturnType<typeof openAiVoiceProtocol>> | SocketVoiceProvider | ProviderVoice | 'soniox';
-export const voiceProtocolForModel = (id: string): VoiceProtocol | undefined => id === omnioModel ? 'soniox' : openAiVoiceProtocol(id) ?? socketVoiceProvider(id) ?? providerVoiceForModel(id);
+export type VoiceProtocol = NonNullable<ReturnType<typeof openAiVoiceProtocol>> | SocketVoiceProvider | ProviderVoice | 'soniox' | 'google-interactions';
+export const voiceProtocolForModel = (id: string): VoiceProtocol | undefined => isGeminiLiveInteraction(id) ? 'google-interactions'
+  : id === omnioModel ? 'soniox' : openAiVoiceProtocol(id) ?? socketVoiceProvider(id) ?? providerVoiceForModel(id);
 
 export function isVoiceCatalogModel(model: CatalogModel) {
   return model.type === 'audio' && model.tags.includes('realtime') && !!voiceProtocolForModel(model.id);
@@ -612,6 +616,39 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
       signal.throwIfAborted();
       if (!credential) throw new GatewayError('The gateway returned an invalid world credential.');
       return connectGoogleWorld(credential, signal);
+    },
+    async geminiLiveTransport(model: string, setup: object, mediaStream: MediaStream, audioElement: HTMLAudioElement, signal: AbortSignal) {
+      if (!isGeminiLiveInteraction(model)) throw new GatewayError('Choose a Gemini Live Interactions model.');
+      const path = `api/realtime/token/google/${model.slice(7)}`;
+      const response = await request(root && new URL(path, root).href, { kind: 'realtime', provider: 'google' }, {
+        method: 'POST', headers: { accept: 'application/json', 'content-type': 'application/json' }, cache: 'no-store', signal,
+        body: JSON.stringify({ sessionConfig: { providerOptions: { google: setup } } }),
+      });
+      const payload: unknown = await response.json().catch(() => undefined);
+      signal.throwIfAborted();
+      const credential = readWorldCredential(payload);
+      const expiresAt = (payload as { expiresAt?: unknown } | undefined)?.expiresAt;
+      if (!credential || !/^auth_tokens\/[0-9a-f]{64}$/i.test(credential.token) || typeof expiresAt !== 'number')
+        throw new GatewayError('The gateway returned an invalid Gemini Live credential.');
+      const { GoogleGenAI, InteractionWebRTCTransport } = await import('@google/genai');
+      signal.throwIfAborted();
+      const ai = new GoogleGenAI({ apiKey: credential.token, apiVersion: 'v1beta' });
+      return async () => {
+        signal.throwIfAborted();
+        if (expiresAt <= Date.now() / 1000) throw new GatewayError('The Gemini Live credential expired. Start a new voice session.');
+        const transport = new InteractionWebRTCTransport({ mediaStream, audioElement });
+        const abort = () => transport.close();
+        signal.addEventListener('abort', abort, { once: true });
+        try {
+          const session = await ai.interactions.connect(credential.interaction, { transport, api_version: 'v1beta' }, { timeout_ms: 20_000 });
+          signal.throwIfAborted();
+          return session;
+        } catch (error) {
+          transport.close();
+          if (signal.aborted) signal.throwIfAborted();
+          throw new GatewayError('Could not connect to Gemini Live.');
+        } finally { signal.removeEventListener('abort', abort); }
+      };
     },
     async realtimeVoiceCredential(model: string, tokenOptions: object, signal: AbortSignal) {
       const provider = socketVoiceProvider(model);
