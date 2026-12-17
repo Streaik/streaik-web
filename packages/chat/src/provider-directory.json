@@ -1,5 +1,5 @@
 {
-  "sourceManifestSha256": "da92d3ca73ee66d81fbad5955c1deee0938e6cc5dc4b35acd4640b16173cb9cf",
+  "sourceManifestSha256": "2c83154e104646b733f58550b8780092fc99e73582415a3b9ccb43df0dff914d",
   "providers": [
     {
       "id": "openai",
@@ -12835,6 +12835,60 @@
         "privacyPolicy": "https://loynd.no/privacy/",
         "termsOfService": "https://loynd.no/terms/",
         "console": "https://loynd.no/login/"
+      }
+    },
+    {
+      "id": "logits",
+      "name": "Logits",
+      "description": "Logits provides an OpenAI-compatible API for long-context language and multimodal inference.",
+      "category": "gateway_router",
+      "country": "US",
+      "regions": [
+        "Americas"
+      ],
+      "urls": {
+        "homepage": "https://logits.com",
+        "docs": "https://logits.com/docs",
+        "console": "https://app.logits.com",
+        "pricing": "https://logits.com/pricing",
+        "privacyPolicy": "https://logits.com/privacy",
+        "termsOfService": "https://logits.com/terms"
+      }
+    },
+    {
+      "id": "sensenova",
+      "name": "SenseNova",
+      "description": "SenseTime's AI model platform for language and image generation.",
+      "category": "model_provider",
+      "country": "CN",
+      "urls": {
+        "homepage": "https://www.sensenova.cn/"
+      }
+    },
+    {
+      "id": "voracompute",
+      "name": "VoraCompute",
+      "description": "European inference provider offering OpenAI Chat Completions, OpenAI Responses, and Anthropic Messages compatibility for open-weight models.",
+      "category": "inference_compute",
+      "country": "DK",
+      "regions": [
+        "Europe"
+      ],
+      "urls": {
+        "homepage": "https://voracompute.com/inference",
+        "docs": "https://inference.voracompute.com/docs",
+        "console": "https://inference.voracompute.com/console",
+        "pricing": "https://voracompute.com/inference#pricing",
+        "privacyPolicy": "https://inference.voracompute.com/legal/privacy",
+        "termsOfService": "https://inference.voracompute.com/legal/terms"
+      },
+      "apiBaseUrl": "https://api.voracompute.com/v1",
+      "endpoints": {
+        "language": [
+          "/v1/chat/completions",
+          "/v1/responses",
+          "/v1/messages"
+        ]
       }
     }
   ]
