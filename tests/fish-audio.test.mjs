@@ -3,7 +3,7 @@ import test from 'node:test';
 import { decode, encode } from '@msgpack/msgpack';
 import { streamRealtimeSpeech } from '../packages/gateway/src/realtimeSpeech.ts';
 import { supportsFileTranscription, liveTranscriptionProvider } from '../packages/gateway/src/transcriptions.ts';
-import { voiceProtocolForModel } from '../packages/gateway/src/index.ts';
+import { isVoiceCatalogModel, realtimeProtocolForModel } from '../packages/gateway/src/index.ts';
 import { nativeTranscriptionProtocol } from '../packages/chat/src/nativeSocketTranscription.ts';
 
 const tts = 'fishaudio/s3-pro';
@@ -11,13 +11,20 @@ const stt = 'fishaudio/transcribe-stream-2';
 const token = 'ek-fish-fixture';
 const lease = { url: 'wss://api.fish.audio/v1/tts/live?model=s3-pro', token, expiresAt: Math.floor(Date.now() / 1000) + 60 };
 
-test('Fish Audio separates file transcription, live transcription and hosted versus native agents', () => {
+test('Fish Audio separates file transcription and live transcription', () => {
   assert.ok(supportsFileTranscription('/api/transcriptions', 'fishaudio/transcribe-2-pro'));
   assert.ok(!supportsFileTranscription('/api/transcriptions', stt));
   assert.ok(!supportsFileTranscription('/api/transcriptions', 'fishaudio/asr'));
   assert.equal(liveTranscriptionProvider(stt), 'fishaudio');
-  assert.equal(voiceProtocolForModel('fishaudio/realtime-1-mini'), 'fish-realtime');
-  assert.equal(voiceProtocolForModel('fishaudio/agents/demo'), 'fishaudio');
+});
+
+test('Fish Audio offers published agents but not Realtime1-Mini as a browser voice model', () => {
+  const mini = { id: 'fishaudio/realtime-1-mini', type: 'audio', tags: ['realtime', 'realtime-token', 'realtime-native', 'tools'] };
+  const agent = { id: 'fishaudio/agents/demo', type: 'audio', tags: ['realtime', 'livekit'] };
+  assert.equal(isVoiceCatalogModel(mini), false);
+  assert.equal(realtimeProtocolForModel(mini), undefined);
+  assert.equal(isVoiceCatalogModel(agent), true);
+  assert.equal(realtimeProtocolForModel(agent), 'fishaudio');
 });
 
 test('Fish live speech uses MessagePack events, binary audio, and only a disposable token', async t => {

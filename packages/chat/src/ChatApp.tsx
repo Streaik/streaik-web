@@ -2355,7 +2355,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const hostedSelection = activeWorkflow ? workflowRequest?.selection
     : hostedRoute && agentChat.option ? hostedAgentSelection(agentChat.option, preferred) : undefined;
   const modelId = agentMode ? hostedSelection?.id ?? browserModel?.id : selected[0]?.id;
-  const socketVoice = voiceProtocol === 'google' || voiceProtocol === 'spacexsi' || voiceProtocol === 'opperai' || voiceProtocol === 'palabraai' || voiceProtocol === 'soniox' || voiceProtocol === 'fish-realtime';
+  const socketVoice = voiceProtocol === 'google' || voiceProtocol === 'spacexsi' || voiceProtocol === 'opperai' || voiceProtocol === 'palabraai' || voiceProtocol === 'soniox';
   const builtInVoiceSettings = voiceProtocol === 'live' || voiceProtocol === 'realtime' || voiceProtocol === 'google' || voiceProtocol === 'spacexsi' ? voiceProtocol : undefined;
   const canUseVoice = voiceProtocol === 'google' ? globalThis.isSecureContext === true && typeof WebSocket !== 'undefined'
     && (modelId === roboticsModel || typeof AudioContext !== 'undefined') : microphone && (socketVoice ? capture.socket : capture.peer);
@@ -2832,27 +2832,22 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
             return { output, wire: 'output' in filteredPart ? filteredPart.output : output };
           },
         }, run.controller.signal, events);
-      } else if (voiceProtocol === 'fish-realtime' || voiceProtocol === 'fishaudio') {
+      } else if (voiceProtocol === 'fishaudio') {
+        const { startFishAudioVoice } = await import('./fishAudioVoice');
         const available = new Map(nativeTurn.tools.map(tool => [tool.definition.name, tool]));
         const automatic = nativeTurn.toolChoice === 'none' ? [] : functions.filter(tool => available.has(tool.name) &&
           nativeTurn.requestTools.some(definition => definition.name === tool.name && (!definition.allowed_callers || definition.allowed_callers.includes('direct'))));
-        const execute: Parameters<typeof import('./fishRealtimeVoice')['startFishRealtimeVoice']>[1]['execute'] = async ({ id, name, input }, signal) => {
+        const toolNames = new Set(automatic.map(tool => tool.name));
+        voice = await startFishAudioVoice(gateway, modelId, run.controller.signal, events, toolNames, undefined, async ({ id, name, input }, signal) => {
           const tool = available.get(name);
-          if (!current() || !tool || !automatic.some(item => item.name === name)) throw new Error('The tool is not enabled.');
+          if (!current() || !tool || !toolNames.has(name)) throw new Error('The tool is not enabled.');
           signal.throwIfAborted();
           const part = { type: 'dynamic-tool', toolName: name, toolCallId: id, state: 'input-available', input } as const;
           const { output } = await executeTool(nativeTurn, part, tool, signal, false);
           const [filtered] = filterToolOutputContent([{ id, role: 'assistant', parts: [{ ...part, state: 'output-available', output }] }], preferences.toolOutput);
           const filteredPart = filtered.parts[0];
           return 'output' in filteredPart ? filteredPart.output : output;
-        };
-        if (voiceProtocol === 'fish-realtime') {
-          const { startFishRealtimeVoice } = await import('./fishRealtimeVoice');
-          voice = await startFishRealtimeVoice(gateway, { instructions, native: preferencesVoice?.fishaudio, tools: automatic, execute }, run.controller.signal, events);
-        } else {
-          const { startFishAudioVoice } = await import('./fishAudioVoice');
-          voice = await startFishAudioVoice(gateway, modelId, run.controller.signal, events, new Set(automatic.map(tool => tool.name)), undefined, execute);
-        }
+        });
       } else if (voiceProtocol === 'opperai' || voiceProtocol === 'palabraai') {
         const { startProviderVoiceSocket } = await import('./providerVoiceSocket');
         voice = await startProviderVoiceSocket(gateway, modelId, voiceProtocol === 'opperai'
