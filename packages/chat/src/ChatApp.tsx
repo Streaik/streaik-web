@@ -62,6 +62,7 @@ import { ChatSettingsDialog, ToolApprovalDialog, ViewContextDialog } from './Cha
 import type { ToolReview } from './ChatToolsDialogs';
 import { ChatActivity, groupMessageParts, invocationName } from './ChatActivity';
 import type { Invocation } from './ChatActivity';
+import { ChatBackdrop, ChatBackgroundProvider } from './ChatBackground';
 import { allowsResourceRead, chatSearchKinds, chatSearchPlugins, hostedApprovalValue, loadChatPreferences, saveChatPreferences } from './chatPreferences';
 import type { ChatPreferences } from './chatPreferences';
 import { asyncDialect, asyncWaitName, asyncWaitSeconds, clientToolSearchName, nativeAsyncKey, nativeAsyncReplayKey, waitInputSchema } from '@streaik/gateway';
@@ -446,7 +447,7 @@ export function ChatApp({ appName = 'Streaik', gateway, connection, agents, prov
     setProfile({ scope, preferences: next });
     saveChatPreferences(scope, next);
   }
-  return <ThemeRoot>
+  return <ThemeRoot><ChatBackgroundProvider>
     <AgentsProvider config={agents} scope={scope}>
       <ProviderFilters key={scope} scope={scope} defaults={providerDefaults}>
         <McpElicitationProvider key={JSON.stringify([scope, mcpSession])}>
@@ -468,7 +469,7 @@ export function ChatApp({ appName = 'Streaik', gateway, connection, agents, prov
         return unlocked;
       }} onDismiss={() => setUnlockRequested(false)} />}
     </AgentsProvider>
-  </ThemeRoot>;
+  </ChatBackgroundProvider></ThemeRoot>;
 }
 
 function HistoryChat({ appName, gateway, connection, scope, contentStorage, storageMode, models, route, onRoute, decisions, images, transcriptions, speech, onSettings, preferences, onPreferences, mcpServers, onRouteLock }: {
@@ -3026,6 +3027,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
       </div>
       </main>}
       <main className="chat-main" data-empty={!messages.length} hidden={view !== 'chat' || !!locationIssue}>
+        <ChatBackdrop />
         <WorldRunContext.Provider value={{ detail: worldDetail,
           live: worldRun.current && worldPhase ? { run: worldRun.current, phase: worldPhase } : undefined }}>
         {displayedMessages.length ? <Transcript messages={displayedMessages} queued={queuedIds} showMessageTokens={preferences.showMessageTokens}

@@ -113,6 +113,9 @@ body { margin: 0; }
 .chat-toolbar .chat-model-summary { max-width: 100%; }
 .chat-account { flex-shrink: 0; display: flex; align-items: center; gap: .5rem; }
 .chat-main { grid-area: main; display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+.chat-main:has(> .chat-backdrop) { position: relative; isolation: isolate; }
+.chat-backdrop { position: absolute; inset: 0; z-index: -1; background: center / cover no-repeat; pointer-events: none; }
+@media (forced-colors: active) { .chat-backdrop { display: none; } }
 .chat-main[data-empty=true] { justify-content: center; overflow-y: auto; }
 .chat-main[data-empty=true] .chat-dock { margin-block: auto; }
 .chat-column { width: min(100% - 2rem, 62rem); margin-inline: auto; }
@@ -359,6 +362,13 @@ body { margin: 0; }
 .chat-tool-footer { display: flex; justify-content: flex-end; gap: .45rem; padding-top: .65rem; border-top: 1px solid var(--border); }
 .chat-settings-section { display: grid; gap: .55rem; border-top: 1px solid var(--border); padding-top: .85rem; margin-top: .85rem; }
 .chat-settings-section p { margin: 0; color: var(--muted); }
+.chat-background-settings { display: grid; gap: .65rem; border-top: 1px solid var(--border); padding-top: .75rem; margin-top: .25rem; }
+.chat-background-actions, .chat-background-opacity { display: flex; align-items: center; gap: .5rem; min-width: 0; }
+.chat-background-actions img { width: 2rem; height: 2rem; border-radius: var(--radius); object-fit: cover; }
+.chat-background-actions svg { width: 1rem; height: 1rem; }
+.chat-background-opacity { width: min(60%, 16rem); }
+.chat-background-opacity input { flex: 1; min-width: 0; }
+.chat-background-opacity span { min-width: 4ch; text-align: end; font-variant-numeric: tabular-nums; }
 .chat-route-setting { min-width: 0; display: grid; gap: .4rem; padding-block: .35rem; }
 .chat-route-setting > input[type=text] { min-width: 0; color: inherit; background: transparent; border: 1px solid var(--border); border-radius: .35rem; padding: .4rem .55rem; font: inherit; }
 .chat-setting-slider { display: grid; gap: .35rem; }

@@ -5,6 +5,7 @@ import type { ReactNode, RefObject } from 'react';
 import { useAgents } from './AgentsProvider';
 import { AgentSettings } from './AgentSettings';
 import { AgentSelectField } from './AgentToolControls';
+import { ChatBackgroundSettings } from './ChatBackground';
 import { ChatIcon } from './ChatIcon';
 import { chatFileSizeRange } from './chatAttachmentPolicy';
 import { DialogTabs } from './DialogTabs';
@@ -123,6 +124,7 @@ export function SettingsDialog({ dialog, selected, onSelect, apiKeySettings, acc
       <div className="chat-tool-switches"><SettingSwitch label={t('Share theme')} checked={preferences.shareTheme}
         hint={t('Share the current theme name with the model in chat context.')}
         onChange={shareTheme => onPreferences({ ...preferences, shareTheme })} /></div>
+      <ChatBackgroundSettings />
     </div>,
   }];
   if (apiKeySettings) tabs.push({ id: 'api-keys', label: t('API keys'), icon: 'key', content: apiKeySettings });
