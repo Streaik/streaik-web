@@ -108,18 +108,31 @@ function contentCategory(value: unknown): Category | undefined {
   if (type.startsWith('application/')) return 'documents';
 }
 
-/** Filter MCP content on the outbound copy, not the approved or saved transcript. */
-export function filterToolOutputContent(messages: ChatMessage[], settings: ToolOutputPreferences): ChatMessage[] {
+export function withoutToolResultMetadata(value: unknown): unknown {
+  const result = record(value);
+  if (!result || !Object.hasOwn(result, '_meta')) return value;
+  const { _meta, ...output } = result;
+  return output;
+}
+
+/** Filter client tool results on the outbound copy, not the approved or saved transcript. */
+export function filterToolOutputContent(messages: ChatMessage[], settings?: ToolOutputPreferences): ChatMessage[] {
   return messages.map(message => {
     if (message.role !== 'assistant') return message;
     let changed = false;
     const parts = message.parts.map(part => {
       // Some native routes omit providerExecuted for client calls instead of setting it to false.
       if (!('toolCallId' in part) || part.providerExecuted || part.state !== 'output-available') return part;
-      const output = record(part.output);
+      const output = record(withoutToolResultMetadata(part.output));
       if (!output) return part;
+      const withOutput = (value: unknown) => {
+        if (value === part.output) return part;
+        changed = true;
+        return { ...part, output: value };
+      };
+      if (!settings) return withOutput(output);
       const key = Array.isArray(output.content) ? 'content' : Array.isArray(output.contents) ? 'contents' : undefined;
-      if (!key) return part;
+      if (!key) return withOutput(output);
       const blocks = output[key] as unknown[];
       const resource = (block: unknown) => resourceBlock(block, key === 'contents');
       const textResources = new Set(blocks.flatMap(block => {
@@ -141,9 +154,7 @@ export function filterToolOutputContent(messages: ChatMessage[], settings: ToolO
         filtered = true;
         return [{ type: 'text', text: omitted[category] }];
       });
-      if (!filtered) return part;
-      changed = true;
-      return { ...part, output: { ...output, [key]: content } };
+      return withOutput(filtered ? { ...output, [key]: content } : output);
     });
     return changed ? { ...message, parts } : message;
   });

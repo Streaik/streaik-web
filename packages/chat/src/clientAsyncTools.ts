@@ -1,5 +1,6 @@
 import { asyncWaitName, asyncWaitSeconds, nativeAsyncReplayKey } from '@streaik/gateway';
 import type { AsyncDialect, ChatMessage, NativeAsyncTurn } from '@streaik/gateway';
+import { withoutToolResultMetadata } from './toolOutputContent.ts';
 
 const field = 'task_handle';
 type Item = Record<string, unknown>;
@@ -96,7 +97,8 @@ export class ClientAsyncTools {
     for (const [key, job] of eligible) {
       if (!job.result) continue;
       const { output, failed } = job.result;
-      late.push(this.result(job.id, messages ? JSON.stringify(output) ?? 'null' : JSON.stringify({ task_handle: key, output, is_error: failed }), failed ? 'failed' : undefined));
+      const wire = withoutToolResultMetadata(output);
+      late.push(this.result(job.id, messages ? JSON.stringify(wire) ?? 'null' : JSON.stringify({ task_handle: key, output: wire, is_error: failed }), failed ? 'failed' : undefined));
       completed.push({ id: job.id, output });
       completedHandles.push(key);
       job.delivered = true;

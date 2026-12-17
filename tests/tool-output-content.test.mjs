@@ -82,7 +82,7 @@ test('projects CSV text, original bytes and filenames to one viewer entry instea
   assert.equal(describeToolOutput([text]).csv.length, 1);
 });
 
-test('the model-facing projection omits paired bytes without modifying the downloadable transcript', () => {
+test('the model-facing projection omits paired bytes and metadata without modifying the downloadable transcript', () => {
   const meta = { uri: 'urn:file:report', mimeType: 'text/csv' };
   const text = { type: 'resource', resource: { ...meta, text: 'a,b\r\n1,2' } };
   const paired = { type: 'resource', resource: { ...meta, blob: 'YSxiDQoxLDI=' } };
@@ -92,8 +92,8 @@ test('the model-facing projection omits paired bytes without modifying the downl
     { type: 'dynamic-tool', toolCallId: 'tool', state: 'output-available', output },
   ] }];
   const projected = filterToolOutputContent(messages, { text: true })[0].parts[0].output;
-  assert.deepEqual(projected, { ...output, content: [text, other] });
-  assert.deepEqual(messages[0].parts[0].output.content, [text, paired, other]);
+  assert.deepEqual(projected, { content: [text, other] });
+  assert.deepEqual(messages[0].parts[0].output, { content: [text, paired, other], _meta: { keep: true } });
 });
 test('Markdown resource previews use the declared MIME and prefer text over equivalent bytes', () => {
   const uri = 'fixture://pages/Project%20notes.md';

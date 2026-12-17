@@ -1,5 +1,5 @@
 import { isOpenAICompaction, type ChatMessage } from '@streaik/gateway';
-import { Button } from '@streaik/themes';
+import { Button, Tooltip } from '@streaik/themes';
 import { useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { ChatIcon } from './ChatIcon';
@@ -8,6 +8,8 @@ import type { AttachmentPart } from './chatAttachments';
 import { decisionActivityDisplayInput, decisionActivityKind, isDecisionActivity } from './decisionActivity';
 import { editorMarkdown } from './editorMarkdown';
 import { useAppTranslation } from './i18n';
+import { CostBadge } from './MessageActions';
+import { toolResultCost } from './messageMetadata';
 import type { OutputAttachment } from './outputAttachments';
 import { ToolDetails } from './ToolDetails';
 import { describeToolOutput } from './toolOutputContent';
@@ -93,11 +95,18 @@ export function ChatActivity({ parts, renderMarkdown, replyAttachments }: {
   const fallback = decision && output && typeof output === 'object' && 'fallback' in output && output.fallback === true;
   const state = world || reasoning || compaction ? undefined : part.approval?.approved === false ? 'Declined'
     : fallback ? 'Fallback used' : result.isError ? 'Tool failed' : toolStates[part.state];
+  const signature = !reasoning && part.state === 'output-available' && part.approval?.approved === true ? part.approval.signature : undefined;
   return <section className="chat-activity" aria-label={t('Assistant activity')}>
     <header className="chat-activity-header">
       <ChatIcon name={reasoning ? 'brain' : 'tool'} />
       <strong>{title}</strong>
       {state && <span className="chat-tool-badge">{t(state)}</span>}
+      <CostBadge cost={toolResultCost(part)} tool />
+      {typeof signature === 'string' && signature.trim() && <Tooltip content={signature} visualOnly>
+        <span className="chat-badge" role="img" tabIndex={0} aria-label={t('Approval signature')} aria-description={signature}>
+          <ChatIcon name="moderation" />
+        </span>
+      </Tooltip>}
       {parts.length > 1 && <div className="chat-activity-pages">
         <Button type="button" variant="subtle" aria-label={t('Previous activity')} disabled={page === 0}
           onClick={() => setManualPage(page - 1)}><span aria-hidden="true">‹</span></Button>

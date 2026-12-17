@@ -72,7 +72,7 @@ import { hostedToolConfigurationKey, toolOptions, wireToolOptions } from './tool
 import { chatProviderForModel, chatProviderRequest, chatProviders } from './providerChat/settings';
 import type { ProviderChatSettings } from './providerChat/settings';
 import { chatProviderTools, removeNativeTool } from './providerChat/tools';
-import { filterToolOutputContent } from './toolOutputContent';
+import { filterToolOutputContent, withoutToolResultMetadata } from './toolOutputContent';
 import { isWorldPart, remainingWorldInlineBytes, withoutWorldActivities, worldOutput, worldTool } from './worldActivity';
 import type { WorldOutput } from './worldActivity';
 import { startWorldRun, validWorldText } from './worldRun';
@@ -1139,7 +1139,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
           try {
             const stream = await connection.agentExecution.chatTransport(hosted.endpoint, hosted.selection)
               .sendMessages({ ...request, body: { tools, mcpContext: api, onMcpContext: observeMcp, ...(api && body.clientAsync && { clientAsync: true }) },
-                messages: api ? messages : filterToolOutputContent(messages, preferences.toolOutput) });
+                messages: filterToolOutputContent(messages, api ? undefined : preferences.toolOutput) });
             const reply = withReplyMetadata(stream.pipeThrough(new TransformStream({ transform(chunk, controller) {
               // Agent endpoints send public diagnostics in the same error part as the gateway.
               if (chunk.type === 'error') throw new GatewayError(chunk.errorText);
@@ -2031,7 +2031,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
         } else {
           const { output } = await executeTool(turn, call, plan.tool, run.signal);
           run.signal.throwIfAborted();
-          results.push(run.result(plan.id, JSON.stringify(output) ?? 'null'));
+          results.push(run.result(plan.id, JSON.stringify(withoutToolResultMetadata(output)) ?? 'null'));
           completed.push({ id: plan.id, output });
         }
       }

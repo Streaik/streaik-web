@@ -183,7 +183,7 @@ for (const protect of [false, true]) {
   });
 }
 
-test('tool output carries full ordered content and structured data, not a display projection', async (t) => {
+test('local tool output retains ordered content, structured data and client metadata', async (t) => {
   const endpoint = 'https://mcp.example.org/tools';
   const content = [
     { type: 'text', text: 'a'.repeat(140 * 1024) },
@@ -193,6 +193,7 @@ test('tool output carries full ordered content and structured data, not a displa
     { type: 'resource', resource: { uri: 'fixture://record', mimeType: 'text/plain', text: 'complete embedded record' } },
   ];
   const structuredContent = { country: { code: 'PL', name: 'Poland' } };
+  const _meta = { private: 'not model-visible' };
   let rejectTool = false;
   const calls = [];
   t.mock.method(globalThis, 'fetch', async (request, init) => {
@@ -200,13 +201,13 @@ test('tool output carries full ordered content and structured data, not a displa
     calls.push(method);
     if (rejectTool && method === 'tools/call') return new Response(null, { status: 401, headers: { 'WWW-Authenticate': 'Bearer' } });
     const result = method === 'server/discover' ? { supportedVersions: ['2026-07-28'], capabilities: { tools: {} } }
-      : { resultType: 'complete', content, structuredContent, isError: false, _meta: { private: 'not model-visible' } };
+      : { resultType: 'complete', content, structuredContent, isError: false, _meta };
     return Response.json({ jsonrpc: '2.0', id, result });
   });
   const server = { id: 'fixture', title: 'Fixture', endpoint, challengeOnly: true, requestHeaders: () => assert.fail('Unchallenged discovery must not request credentials') };
   const tool = { name: 'fixture', remoteName: 'fixture', inputSchema: { type: 'object' }, server };
   const result = await callMcpTool(tool, {}, new AbortController().signal);
-  assert.deepEqual(result.output, { content, structuredContent, isError: false });
+  assert.deepEqual(result.output, { content, structuredContent, isError: false, _meta });
   rejectTool = true;
   await assert.rejects(callMcpTool(tool, {}, new AbortController().signal), /401/);
   assert.deepEqual(calls, ['server/discover', 'tools/call', 'server/discover', 'tools/call']);

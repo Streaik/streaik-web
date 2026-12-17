@@ -530,8 +530,9 @@ export async function callMcpTool(tool: McpTool, input: unknown, signal: AbortSi
     name: tool.remoteName, arguments: input as Record<string, unknown>,
   }, { signal: bounded, timeout, resetTimeoutOnProgress, ...(resetTimeoutOnProgress ? { onprogress: () => {} } : {}) }),
   preferences.formElicitation ? elicit : undefined);
-  // Keep the model-visible fields intact. Request metadata (including result _meta) is for the client, not the model.
-  const { content, structuredContent, isError } = result;
-  const output = { content, ...(structuredContent !== undefined && { structuredContent }), ...(isError !== undefined && { isError }) };
+  // Keep result metadata in the transcript. Outbound tool results omit it.
+  const { content, structuredContent, isError, _meta } = result;
+  const output = { content, ...(structuredContent !== undefined && { structuredContent }), ...(isError !== undefined && { isError }),
+    ...(_meta !== undefined && { _meta }) };
   return { output };
 }

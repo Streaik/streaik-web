@@ -5818,7 +5818,7 @@ test('MCP Tool output preferences filter approved requests and replay without ch
     expect(method).toBe('tools/call');
     expect(params.name).toBe('lookup');
     toolCalls++;
-    return reply({ resultType: 'complete', ...result });
+    return reply({ resultType: 'complete', ...result, _meta: { gateway: { cost: '0.0625' }, 'fixture/private': 'client only' } });
   });
   const signature = 'fixture-signature';
   const requests: { messages: { parts: { toolCallId?: string; approval?: unknown; output?: unknown }[] }[] }[] = [];
@@ -5836,7 +5836,7 @@ test('MCP Tool output preferences filter approved requests and replay without ch
       ];
       return route.fulfill({ headers, body: frames.map(frame => `data: ${JSON.stringify(frame)}\n\n`).join('') + 'data: [DONE]\n\n' });
     }
-    const response = sse(`MCP fixture reply ${requests.length}`, requests.length);
+    const response = sse(`MCP fixture reply ${requests.length}`, requests.length, model, requests.length === 2 ? 0.125 : undefined);
     return route.fulfill({ headers, body: requests.length === 2 ? response.replace(/^data: [^\n]+\n\n/, '') : response });
   });
   await page.goto('/');
@@ -5857,19 +5857,30 @@ test('MCP Tool output preferences filter approved requests and replay without ch
   const composer = page.getByRole('textbox', { name: 'Message', exact: true });
   await composer.fill('Run the MCP fixture'); await composer.press('Enter');
   const review = page.getByRole('dialog', { name: 'Approve tool execution' });
+  const activity = page.getByRole('region', { name: 'Assistant activity' });
+  const price = activity.getByRole('img', { name: /^Gateway cost:/ });
+  const shield = activity.getByRole('img', { name: 'Approval signature' });
+  const total = page.getByRole('img', { name: /^Conversation cost:/ });
   await expect(review).toContainText('fixture-query');
   await expect(review).not.toContainText('Fixture text');
+  await expect(shield).toHaveCount(0);
+  await expect(price).toHaveCount(0);
   expect(requests).toHaveLength(1);
   await review.getByRole('button', { name: 'Approve and run', exact: true }).click();
   await expect(page.getByText('MCP fixture reply 2', { exact: true })).toBeVisible();
   const toolResult = (index: number) => requests[index].messages.flatMap(message => message.parts).find(part => part.toolCallId === 'lookup-fixture');
   const approval = { id: 'review-fixture', approved: true, signature };
   expect(toolResult(1)).toMatchObject({ approval, output: { ...result, content: [result.content[0], { type: 'text', text: 'Image content omitted by user settings.' }] } });
+  expect(toolResult(1)?.output).not.toHaveProperty('_meta');
   expect(JSON.stringify(requests[1])).not.toContain(pixel);
-  const activity = page.getByRole('region', { name: 'Assistant activity' });
+  await expect(price).toHaveText('0.0625');
+  await expect(shield).toHaveAccessibleDescription(signature);
+  await shield.hover();
+  await expect(page.getByText(signature, { exact: true })).toBeVisible();
+  await expect(total).toHaveText('0.1875');
   await expect(activity.getByRole('tab', { name: 'Input' })).toHaveAttribute('aria-selected', 'true');
   await expect(activity.getByRole('tabpanel', { name: 'Input' })).toContainText('fixture-query');
-  await expect(activity.getByRole('tab', { name: 'Output' })).toHaveCount(0);
+  await expect(activity.getByRole('tab', { name: 'Output' })).toBeVisible();
   await activity.getByRole('tab', { name: 'Images' }).click();
   await expect(activity.getByRole('img', { name: 'MCP image 1' })).toHaveAttribute('src', `data:image/png;base64,${pixel}`);
   await activity.getByRole('tab', { name: 'Structured' }).click();
@@ -5891,9 +5902,13 @@ test('MCP Tool output preferences filter approved requests and replay without ch
   await composer.fill('Replay after changing preferences'); await composer.press('Enter');
   await expect(page.getByText('MCP fixture reply 3', { exact: true })).toBeVisible();
   expect(toolResult(2)).toMatchObject({ approval, output: { ...result, content: [{ type: 'text', text: 'Text content omitted by user settings.' }, result.content[1]] } });
+  expect(toolResult(2)?.output).not.toHaveProperty('_meta');
   expect(toolCalls).toBe(1);
 
   await page.reload();
+  await expect(price).toHaveText('0.0625');
+  await expect(shield).toHaveAccessibleDescription(signature);
+  await expect(total).toHaveText('0.1875');
   await expect(activity.getByRole('tab', { name: 'Input' })).toHaveAttribute('aria-selected', 'true');
   await activity.getByRole('tab', { name: 'Images' }).click();
   await expect(activity.getByRole('img', { name: 'MCP image 1' })).toBeVisible();

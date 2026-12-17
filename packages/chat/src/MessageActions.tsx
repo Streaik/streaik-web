@@ -24,6 +24,12 @@ function Badge({ icon, label, value, format, unit = '', details, tooltip }: {
     aria-label={`${label}: ${text}${details ? ` (${details})` : ''}`} aria-description={tooltip}><ChatIcon name={icon} />{text}</span></Tooltip>;
 }
 
+export function CostBadge({ cost, tool = false }: { cost?: number; tool?: boolean }) {
+  const { t } = useAppTranslation();
+  return <Badge icon="cost" label={t(tool ? 'Gateway cost' : 'Estimated cost')} value={cost} format={costFormat}
+    tooltip={tool ? undefined : t('Estimated cost. Actual costs may vary.')} />;
+}
+
 export function MessageActions({ message, userText, showMessageTokens, showMetrics, pendingReply, queued, speechState, onReadAloud, attachments, menuContainer }: {
   message: ChatMessage; userText?: string; showMessageTokens: boolean; showMetrics: boolean;
   pendingReply: boolean; queued?: boolean; speechState?: MessageSpeechState; onReadAloud?: ToggleMessageSpeech;
@@ -61,8 +67,7 @@ export function MessageActions({ message, userText, showMessageTokens, showMetri
     {!!attachments?.length && menuContainer && <OutputAttachmentMenu files={attachments} container={menuContainer} />}
     {showMessageTokens && <Badge icon="tokens" label={t(tokens !== undefined ? 'Total tokens' : input !== undefined ? 'Input tokens' : 'Output tokens')}
       value={tokens ?? input ?? output} format={integer} details={tokens !== undefined ? breakdown : undefined} />}
-    <Badge icon="cost" label={t('Estimated cost')} value={cost} format={costFormat}
-      tooltip={t('Estimated cost. Actual costs may vary.')} />
+    <CostBadge cost={cost} />
     {showMetrics && <>
       <Badge icon="timer" label={t('Time to first token')} value={metrics?.ttft} format={seconds} unit=" s" />
       <Badge icon="speed" label={t('Tokens per second')} value={metrics?.tps} format={integer} unit=" tok/s" />

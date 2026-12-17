@@ -411,21 +411,25 @@ test('only typed client tool content is filtered, without altering approvals, st
     { type: 'resource', resource: { uri: 'fixture://doc', mimeType: 'application/pdf', blob: 'CgsM' } },
     { type: 'resource', resource: { uri: 'fixture://json', mimeType: 'application/record+json; charset=utf-8', text: '{}' } },
     future,
-  ], structuredContent: { number: 42 }, _meta: { gateway: { cost: 0 } }, isError: true };
+  ], structuredContent: { number: 42, _meta: 'ordinary structured data' }, _meta: { gateway: { cost: 0 }, private: 'client only' }, isError: true };
   const signed = { id: 'review', approved: true, signature: 'fixture-signature' };
   const parts = [tool(output, { providerExecuted: false, approval: signed }), tool(output, { providerExecuted: true }),
     tool(output, { state: 'approval-responded', approval: { id: 'declined', approved: false } }), tool({ contents: output.content }), tool(output)];
   const messages = [assistant(undefined, parts)];
   const original = structuredClone(messages);
   const omitted = kind => ({ type: 'text', text: `${kind} content omitted by user settings.` });
+  const { _meta, ...wireOutput } = output;
   const [mapped] = filterToolOutputContent(messages, { ...defaultChatPreferences.toolOutput, text: false });
-  assert.deepEqual(mapped.parts[0].output, { ...output, content: [omitted('Text'), link, omitted('Image'), omitted('Audio'),
+  assert.deepEqual(mapped.parts[0].output, { ...wireOutput, content: [omitted('Text'), link, omitted('Image'), omitted('Audio'),
     omitted('Video'), omitted('Document'), omitted('Text'), future] });
   assert.strictEqual(mapped.parts[0].approval, signed);
   assert.equal(mapped.parts[0].toolCallId, parts[0].toolCallId);
   assert.deepEqual(mapped.parts[4].output, mapped.parts[0].output, 'native client calls may omit providerExecuted');
   for (const index of [1, 2, 3]) assert.strictEqual(mapped.parts[index], parts[index]);
   assert.deepEqual(messages, original);
+  const [agent] = filterToolOutputContent(messages);
+  assert.deepEqual(agent.parts[0].output, wireOutput, 'agent chat strips client-only metadata even without filtering preferences');
+  assert.strictEqual(agent.parts[1], parts[1], 'do not rewrite provider-executed output');
   const [replayed] = filterToolOutputContent(messages, { ...defaultChatPreferences.toolOutput, links: false, images: true });
   assert.deepEqual(replayed.parts[0].output.content.slice(0, 3), [output.content[0], omitted('Link'), output.content[2]]);
 });

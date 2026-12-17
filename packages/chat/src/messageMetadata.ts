@@ -1,4 +1,5 @@
 import type { CatalogModel, ChatMessage, ChatMessageMetadata, Gateway } from '@streaik/gateway';
+import { record } from './toolResources.ts';
 
 type Transport = ReturnType<Gateway['chatTransport']>;
 type ReplyStream = Awaited<ReturnType<Transport['sendMessages']>>;
@@ -25,6 +26,11 @@ export function messageCost(metadata?: ChatMessageMetadata) {
   return { cost: nonnegativeNumber(metrics?.cost ?? metadata?.cost), source: metrics?.source };
 }
 
+export function toolResultCost(part: ChatMessage['parts'][number]): number | undefined {
+  if (!('toolCallId' in part) || part.state !== 'output-available') return;
+  return nonnegativeNumber(record(record(record(part.output)?._meta)?.gateway)?.cost);
+}
+
 export function conversationCost(messages: readonly ChatMessage[]): number | undefined {
   let total = 0;
   let count = 0;
@@ -36,11 +42,7 @@ export function conversationCost(messages: readonly ChatMessage[]): number | und
   for (const { role, metadata, parts } of messages) {
     if (role !== 'assistant') continue;
     add(messageCost(metadata).cost);
-    for (const part of parts) {
-      if (!('toolCallId' in part) || part.state !== 'output-available') continue;
-      const tool = part.output as { _meta?: { gateway?: ChatMessageMetadata['gateway'] } } | undefined;
-      add(nonnegativeNumber(tool?._meta?.gateway?.cost));
-    }
+    for (const part of parts) add(toolResultCost(part));
   }
   return count > 1 && Number.isFinite(total) ? total : undefined;
 }

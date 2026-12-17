@@ -882,6 +882,7 @@ export const chatMessages = {
   'No matches found.': ['Geen overeenkomsten gevonden.', 'No se encontraron coincidencias.'],
   'Direct cost': ['Directe kosten', 'Coste directo'],
   'Gateway cost': ['Gatewaykosten', 'Coste de la puerta de enlace'],
+  'Approval signature': ['Goedkeuringshandtekening', 'Firma de aprobación'],
   'Estimated cost': ['Geschatte kosten', 'Coste estimado'],
   'Estimated cost. Actual costs may vary.': ['Indicatief. Werkelijke kosten kunnen afwijken.', 'Coste estimado. Los costes reales pueden variar.'],
   'Clear model selection': ['Modelselectie wissen', 'Borrar selección de modelos'],
