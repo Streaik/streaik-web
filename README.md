@@ -38,14 +38,6 @@ The chat client supports:
 - **Authentication** with BYOK and Microsoft Entra
 - **Multi-theme UI** with shadcn, Fluent, HTML, Bootstrap and Material UI, each with light, dark, and system color modes
 
-### Soniox Omnio
-
-With an Interactions-enabled Soniox project configured on the gateway, select **Omnio v1** on the Gateway chat route and use **Start voice session**. Enabled client tools that can run without an approval execute immediately; Soniox-managed tools run upstream. The transcript and tool outcomes are saved as ordinary conversation messages, so another model can continue the chat.
-
-For a live smoke test, speak a turn, type a turn, ask for an enabled tool such as Date time, and interrupt a spoken reply. Stop the session, reopen the conversation, and continue with a text model. Confirm that the interrupted reply contains only the words Soniox reported as heard.
-- **Localization** with multilingual support
-- **Model capabilities** across language, audio, images, video, embeddings and reranking
-
 Documentation: https://ai.streaik.net/scalar  
 App: https://chat.streaik.com
 
