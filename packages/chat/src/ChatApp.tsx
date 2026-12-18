@@ -192,6 +192,7 @@ export type { AgentsConfig } from './agentCatalog';
 export type { AgentDefinition } from './agentDefinition';
 
 const AssistantMarkdown = lazy(() => import('./AssistantMarkdown'));
+const UsageView = lazy(() => import('./UsageView'));
 const ImagesView = lazy(() => import('./ImagesView'));
 const VideosView = lazy(() => import('./VideosView'));
 const TranscriptionsView = lazy(() => import('./TranscriptionsView'));
@@ -3176,7 +3177,9 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
         <span>{t('{{appName}} can make mistakes. Check important information.', { appName })}</span>
         {buildStamp && <span className="chat-build-stamp">{buildStamp}</span>}
       </footer>
-      {view === 'images' ? <Suspense fallback={<main className="catalog-main"><p role="status">{t('Loading images…')}</p></main>}>
+      {view === 'usage' ? <Suspense fallback={<main className="catalog-main"><p role="status">{t('Loading usage…')}</p></main>}>
+        <UsageView key={`${scope}:${storageMode}`} storage={contentStorage} />
+      </Suspense> : view === 'images' ? <Suspense fallback={<main className="catalog-main"><p role="status">{t('Loading images…')}</p></main>}>
         <ImagesView gateway={gateway} scope={scope} library={contentStorage?.images} route={images.selected} toolbar={mediaToolbar} menuContainer={menuContainer} catalog={mediaModels?.catalog}
           loading={mediaReady && !mediaModels} router={mediaRouter} status={mediaStatus} blocked={mediaBlocked} dictation={dictation} launch={launch}
           showVoiceModels={preferences.showVoiceModels} favorites={modelFavoriteControls} />

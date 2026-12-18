@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { readFileSync } from 'node:fs';
 import { selectDropdown } from './settings-dropdown';
 
 const entra = 'http://localhost:15174';
@@ -158,4 +159,63 @@ test('BYOK has no Storage selector', async ({ page }) => {
   await page.goto('/');
   const settings = await storageSettings(page);
   await expect(settings.getByLabel('Storage', { exact: true })).toHaveCount(0);
+});
+
+test('Usage is pinnable and separates scoped conversation metrics from standalone media', async ({ page }) => {
+  const saved = JSON.parse(readFileSync(new URL('./fixtures/usage.json', import.meta.url), 'utf8')) as {
+    conversations: Record[]; media: { [key: string]: { id: string }[] };
+  };
+  const api = cloudFixture();
+  api.records.set('first', new Map(saved.conversations.map(record => [record.id, record])));
+  await api.connect(page, 'first');
+  let denySpeech = true;
+  const mediaReads: string[] = [];
+  await page.route(url => /^\/content-fixture\/v1\/(images|speech|transcriptions|videos)(?:\/|$)/.test(url.pathname), async route => {
+    const request = route.request();
+    expect(request.method()).toBe('GET');
+    expect(await request.headerValue('authorization')).toBe('Bearer content-first');
+    const [, , , kind, id] = new URL(request.url()).pathname.split('/');
+    mediaReads.push(kind);
+    if (kind === 'speech' && denySpeech) return route.fulfill({ status: 503, json: {} });
+    const records = saved.media[kind];
+    return route.fulfill({ json: id ? records.find(record => record.id === id) : { items: records.map(({ id }) => ({ id })) } });
+  });
+  await page.addInitScript(() => { localStorage.setItem('streaik.language', 'en'); });
+  await page.goto(`${entra}/models`);
+  const more = page.getByRole('button', { name: 'More pages', exact: true });
+  const shortcut = page.getByRole('navigation', { name: 'Chat navigation' }).getByRole('button', { name: 'Usage', exact: true });
+  await expect(shortcut).toHaveCount(0);
+  await more.click();
+  await page.getByRole('menuitem', { name: 'Usage', exact: true }).click();
+  await expect(page).toHaveURL(/\/usage$/);
+  const dashboard = page.getByRole('main').filter({ has: page.getByRole('heading', { name: 'Usage', exact: true }) });
+  const agentic = dashboard.locator('dl > div').filter({ hasText: 'Agentic' });
+  await expect(agentic).toHaveText('Agentic75%');
+  await expect(dashboard.getByRole('figure', { name: 'Activity over time' })).toBeVisible();
+  expect(mediaReads).toHaveLength(0);
+  await dashboard.getByRole('tab', { name: 'Summary', exact: true }).press('ArrowDown');
+  await expect(dashboard.getByRole('tab', { name: 'Conversations', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(dashboard.getByRole('figure', { name: 'Conversation sizes' })).toBeVisible();
+  await dashboard.getByRole('tab', { name: 'Media', exact: true }).click();
+  await expect(dashboard.getByRole('alert')).toHaveText(/Some media usage could not be loaded/);
+  await expect(dashboard.getByRole('row', { name: /Images/ })).toHaveText('Images40.753 / 4');
+  denySpeech = false;
+  await dashboard.getByRole('button', { name: 'Retry' }).click();
+  await expect(dashboard.getByRole('row', { name: /Speech/ })).toHaveText('Speech10—');
+  await expect(agentic).toHaveCount(0);
+  await more.click();
+  await page.getByRole('menuitem', { name: 'Pin Usage', exact: true }).press('Enter');
+  await expect(shortcut).toBeVisible();
+  await page.evaluate(() => { localStorage.setItem('streaik.theme', 'material'); localStorage.setItem('streaik.color-mode', 'dark'); });
+  await page.reload();
+  await expect(shortcut).toHaveAttribute('aria-current', 'page');
+  await expect(dashboard.locator('.streaik-material-chart').first()).toBeVisible();
+  await expect(agentic).toHaveText('Agentic75%');
+  await page.setViewportSize({ width: 610, height: 800 });
+  await expect(dashboard.getByRole('figure', { name: 'Activity over time' })).toBeVisible();
+  const settings = await storageSettings(page);
+  await selectDropdown(page, settings.getByLabel('Storage', { exact: true }), 'Local');
+  await settings.getByRole('button', { name: 'Close', exact: true }).click();
+  if (!new URL(page.url()).pathname.endsWith('/usage')) await shortcut.click();
+  await expect(agentic).toHaveText('Agentic—');
 });

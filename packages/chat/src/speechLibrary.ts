@@ -1,7 +1,7 @@
 import type { SpeechResponse } from '@streaik/gateway';
 
 export type SavedSpeech = Pick<SpeechResponse, 'audio' | 'model' | 'timestamp' | 'format' | 'realtimeUsage'> & {
-  id: string; title: string; text?: string; textPreview?: string;
+  id: string; title: string; text?: string; textPreview?: string; gatewayCost?: number;
 };
 
 export const speechText = ({ text, textPreview, title }: SavedSpeech) => text || textPreview || title;

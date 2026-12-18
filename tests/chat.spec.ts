@@ -10313,7 +10313,7 @@ test('sidebar catalog pins are opt-in, independent of navigation, and saved acro
   const pinModels = menu.getByRole('menuitem', { name: 'Pin Models', exact: true });
   const pinProviders = menu.getByRole('menuitem', { name: 'Pin Providers', exact: true });
   await more.click();
-  await expect(menu.getByRole('menuitem')).toHaveCount(6);
+  await expect(menu.getByRole('menuitem')).toHaveCount(12);
   await expect(pinModels).toHaveCSS('opacity', '0');
   await modelsItem.hover();
   await expect(pinModels).toHaveCSS('opacity', '1');
@@ -10327,9 +10327,14 @@ test('sidebar catalog pins are opt-in, independent of navigation, and saved acro
   await expect(modelsItem).toBeFocused();
   await expect(modelsItem).toHaveAttribute('aria-current', 'page');
   await page.keyboard.press('End');
-  await expect(menu.getByRole('menuitem', { name: 'Pin Files', exact: true })).toBeFocused();
-  await page.keyboard.press('ArrowUp');
-  await page.keyboard.press('ArrowUp');
+  await expect(menu.getByRole('menuitem', { name: 'Pin Usage', exact: true })).toBeFocused();
+  await page.keyboard.press('Home');
+  await expect(modelsItem).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(pinModels).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(menu.getByRole('menuitem', { name: 'Providers', exact: true })).toBeFocused();
+  await page.keyboard.press('ArrowDown');
   await expect(pinProviders).toBeFocused();
   await expect(pinProviders).toHaveCSS('opacity', '1');
   await page.keyboard.press('Enter');

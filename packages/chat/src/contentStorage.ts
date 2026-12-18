@@ -8,6 +8,8 @@ import { deleteTranscript, listTranscripts, saveTranscript } from './transcripti
 import type { SavedTranscript } from './transcriptionLibrary.ts';
 import { listVideoJobs, saveVideoJob } from './videoLibrary.ts';
 import type { VideoJob } from './videoLibrary.ts';
+import { mediaUsageRecord, sumMediaUsage } from './mediaUsage.ts';
+import type { MediaKind, MediaUsage } from './mediaUsage.ts';
 
 export type StorageMode = 'cloud' | 'local';
 
@@ -20,9 +22,12 @@ export type ContentStorage = {
   speech: DeletableLibrary<SavedSpeech>;
   transcriptions: DeletableLibrary<SavedTranscript>;
   videos: Library<VideoJob>;
+  usageConversations: (signal: AbortSignal) => Promise<Conversation[]>;
+  usageMedia: (kind: MediaKind, signal: AbortSignal) => Promise<MediaUsage>;
 };
 
 export function createLocalContentStorage(scope: string): ContentStorage {
+  const media = { images: listImages, speech: listSpeech, transcriptions: listTranscripts, videos: listVideoJobs };
   return {
     conversations: { list: () => listConversations(scope), save: item => saveConversation(scope, item),
       add: item => addConversation(scope, item), remove: id => deleteConversation(scope, id) },
@@ -30,6 +35,13 @@ export function createLocalContentStorage(scope: string): ContentStorage {
     speech: { list: () => listSpeech(scope), save: async item => { await saveSpeech(scope, item); }, remove: id => deleteSpeech(scope, id) },
     transcriptions: { list: () => listTranscripts(scope), save: async item => { await saveTranscript(scope, item); }, remove: id => deleteTranscript(scope, id) },
     videos: { list: () => listVideoJobs(scope), save: item => saveVideoJob(scope, item) },
+    usageConversations: () => listConversations(scope),
+    usageMedia: async (kind, signal) => {
+      signal.throwIfAborted();
+      const items = await media[kind](scope);
+      signal.throwIfAborted();
+      return sumMediaUsage(items.map(item => mediaUsageRecord(kind, item)));
+    },
   };
 }
 

@@ -6,6 +6,7 @@ import type { ImageItem } from './imageLibrary.ts';
 import type { SavedSpeech } from './speechLibrary.ts';
 import type { SavedTranscript } from './transcriptionLibrary.ts';
 import type { VideoJob } from './videoLibrary.ts';
+import { mediaUsageRecord, sumMediaUsage } from './mediaUsage.ts';
 
 export type CloudContentConfig = { base: URL; headers: () => Promise<HeadersInit> };
 
@@ -105,9 +106,8 @@ export function createCloudContentStorage(config: CloudContentConfig, send: type
       return true;
     }
 
-    return {
-      async list(signal?: AbortSignal) {
-        const records: T[] = [];
+    async function project<Result>(read: (doc: Wire, revision: string | null) => Result | Promise<Result>, signal?: AbortSignal) {
+        const records: Result[] = [];
         const seen = new Set<string>();
         const seenCursors = new Set<string>();
         let pagesWithoutNewIds = 0;
@@ -135,17 +135,23 @@ export function createCloudContentStorage(config: CloudContentConfig, send: type
               requireSuccess(full);
               const doc: Wire = await full.json();
               if (doc.id !== id) throw new Error('Content API returned the wrong record.');
-              const item = await codec.decode(doc);
               signal?.throwIfAborted();
-              revisions.set(id, full.headers.get('ETag'));
-              return item;
+              return read(doc, full.headers.get('ETag'));
             }));
-            for (const item of batch) if (item) records.push(item);
+            for (const item of batch) if (item !== undefined) records.push(item);
           }
           cursor = page.nextCursor;
         } while (cursor); // A page may be empty and still have a continuation.
         return records;
-      },
+    }
+    return {
+      project,
+      list: (signal?: AbortSignal) => project(async (doc, tag) => {
+        const item = await codec.decode(doc);
+        signal?.throwIfAborted();
+        revisions.set(doc.id, tag);
+        return item;
+      }, signal),
       add,
       async save(item: T) {
         if (!revisions.has(item.id)) {
@@ -166,11 +172,15 @@ export function createCloudContentStorage(config: CloudContentConfig, send: type
     };
   }
 
-  return {
+  const libraries = {
     conversations: library('conversations', identity<Conversation>()),
     images: library('images', identity<ImageItem>()),
     speech: library('speech', speechCodec),
     transcriptions: library('transcriptions', transcriptCodec),
     videos: library('videos', videoCodec),
+  };
+  return { ...libraries,
+    usageConversations: signal => libraries.conversations.project(doc => doc, signal),
+    usageMedia: async (kind, signal) => sumMediaUsage(await libraries[kind].project(doc => mediaUsageRecord(kind, doc), signal)),
   };
 }

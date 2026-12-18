@@ -17,6 +17,7 @@ export const pagePaths = {
   structure: '/structure',
   mcp: '/model-context',
   files: '/files',
+  usage: '/usage',
 } as const satisfies Record<PageView, string>;
 
 const home = { kind: 'home' } as const;

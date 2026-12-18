@@ -22,7 +22,7 @@ import { isObject } from './mcpConfiguration.ts';
 import { normalizeClientPluginOverrides } from './chatClientPlugins.ts';
 import type { ClientPluginOverrides } from './chatClientPlugins.ts';
 
-export const pinnableViews = ['models', 'providers', 'files', 'plugins', 'structure'] as const;
+export const pinnableViews = ['models', 'providers', 'files', 'plugins', 'structure', 'usage'] as const;
 export type PinnableView = (typeof pinnableViews)[number];
 export const reasoningLevels = ['none', 'low', 'medium', 'high'] as const satisfies readonly ('none' | ChatReasoning)[];
 export type ReasoningLevel = (typeof reasoningLevels)[number];
