@@ -127,6 +127,16 @@ for (const [path, title, label] of [
   });
 }
 
+test('localizes the provider tab count and the provider link tooltip', async ({ page }) => {
+  await page.goto('/providers');
+  const tabs = page.getByRole('tablist', { name: 'Beschikbaarheid van providers' });
+  await expect(tabs.getByRole('tab', { name: 'Ingeschakeld (0)', exact: true })).toBeVisible();
+  await page.getByRole('searchbox', { name: 'Providers zoeken' }).fill('OpenAI');
+  const card = page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'OpenAI', exact: true }) });
+  await card.getByRole('link', { name: 'Documentatie', exact: true }).hover();
+  await expect(page.getByText('Documentatie', { exact: true })).toBeVisible();
+});
+
 test('localizes the API key editor labels for adding and replacing keys', async ({ page }) => {
   await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [] } }));
   await page.goto('/');

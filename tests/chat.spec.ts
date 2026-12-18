@@ -10455,13 +10455,16 @@ for (const [host, url] of [['BYOK', '/'], ['Entra', 'http://localhost:15174']] a
     await expect(page.getByRole('complementary', { name: 'Chat history' })).toBeHidden();
     const cards = page.getByRole('main').getByRole('article');
     const tabs = page.getByRole('tablist', { name: 'Provider availability' });
-    const all = tabs.getByRole('tab', { name: 'All', exact: true });
-    const available = tabs.getByRole('tab', { name: 'Available', exact: true });
+    const all = tabs.getByRole('tab', { name: /^All \(/ });
+    const enabled = tabs.getByRole('tab', { name: 'Enabled (0)', exact: true });
+    const total = `All (${directory.providers.length.toLocaleString('en-US')})`;
     await expect(all).toHaveAttribute('aria-selected', 'true');
-    await expect(page.getByText(/^\d[\d,.]* providers?$/)).toHaveCount(0);
+    await expect(all).toHaveAccessibleName(total);
+    await expect(enabled).toBeVisible();
     await expect(cards).toHaveCount(48);
     await page.getByRole('button', { name: 'Show more', exact: true }).click();
     await expect(cards).toHaveCount(96);
+    await expect(all).toHaveAccessibleName(total);
     await expect(page.getByRole('button', { name: /add provider|favorites/i })).toHaveCount(0);
     await expect(page.getByRole('tablist', { name: 'Model capabilities' })).toHaveCount(0);
     const country = page.getByLabel('Country of origin');
@@ -10469,6 +10472,7 @@ for (const [host, url] of [['BYOK', '/'], ['Entra', 'http://localhost:15174']] a
     await country.selectOption('US');
     await region.selectOption('World');
     const matching = directory.providers.filter(p => p.country === 'US' && p.regions?.includes('World')).length;
+    await expect(all).toHaveAccessibleName(`All (${matching})`);
     await expect(cards).toHaveCount(Math.min(48, matching));
     const search = page.getByRole('searchbox', { name: 'Search providers' });
     await expect(page.locator('.catalog-filters label')).toHaveText(['Country of origin', 'AI region']);
@@ -10476,32 +10480,46 @@ for (const [host, url] of [['BYOK', '/'], ['Entra', 'http://localhost:15174']] a
     const openai = cards.filter({ has: page.getByRole('heading', { name: 'OpenAI', exact: true }) });
     await expect(openai).toBeVisible();
     await expect(openai.locator('.catalog-mark img')).toHaveAttribute('src', openAiFavicon);
-    for (const label of ['website', 'docs', 'pricing', 'terms', 'privacy', 'console']) {
-      const link = openai.getByRole('link', { name: `OpenAI ${label}`, exact: true });
+    for (const label of ['Website', 'Docs', 'Pricing', 'Terms', 'Privacy', 'Console']) {
+      const link = openai.getByRole('link', { name: label, exact: true });
       await expect(link).toHaveText('');
       await expect(link).toHaveAttribute('href', /^https:\/\//);
       await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
     }
     const details = openai.getByRole('button', { name: 'Details: OpenAI' });
+    const website = openai.getByRole('link', { name: 'Website', exact: true });
+    for (const width of [390, 1280]) {
+      await page.setViewportSize({ width, height: 844 });
+      const [infoBox, linkBox, infoIcon, linkIcon] = await Promise.all([
+        details.boundingBox(), website.boundingBox(), details.locator('svg').boundingBox(), website.locator('svg').boundingBox(),
+      ]);
+      expect(infoBox!.width).toBe(infoBox!.height);
+      expect(infoBox!.width).toBe(linkBox!.width);
+      expect(infoBox!.height).toBe(linkBox!.height);
+      expect(infoIcon!.width).toBe(linkIcon!.width);
+      expect(infoIcon!.y + infoIcon!.height / 2).toBeCloseTo(linkIcon!.y + linkIcon!.height / 2, 0);
+      expect(infoIcon!.x + infoIcon!.width / 2).toBeCloseTo(infoBox!.x + infoBox!.width / 2, 0);
+    }
     await details.click();
     const dialog = page.getByRole('dialog', { name: 'OpenAI', exact: true });
     await expect(dialog.getByRole('tab')).toHaveText(['General']);
     const general = dialog.getByRole('tabpanel', { name: 'General', exact: true });
     await expect(general).toContainText('Country of origin: United States');
-    await expect(general.getByRole('link', { name: 'OpenAI docs' })).toHaveAttribute('rel', 'noopener noreferrer');
+    await expect(general.getByRole('link', { name: 'Docs', exact: true })).toHaveAttribute('rel', 'noopener noreferrer');
     await expect(general.getByRole('status')).toHaveText('No models available for this provider.');
     await dialog.getByRole('button', { name: 'Close', exact: true }).click();
     await expect(dialog).toBeHidden();
     await expect(details).toBeFocused();
     await search.fill('no-provider-match');
     await expect(page.getByText('No providers match these filters.')).toBeVisible();
+    await expect(all).toHaveAccessibleName('All (0)');
     await country.selectOption('');
     await region.selectOption('');
     await search.fill('Pyrois');
     await expect(cards.getByRole('heading', { name: 'Pyrois', exact: true })).toBeVisible();
     await search.fill('');
-    await available.click();
-    await expect(page.getByRole('tabpanel', { name: 'Available' })).toContainText('No providers have available models.');
+    await enabled.click();
+    await expect(page.getByRole('tabpanel', { name: 'Enabled (0)', exact: true })).toContainText('No providers have available models.');
     await expect(cards).toHaveCount(0);
     await all.click();
     await expect(cards).toHaveCount(48);
@@ -10555,7 +10573,7 @@ test('provider details show only that provider’s read-only model cards and kee
   await expect(dialog.getByRole('tabpanel', { name: 'General', exact: true })).toBeVisible();
 });
 
-test('BYOK Available providers follow the model catalog, not just saved keys', async ({ page }) => {
+test('BYOK Enabled providers follow the model catalog, not just saved keys', async ({ page }) => {
   await page.route('**/gateway/v1/models', async route => {
     const openAI = await route.request().headerValue('x-openai-key');
     const anthropic = await route.request().headerValue('x-anthropic-key');
@@ -10566,29 +10584,38 @@ test('BYOK Available providers follow the model catalog, not just saved keys', a
   });
   await page.goto('/providers');
   const tabs = page.getByRole('tablist', { name: 'Provider availability' });
-  const available = tabs.getByRole('tab', { name: 'Available', exact: true });
-  const panel = page.getByRole('tabpanel', { name: 'Available' });
-  await available.click();
+  const all = tabs.getByRole('tab', { name: /^All \(/ });
+  const enabled = tabs.getByRole('tab', { name: /^Enabled \(/ });
+  const panel = page.getByRole('tabpanel', { name: /^Enabled \(/ });
+  await enabled.click();
   await showSettings(page); await addKey(page, 'Anthropic', 'anthropic-fixture-key'); await closeSettings(page);
   await expect(panel.getByRole('status')).toHaveText('No providers have available models.');
+  await expect(enabled).toHaveAccessibleName('Enabled (0)');
 
+  await all.click();
   await showSettings(page); await addKey(page); await closeSettings(page);
-  await expect(available).toHaveAttribute('aria-selected', 'true');
+  await expect(enabled).toHaveAccessibleName('Enabled (1)');
+  await expect(all).toHaveAttribute('aria-selected', 'true');
+  await enabled.click();
   await expect(panel.getByRole('article')).toHaveCount(1);
   await expect(panel.getByRole('heading', { name: 'OpenAI', exact: true })).toBeVisible();
   const country = page.getByLabel('Country of origin');
   await country.selectOption('FR');
   await expect(panel.getByRole('status')).toHaveText('No providers match these filters.');
-  await country.selectOption('');
+  await expect(enabled).toHaveAccessibleName('Enabled (0)');
+  await country.selectOption('US');
+  await page.getByLabel('AI region', { exact: true }).selectOption('World');
+  await expect(enabled).toHaveAccessibleName('Enabled (1)');
   const search = page.getByRole('searchbox', { name: 'Search providers' });
   await search.fill('Anthropic');
   await expect(panel.getByRole('status')).toHaveText('No providers match these filters.');
-  await tabs.getByRole('tab', { name: 'All', exact: true }).click();
+  await expect(enabled).toHaveAccessibleName('Enabled (0)');
+  await all.click();
   await expect(search).toHaveValue('Anthropic');
-  await expect(page.getByRole('tabpanel', { name: 'All' }).getByRole('heading', { name: 'Anthropic', exact: true })).toBeVisible();
+  await expect(page.getByRole('tabpanel', { name: /^All \(/ }).getByRole('heading', { name: 'Anthropic', exact: true })).toBeVisible();
 });
 
-test('Entra Available providers use models returned by the signed-in gateway', async ({ page }) => {
+test('Entra Enabled providers use models returned by the signed-in gateway', async ({ page }) => {
   const site = 'http://localhost:15174';
   await page.route(`${site}/src/auth.ts`, route => route.fulfill({ contentType: 'application/javascript', body: `
     export const readMcpScopes = () => undefined;
@@ -10603,8 +10630,8 @@ test('Entra Available providers use models returned by the signed-in gateway', a
     await route.fulfill({ json: { data: [{ id: 'mistral/test-embedding', type: 'embedding' }] } });
   });
   await page.goto(`${site}/providers`);
-  await page.getByRole('tablist', { name: 'Provider availability' }).getByRole('tab', { name: 'Available', exact: true }).click();
-  const panel = page.getByRole('tabpanel', { name: 'Available' });
+  await page.getByRole('tablist', { name: 'Provider availability' }).getByRole('tab', { name: 'Enabled (1)', exact: true }).click();
+  const panel = page.getByRole('tabpanel', { name: 'Enabled (1)', exact: true });
   await expect(panel.getByRole('heading', { name: 'Mistral', exact: true })).toBeVisible();
   await expect(panel.getByRole('article')).toHaveCount(1);
 });

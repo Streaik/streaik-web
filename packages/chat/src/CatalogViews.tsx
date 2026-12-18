@@ -187,11 +187,11 @@ function ProviderBadges({ provider }: { provider: CatalogProvider }) {
 }
 
 function ProviderLinks({ provider }: { provider: CatalogProvider }) {
-  const { t, i18n } = useAppTranslation();
+  const { t } = useAppTranslation();
   return providerLinks.map(([key, icon, label]) => {
     const href = publicLink(provider.urls?.[key]);
-    const name = t('{{provider}} {{link}}', { provider: provider.name, link: t(label).toLocaleLowerCase(i18n.resolvedLanguage ?? 'en') });
-    return href && <Tooltip key={key} content={name}><a href={href} target="_blank" rel="noopener noreferrer" aria-label={name}><ChatIcon name={icon} /></a></Tooltip>;
+    const name = t(label);
+    return href && <Tooltip key={key} content={name} visualOnly><a href={href} target="_blank" rel="noopener noreferrer" aria-label={name}><ChatIcon name={icon} /></a></Tooltip>;
   });
 }
 
@@ -246,9 +246,10 @@ export function ProvidersView({ models, status }: { models: readonly CatalogMode
   const [tab, setTab] = useState<'all' | 'available'>('all');
   const [details, setDetails] = useState<CatalogProvider>();
   const { results, message: searchMessage } = useCatalogSearch(directoryProviders, search, providerSearchDocument);
-  const available = tab === 'available' ? new Set(models.map(model => model.provider.toLowerCase())) : undefined;
-  const filtered = results.filter(provider => (!available || available.has(provider.id))
-    && (!country || provider.country === country) && (!region || provider.regions?.includes(region)));
+  const availableIds = new Set(models.map(model => model.provider.toLowerCase()));
+  const matching = results.filter(provider => (!country || provider.country === country) && (!region || provider.regions?.includes(region)));
+  const enabled = matching.filter(provider => availableIds.has(provider.id));
+  const visible = tab === 'available' ? enabled : matching;
   const message = (tab === 'available' && status) || (searchMessage && t(searchMessage));
   const empty = tab === 'available' && !search.trim() && !country && !region
     ? t('No providers have available models.') : t('No providers match these filters.');
@@ -260,9 +261,10 @@ export function ProvidersView({ models, status }: { models: readonly CatalogMode
       <Filter label={t('AI region')} all={t('All regions')} value={region} options={regionOptions} display={value => t(value)} change={setRegion} />
     </div>
     <CatalogSourceTabs label={t('Provider availability')} value={tab} onChange={setTab}
-      tabs={[{ value: 'all', label: t('All') }, { value: 'available', label: t('Available') }]}>
+      tabs={[{ value: 'all', label: `${t('All')} (${number.format(matching.length)})` },
+        { value: 'available', label: `${t('Enabled')} (${number.format(enabled.length)})` }]}>
       {message ? <p className="catalog-empty" role="status">{message}</p> :
-        <CardGrid key={JSON.stringify([tab, search.trim(), country, region])} items={filtered} empty={empty} render={provider =>
+        <CardGrid key={JSON.stringify([tab, search.trim(), country, region])} items={visible} empty={empty} render={provider =>
           <article className="catalog-card" key={provider.id}>
             <div className="catalog-card-title"><CatalogMark provider={provider.id} name={provider.name} /><div>
               <h2>{provider.name}</h2>{provider.country && <p>{countryName(provider.country)}</p>}
