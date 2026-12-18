@@ -1,5 +1,5 @@
 {
-  "sourceManifestSha256": "2c83154e104646b733f58550b8780092fc99e73582415a3b9ccb43df0dff914d",
+  "sourceManifestSha256": "b9b39a7b132a6741c7de056ec00bb0ce00ce2e029871f5467c4edd4a141b92b7",
   "providers": [
     {
       "id": "openai",
@@ -10397,22 +10397,6 @@
       }
     },
     {
-      "id": "supa",
-      "name": "SUPA",
-      "description": "Host powerful LLMs on German Servers. 100% GDPR Compliant. Drop-in OpenAI replacement for Agencies.",
-      "category": "gateway_router",
-      "country": "DE",
-      "regions": [
-        "Europe"
-      ],
-      "urls": {
-        "homepage": "https://supa.works",
-        "docs": "https://docs.supa.works/quickstart",
-        "privacyPolicy": "https://supa.works/privacy",
-        "termsOfService": "https://supa.works/imprint"
-      }
-    },
-    {
       "id": "llmgateway",
       "name": "LLMGateway",
       "description": "Route, manage, and analyze your LLM requests across multiple providers with a unified API interface. Access OpenAI, Anthropic, Google, and 19+ providers through one API.",
@@ -12889,6 +12873,20 @@
           "/v1/responses",
           "/v1/messages"
         ]
+      }
+    },
+    {
+      "id": "breadtts",
+      "name": "BreadTTS",
+      "description": "OpenAI-compatible text-to-speech and speech-to-text APIs with streaming, voice cloning, and realtime transcription.",
+      "category": "media_voice",
+      "country": "US",
+      "urls": {
+        "homepage": "https://breadtts.com",
+        "docs": "https://breadtts.com/docs",
+        "pricing": "https://breadtts.com/pricing",
+        "privacyPolicy": "https://breadtts.com/privacy",
+        "termsOfService": "https://breadtts.com/terms"
       }
     }
   ]
