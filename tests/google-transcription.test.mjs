@@ -11,7 +11,7 @@ const usage = { promptTokenCount: 100, responseTokenCount: 10, totalTokenCount: 
 
 test('the new Google model uses the native microphone path, not file transcription', () => {
   assert.equal(liveTranscriptionProvider(live), 'google');
-  assert.equal(supportsFileTranscription('/api/transcriptions', { type: 'transcription', tags: ['realtime'] }), false);
+  assert.equal(supportsFileTranscription('/api/transcriptions', { type: 'transcription', tags: ['realtime'] }), true);
   assert.equal(supportsFileTranscription('/api/transcriptions', { type: 'transcription', tags: [] }), true);
   assert.equal(googleLiveTranscriptionSetup(live, { mode: 'SMART', sourceText: 'Initial text' }).inputAudioTranscription.sourceText, 'Initial text');
   assert.equal(googleLiveTranscriptionSetup(live, { sourceText: 'Initial text' }).inputAudioTranscription.sourceText, undefined);

@@ -11,26 +11,27 @@ const newProvider = 'new-gateway-provider';
 const newModel = `${newProvider}/beast-nano`;
 const keys = { openai: 'test-openai', anthropic: 'test-anthropic' };
 
-test('OpenAI speech-capable Realtime variants remain conversational audio and do not include transcription or legacy models', () => {
-  const audio = id => ({ id: `openai/${id}`, type: 'audio', tags: ['realtime', 'realtime-speech'] });
+test('one OpenAI model ID can expose separate conversational audio and realtime speech entries', () => {
+  const audio = id => ({ id: `openai/${id}`, type: 'audio', tags: ['realtime'] });
   for (const id of ['gpt-realtime-2.1-mini', 'gpt-realtime-2.1', 'gpt-realtime-2', 'gpt-realtime-1.5', 'gpt-realtime-2.1-mini-2026-10-01']) {
-    const [model] = readModelCatalog({ data: [audio(id)] });
-    assert.equal(isSpeechCatalogModel(model), true);
-    assert.equal(supportsRealtimeSpeech(model), true);
-    assert.equal(isVoiceCatalogModel(model), true);
-    assert.equal(supportsRealtimeSpeech({ ...model, tags: ['realtime'] }), false);
+    const catalog = readModelCatalog({ data: [audio(id), { ...audio(id), type: 'speech' }] });
+    assert.equal(catalog.length, 2);
+    assert.equal(catalog.filter(isVoiceCatalogModel)[0].type, 'audio');
+    assert.equal(catalog.filter(isSpeechCatalogModel)[0].type, 'speech');
+    assert.deepEqual(catalog.filter(supportsRealtimeSpeech).map(model => model.type), ['speech']);
+    assert.equal(supportsRealtimeSpeech({ ...catalog.find(isSpeechCatalogModel), tags: [] }), false);
   }
   for (const id of ['gpt-realtime-mini', 'gpt-realtime-whisper', 'gpt-realtime-2-transcribe', 'gpt-live-1']) {
     assert.equal(isSpeechCatalogModel(audio(id)), false);
   }
 });
 
-test('file transcription routes remain enabled for GPT Transcribe but not the live-only models', () => {
+test('every file transcription route accepts the transcription type regardless of tags', () => {
   for (const route of gatewayTranscriptionEndpoints) {
     assert.equal(supportsFileTranscription(route, { type: 'transcription', tags: ['transcription-file-stream'] }), true);
-    assert.equal(supportsFileTranscription(route, { type: 'transcription', tags: ['realtime'] }), false);
+    assert.equal(supportsFileTranscription(route, { type: 'transcription', tags: ['realtime'] }), true);
     assert.equal(supportsFileTranscription(route, { type: 'language', tags: [] }), false);
-    assert.equal(supportsFileTranscription(route, { type: 'transcription', tags: [] }), route !== '/api/transcriptions/stream');
+    assert.equal(supportsFileTranscription(route, { type: 'transcription' }), true);
   }
 });
 

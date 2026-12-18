@@ -13,13 +13,13 @@ const lease = { url: 'wss://api.fish.audio/v1/tts/live?model=s3-pro', token, exp
 
 test('Fish Audio separates file transcription and live transcription', () => {
   assert.ok(supportsFileTranscription('/api/transcriptions', { type: 'transcription', tags: [] }));
-  assert.ok(!supportsFileTranscription('/api/transcriptions', { type: 'transcription', tags: ['realtime'] }));
+  assert.ok(supportsFileTranscription('/api/transcriptions', { type: 'transcription', tags: ['realtime'] }));
   assert.ok(!supportsFileTranscription('/api/transcriptions', { type: 'audio', tags: [] }));
   assert.equal(liveTranscriptionProvider(stt), 'fishaudio');
 });
 
 test('Fish Audio offers published agents but not Realtime1-Mini as a browser voice model', () => {
-  const mini = { id: 'fishaudio/realtime-1-mini', type: 'audio', tags: ['realtime', 'realtime-token', 'realtime-native', 'tools'] };
+  const mini = { id: 'fishaudio/realtime-1-mini', type: 'audio', tags: ['realtime'] };
   const agent = { id: 'fishaudio/agents/demo', type: 'audio', tags: ['realtime', 'livekit'] };
   assert.equal(isVoiceCatalogModel(mini), false);
   assert.equal(realtimeProtocolForModel(mini), undefined);

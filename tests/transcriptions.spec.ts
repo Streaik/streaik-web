@@ -52,7 +52,7 @@ async function appSettings(page: Page, tab: string) {
 }
 
 async function openTranscriptions(page: Page, provider = 'OpenAI', models: FixtureModel[] = [
-  { id: batchModel, type: 'transcription', tags: ['transcription-file-stream'] }, { id: liveModel, type: 'transcription', tags: ['realtime'] },
+  { id: batchModel, type: 'transcription', tags: [] }, { id: liveModel, type: 'transcription', tags: ['realtime'] },
   { id: 'gladia/solaria-1', type: 'transcription', tags: ['realtime'] },
 ]) {
   await connectFixture(page, provider, models);
@@ -222,13 +222,13 @@ const dictateButton = (composer: Locator) => composer.getByRole('button', { name
 const stopDictate = (composer: Locator) => composer.getByRole('button', { name: 'Stop Dictate', exact: true });
 
 test('composer dictation requires an assigned agent and an available configured model', async ({ page }) => {
-  const catalog = [{ id: batchModel, type: 'transcription', tags: ['transcription-file-stream'] }];
+  const catalog = [{ id: batchModel, type: 'transcription', tags: [] }];
   await connectFixture(page, 'OpenAI', catalog);
   const dictate = dictateButton(chatComposer(page));
   const refresh = page.getByRole('button', { name: 'Refresh models' });
   await expect(refresh).toBeVisible();
   await expect(dictate).toBeDisabled(); // A different transcription model is not an implicit default.
-  catalog.push({ id: composerModel, type: 'transcription', tags: ['transcription-file-stream'] });
+  catalog.push({ id: composerModel, type: 'transcription', tags: [] });
   await refresh.click();
   await expect(dictate).toBeEnabled();
   const settings = await appSettings(page, 'Agents');
@@ -263,7 +263,7 @@ test('recorded composer dictation streams only after Stop and preserves the prom
       return new Response(body, { headers: { 'Content-Type': 'text/event-stream' } });
     };
   });
-  await connectFixture(page, 'OpenAI', [...composerCatalog, { id: composerModel, type: 'transcription', tags: ['transcription-file-stream'] }]);
+  await connectFixture(page, 'OpenAI', [...composerCatalog, { id: composerModel, type: 'transcription', tags: [] }]);
   let unexpectedRequests = 0;
   await page.route(/\/gateway\/(api\/(chat|images?|videos?|transcriptions)|v1\/(images\/generations|videos|audio\/transcriptions))$/, route => {
     unexpectedRequests++; return route.abort();
@@ -351,7 +351,7 @@ test('composer prefers a configured realtime model, reports failures without ret
       }
     });
   });
-  await connectFixture(page, 'OpenAI', [...composerCatalog, { id: composerModel, type: 'transcription', tags: ['transcription-file-stream'] }, { id: model, type: 'transcription', tags: ['realtime'] }]);
+  await connectFixture(page, 'OpenAI', [...composerCatalog, { id: composerModel, type: 'transcription', tags: [] }, { id: model, type: 'transcription', tags: ['realtime'] }]);
   await page.getByRole('button', { name: 'Agents', exact: true }).click();
   await page.getByRole('article', { name: 'TranscriptionAgent', exact: true }).getByRole('button', { name: 'Edit', exact: true }).click();
   const editor = page.getByRole('dialog', { name: 'Agent', exact: true });
@@ -435,7 +435,7 @@ test('composer dictation can use Deepgram live audio and appends the final resul
       }
     });
   });
-  await connectFixture(page, 'Deepgram', [...composerCatalog, { id: deepgramModel, type: 'transcription', tags: ['realtime', 'transcription-file', 'transcription-file-stream'] }]);
+  await connectFixture(page, 'Deepgram', [...composerCatalog, { id: deepgramModel, type: 'transcription', tags: ['realtime'] }]);
   await page.getByRole('button', { name: 'Agents', exact: true }).click();
   await page.getByRole('article', { name: 'TranscriptionAgent', exact: true }).getByRole('button', { name: 'Edit', exact: true }).click();
   const editor = page.getByRole('dialog', { name: 'Agent', exact: true });
@@ -546,7 +546,7 @@ for (const fixture of [
 test('Real-time follows the transcription picker and explains tagged models without a live adapter', async ({ page }) => {
   const unsupported = 'assemblyai/unsupported';
   await openTranscriptions(page, 'OpenAI', [
-    { id: batchModel, type: 'transcription', tags: ['transcription-file-stream'] },
+    { id: batchModel, type: 'transcription', tags: [] },
     { id: googleModel, type: 'transcription', tags: ['real-time'] },
     { id: unsupported, type: 'transcription', tags: ['realtime'] },
     { id: liveModel, type: 'audio', tags: ['realtime'] },
@@ -575,11 +575,19 @@ test('Real-time follows the transcription picker and explains tagged models with
   await chooseModel(page, googleModel);
   await expect(modelPicker(page)).toContainText('gemini-3.5-transcribe-live');
   await expect(start(page)).toBeEnabled();
-  await expect(page.getByRole('button', { name: 'Dictate', exact: true })).toBeDisabled();
+  await saveFixtureKey(page, 'Google');
+  await expect(page.getByRole('button', { name: 'Dictate', exact: true })).toBeEnabled();
   const composer = page.getByRole('form', { name: 'Transcription composer' });
+  await chooseRoute(page, '/api/transcriptions/stream');
+  await page.route('**/gateway/api/transcriptions/stream', async route => {
+    expect(route.request().postDataJSON().model).toBe(googleModel);
+    await route.fulfill({ status: 400, json: { error: { message: 'This model does not accept uploaded audio.' } } });
+  });
   await composer.locator('input[type=file]').setInputFiles(file);
   const send = composer.getByRole('button', { name: 'Send', exact: true });
-  await expect(send).toBeDisabled();
+  await expect(send).toBeEnabled();
+  await send.click();
+  await expect(page.getByText('This model does not accept uploaded audio.')).toBeVisible();
   await chooseModel(page, batchModel);
   await expect(send).toBeEnabled();
   await expect(start(page)).toBeDisabled();
@@ -606,7 +614,7 @@ test('Deepgram microphone drains confirmed audio after Stop and reports a discon
     expect(query.has('token')).toBe(false);
     ws.onMessage(raw => { if (typeof raw === 'string') end = JSON.parse(raw).type; else bytes += raw.length; });
   });
-  await openTranscriptions(page, 'Deepgram', [{ id: deepgramModel, type: 'transcription', tags: ['realtime', 'transcription-file', 'transcription-file-stream'] }]);
+  await openTranscriptions(page, 'Deepgram', [{ id: deepgramModel, type: 'transcription', tags: ['realtime'] }]);
   await chooseModel(page, deepgramModel);
   await start(page).click();
   await expect.poll(() => bytes).toBeGreaterThan(0);
@@ -978,7 +986,7 @@ test('Chat voice sends only completed turns through ordinary chat and falls back
       body: frames.map(event => `data: ${JSON.stringify(event)}\n\n`).join('') + 'data: [DONE]\n\n' });
   });
   await connectFixture(page, 'Deepgram', [{ id: chat, type: 'language' }, { id: speech, type: 'speech', tags: ['realtime'] },
-    { id: deepgramModel, type: 'transcription', tags: ['realtime', 'transcription-file', 'transcription-file-stream'] }, { id: 'deepgram/nova-2', type: 'transcription', tags: ['realtime', 'transcription-file', 'transcription-file-stream'] }]);
+    { id: deepgramModel, type: 'transcription', tags: ['realtime'] }, { id: 'deepgram/nova-2', type: 'transcription', tags: ['realtime'] }]);
   await saveFixtureKey(page, 'OpenAI');
   const composer = page.getByRole('form', { name: 'Message composer' });
   const draft = composer.getByRole('textbox', { name: 'Message' });
@@ -993,7 +1001,7 @@ test('Chat voice sends only completed turns through ordinary chat and falls back
   await composer.getByRole('button', { name: 'Remove note.txt' }).click();
   await startVoice.click();
   await expect(stopVoice).toBeEnabled();
-  await expect(composer.getByRole('button', { name: 'Dictate', exact: true })).toBeDisabled();
+  await expect(composer.getByRole('button', { name: 'Dictate', exact: true })).toHaveCount(0);
   const result = (transcript: string, start: number, is_final: boolean, speech_final: boolean) => socket!.send(JSON.stringify({
     type: 'Results', start, duration: 1, is_final, speech_final, channel: { alternatives: [{ transcript }] },
   }));
@@ -1044,7 +1052,7 @@ test('Agent chat gates voice on the selected agent’s own transcription setting
     ], local: [{ id: 'voice', definition: { name: 'Voice helper', description: 'Voice.', instructions: 'Chat', model: { id: model }, transcription: { id: transcriber } } },
       { id: 'text', definition: { name: 'Text helper', description: 'Text.', instructions: 'Chat', model: { id: model } } }] }));
   }, { model, transcriber: deepgramModel });
-  await connectFixture(page, 'OpenAI', [{ id: model, type: 'language' }, { id: deepgramModel, type: 'transcription', tags: ['realtime', 'transcription-file', 'transcription-file-stream'] }]);
+  await connectFixture(page, 'OpenAI', [{ id: model, type: 'language' }, { id: deepgramModel, type: 'transcription', tags: ['realtime'] }]);
   const voice = page.getByRole('button', { name: 'Start voice session', exact: true });
   await expect(voice).toBeEnabled(); // Model chat inherits the fallback.
   await page.getByRole('button', { name: 'Agent chat', exact: true }).click();
@@ -1108,7 +1116,7 @@ for (const model of [liveModel, composerModel]) test(`${model} microphone uses o
     return route.fulfill({ contentType: 'application/sdp', headers, body: 'fixture-answer' });
   });
   await openTranscriptions(page, 'OpenAI', [
-    { id: batchModel, type: 'transcription', tags: ['transcription-file-stream'] }, { id: model, type: 'transcription', tags: ['realtime'] },
+    { id: batchModel, type: 'transcription', tags: [] }, { id: model, type: 'transcription', tags: ['realtime'] },
   ]);
   await expect(start(page)).toBeDisabled();
   await chooseModel(page, model);

@@ -105,10 +105,8 @@ export function googleLiveTranscriptionSetup(model: string, config?: GoogleLiveT
       ...(mode === 'SMART' && sourceText ? { sourceText } : {}) } };
 }
 
-export function supportsFileTranscription(route: GatewayTranscriptionEndpoint, model: { type?: string; tags: readonly string[] }) {
-  return model.type === 'transcription' && (route === '/api/transcriptions/stream'
-    ? model.tags.includes('transcription-file-stream')
-    : !model.tags.includes('realtime') || model.tags.includes('transcription-file'));
+export function supportsFileTranscription(_route: GatewayTranscriptionEndpoint, model: { type?: string; tags?: readonly string[] }) {
+  return model.type === 'transcription';
 }
 
 export function openAITranscriptionFormats(model: string): readonly string[] {

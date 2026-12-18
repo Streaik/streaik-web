@@ -26,11 +26,9 @@ export function realtimeSpeechProvider(id: string) {
 }
 
 export const supportsRealtimeSpeech = (model?: Pick<CatalogModel, 'id' | 'type' | 'tags'>) =>
-  !!model && model.tags.includes('realtime') && !!realtimeSpeechProvider(model.id) &&
-  (model.type === 'speech' || (model.type === 'audio' && isRealtimeOnlySpeechModel(model.id) && model.tags.includes('realtime-speech')));
+  model?.type === 'speech' && model.tags.includes('realtime') && !!realtimeSpeechProvider(model.id);
 
-export const isSpeechCatalogModel = (model: Pick<CatalogModel, 'id' | 'type' | 'tags'>) =>
-  model.type === 'speech' || supportsRealtimeSpeech(model);
+export const isSpeechCatalogModel = (model: Pick<CatalogModel, 'type'>) => model.type === 'speech';
 
 export type SpeechPcm = (bytes: Uint8Array<ArrayBuffer>, rate: number) => void;
 type Event = Record<string, unknown>;

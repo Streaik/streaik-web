@@ -12,10 +12,10 @@ test('Together model routing distinguishes batch from live and uses only a valid
     const model = `together/${native}`;
     assert.equal(liveTranscriptionProvider(model), 'together');
     assert.equal(usesTranscriptionWebSocket(model), false);
-    const catalog = { id: model, type: 'transcription', tags: index < 2 ? ['realtime', 'transcription-file'] : ['realtime'] };
-    assert.equal(supportsFileTranscription('/api/transcriptions', catalog), index < 2);
-    assert.equal(supportsFileTranscription('/v1/audio/transcriptions', catalog), index < 2);
-    assert.equal(supportsFileTranscription('/api/transcriptions/stream', catalog), false);
+    const catalog = { id: model, type: 'transcription', tags: ['realtime'] };
+    assert.equal(supportsFileTranscription('/api/transcriptions', catalog), true);
+    assert.equal(supportsFileTranscription('/v1/audio/transcriptions', catalog), true);
+    assert.equal(supportsFileTranscription('/api/transcriptions/stream', catalog), true);
     assert.deepEqual(readLiveTranscriptionCredential(model, { value: 'short-lived', expires_at: Math.floor(Date.now() / 1000) + 60 }),
       { provider: 'together', model: native, secret: 'short-lived' });
     assert.throws(() => readLiveTranscriptionCredential(model, { value: 'missing-expiry' }), /valid microphone session credential/);

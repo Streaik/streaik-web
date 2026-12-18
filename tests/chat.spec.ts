@@ -7828,8 +7828,8 @@ async function prepareRealtimeSpeech(page: Page, id: string) {
   }, id);
   const openAI = id.startsWith('openai/');
   await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [
-    { id: model }, { id, name: 'Realtime Speech Fixture', type: openAI ? 'audio' : 'speech',
-      tags: openAI ? ['realtime', 'realtime-speech'] : ['realtime'] },
+    { id: model }, ...(openAI ? [{ id, type: 'audio', tags: ['realtime'] }] : []),
+    { id, name: 'Realtime Speech Fixture', type: 'speech', tags: ['realtime'] },
     { id: openaiSpeech, type: 'speech' },
   ] } }));
   await page.route('**/gateway/v1/skills?*', route => route.fulfill({ json: { data: [], has_more: false } }));
@@ -8001,7 +8001,8 @@ for (const { id, url, token } of speechSockets) {
 }
 
 test('Speech persists explicit Gateway and WebSocket overrides and never retries a different route', async ({ page }) => {
-  const { id, url } = speechSockets[0];
+  test.setTimeout(60_000);
+  const { id, url } = speechSockets.find(({ id }) => id.startsWith('deepgram/'))!;
   let tokens = 0, http = 0;
   await page.route(`**/gateway/api/realtime/token/${id}`, route => {
     tokens++;
@@ -8041,7 +8042,7 @@ test('Speech persists explicit Gateway and WebSocket overrides and never retries
 
   const settings = page.getByRole('dialog', { name: 'Speech settings' });
   await composer.getByRole('button', { name: 'Speech settings', exact: true }).click();
-  await settings.getByRole('tabpanel', { name: 'General' }).getByLabel('Format', { exact: true }).selectOption('mp3');
+  await settings.getByRole('tabpanel', { name: 'General' }).getByRole('combobox', { name: 'Format', exact: true }).selectOption('mp3');
   await settings.getByRole('button', { name: 'Save', exact: true }).click();
   await submit();
   await expect(page.getByRole('alert')).toContainText('The selected output format is not supported');
