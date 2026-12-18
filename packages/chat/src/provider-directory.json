@@ -1,5 +1,5 @@
 {
-  "sourceManifestSha256": "857b6e2d6da15f99b3649df51adee8a4daa320bca46aef311b4c9a8b459a038f",
+  "sourceManifestSha256": "5003159797373d263d1ded1b15888db0726398588c54af096133d5ea357556db",
   "providers": [
     {
       "id": "openai",
@@ -12887,6 +12887,35 @@
         "pricing": "https://breadtts.com/pricing",
         "privacyPolicy": "https://breadtts.com/privacy",
         "termsOfService": "https://breadtts.com/terms"
+      }
+    },
+    {
+      "id": "sonexlabs",
+      "name": "SonexLabs",
+      "description": "AI voice and video platform offering text to speech, speech to text, voice cloning, and LLM APIs in 250+ languages.",
+      "category": "media_voice",
+      "country": "IN",
+      "urls": {
+        "homepage": "https://www.sonexlabs.com",
+        "docs": "https://docs.sonexlabs.com",
+        "pricing": "https://www.sonexlabs.com/pricing",
+        "privacyPolicy": "https://www.sonexlabs.com/privacy",
+        "termsOfService": "https://www.sonexlabs.com/terms"
+      }
+    },
+    {
+      "id": "storkai",
+      "name": "StorkAI",
+      "description": "Talking photo video and voiceover API with prepaid credits, plus related media generation endpoints.",
+      "category": "media_voice",
+      "country": "US",
+      "urls": {
+        "homepage": "https://www.stork.ai",
+        "docs": "https://www.stork.ai/developers/talking-photo-api",
+        "console": "https://www.stork.ai/dashboard/api",
+        "pricing": "https://www.stork.ai/pricing",
+        "privacyPolicy": "https://www.stork.ai/privacy",
+        "termsOfService": "https://www.stork.ai/terms"
       }
     }
   ]
