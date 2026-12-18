@@ -421,7 +421,8 @@ test('agent tool configuration preserves portable fields and auto-attaches only 
   expect(discoveries).toBe(0);
 
   await page.getByRole('button', { name: 'Add to message', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Model Context', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Model Context', exact: true }).press('ArrowRight');
+  await page.getByRole('menuitem', { name: 'More…', exact: true }).click();
   const context = page.getByRole('dialog', { name: 'Model Context', exact: true });
   await context.getByRole('tab', { name: 'Installed', exact: true }).click();
   await context.getByRole('button', { name: 'Add by URL' }).click();

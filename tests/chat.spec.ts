@@ -67,7 +67,8 @@ async function expectMcpConnected(dialog: Locator, ...names: string[]) {
 
 async function openInstalledMcp(page: Page) {
   await page.getByRole('button', { name: 'Add to message', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Model Context', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Model Context', exact: true }).press('ArrowRight');
+  await page.getByRole('menuitem', { name: 'More…', exact: true }).click();
   const context = page.getByRole('dialog', { name: 'Model Context', exact: true });
   await context.getByRole('tab', { name: 'Installed', exact: true }).click();
   return context;
@@ -4499,7 +4500,8 @@ test('Provider Model Context sends authenticated MCP upstream without browser di
   const endpoint = new URL('/mcp-provider-only-fixture', page.url()).href;
   const openMcp = async () => {
     await page.getByRole('button', { name: 'Add to message', exact: true }).click();
-    await page.getByRole('menuitem', { name: 'Model Context', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Model Context', exact: true }).press('ArrowRight');
+    await page.getByRole('menuitem', { name: 'More…', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Model Context', exact: true });
     await dialog.getByRole('tab', { name: 'Installed', exact: true }).click();
     return dialog;
@@ -4583,7 +4585,8 @@ test('Hosted Model Context forwards manual API headers without browser discovery
   const title = 'Gateway-only MCP fixture';
   const openMcp = async () => {
     await page.getByRole('button', { name: 'Add to message', exact: true }).click();
-    await page.getByRole('menuitem', { name: 'Model Context', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Model Context', exact: true }).press('ArrowRight');
+    await page.getByRole('menuitem', { name: 'More…', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Model Context', exact: true });
     await dialog.getByRole('tab', { name: 'Installed', exact: true }).click();
     return dialog;
@@ -4685,7 +4688,8 @@ test('BYOK dedicated vault credentials and public MCP reach both Gateway transpo
   const mcp = page.getByRole('dialog', { name: 'Model Context', exact: true });
   const openMcp = async () => {
     await page.getByRole('button', { name: 'Add to message', exact: true }).click();
-    await page.getByRole('menuitem', { name: 'Model Context', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Model Context', exact: true }).press('ArrowRight');
+    await page.getByRole('menuitem', { name: 'More…', exact: true }).click();
   };
   const setExecution = async (execution: string) => {
     await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
@@ -4809,6 +4813,11 @@ test('Entra users can rotate and clear grouped MCP credentials after reload, wit
   await expect(groups.getByText('Credentials needed', { exact: true })).toBeVisible();
   await closeSettings(page);
   await expect(page.getByRole('region', { name: 'Installed', exact: true }).getByText('Credentials needed', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'New chat', exact: true }).click();
+  await page.getByRole('button', { name: 'Add to message', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Model Context', exact: true }).press('ArrowRight');
+  await expect(page.getByRole('menuitem', { name: title, exact: true })).toHaveCount(0);
+  await expect(page.getByRole('menuitem', { name: 'More…', exact: true })).toBeVisible();
 });
 
 test('Entra app-managed MCP keeps RESTCountries anonymous in Hosted chat and sends an endpoint-bound token only to protected MCP', async ({ page }) => {
@@ -4902,7 +4911,8 @@ test('Entra app-managed MCP keeps RESTCountries anonymous in Hosted chat and sen
   await page.goto(site);
   await chooseChatModel(page);
   await page.getByRole('button', { name: 'Add to message', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Model Context', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Model Context', exact: true }).press('ArrowRight');
+  await page.getByRole('menuitem', { name: 'More…', exact: true }).click();
   const mcp = page.getByRole('dialog', { name: 'Model Context', exact: true });
   await mcp.getByRole('tab', { name: 'Registry', exact: true }).click();
   await mcp.getByRole('button', { name: 'Install Entra images', exact: true }).click();
@@ -4911,6 +4921,12 @@ test('Entra app-managed MCP keeps RESTCountries anonymous in Hosted chat and sen
   await mcp.getByRole('switch', { name: 'RESTCountries', exact: true }).check();
   await expectMcpConnected(mcp, 'RESTCountries');
   await mcp.getByRole('button', { name: 'Close', exact: true }).click();
+  await page.getByRole('button', { name: 'Add to message', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Model Context', exact: true }).press('ArrowRight');
+  await expect(page.getByRole('menuitem', { name: 'Entra images', exact: true })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: 'RESTCountries', exact: true })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
   const setExecution = async (mode: string) => {
     await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
     const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
@@ -4925,7 +4941,8 @@ test('Entra app-managed MCP keeps RESTCountries anonymous in Hosted chat and sen
   expect(exchanges).toBe(0);
   const openMcp = async () => {
     await page.getByRole('button', { name: 'Add to message', exact: true }).click();
-    await page.getByRole('menuitem', { name: 'Model Context', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Model Context', exact: true }).press('ArrowRight');
+    await page.getByRole('menuitem', { name: 'More…', exact: true }).click();
     await mcp.getByRole('tab', { name: 'Installed', exact: true }).click();
   };
   await openMcp();
@@ -4972,7 +4989,8 @@ for (const path of ['/v1/messages', '/v1/chat/completions'] as const) test(`Chat
   await chooseChatModel(page);
   url = new URL('/native-hosted-mcp-fixture', page.url()).href;
   await page.getByRole('button', { name: 'Add to message', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Model Context', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Model Context', exact: true }).press('ArrowRight');
+  await page.getByRole('menuitem', { name: 'More…', exact: true }).click();
   const context = page.getByRole('dialog', { name: 'Model Context', exact: true });
   await context.getByRole('tab', { name: 'Installed', exact: true }).click();
   await context.getByRole('button', { name: 'Add by URL', exact: true }).click();
@@ -5116,7 +5134,8 @@ test('chat Model Context opts into Gateway-hosted MCP and preserves per-route ap
   await expect(tab).toHaveCount(0);
   await closeSettingsDialog();
   await page.getByRole('button', { name: 'Add to message', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Model Context', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Model Context', exact: true }).press('ArrowRight');
+  await page.getByRole('menuitem', { name: 'More…', exact: true }).click();
   const context = page.getByRole('dialog', { name: 'Model Context', exact: true });
   await context.getByRole('tab', { name: 'Installed', exact: true }).click();
   await context.getByRole('button', { name: 'Add by URL', exact: true }).click();
@@ -5843,7 +5862,8 @@ test('MCP Tool output preferences filter approved requests and replay without ch
   await showSettings(page); await addKey(page); await closeSettings(page);
   await chooseChatModel(page);
   await page.getByRole('button', { name: 'Add to message', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Model Context', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Model Context', exact: true }).press('ArrowRight');
+  await page.getByRole('menuitem', { name: 'More…', exact: true }).click();
   const context = page.getByRole('dialog', { name: 'Model Context', exact: true });
   await context.getByRole('tab', { name: 'Installed', exact: true }).click();
   await context.getByRole('button', { name: 'Add by URL' }).click();
@@ -6024,7 +6044,8 @@ for (const theme of ['html', 'fluent', 'bootstrap', 'shadcn']) test(`MCP executi
   await showSettings(page); await addKey(page); await closeSettings(page);
   await chooseChatModel(page);
   await page.getByRole('button', { name: 'Add to message', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Model Context', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Model Context', exact: true }).press('ArrowRight');
+  await page.getByRole('menuitem', { name: 'More…', exact: true }).click();
   const context = page.getByRole('dialog', { name: 'Model Context', exact: true });
   await context.getByRole('tab', { name: 'Installed', exact: true }).click();
   await context.getByRole('button', { name: 'Add by URL' }).click();
@@ -6200,7 +6221,8 @@ for (const approved of [true, false]) test(`MCP composer discovers resources and
   const openMenu = () => page.getByRole('button', { name: 'Add to message', exact: true }).click();
   const openContext = async () => {
     await openMenu();
-    await page.getByRole('menuitem', { name: 'Model Context', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Model Context', exact: true }).press('ArrowRight');
+    await page.getByRole('menuitem', { name: 'More…', exact: true }).click();
     return page.getByRole('dialog', { name: 'Model Context', exact: true });
   };
   await openMenu();
@@ -6349,7 +6371,11 @@ test('MCP argument completions are optional, contextual, and debounced for promp
   await chooseChatModel(page);
   const openMenuItem = async (name: string) => {
     await page.getByRole('button', { name: 'Add to message', exact: true }).click();
-    await page.getByRole('menuitem', { name, exact: true }).click();
+    const item = page.getByRole('menuitem', { name, exact: true });
+    if (name === 'Model Context') {
+      await item.press('ArrowRight');
+      await page.getByRole('menuitem', { name: 'More…', exact: true }).click();
+    } else await item.click();
     return page.getByRole('dialog', { name, exact: true });
   };
   const context = await openMenuItem('Model Context');
@@ -9857,7 +9883,8 @@ for (const { mode, endpoint } of browserToolRoutes) test(`${mode} ${endpoint} ru
   await settings.getByRole('button', { name: 'Close', exact: true }).click();
   if (testMcp) {
     await page.getByRole('button', { name: 'Add to message', exact: true }).click();
-    await page.getByRole('menuitem', { name: 'Model Context', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Model Context', exact: true }).press('ArrowRight');
+    await page.getByRole('menuitem', { name: 'More…', exact: true }).click();
     const context = page.getByRole('dialog', { name: 'Model Context', exact: true });
     await context.getByRole('tab', { name: 'Installed', exact: true }).click();
     await context.getByRole('button', { name: 'Add by URL' }).click();

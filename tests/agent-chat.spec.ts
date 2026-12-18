@@ -1281,7 +1281,8 @@ test('browser agents send Hosted MCP without browser discovery and keep Client M
   await settings.getByRole('button', { name: 'Close', exact: true }).click();
 
   await page.getByRole('button', { name: 'Add to message', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Model Context', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Model Context', exact: true }).press('ArrowRight');
+  await page.getByRole('menuitem', { name: 'More…', exact: true }).click();
   const context = page.getByRole('dialog', { name: 'Model Context', exact: true });
   await context.getByRole('tab', { name: 'Installed', exact: true }).click();
   async function install(name: string, url: string, authorization?: string) {

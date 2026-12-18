@@ -287,7 +287,7 @@ export function useMcpSelection(store: McpServers, automatic?: readonly McpServe
   const connected = current.filter((entry): entry is Extract<Selection, { state: 'ready' }> =>
     entry.state === 'ready' && mode(entry.record) === 'client');
   const selectedRecords = [...selected.values()].map(({ record }) => record).filter(record => store.records.includes(record));
-  return { entries: current, connected, selectedRecords, mode, loading: current.some(entry => mode(entry.record) === 'client' &&
+  return { entries: current, connected, selectedRecords, mode, ready, loading: current.some(entry => mode(entry.record) === 'client' &&
       (entry.state === 'loading' || entry.state === 'ready' && includeResources && entry.discovery.resourcesDeferred)) ||
       (!!automatic && readyRecords.some(record => mode(record) === 'client' && !current.some(entry => entry.record === record))),
     tools: connected.flatMap(entry => entry.discovery.tools), set,

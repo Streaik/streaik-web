@@ -91,6 +91,7 @@ body { margin: 0; }
   .chat-overflow-row:is(:hover, :focus-within) .chat-overflow-pin { opacity: 1; }
 }
 .chat-menu-arrow { margin-inline-start: auto; }
+.chat-model-context-menu { max-height: var(--radix-dropdown-menu-content-available-height); overflow-y: auto; }
 .chat-route-check { width: 1em; flex: none; }
 .chat-provider-menu {
   max-height: min(24rem, var(--radix-dropdown-menu-content-available-height, calc(100dvh - 1rem)));

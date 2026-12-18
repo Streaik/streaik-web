@@ -212,7 +212,8 @@ test('composer Model Context search follows the active tab and enriches Installe
   const dialog = page.getByRole('dialog', { name: 'Model Context', exact: true });
   async function openDialog() {
     await page.getByRole('button', { name: 'Add to message', exact: true }).click();
-    await page.getByRole('menuitem', { name: 'Model Context', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Model Context', exact: true }).press('ArrowRight');
+    await page.getByRole('menuitem', { name: 'More…', exact: true }).click();
   }
 
   await openDialog();
@@ -239,7 +240,8 @@ test('composer Model Context search follows the active tab and enriches Installe
   await dialog.getByRole('button', { name: 'Close', exact: true }).click();
   lookupEnabled = true;
   await openDialog();
-  await expect(installedTab).toHaveAttribute('aria-selected', 'true');
+  await expect(registryTab).toHaveAttribute('aria-selected', 'true');
+  await installedTab.click();
   const search = dialog.getByRole('searchbox', { name: 'Search MCP servers', exact: true });
   await expect(search).toHaveCount(1);
   await expect(search).toHaveAttribute('placeholder', 'Search...');
@@ -295,6 +297,77 @@ test('composer Model Context search follows the active tab and enriches Installe
   await manual.getByRole('button', { name: `Remove ${manualTitle}`, exact: true }).click();
   await matched.getByRole('button', { name: `Remove ${title}`, exact: true }).click();
   await expect(installed.getByText('No MCP servers installed yet.')).toBeVisible();
+});
+
+test('composer Model Context enables installed servers from Registry and the submenu', async ({ page }) => {
+  const site = 'http://localhost:15175';
+  const endpoint = `${site}/quick-context`;
+  const alternate = `${endpoint}-alternate`;
+  const title = 'Quick Context';
+  const icon = 'https://images.example.test/quick-context.svg';
+  let discoveries = 0;
+  await page.route(icon, route => route.fulfill(iconResponse));
+  await page.route('**/test-mcp-registry*', route => route.fulfill({ json: { servers: [{ server: {
+    name: 'example/quick-context', title, icons: [{ src: icon }],
+    remotes: [endpoint, alternate].map(url => ({ type: 'streamable-http', url })),
+  } }] } }));
+  await page.route(endpoint, async route => {
+    const { id, method } = route.request().postDataJSON();
+    expect(method).toBe('server/discover');
+    discoveries++;
+    return route.fulfill({ json: { jsonrpc: '2.0', id, result: { supportedVersions: ['2026-07-28'], capabilities: {},
+      serverInfo: { name: 'quick-context', version: '1' } } } });
+  });
+  await page.goto(site);
+
+  const plus = page.getByRole('button', { name: 'Add to message', exact: true });
+  const trigger = page.getByRole('menuitem', { name: 'Model Context', exact: true });
+  const more = page.getByRole('menuitem', { name: 'More…', exact: true });
+  const quick = page.getByRole('menuitem', { name: title, exact: true });
+  const dialog = page.getByRole('dialog', { name: 'Model Context', exact: true });
+  const registry = dialog.getByRole('tabpanel', { name: 'Registry', exact: true });
+  const card = registry.getByRole('article').filter({ has: page.getByRole('heading', { name: title, exact: true }) });
+  const toggle = card.locator('.mcp-card-header').getByRole('switch', { name: title, exact: true });
+  const close = () => dialog.getByRole('button', { name: 'Close', exact: true }).click();
+  const openMenu = async () => { await plus.click(); await trigger.press('ArrowRight'); };
+
+  await openMenu();
+  await expect(more).toBeFocused();
+  await more.press('Enter');
+  await expect(registry).toBeVisible();
+  await expect(toggle).toHaveCount(0);
+  await card.getByRole('button', { name: `Install ${title}`, exact: true }).click();
+  await expect(toggle).toBeEnabled();
+  await expect(toggle).not.toBeChecked();
+  expect(discoveries).toBe(0);
+  const remote = card.getByRole('combobox', { name: 'Server URL', exact: true });
+  await remote.selectOption(alternate);
+  await expect(toggle).toHaveCount(0);
+  await remote.selectOption(endpoint);
+  await toggle.click();
+  await expect.poll(() => discoveries).toBe(1);
+  await close();
+
+  await openMenu();
+  await expect(trigger).toHaveText(/^Model Context\s*›$/);
+  await expect(quick).toHaveCount(0);
+  await more.click();
+  await expect(toggle).toBeChecked();
+  await toggle.click();
+  await close();
+  await openMenu();
+  await expect(quick.locator('img')).toHaveAttribute('src', icon);
+  await expect(more).toBeVisible();
+  await quick.click();
+  await expect.poll(() => discoveries).toBe(2);
+  await openMenu();
+  await expect(quick).toHaveCount(0);
+  await expect(more).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'New chat', exact: true }).click();
+  await openMenu();
+  await expect(quick).toBeVisible();
 });
 
 test('MCP card footers link only to valid published websites and repositories', async ({ page }) => {

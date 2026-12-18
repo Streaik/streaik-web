@@ -235,6 +235,14 @@ export function McpServerCard({ title, version, registryEntry, description = reg
   </article>;
 }
 
+function McpSelectionSwitch({ record, selection, disabled, statusId }: {
+  record: McpServerRecord; selection: McpSelection; disabled: boolean; statusId?: string;
+}) {
+  return <Switch className="mcp-card-toggle" label={record.title} hideLabel checked={selection.entries.some(entry => entry.record === record)}
+    aria-describedby={statusId} disabled={disabled || !selection.ready(record)}
+    onCheckedChange={checked => selection.set(record, checked)} />;
+}
+
 function InstalledServers({ store, options, selection, locked, onEdit, active, byEndpoint, query }: ServerSectionsProps & {
   selection?: McpSelection; active: boolean; byEndpoint: ReadonlyMap<string, McpCatalogServer>; query: string;
 }) {
@@ -253,7 +261,7 @@ function InstalledServers({ store, options, selection, locked, onEdit, active, b
     const entry = selection?.entries.find(entry => entry.record === record);
     const mode = selection?.mode(record) ?? 'client';
     const browserOnly = record.auth === 'oauth' && mode !== 'client';
-    const ready = !browserOnly && !!store.connection(record);
+    const ready = selection ? selection.ready(record) : !!store.connection(record);
     const connecting = ready && mode === 'client' && entry?.state === 'loading';
     const hostname = new URL(record.endpoint).hostname.replace(/\.$/, '');
     const loopback = hostname === 'localhost' || hostname.endsWith('.localhost') || hostname === '[::1]' || /^127(?:\.\d{1,3}){3}$/.test(hostname);
@@ -285,9 +293,7 @@ function InstalledServers({ store, options, selection, locked, onEdit, active, b
     if (!selection) return <McpServerCard key={record.id} title={record.title} registryEntry={registryEntry}
       actions={<>{statusText}{copyUrl}{actions}</>} />;
     return <McpServerCard key={record.id} title={record.title} registryEntry={registryEntry} inDialog
-      headerAction={<Switch className="mcp-card-toggle" label={record.title} hideLabel checked={!!entry}
-        aria-describedby={status ? statusId : undefined} disabled={!ready || disabled}
-        onCheckedChange={checked => selection.set(record, checked)} />}
+      headerAction={<McpSelectionSwitch record={record} selection={selection} disabled={disabled} statusId={status ? statusId : undefined} />}
       footerStatus={statusText} actions={<>{copyUrl}{actions}</>} />;
   });
   const emptyMessage = searchMessage ?? (query.trim() && (!selection || store.records.length)
@@ -313,13 +319,15 @@ export function CopyServerUrl({ endpoint }: { endpoint: string }) {
 
 type AgentMcpCatalogPicker = { endpoints: ReadonlySet<string>; add: (item: McpCatalogServer, endpoint: string) => void };
 
-function CatalogCard({ item, installed, disabled, options, install, remove, picker, inDialog, vaultState, onVaultSettings }: { item: McpCatalogServer; installed: ReadonlyMap<string, string>; disabled: boolean; options?: McpOptions;
+function CatalogCard({ item, installed, selection, disabled, options, install, remove, picker, inDialog, vaultState, onVaultSettings }: {
+  item: McpCatalogServer; installed: ReadonlyMap<string, McpServerRecord>; selection?: McpSelection; disabled: boolean; options?: McpOptions;
   vaultState?: 'session' | 'locked' | 'unlocked'; onVaultSettings?: () => void;
   install: (item: McpCatalogServer, remote: McpCatalogServer['remotes'][number]) => void; remove: (id: string) => void; picker?: AgentMcpCatalogPicker; inDialog: boolean }) {
   const { t } = useAppTranslation();
   const [selected, setSelected] = useState('');
   const remote = item.remotes.find(choice => choice.endpoint === selected) ?? preferredMcpRemote(item.remotes, options);
-  const installedId = remote && installed.get(remote.endpoint);
+  const installedRecord = remote && installed.get(remote.endpoint);
+  const installedId = installedRecord?.id;
   const added = remote && picker?.endpoints.has(remote.endpoint);
   const manualSecret = remote && mcpRegistryAuth(options, remote) === 'vault';
   const blocked = manualSecret && vaultState !== 'unlocked' && !(!installedId && remote && mcpOAuthEligible(options, { ...remote, source: 'registry' }));
@@ -337,8 +345,10 @@ function CatalogCard({ item, installed, disabled, options, install, remove, pick
       disabled={disabled || added || (!picker && blocked && (!installedId || vaultState === 'locked'))}
       onClick={() => picker ? picker.add(item, remote.endpoint) : installedId ? remove(installedId) : install(item, remote)}>
       <ChatIcon name={picker ? added ? 'check' : 'add' : installedId ? 'trash' : 'download'} /></Button></Tooltip>;
+  const headerAction = installedRecord && selection
+    ? <McpSelectionSwitch record={installedRecord} selection={selection} disabled={disabled} /> : badge;
   return <McpServerCard title={item.title} version={item.version} registryEntry={item}
-    headerAction={badge} endpoint={endpoint} actions={<>{remote && <CopyServerUrl key={remote.endpoint} endpoint={remote.endpoint} />}{actions}</>} inDialog={inDialog} />;
+    headerAction={headerAction} endpoint={endpoint} actions={<>{remote && <CopyServerUrl key={remote.endpoint} endpoint={remote.endpoint} />}{actions}</>} inDialog={inDialog} />;
 }
 
 function RefreshRegistry({ registry }: { registry: ReturnType<typeof useMcpRegistry> }) {
@@ -350,15 +360,15 @@ function RefreshRegistry({ registry }: { registry: ReturnType<typeof useMcpRegis
   </Tooltip>;
 }
 
-function McpRegistry({ management, picker, options, inDialog, active, registry, sharedQuery }: {
-  management?: ServerSectionsProps; picker?: AgentMcpCatalogPicker; options?: McpOptions;
+function McpRegistry({ management, picker, selection, options, inDialog, active, registry, sharedQuery }: {
+  management?: ServerSectionsProps; picker?: AgentMcpCatalogPicker; selection?: McpSelection; options?: McpOptions;
   inDialog: boolean; active: boolean; registry: ReturnType<typeof useMcpRegistry>; sharedQuery?: string;
 }) {
   const { t } = useAppTranslation();
   const [error, setError] = useState('');
   const [localQuery, setLocalQuery] = useState('');
   const query = sharedQuery ?? localQuery;
-  const installed = new Map(management?.store.records.map(record => [record.endpoint, record.id]));
+  const installed = new Map(management?.store.records.map(record => [record.endpoint, record]));
   const { results, message: searchMessage } = useCatalogSearch(registry.servers, active && registry.configured ? query : '', registrySearchDocument);
   const disabled = !!management && (management.locked || !management.store.available);
 
@@ -397,7 +407,7 @@ function McpRegistry({ management, picker, options, inDialog, active, registry, 
         </div>}
         {registry.loading && <p role="status">{t('Loading MCP servers…')}</p>}
         {registry.error && <p role="alert" className="chat-error">{t('Could not load the MCP registry.')}</p>}
-        {results.length ? <div className="catalog-grid">{results.map(item => <CatalogCard key={JSON.stringify([item.name, item.remotes[0]?.endpoint])} item={item} installed={installed}
+        {results.length ? <div className="catalog-grid">{results.map(item => <CatalogCard key={JSON.stringify([item.name, item.remotes[0]?.endpoint])} item={item} installed={installed} selection={selection}
           disabled={disabled} options={options} install={(item, remote) => { void install(item, remote); }} remove={id => { void remove(id); }}
           vaultState={management?.store.vault?.state} onVaultSettings={management?.onVaultSettings} picker={picker} inDialog={inDialog} />)}</div>
           : !registry.loading && !registry.error && <p role="status">{t(searchMessage ?? (query.trim() ? 'No matching MCP servers.' : 'No MCP servers found in the registry.'))}</p>}
@@ -409,7 +419,7 @@ function McpRegistry({ management, picker, options, inDialog, active, registry, 
 function McpServerTabs({ selection, ...props }: ServerSectionsProps & { selection?: McpSelection }) {
   const { t } = useAppTranslation();
   const id = useId();
-  const [tab, setTab] = useState<'installed' | 'registry'>(() => selection && !props.store.records.length ? 'registry' : 'installed');
+  const [tab, setTab] = useState<'installed' | 'registry'>(selection ? 'registry' : 'installed');
   const [registryOpened, setRegistryOpened] = useState(tab === 'registry');
   const [query, setQuery] = useState('');
   const [registryQuery, setRegistryQuery] = useState('');
@@ -438,7 +448,7 @@ function McpServerTabs({ selection, ...props }: ServerSectionsProps & { selectio
       <InstalledServers {...props} selection={selection} active={tab === 'installed'} byEndpoint={registry.byEndpoint} query={query} />
     </div>
     <div id={`${id}-registry-panel`} aria-labelledby={`${id}-registry-tab`} role="tabpanel" tabIndex={0} hidden={tab !== 'registry'}>
-      {registryOpened && <McpRegistry management={props} options={props.options} inDialog={!!selection} active={tab === 'registry'}
+      {registryOpened && <McpRegistry management={props} selection={selection} options={props.options} inDialog={!!selection} active={tab === 'registry'}
         registry={registry} sharedQuery={selection ? query : registryQuery} />}
     </div>
   </>;

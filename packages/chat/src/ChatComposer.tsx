@@ -39,7 +39,8 @@ export function AttachmentChip({ name, url, note, icon, artwork, children }: { n
 type ImageDraft = { prompt: string; attachments: DraftAttachment[] };
 export type ComposerBadge = { key: string; label: string; icon: 'mcp' | 'tool' | 'docs' | 'plugins'; artwork?: ReactNode; disabled?: boolean; remove: () => void };
 type DraftMcpResource = { record: McpServerRecord; uri: string; label: string; parts: AttachmentPart[]; size: number };
-type ComposerMcp = { count: number; disabled: boolean; open: () => void; servers: readonly ConnectedMcpServer[];
+type ComposerMcp = { disabled: boolean; open: () => void; servers: readonly ConnectedMcpServer[];
+  available: readonly { id: string; title: string; artwork: ReactNode; enable: () => void }[];
   connect: (record: McpServerRecord) => McpServer | undefined; formElicitation: (record: McpServerRecord) => boolean };
 type ComposerProps = { busy: boolean; canSend: boolean; dictation?: ComposerDictation } & (
   { image?: undefined; video?: undefined; speech?: undefined; convert: boolean; onSend: (parts: AttachmentPart[]) => void; onChatSettings: () => void; onViewContext: () => void; linkedDraft?: string;
@@ -380,10 +381,20 @@ export function ChatComposer(props: ComposerProps) {
               disabled={mcp.disabled || preparing || dictating} onSelect={() => deferDialog(() => setMcpPicker('prompts'))}><ChatIcon name="compose" />{t('Prompts')}</Menu.Item>}
             {mcp && hasMcpPickerResources(mcp.servers) && <Menu.Item className="chat-menu-item" aria-haspopup="dialog"
               disabled={mcp.disabled || preparing} onSelect={() => deferDialog(() => setMcpPicker('resources'))}><ChatIcon name="docs" />{t('Resources')}</Menu.Item>}
-            {mcp && <Menu.Item className="chat-menu-item" aria-haspopup="dialog" disabled={mcp.disabled || preparing}
-              onSelect={() => deferDialog(mcp.open)}><ChatIcon name="mcp" />{t('Model Context')}
-              {mcp.count > 0 && <span className="mcp-selected-count" aria-hidden="true">{mcp.count}</span>}
-            </Menu.Item>}
+            {mcp && <Menu.Sub>
+              <Menu.SubTrigger className="chat-menu-item" disabled={mcp.disabled || preparing}><ChatIcon name="mcp" />{t('Model Context')}
+                <span className="chat-menu-arrow" aria-hidden="true">›</span>
+              </Menu.SubTrigger>
+              <Menu.Portal container={props.menuContainer}>
+                <Menu.SubContent className="chat-menu chat-model-context-menu" sideOffset={4} collisionPadding={8} hideWhenDetached>
+                  {mcp.available.map(({ id, title, artwork, enable }) => <Menu.Item key={id} className="chat-menu-item"
+                    textValue={title} onSelect={enable}>{artwork}{title}</Menu.Item>)}
+                  <Menu.Item className="chat-menu-item" aria-haspopup="dialog" onSelect={() => deferDialog(mcp.open)}>
+                    <ChatIcon name="more" />{t('More…')}
+                  </Menu.Item>
+                </Menu.SubContent>
+              </Menu.Portal>
+            </Menu.Sub>}
           </>}
         </ComposerAttachmentMenu>}
         <input ref={picker} type="file" multiple hidden disabled={!allowFileUploads} accept={image ? 'image/*' : video ? videoAttachmentAccept : speech ? speechFileAccept : undefined} onChange={event => {

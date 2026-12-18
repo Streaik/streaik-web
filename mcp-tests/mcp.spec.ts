@@ -66,7 +66,8 @@ async function addManualServer(page: Page, title: string, url: string, authoriza
 
 async function openModelContext(page: Page) {
   await page.getByRole('button', { name: 'Add to message' }).click();
-  await page.getByRole('menuitem', { name: 'Model Context', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Model Context', exact: true }).press('ArrowRight');
+  await page.getByRole('menuitem', { name: 'More…', exact: true }).click();
   return page.getByRole('dialog', { name: 'Model Context' });
 }
 

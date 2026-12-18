@@ -1465,9 +1465,13 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const attachedMcp = mcpSelection.entries.filter(entry => manualSelection(entry) && (entry.state === 'ready' || mcpSelection.mode(entry.record) !== 'client'));
   const connectedMcp = hostedRoute ? [] : [...agentMcp.connected, ...browserConnectedMcp];
   const allBrowserMcp = [...connectedMcp, ...pluginMcp.connected];
+  const availableMcp = view === 'chat' && !hostedRoute ? mcpServers.records.filter(record =>
+    manualSelection({ record }) && !mcpSelection.selectedRecords.includes(record) &&
+    !attachedPluginMcp.some(entry => entry.record.endpoint === record.endpoint) && mcpSelection.ready(record)) : [];
   const mcpArtworkScheme = useColorScheme();
   const { byEndpoint: composerMcpRegistry } = useMcpRegistry(connection.mcp, false,
-    view === 'chat' && !hostedRoute ? [...attachedMcp, ...allBrowserMcp, ...pluginMcp.remote].map(({ record }) => record) : undefined, backgroundMcpLookupPageLimit);
+    view === 'chat' && !hostedRoute ? [...availableMcp, ...[...attachedMcp, ...allBrowserMcp, ...pluginMcp.remote].map(({ record }) => record)] : undefined,
+    backgroundMcpLookupPageLimit);
   const browserConnection = (record: typeof mcpServers.records[number]) => pluginMcp.connection(record) ?? mcpServers.connection(record);
   const contextMcp = [...agentMcp.connected, ...mcpSelection.entries.filter(manualSelection), ...pluginMcp.entries];
   const missingMcp = declaredMcp.filter(({ endpoint }) => !agentMcp.connected.some(({ record }) => record.endpoint === endpoint));
@@ -3104,8 +3108,11 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
                 } : undefined } : undefined}
             convert={preferences.convertAttachmentsToText} attachmentPreferences={preferences.chatAttachments}
             badges={worldProtocol ? undefined : badges} usage={{ context: contextUsage, cost: totalCost }} dictation={!worldProtocol && dictateChat ? dictation : undefined}
-             mcp={!worldProtocol && view === 'chat' && !hostedRoute && mcpServers.available ? { count: new Set([...mcpSelection.entries, ...agentMcp.entries, ...pluginMcp.connected].map(entry => entry.record.id)).size,
+             mcp={!worldProtocol && view === 'chat' && !hostedRoute && mcpServers.available ? {
                disabled: routesLocked, open: () => setModelContextOpen(true), servers: allBrowserMcp, connect: browserConnection,
+               available: availableMcp.map(record => ({ id: record.id, title: record.title, enable: () => mcpSelection.set(record, true),
+                 artwork: <CatalogMark name={record.title} icons={mcpArtworkUrls(composerMcpRegistry.get(record.endpoint), mcpArtworkScheme)}
+                   compact fallback={<ChatIcon name="mcp" />} /> })),
                formElicitation: clientFormElicitation } : undefined}
             onChatSettings={() => chatSettings.current?.showModal()} onViewContext={() => setContextOpen(true)}
             reasoning={(!realtimeProtocol && !hostedRoute || geminiThinking) ? { value: preferences.reasoning,

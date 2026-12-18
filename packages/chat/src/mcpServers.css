@@ -41,7 +41,6 @@
 }
 .mcp-form input:read-only { opacity: .75; }
 .mcp-header-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)) auto; gap: .4rem; align-items: end; }
-.mcp-selected-count { margin-inline-start: auto; font-size: .72rem; color: var(--muted); }
 .mcp-resource-result {
   max-block-size: 45vh;
   overflow: auto;

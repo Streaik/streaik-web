@@ -293,7 +293,8 @@ test('localizes the MCP overview tabs and uses matching cards for registry and i
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.getByRole('button', { name: 'Nieuw gesprek', exact: true }).click();
   await page.getByRole('button', { name: /^(Bijlagen toevoegen|Aan bericht toevoegen)$/ }).click();
-  await page.getByRole('menuitem', { name: 'Model Context', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Model Context', exact: true }).press('ArrowRight');
+  await page.getByRole('menuitem', { name: 'Meer…', exact: true }).click();
   const picker = page.getByRole('dialog', { name: 'Model Context', exact: true });
   await expect(picker.getByRole('link', { name: /Model Context Protocol/ })).toHaveCount(0);
   const pickerSearch = picker.getByRole('searchbox', { name: 'MCP-servers zoeken', exact: true });

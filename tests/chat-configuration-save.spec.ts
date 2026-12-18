@@ -145,7 +145,8 @@ test('saves a local agent and rejects a duplicate name case-insensitively', asyn
   await dialog.getByRole('button', { name: 'Close', exact: true }).click();
 
   await page.getByRole('button', { name: 'Add to message', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Model Context', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Model Context', exact: true }).press('ArrowRight');
+  await page.getByRole('menuitem', { name: 'More…', exact: true }).click();
   const context = page.getByRole('dialog', { name: 'Model Context', exact: true });
   await context.getByRole('tab', { name: 'Installed', exact: true }).click();
   await context.getByRole('button', { name: 'Add by URL', exact: true }).click();

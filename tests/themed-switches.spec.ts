@@ -140,7 +140,8 @@ for (const theme of themes) {
     await page.goto('http://localhost:15175/');
 
     await page.getByRole('button', { name: 'Add to message', exact: true }).click();
-    await page.getByRole('menuitem', { name: 'Model Context', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Model Context', exact: true }).press('ArrowRight');
+    await page.getByRole('menuitem', { name: 'More…', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Model Context', exact: true });
     await dialog.getByRole('tab', { name: 'Installed', exact: true }).click();
     const installed = dialog.getByRole('tabpanel', { name: 'Installed', exact: true });

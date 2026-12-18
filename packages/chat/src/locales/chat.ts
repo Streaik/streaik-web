@@ -743,6 +743,7 @@ export const chatMessages = {
   'Unpin {{title}}': ['{{title}} losmaken', 'Desfijar {{title}}'],
   'More actions for {{title}}': ['Meer acties voor {{title}}', 'Más acciones para {{title}}'],
   'More actions': ['Meer acties', 'Más acciones'],
+  'More…': ['Meer…', 'Más…'],
   'More tabs': ['Meer tabbladen', 'Más pestañas'],
   'Export': ['Exporteren', 'Exportar'],
   'Delete': ['Verwijderen', 'Eliminar'],
