@@ -34,6 +34,46 @@ export function nativeTranscriptionProtocol(credential: NativeSocketTranscriptio
   const { update, turns } = callbacks;
   const localModel = model.slice(provider.length + 1);
   const lang = language?.trim().toLowerCase();
+  if (provider === 'voicemaker') {
+    const explicit = !lang || lang === 'auto' ? 'en' : lang;
+    if (!/^(en|yo|ig|ha|pcm)$/.test(explicit)) throw new Error('VoiceMaker live transcription requires en, yo, ig, ha, or pcm.');
+    const target = new URL(url);
+    target.searchParams.set('language', explicit);
+    target.searchParams.set('sample_rate', String(nativeTranscriptionSampleRate));
+    let text = '', ready = false;
+    const segments: Transcript['segments'] = [];
+    return { name: 'VoiceMaker', url: target.href, subprotocols: ['vmk.v1', `vmk.key.${secret}`], waitsForReady: true,
+      audio: (bytes, send) => send(bytes), end: send => send({ type: 'CloseStream' }),
+      receive(event, _send, stopping) {
+        if (event.type === 'error') throw new Error('VoiceMaker rejected the microphone session');
+        if (event.type === 'session.begin') {
+          if (ready || event.sample_rate !== nativeTranscriptionSampleRate || event.encoding !== 'linear16' || event.language !== explicit)
+            throw new Error('Unexpected VoiceMaker microphone format');
+          ready = true;
+          return 'ready';
+        }
+        if (event.type === 'transcript' && ready) {
+          const next = readText(event.text).trim();
+          const final = event.is_final === true;
+          if (turns) {
+            turns.preview(final ? '' : next);
+            if (final && next && !stopping) turns.turn(next);
+          } else {
+            if (final && next) {
+              text = append(text, text ? ` ${next}` : next);
+              if (typeof event.start === 'number' && Number.isFinite(event.start) && event.start >= 0 &&
+                  typeof event.end === 'number' && Number.isFinite(event.end) && event.end >= event.start && segments.length < 100_000)
+                segments.push({ text: next, startSecond: event.start, endSecond: event.end });
+            }
+            update({ text, segments: [...segments], language: explicit }, final ? '' : next);
+          }
+        } else if (event.type === 'session.end') {
+          if (!stopping || event.reason !== 'client_close') throw new Error('VoiceMaker ended the microphone session early');
+          return 'done';
+        }
+      },
+    };
+  }
   if (provider === 'fishaudio') {
     let text = '', detected: string | undefined;
     const segments: Transcript['segments'] = [];

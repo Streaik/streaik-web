@@ -22,6 +22,7 @@ export function realtimeSpeechProvider(id: string) {
   if (id === 'deepgram/aura-2-asteria-en') return 'deepgram';
   if (cartesiaModel.test(id)) return 'cartesia';
   if (smallestModel.test(id)) return 'smallestai';
+  if (id === 'voicemaker/tts') return 'voicemaker';
   if (/^fishaudio\/(s3-pro(?:-free)?|s2\.1-pro|s2-pro|drama-3)$/.test(id)) return 'fishaudio';
 }
 
@@ -164,6 +165,64 @@ function protocolFor(request: SpeechRequest, output: SpeechPcm): Protocol {
   if (provider === 'openai') {
     checkOptions([]);
     return openAIProtocol(localModel, request, output);
+  }
+
+  if (provider === 'voicemaker') {
+    checkOptions(['voice_id', 'language', 'speed', 'quality']);
+    if (text.length > 5000) throw invalidSetting('Text over 5,000 characters');
+    const sampleRate = rate(request.outputSampleRate, [24000]);
+    const voiceId = options.voice_id ?? (voice || 'aisha');
+    const lang = options.language ?? (language || undefined);
+    const pace = options.speed ?? speed;
+    const quality = options.quality;
+    if (typeof voiceId !== 'string' || !voiceId.trim() || voiceId.length > 256) throw invalidSetting('The selected voice');
+    if (lang !== undefined && (typeof lang !== 'string' || !/^(en|yo|ig|ha|pcm)$/.test(lang))) throw invalidSetting('The selected language');
+    if (pace !== undefined) {
+      if (typeof pace !== 'number') throw invalidSetting('The selected speed');
+      checkSpeed(pace, 0.5, 2);
+    }
+    if (quality !== undefined && quality !== 'standard' && quality !== 'high') throw invalidSetting('Quality');
+    const url = new URL('wss://api.myvoicemaker.ai/dev/v1/tts/stream');
+    const target = new URL(url);
+    target.searchParams.set('voice_id', voiceId);
+    if (lang) target.searchParams.set('language', lang);
+    if (pace !== undefined) target.searchParams.set('speed', String(pace));
+    if (quality) target.searchParams.set('quality', quality);
+    let ready = false, chunk: number | undefined;
+    return { url, connect: token => new WebSocket(target, ['vmk.v1', `vmk.key.${token}`]), start() {},
+      event(event, send) {
+        if (event.type === 'session.begin') {
+          if (ready || event.sample_rate !== sampleRate || event.encoding !== 'pcm_s16le') throw new Error('Invalid VoiceMaker session');
+          ready = true;
+          // Messages are word boundaries; keep words and surrogate pairs together where possible.
+          let rest = text;
+          while (rest.length) {
+            let count = Math.min(2000, rest.length);
+            if (count < rest.length) {
+              const boundary = rest.slice(0, count).search(/\s+\S*$/);
+              if (boundary > 0) count = boundary + 1;
+              if (/[\uD800-\uDBFF]/.test(rest[count - 1])) count--;
+            }
+            send({ type: 'Text', text: rest.slice(0, count) });
+            rest = rest.slice(count);
+          }
+          send({ type: 'CloseStream' });
+        } else if (event.type === 'chunk.start') {
+          if (!ready || chunk !== undefined || typeof event.index !== 'number') throw new Error('Invalid VoiceMaker chunk');
+          chunk = event.index;
+        } else if (event.type === 'chunk.end') {
+          if (chunk === undefined || event.index !== chunk) throw new Error('Invalid VoiceMaker chunk');
+          chunk = undefined;
+        } else if (event.type === 'session.end') {
+          if (!ready || chunk !== undefined || event.reason !== 'client_close') throw new Error('Incomplete VoiceMaker synthesis');
+          return true;
+        }
+      },
+      binary(bytes) {
+        if (chunk === undefined || bytes.length % 2 !== 0) throw new Error('Invalid VoiceMaker audio');
+        output(bytes, sampleRate);
+      },
+    };
   }
 
   if (provider === 'fishaudio') {
@@ -381,6 +440,7 @@ export async function streamRealtimeSpeech(request: SpeechRequest, credential: (
       (request.model.startsWith('mistral/') && (!token.startsWith('rt_') || !tokenPart.test(token))) ||
       (request.model.startsWith('deepgram/') && !tokenPart.test(token)) ||
       (request.model.startsWith('smallestai/') && !/^wat_[\w.-]+$/.test(token)) ||
+      (request.model === 'voicemaker/tts' && (!/^vmst_[\w.-]+$/.test(token) || !Number.isSafeInteger(expiry) || (expiry as number) > Date.now() / 1000 + 305)) ||
       (protocol.messagePack && !/^ek-fish-[\w.-]+$/.test(token)) ||
       typeof expiry !== 'number' || !Number.isFinite(expiry) || expiry <= Date.now() / 1000)
     throw new GatewayError('The gateway returned an invalid or expired speech credential.');

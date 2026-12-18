@@ -15,7 +15,7 @@ export type TranscriptionConfig = { [key: string]: TranscriptionValue | undefine
 export type TranscriptionOptions = { providerOptions?: Readonly<Record<string, TranscriptionConfig>>; language?: string; prompt?: string; diarization?: boolean };
 export type GoogleLiveTranscriptionConfig = { languageCodes?: string[]; customVocabulary?: string[]; mode?: 'VERBATIM' | 'SMART'; sourceText?: string };
 export type LiveTranscriptionOptions = { language?: string; google?: GoogleLiveTranscriptionConfig };
-export type NativeSocketTranscriptionProvider = 'elevenlabs' | 'soniox' | 'mistral' | 'deepl' | 'palabraai' | 'fishaudio';
+export type NativeSocketTranscriptionProvider = 'elevenlabs' | 'soniox' | 'mistral' | 'deepl' | 'palabraai' | 'fishaudio' | 'voicemaker';
 export type NativeSocketTranscriptionCredential = { provider: NativeSocketTranscriptionProvider; url: string; secret: string };
 export type BreadTranscriptionCredential = { provider: 'breadtts'; url: string; secret: string };
 export type TogetherTranscriptionCredential = { provider: 'together'; model: string; secret: string };
@@ -77,6 +77,7 @@ export function liveTranscriptionProvider(model: string) {
   if (model.length <= 96 && deepLModel.test(model)) return 'deepl';
   if (model === 'palabraai/stt') return 'palabraai';
   if (model === 'breadtts/bread-stt-1') return 'breadtts';
+  if (model === 'voicemaker/transcribe') return 'voicemaker';
   if (/^fishaudio\/transcribe-stream-[12]$/.test(model)) return 'fishaudio';
 }
 
@@ -167,6 +168,9 @@ function fileOptions(route: GatewayTranscriptionEndpoint, model: string, setting
     copy('ignore_timestamps', 'diarize', 'num_speakers', 'min_speakers', 'max_speakers', 'tag_audio_events');
     if (model === 'fishaudio/transcribe-2-pro') copy('text_format', 'verbatim', 'keyterms');
     if (options.diarize === undefined && settings.diarization) options.diarize = true;
+  } else if (provider === 'voicemaker') {
+    copy('diarization', 'num_speakers');
+    if (options.diarization === undefined && settings.diarization) options.diarization = true;
   } else if (provider === 'breadtts') {
     copy('vocabulary', 'prompt', 'temperature');
     if (native && Array.isArray(options.vocabulary)) options.vocabulary = JSON.stringify(options.vocabulary);
@@ -301,6 +305,9 @@ export function readLiveTranscriptionCredential(model: string, payload: unknown,
   const { value, url, token, expires_at, expiresAt = expires_at } = object(payload);
   if (typeof expiresAt === 'number' && expiresAt * 1000 <= Date.now()) throw new GatewayError('The microphone session credential expired. Start again.');
   if (provider === 'openai' && typeof value === 'string' && value.trim()) return { provider, secret: value };
+  if (provider === 'voicemaker' && url === 'wss://api.myvoicemaker.ai/dev/v1/transcribe/stream' && typeof token === 'string'
+      && /^vmst_[\w.-]{1,4091}$/.test(token) && typeof expiresAt === 'number' && Number.isSafeInteger(expiresAt)
+      && expiresAt <= Date.now() / 1000 + 305) return { provider, url, secret: token };
   if (provider === 'breadtts' && url === breadSocket && typeof token === 'string' && /^rt_[!#$%&'*+.\w^`|~-]{1,4093}$/.test(token)
       && typeof expiresAt === 'number' && Number.isSafeInteger(expiresAt) && expiresAt <= Date.now() / 1000 + 65) return { provider, url, secret: token };
   if (provider === 'together' && typeof value === 'string' && /^[!-~]{1,8192}$/.test(value) && Number.isSafeInteger(expiresAt))

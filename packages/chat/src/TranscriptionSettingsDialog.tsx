@@ -186,7 +186,9 @@ export function TranscriptionSettingsDialog({ initial, onSave, onClose, route, f
               <ListField label="Custom vocabulary" value={value.googleLive.customVocabulary} onChange={customVocabulary => updateGoogle({ customVocabulary })} />
               {f.choice('Transcription mode', value.googleLive.mode, ['VERBATIM', 'SMART'], mode => updateGoogle({ mode: mode === 'SMART' || mode === 'VERBATIM' ? mode : undefined }), 'VERBATIM')}
               {value.googleLive.mode === 'SMART' && f.text('Source text', value.googleLive.sourceText, sourceText => updateGoogle({ sourceText }), 65536)}
-            </> : f.text(fileProvider === provider ? 'Real-time transcription language' : 'Language', value.liveLanguages[provider], language =>
+            </> : provider === 'voicemaker' ? f.choice('Language', value.liveLanguages[provider], ['en', 'yo', 'ig', 'ha', 'pcm'], language =>
+              setValue(current => ({ ...current, liveLanguages: { ...current.liveLanguages, [provider]: language } })), 'en')
+            : f.text(fileProvider === provider ? 'Real-time transcription language' : 'Language', value.liveLanguages[provider], language =>
               setValue(current => ({ ...current, liveLanguages: { ...current.liveLanguages, [provider]: language } })))}
           </div></section>}
         </div>;
