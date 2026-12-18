@@ -12,9 +12,9 @@ const token = 'ek-fish-fixture';
 const lease = { url: 'wss://api.fish.audio/v1/tts/live?model=s3-pro', token, expiresAt: Math.floor(Date.now() / 1000) + 60 };
 
 test('Fish Audio separates file transcription and live transcription', () => {
-  assert.ok(supportsFileTranscription('/api/transcriptions', 'fishaudio/transcribe-2-pro'));
-  assert.ok(!supportsFileTranscription('/api/transcriptions', stt));
-  assert.ok(!supportsFileTranscription('/api/transcriptions', 'fishaudio/asr'));
+  assert.ok(supportsFileTranscription('/api/transcriptions', { type: 'transcription', tags: [] }));
+  assert.ok(!supportsFileTranscription('/api/transcriptions', { type: 'transcription', tags: ['realtime'] }));
+  assert.ok(!supportsFileTranscription('/api/transcriptions', { type: 'audio', tags: [] }));
   assert.equal(liveTranscriptionProvider(stt), 'fishaudio');
 });
 

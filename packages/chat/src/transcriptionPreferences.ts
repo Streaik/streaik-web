@@ -5,7 +5,7 @@ import { transcriptionSettingsKey } from './transcriptionSplitPreferences.ts';
 
 export type TranscriptionRouteSetting = { selected: GatewayTranscriptionEndpoint; onSelect: (route: GatewayTranscriptionEndpoint) => void };
 export const transcriptionPickerModels = (catalog: readonly CatalogModel[], route: GatewayTranscriptionEndpoint) =>
-  catalog.filter(model => model.type === 'transcription' && (supportsFileTranscription(route, model.id) || model.tags.includes('realtime')));
+  catalog.filter(model => model.type === 'transcription' && (supportsFileTranscription(route, model) || model.tags.includes('realtime')));
 export type TranscriptionProviderPreferences = {
   providerOptions: Record<string, TranscriptionConfig>;
   googleLive: GoogleLiveTranscriptionConfig;

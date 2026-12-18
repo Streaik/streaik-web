@@ -27,9 +27,10 @@ test('OpenAI speech-capable Realtime variants remain conversational audio and do
 
 test('file transcription routes remain enabled for GPT Transcribe but not the live-only models', () => {
   for (const route of gatewayTranscriptionEndpoints) {
-    assert.equal(supportsFileTranscription(route, 'openai/gpt-transcribe'), true);
-    assert.equal(supportsFileTranscription(route, 'openai/gpt-live-transcribe'), false);
-    assert.equal(supportsFileTranscription(route, 'openai/gpt-realtime-whisper'), false);
+    assert.equal(supportsFileTranscription(route, { type: 'transcription', tags: ['transcription-file-stream'] }), true);
+    assert.equal(supportsFileTranscription(route, { type: 'transcription', tags: ['realtime'] }), false);
+    assert.equal(supportsFileTranscription(route, { type: 'language', tags: [] }), false);
+    assert.equal(supportsFileTranscription(route, { type: 'transcription', tags: [] }), route !== '/api/transcriptions/stream');
   }
 });
 

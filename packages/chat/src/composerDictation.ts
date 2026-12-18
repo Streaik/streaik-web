@@ -17,7 +17,7 @@ export function selectDictationTarget(catalog: readonly CatalogModel[], modelIds
   const models = modelIds.flatMap(id => byId.get(id) ?? []);
   const live = models.find(model => canTranscribeLive(model, capture));
   if (live) return { mode: 'realtime', model: live.id };
-  const recorded = capture.recorder && models.find(({ id }) => supportsFileTranscription(composerDictationRoute, id));
+  const recorded = capture.recorder && models.find(model => supportsFileTranscription(composerDictationRoute, model));
   if (recorded) return { mode: 'recorded', model: recorded.id };
 }
 

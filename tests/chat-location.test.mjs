@@ -10,7 +10,8 @@ test('launch URLs encode full IDs and choose a workspace by capability', () => {
     [catalogModel('openrouter/vendor/image+variant', 'image'), '/images'],
     [catalogModel('google/veo-3.1-generate', 'video'), '/videos'],
     [catalogModel('openai/gpt-4o-mini-tts', 'speech'), '/speech'],
-    [catalogModel('openai/gpt-transcribe', 'transcription', ['realtime']), '/transcriptions'],
+    [catalogModel('openai/gpt-transcribe', 'transcription', ['realtime', 'transcription-file', 'transcription-file-stream']), '/transcriptions'],
+    [catalogModel('fixture/valmiki', 'transcription'), '/transcriptions'],
     [catalogModel('openai/gpt-realtime', 'audio', ['realtime']), '/'],
   ];
   for (const [model, expected] of models) {

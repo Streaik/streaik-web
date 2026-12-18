@@ -15,8 +15,9 @@ test('BreadTTS uses a short-lived token only on the documented WebSocket origin'
   assert.equal(readLiveTranscriptionCredential(model, lease()).secret, 'rt_fixture');
   for (const bad of [{ url: `${url}?token=secret` }, { url: url.replace('api.breadtts.com', 'example.org') },
     { token: 'sk_live_key' }, { expiresAt: 1 }]) assert.throws(() => readLiveTranscriptionCredential(model, { ...lease(), ...bad }));
-  assert.equal(supportsFileTranscription('/v1/audio/transcriptions', model), true);
-  assert.equal(supportsFileTranscription('/api/transcriptions/stream', model), false);
+  const catalog = { id: model, type: 'transcription', tags: ['realtime', 'transcription-file'] };
+  assert.equal(supportsFileTranscription('/v1/audio/transcriptions', catalog), true);
+  assert.equal(supportsFileTranscription('/api/transcriptions/stream', catalog), false);
 });
 
 test('final sentences wait for speech_ended; reconnect cannot repeat an already delivered turn', () => {

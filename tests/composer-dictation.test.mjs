@@ -9,9 +9,9 @@ const assemblyai = 'assemblyai/assemblyai-stt-3-7-realtime';
 const taggedWithoutAdapter = 'assemblyai/unsupported';
 const fileOnly = 'openai/whisper-1';
 const models = [
-  { id: recorded, type: 'transcription', tags: [] },
+  { id: recorded, type: 'transcription', tags: ['transcription-file-stream'] },
   { id: realtime, type: 'transcription', tags: ['realtime'] },
-  { id: deepgram, type: 'transcription', tags: ['realtime'] },
+  { id: deepgram, type: 'transcription', tags: ['realtime', 'transcription-file', 'transcription-file-stream'] },
   { id: assemblyai, type: 'transcription', tags: ['realtime'] },
   { id: taggedWithoutAdapter, type: 'transcription', tags: ['realtime'] },
   { id: fileOnly, type: 'transcription', tags: [] },
@@ -33,7 +33,7 @@ test('dictation requires a configured, available transcription model and a compa
 });
 
 test('GPT Transcribe uses WebRTC when available and the same model for recorded dictation otherwise', () => {
-  const catalog = [{ ...models[0], tags: ['realtime'] }];
+  const catalog = [{ ...models[0], tags: ['realtime', ...models[0].tags] }];
   assert.deepEqual(selectDictationTarget(catalog, [recorded], { ...capture, socket: false }), { mode: 'realtime', model: recorded });
   assert.deepEqual(selectDictationTarget(catalog, [recorded], { ...capture, peer: false }), { mode: 'recorded', model: recorded });
 });

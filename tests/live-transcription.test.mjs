@@ -15,8 +15,8 @@ test('live model gating preserves Deepgram uploads without exposing AssemblyAI a
   }
   assert.equal(isLiveTranscriptionModel('deepgram/flux-general-en'), false);
   assert.equal(isLiveTranscriptionModel('assemblyai/assemblyai-stt-3-7-realtime-agent'), false);
-  assert.equal(supportsFileTranscription('/api/transcriptions/stream', deepgram), true);
-  assert.equal(supportsFileTranscription('/api/transcriptions', assemblyAI), false);
+  assert.equal(supportsFileTranscription('/api/transcriptions/stream', { type: 'transcription', tags: ['realtime', 'transcription-file-stream'] }), true);
+  assert.equal(supportsFileTranscription('/api/transcriptions', { type: 'transcription', tags: ['realtime'] }), false);
 });
 
 test('binary transcription credentials bind tokens to the expected provider socket and model', () => {

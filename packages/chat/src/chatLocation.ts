@@ -68,7 +68,7 @@ export function modelLaunchPath(model: CatalogModel, directChat = false) {
   if (model.type === 'video') return pagePaths.videos;
   if (model.type === 'transcription') {
     if (model.tags.includes('realtime') && isLiveTranscriptionModel(model.id) ||
-        gatewayTranscriptionEndpoints.some(route => supportsFileTranscription(route, model.id))) return pagePaths.transcriptions;
+        gatewayTranscriptionEndpoints.some(route => supportsFileTranscription(route, model))) return pagePaths.transcriptions;
     return;
   }
   if (model.type === 'speech') return pagePaths.speech;

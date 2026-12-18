@@ -105,13 +105,10 @@ export function googleLiveTranscriptionSetup(model: string, config?: GoogleLiveT
       ...(mode === 'SMART' && sourceText ? { sourceText } : {}) } };
 }
 
-export function supportsFileTranscription(route: GatewayTranscriptionEndpoint, model: string) {
-  if (/^breadtts\/(bread-stt-1|whisper-1|gpt-4o-(?:mini-)?transcribe)$/.test(model)) return route !== '/api/transcriptions/stream';
-  if (/^fishaudio\/transcribe-[12]-pro$/.test(model)) return route !== '/api/transcriptions/stream';
-  if (togetherBatch.has(model)) return route !== '/api/transcriptions/stream';
-  if (googleLiveTranscription(model) || !/^(openai|openrouter|google|gladia|deepgram)\//.test(model) ||
-      openAITranscriptionSocket(model) || /^openai\/gpt-(?:4o-)?realtime/.test(model)) return false;
-  return route !== '/api/transcriptions/stream' || /^openai\/gpt-(?:4o(?:-mini)?-)?transcribe(?:$|-(?!diarize))/.test(model) || model.startsWith('deepgram/');
+export function supportsFileTranscription(route: GatewayTranscriptionEndpoint, model: { type?: string; tags: readonly string[] }) {
+  return model.type === 'transcription' && (route === '/api/transcriptions/stream'
+    ? model.tags.includes('transcription-file-stream')
+    : !model.tags.includes('realtime') || model.tags.includes('transcription-file'));
 }
 
 export function openAITranscriptionFormats(model: string): readonly string[] {

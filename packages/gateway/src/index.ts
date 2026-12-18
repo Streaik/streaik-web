@@ -33,7 +33,7 @@ import { isSpeechEndpoint, readSpeech, speechRequestBody } from './speech.ts';
 import type { GatewaySpeechEndpoint, SpeechChunk, SpeechRequest } from './speech.ts';
 import { isRealtimeOnlySpeechModel, realtimeSpeechProvider, streamRealtimeSpeech } from './realtimeSpeech.ts';
 import type { SpeechPcm } from './realtimeSpeech.ts';
-import { googleLiveTranscriptionSetup, isTranscriptionEndpoint, liveTranscriptionProvider, openAITranscriptionSession, readLiveTranscriptionCredential, readNativeTranscript, readTranscript, readTranscriptStream, supportsFileTranscription, transcriptionBody } from './transcriptions.ts';
+import { googleLiveTranscriptionSetup, isTranscriptionEndpoint, liveTranscriptionProvider, openAITranscriptionSession, readLiveTranscriptionCredential, readNativeTranscript, readTranscript, readTranscriptStream, transcriptionBody } from './transcriptions.ts';
 import type { GatewayTranscriptionEndpoint, LiveTranscriptionOptions, TranscriptionOptions } from './transcriptions.ts';
 export { deepgramTranscriptionSwitches, deepLTargetLanguage, gatewayTranscriptionEndpoints, googleLiveTranscriptionSetup, isLiveTranscriptionModel, isTranscriptionEndpoint, liveTranscriptionProvider, openAITranscriptionFormats, openAITranscriptionSocket, supportsFileTranscription, transcriptionFileAccept, transcriptionMediaType, transcriptionUploadLimit, usesTranscriptionWebSocket } from './transcriptions.ts';
 export type { BreadTranscriptionCredential, GatewayTranscriptionEndpoint, GoogleLiveTranscriptionConfig, LiveTranscriptionOptions, NativeSocketTranscriptionCredential, TogetherTranscriptionCredential, Transcript, TranscriptSegment, TranscriptionConfig, TranscriptionOptions } from './transcriptions.ts';
@@ -558,7 +558,7 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
     async transcribe(endpoint: GatewayTranscriptionEndpoint, model: string, file: File, options: TranscriptionOptions, signal: AbortSignal,
       preview: (text: string) => void = () => {}) {
       const match = /^([a-z0-9-]+)\/(\S+)$/.exec(model);
-      if (!isTranscriptionEndpoint(endpoint) || !match || !supportsFileTranscription(endpoint, model)) throw new GatewayError('Choose a model that supports this transcription route.');
+      if (!isTranscriptionEndpoint(endpoint) || !match) throw new GatewayError('Choose a model that supports this transcription route.');
       if (!root) throw new GatewayError('No gateway is configured.');
       signal.throwIfAborted();
       const init = await transcriptionBody(endpoint, model, file, options);

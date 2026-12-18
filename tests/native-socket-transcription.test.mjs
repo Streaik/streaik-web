@@ -19,7 +19,7 @@ test('new live models require the realtime tag, accept only the fixed socket, an
     const catalogModel = { id: model, provider, type: 'transcription', tags: ['realtime'] };
     assert.ok(canTranscribeLive(catalogModel, { socket: true, peer: false }));
     assert.ok(!canTranscribeLive({ ...catalogModel, tags: [] }, { socket: true, peer: true }));
-    assert.ok(!supportsFileTranscription('/api/transcriptions', model));
+    assert.ok(!supportsFileTranscription('/api/transcriptions', catalogModel));
     assert.equal(chatVoiceTranscription([catalogModel], { socket: true, peer: false }, { transcription: { id: model } })?.id,
       provider === 'mistral' ? undefined : model);
     assert.deepEqual(readLiveTranscriptionCredential(model, { ...lease, expiresAt: expiry() }), { provider, url: lease.url, secret: lease.token });

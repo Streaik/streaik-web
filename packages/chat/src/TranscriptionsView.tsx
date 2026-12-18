@@ -118,10 +118,10 @@ export default function TranscriptionsView({ gateway, scope, library, storageMod
   const { models, selected, setSelectedIds } = useModelPickerSelection(available, false, showVoiceModels, defaultAgentModelIds(agent), launch,
     settings.model === undefined ? undefined : settings.model ? [settings.model] : []);
   const selectedModel = selected[0];
-  const fileModel = selectedModel && supportsFileTranscription(route, selectedModel.id) ? selectedModel : undefined;
+  const fileModel = selectedModel && supportsFileTranscription(route, selectedModel) ? selectedModel : undefined;
   // Dictation transcribes a finished clip, even when uploaded files are set to stream.
   const dictateRoute = route === '/api/transcriptions/stream' ? '/api/transcriptions' : route;
-  const dictateModel = selectedModel && supportsFileTranscription(dictateRoute, selectedModel.id) ? selectedModel : undefined;
+  const dictateModel = selectedModel && supportsFileTranscription(dictateRoute, selectedModel) ? selectedModel : undefined;
   const taggedLive = selectedModel?.tags.includes('realtime');
   const liveModel = selectedModel && taggedLive && isLiveTranscriptionModel(selectedModel.id) ? selectedModel : undefined;
   const hasSettings = hasTranscriptionSettings(route, fileModel?.id, liveModel?.id);
