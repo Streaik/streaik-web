@@ -1,5 +1,5 @@
 {
-  "sourceManifestSha256": "c545d95c2e2a3fec3a67f356b853e556e9deaeafbf0d1a62e8a5cb6bee554e69",
+  "sourceManifestSha256": "d388b16956d549dbf8ff1070ad97d194bad81d4733fbf8e114b67540da634560",
   "providers": [
     {
       "id": "openai",
@@ -12930,22 +12930,60 @@
         "pricing": "https://myvoicemaker.ai/pricing",
         "privacyPolicy": "https://myvoicemaker.ai/privacy-policy",
         "termsOfService": "https://myvoicemaker.ai/terms-of-use"
+      }
+    },
+    {
+      "id": "grunden",
+      "name": "Grunden",
+      "description": "Grunden provides a zero-retention AI assistant and an OpenAI-compatible API on Grunden-operated GPU clusters in Sweden and the Nordics.",
+      "category": "inference_compute",
+      "country": "SE",
+      "regions": [
+        "Europe"
+      ],
+      "urls": {
+        "homepage": "https://grunden.ai/",
+        "docs": "https://grunden.ai/docs",
+        "pricing": "https://grunden.ai/pricing/",
+        "privacyPolicy": "https://grunden.ai/privacy/",
+        "termsOfService": "https://grunden.ai/terms/",
+        "console": "https://core.grunden.ai/"
+      }
+    },
+    {
+      "id": "helmcode",
+      "name": "Helmcode",
+      "description": "Managed private AI inference on EU infrastructure through an OpenAI-compatible API.",
+      "category": "inference_compute",
+      "country": "ES",
+      "regions": [
+        "Europe"
+      ],
+      "urls": {
+        "homepage": "https://helmcode.com",
+        "docs": "https://helmcode.com/docs",
+        "pricing": "https://helmcode.com/pricing",
+        "privacyPolicy": "https://helmcode.com/privacy",
+        "termsOfService": "https://helmcode.com/terms",
+        "console": "https://cloud.helmcode.com"
       },
-      "apiBaseUrl": "https://api.myvoicemaker.ai/dev/v1",
+      "apiBaseUrl": "https://api.helmcode.com",
       "endpoints": {
         "language": [
-          "/dev/v1/explain"
+          "/v1/chat/completions",
+          "/v1/responses"
+        ],
+        "embedding": [
+          "/v1/embeddings"
+        ],
+        "reranking": [
+          "/v1/rerank"
         ],
         "speech": [
-          "/dev/v1/tts/generate",
-          "/dev/v1/tts/stream"
+          "/v1/audio/speech"
         ],
         "transcription": [
-          "/dev/v1/transcribe",
-          "/dev/v1/transcribe/stream"
-        ],
-        "video": [
-          "/dev/v1/animate/generate"
+          "/v1/audio/transcriptions"
         ]
       }
     }
