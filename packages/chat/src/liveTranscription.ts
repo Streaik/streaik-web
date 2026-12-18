@@ -7,6 +7,7 @@ import { getMicrophone, stopTracks } from './microphone';
 import { googleLiveTranscriptionMeter } from './googleLiveTranscriptionPricing';
 import { nativeTranscriptionProtocol, nativeTranscriptionSampleRate } from './nativeSocketTranscription';
 import { runTogetherTranscription } from './togetherTranscription';
+import { runBreadTranscription } from './breadTranscription.ts';
 
 type Update = (transcript: Transcript, partial: string) => void;
 type EventData = Record<string, unknown>;
@@ -71,7 +72,10 @@ export async function runMicrophone(gateway: Gateway, model: string, options: Pa
         for (const track of stream.getAudioTracks()) track.enabled = !muted;
       }) };
     if (credential.provider === 'openai' || credential.provider === 'together') throw new GatewayError('Unexpected microphone session provider.');
-    if (credential.provider === 'google') {
+    if (credential.provider === 'breadtts') {
+      const language = typeof options === 'string' ? options : options?.language;
+      await runBreadTranscription(stream, credential, language, events, guardedTurns, capturePcm);
+    } else if (credential.provider === 'google') {
       await google(stream, credential.url, googleLiveTranscriptionSetup(model, typeof options === 'string' ? options : options?.google ?? options?.language), events,
         model === 'google/gemini-transcribe-live-1' && !turns ? pricing : undefined);
     } else if (credential.provider === 'deepgram') {

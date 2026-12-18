@@ -52,12 +52,13 @@ function OpenAIFields({ model, route, options, set }: FileFieldsProps) {
   const native = route === '/v1/audio/transcriptions';
   const formats = openAITranscriptionFormats(model);
   const diarized = model.includes('transcribe-diarize');
+  const bread = model.startsWith('breadtts/');
   const timestamps = listValue(options['timestamp_granularities[]']);
-  const showTimestamps = model === 'openai/whisper-1' && (!native || !options.response_format || options.response_format === 'verbose_json');
+  const showTimestamps = (bread || model === 'openai/whisper-1') && (!native || !options.response_format || options.response_format === 'verbose_json');
   return <>
-    {f.text('Language', options.language, value => set('language', value))}
-    {!diarized && f.text('Transcription prompt', options.prompt, value => set('prompt', value), 1000)}
-    {!diarized && f.number('Temperature', options.temperature, value => set('temperature', value), 0, 1, 0.01)}
+    {!bread && f.text('Language', options.language, value => set('language', value))}
+    {!bread && !diarized && f.text('Transcription prompt', options.prompt, value => set('prompt', value), 1000)}
+    {!bread && !diarized && f.number('Temperature', options.temperature, value => set('temperature', value), 0, 1, 0.01)}
     {native && f.choice('Response format', options.response_format, formats, value => set('response_format', value), formats[0])}
     {showTimestamps && (native ? <div className="chat-tool-switches">
       {(['segment', 'word'] as const).map(kind => f.toggle(kind === 'word' ? 'Word timestamps' : 'Segment timestamps', timestamps.includes(kind), checked => {
@@ -125,11 +126,11 @@ function GoogleFields({ model, options, set }: FileFieldsProps) {
   </>;
 }
 
-const fileForms = { openai: OpenAIFields, deepgram: DeepgramFields, gladia: GladiaFields, google: GoogleFields };
+const fileForms = { openai: OpenAIFields, breadtts: OpenAIFields, deepgram: DeepgramFields, gladia: GladiaFields, google: GoogleFields };
 type FileProvider = keyof typeof fileForms;
 
 function fileSettingsForm(route: GatewayTranscriptionEndpoint, provider?: string) {
-  if (provider && Object.hasOwn(fileForms, provider) && (provider === 'openai' || provider === 'deepgram' || route === '/api/transcriptions')) {
+  if (provider && Object.hasOwn(fileForms, provider) && (provider === 'openai' || provider === 'breadtts' || provider === 'deepgram' || route === '/api/transcriptions')) {
     return fileForms[provider as FileProvider];
   }
 }

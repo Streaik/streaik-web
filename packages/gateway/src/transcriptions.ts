@@ -17,11 +17,12 @@ export type GoogleLiveTranscriptionConfig = { languageCodes?: string[]; customVo
 export type LiveTranscriptionOptions = { language?: string; google?: GoogleLiveTranscriptionConfig };
 export type NativeSocketTranscriptionProvider = 'elevenlabs' | 'soniox' | 'mistral' | 'deepl' | 'palabraai' | 'fishaudio';
 export type NativeSocketTranscriptionCredential = { provider: NativeSocketTranscriptionProvider; url: string; secret: string };
+export type BreadTranscriptionCredential = { provider: 'breadtts'; url: string; secret: string };
 export type TogetherTranscriptionCredential = { provider: 'together'; model: string; secret: string };
 export type LiveTranscriptionCredential = { provider: 'openai'; secret: string }
   | { provider: 'gladia' | 'google' | 'assemblyai'; url: string }
   | { provider: 'deepgram'; url: string; secret: string }
-  | NativeSocketTranscriptionCredential | TogetherTranscriptionCredential;
+  | NativeSocketTranscriptionCredential | TogetherTranscriptionCredential | BreadTranscriptionCredential;
 
 const mediaTypes: Record<string, string> = {
   mp3: 'audio/mpeg', mpga: 'audio/mpeg', mpeg: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', mp4: 'audio/mp4',
@@ -47,6 +48,7 @@ const openAILegacyLive = /^openai\/gpt-realtime(?:-[\w-]+)?-transcribe(?:-|$)/;
 const openAIDualTranscription = 'openai/gpt-transcribe';
 const googleLiveSocket = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained';
 const deepgramLiveSocket = 'wss://api.deepgram.com/v1/listen';
+const breadSocket = 'wss://api.breadtts.com/v1/audio/transcriptions/stream';
 const assemblyAILiveSocket = 'wss://streaming.assemblyai.com/v3/ws';
 const assemblyAIRealtime = 'assemblyai/assemblyai-stt-3-7-realtime';
 const deepLModel = /^deepl\/voice-realtime(?:\/translate-to\/([a-z]{2,3}(?:-[a-z0-9]{2,8})*))?$/i;
@@ -74,6 +76,7 @@ export function liveTranscriptionProvider(model: string) {
   if (/^mistral\/voxtral-mini-transcribe-realtime-(?:2602|3|3-0)$/.test(model)) return 'mistral';
   if (model.length <= 96 && deepLModel.test(model)) return 'deepl';
   if (model === 'palabraai/stt') return 'palabraai';
+  if (model === 'breadtts/bread-stt-1') return 'breadtts';
   if (/^fishaudio\/transcribe-stream-[12]$/.test(model)) return 'fishaudio';
 }
 
@@ -103,6 +106,7 @@ export function googleLiveTranscriptionSetup(model: string, config?: GoogleLiveT
 }
 
 export function supportsFileTranscription(route: GatewayTranscriptionEndpoint, model: string) {
+  if (/^breadtts\/(bread-stt-1|whisper-1|gpt-4o-(?:mini-)?transcribe)$/.test(model)) return route !== '/api/transcriptions/stream';
   if (/^fishaudio\/transcribe-[12]-pro$/.test(model)) return route !== '/api/transcriptions/stream';
   if (togetherBatch.has(model)) return route !== '/api/transcriptions/stream';
   if (googleLiveTranscription(model) || !/^(openai|openrouter|google|gladia|deepgram)\//.test(model) ||
@@ -111,7 +115,7 @@ export function supportsFileTranscription(route: GatewayTranscriptionEndpoint, m
 }
 
 export function openAITranscriptionFormats(model: string): readonly string[] {
-  if (model === 'openai/whisper-1') return ['verbose_json', 'json', 'text', 'srt', 'vtt'];
+  if (model === 'openai/whisper-1' || model.startsWith('breadtts/')) return ['verbose_json', 'json', 'text', 'srt', 'vtt'];
   if (model.includes('transcribe-diarize')) return ['diarized_json', 'json', 'text'];
   return ['json', 'text'];
 }
@@ -168,8 +172,16 @@ function fileOptions(route: GatewayTranscriptionEndpoint, model: string, setting
     copy('ignore_timestamps', 'diarize', 'num_speakers', 'min_speakers', 'max_speakers', 'tag_audio_events');
     if (model === 'fishaudio/transcribe-2-pro') copy('text_format', 'verbatim', 'keyterms');
     if (options.diarize === undefined && settings.diarization) options.diarize = true;
+  } else if (provider === 'breadtts') {
+    copy('vocabulary', 'prompt', 'temperature');
+    if (native && Array.isArray(options.vocabulary)) options.vocabulary = JSON.stringify(options.vocabulary);
+    if (native) {
+      const formats = openAITranscriptionFormats(model);
+      options.response_format = typeof config.response_format === 'string' && formats.includes(config.response_format) ? config.response_format : formats[0];
+    }
+    if (batch || options.response_format === 'verbose_json') copy('timestamp_granularities[]');
   } else if (provider === 'google' && batch) copy('generation_config', 'service_tier');
-  if (native && provider !== 'openai') options.response_format = 'verbose_json';
+  if (native && provider !== 'openai' && provider !== 'breadtts') options.response_format = 'verbose_json';
   return options;
 }
 
@@ -294,6 +306,8 @@ export function readLiveTranscriptionCredential(model: string, payload: unknown,
   const { value, url, token, expires_at, expiresAt = expires_at } = object(payload);
   if (typeof expiresAt === 'number' && expiresAt * 1000 <= Date.now()) throw new GatewayError('The microphone session credential expired. Start again.');
   if (provider === 'openai' && typeof value === 'string' && value.trim()) return { provider, secret: value };
+  if (provider === 'breadtts' && url === breadSocket && typeof token === 'string' && /^rt_[!#$%&'*+.\w^`|~-]{1,4093}$/.test(token)
+      && typeof expiresAt === 'number' && Number.isSafeInteger(expiresAt) && expiresAt <= Date.now() / 1000 + 65) return { provider, url, secret: token };
   if (provider === 'together' && typeof value === 'string' && /^[!-~]{1,8192}$/.test(value) && Number.isSafeInteger(expiresAt))
     return { provider, model: model.slice('together/'.length), secret: value };
   if (provider === 'fishaudio' && typeof token === 'string' && /^ek-fish-[\w.-]{1,4090}$/.test(token) &&
