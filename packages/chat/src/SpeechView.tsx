@@ -10,6 +10,7 @@ import type { ComposerDictation } from './composerDictation';
 import { parseGoogleTranscript, transcriptSpeakers } from './googleSpeech';
 import { useAppTranslation } from './i18n';
 import { MessageClock } from './MessageTime';
+import { MediaDetails, MediaDetailsButton } from './MediaDetails';
 import type { ModelRouter } from './modelDecisions';
 import { ModelPicker } from './ModelPicker';
 import type { ModelFavorites } from './ModelPicker';
@@ -34,24 +35,36 @@ function SpeechClip({ item, showProviderLogo, menuContainer, onDelete, onPlay }:
   const { t } = useAppTranslation();
   const [url, setUrl] = useState('');
   const [deleting, setDeleting] = useState(false);
+  const [details, setDetails] = useState(false);
+  const player = useRef<HTMLAudioElement>(null);
   useEffect(() => {
     const next = URL.createObjectURL(item.audio);
     setUrl(next);
     return () => URL.revokeObjectURL(next);
   }, [item.audio]);
+  const text = speechText(item);
+  const [line, ...rest] = text.trim().split(/\r\n|[\r\n]/);
+  const playable = url && item.audio.type.startsWith('audio/');
+  const download = url ? <a className="chat-row-button" href={url} download={speechFilename(item)} aria-label={t('Download')}>
+    <ChatIcon name="download" />
+  </a> : undefined;
   return <li className="catalog-card speech-clip">
     <AudioCardHeader model={item.model} timestamp={item.timestamp} name={item.title} showProviderLogo={showProviderLogo}
       menuContainer={menuContainer} deleting={deleting} onDelete={() => {
         setDeleting(true);
         void onDelete().finally(() => setDeleting(false));
       }} />
-    <p className="audio-card-preview">{speechText(item)}</p>
-    {url && item.audio.type.startsWith('audio/') && <audio controls preload="none" src={url} aria-label={item.title} onPlay={onPlay} />}
-    {url && <div className="speech-clip-actions">
-      <Tooltip content={t('Download')}><a className="chat-row-button" href={url} download={speechFilename(item)} aria-label={t('Download')}>
-        <ChatIcon name="download" />
-      </a></Tooltip>
-    </div>}
+    {playable && <audio ref={player} controls preload="none" src={url} aria-label={item.title} onPlay={onPlay} />}
+    <p className="speech-clip-preview">{line}{rest.some(value => value.trim()) && '…'}</p>
+    <footer className="catalog-card-footer media-card-footer">
+      <MediaDetailsButton name={item.title} onClick={() => { player.current?.pause(); setDetails(true); }} />
+      {download && <Tooltip content={t('Download')}>{download}</Tooltip>}
+    </footer>
+    {details && <MediaDetails title={t('Speech')} model={item.model} timestamp={item.timestamp} cost={item.gatewayCost}
+      result={item.speechResponse} action={download} onClose={() => setDetails(false)}
+      primary={{ id: 'general', label: t('General'), content: playable
+        ? <audio controls preload="none" src={url} aria-label={item.title} onPlay={onPlay} /> : null }}
+      extra={[{ id: 'text', label: t('Text'), content: <pre className="media-details-text">{text}</pre> }]} />}
   </li>;
 }
 

@@ -1,4 +1,4 @@
-import { GatewayError, isLiveTranscriptionModel, supportsFileTranscription, transcriptionFileAccept, transcriptionMediaType, transcriptionUploadLimit, usesTranscriptionWebSocket } from '@streaik/gateway';
+import { GatewayError, isLiveTranscriptionModel, supportsFileTranscription, transcriptionFileAccept, transcriptionMediaType, transcriptionResult, transcriptionUploadLimit, usesTranscriptionWebSocket } from '@streaik/gateway';
 import type { CatalogModel, Gateway, GatewayTranscriptionEndpoint, Transcript } from '@streaik/gateway';
 import { Button, TabList, Tooltip } from '@streaik/themes';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
@@ -13,6 +13,7 @@ import { FilePicker } from './FilePicker';
 import { ComposerAttachmentMenu } from './ComposerAttachmentMenu';
 import { isRemoteFile } from './fileLibrary';
 import { MessageClock } from './MessageTime';
+import { MediaDetails, MediaDetailsButton } from './MediaDetails';
 import { ModelPicker } from './ModelPicker';
 import type { ModelFavorites } from './ModelPicker';
 import { defaultAgentModelIds } from './modelSelection';
@@ -49,6 +50,7 @@ function TranscriptCard({ item, showProviderLogo, menuContainer, remove, onError
 }) {
   const { t } = useAppTranslation();
   const { transcript, name, model, timestamp } = item;
+  const [details, setDetails] = useState(false);
   const copyLabel = t('Copy');
   const downloadLabel = t('Download');
   function download() {
@@ -59,19 +61,12 @@ function TranscriptCard({ item, showProviderLogo, menuContainer, remove, onError
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
-  return <article className="transcription-card">
-    <AudioCardHeader model={model} description={name} timestamp={timestamp} name={name} showProviderLogo={showProviderLogo}
-      menuContainer={menuContainer} onDelete={remove} badges={<>
-        {transcript.language?.trim() && <span className="chat-badge" title={t('Language')}>{transcript.language}</span>}
-        {transcript.durationInSeconds !== undefined && <span className="chat-badge">{wholeSeconds.format(transcript.durationInSeconds)} s</span>}
-      </>} />
-    <div className="audio-card-preview">{transcript.text || t('No speech detected.')}</div>
-    {transcript.segments.length > 0 && <details><summary>{t('Segments')}</summary><ol className="transcription-segments">
+  const segments = transcript.segments.length > 0 && <details><summary>{t('Segments')}</summary><ol className="transcription-segments">
       {transcript.segments.map((segment, index) => <li key={index}>
         <strong>{segmentSeconds.format(segment.startSecond)}–{segmentSeconds.format(segment.endSecond)} s{segment.speaker ? ` · ${t('Speaker')} ${segment.speaker}` : ''}</strong> {segment.text}
       </li>)}
-    </ol></details>}
-    <div className="transcription-card-actions">
+    </ol></details>;
+  const actions = <>
       <button type="button" className="chat-row-button" aria-label={copyLabel} title={copyLabel} onClick={() => {
         if (!navigator.clipboard) { onError(); return; }
         void navigator.clipboard.writeText(transcript.text).catch(onError);
@@ -79,7 +74,19 @@ function TranscriptCard({ item, showProviderLogo, menuContainer, remove, onError
       <button type="button" className="chat-row-button" aria-label={downloadLabel} title={downloadLabel} onClick={download}>
         <ChatIcon name="download" />
       </button>
-    </div>
+    </>;
+  const text = transcript.text || t('No speech detected.');
+  return <article className="transcription-card">
+    <AudioCardHeader model={model} description={name} timestamp={timestamp} name={name} showProviderLogo={showProviderLogo}
+      menuContainer={menuContainer} onDelete={remove} badges={<>
+        {transcript.language?.trim() && <span className="chat-badge" title={t('Language')}>{transcript.language}</span>}
+        {transcript.durationInSeconds !== undefined && <span className="chat-badge">{wholeSeconds.format(transcript.durationInSeconds)} s</span>}
+      </>} />
+    <div className="audio-card-preview">{text}</div>
+    <footer className="catalog-card-footer media-card-footer"><MediaDetailsButton name={name} onClick={() => setDetails(true)} />{actions}</footer>
+    {details && <MediaDetails title={t('Transcriptions')} model={model} timestamp={timestamp} cost={transcript.providerMetadata?.gateway?.cost}
+      result={transcript.transcriptionResponse ?? transcript} action={actions} onClose={() => setDetails(false)}
+      primary={{ id: 'text', label: t('Text'), content: <><pre className="media-details-text">{text}</pre>{segments}</> }} />}
   </article>;
 }
 
@@ -173,7 +180,9 @@ export default function TranscriptionsView({ gateway, scope, library, storageMod
   }
 
   async function store(name: string, model: string, transcript: Transcript, audio?: Blob) {
-    const item: SavedTranscript = { id: crypto.randomUUID(), name, model, timestamp: Date.now(), transcript, audio };
+    const timestamp = Date.now();
+    const item: SavedTranscript = { id: crypto.randomUUID(), name, model, timestamp, audio,
+      transcript: { ...transcript, transcriptionResponse: transcript.transcriptionResponse ?? transcriptionResult(transcript, model, new Date(timestamp).toISOString()) } };
     setItems(items => [item, ...items]);
     if (library) try { await library.save(item); }
     catch (error) { setLibraryError(contentStorageMessage(error, storageMode === 'cloud'

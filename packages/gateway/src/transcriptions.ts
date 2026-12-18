@@ -5,9 +5,13 @@ export type GatewayTranscriptionEndpoint = typeof gatewayTranscriptionEndpoints[
 export const isTranscriptionEndpoint = (value: unknown): value is GatewayTranscriptionEndpoint =>
   gatewayTranscriptionEndpoints.some(endpoint => endpoint === value);
 
+import { mediaResponseDetails } from './mediaResponse.ts';
+
 export type TranscriptSegment = { text: string; startSecond: number; endSecond: number; speaker?: string };
 export type Transcript = { text: string; segments: TranscriptSegment[]; durationInSeconds?: number; language?: string;
   providerMetadata?: { gateway?: { cost: number }; google?: Record<string, unknown> };
+  transcriptionResponse?: Record<string, unknown>;
+  sourceResponses?: { offset: number; end: number; result: Record<string, unknown> }[];
   /** Provider-reported session counters observed in the browser, not gateway billing. */
   realtimeUsage?: { source: 'browser'; finalAudioMs?: number; totalAudioMs?: number } };
 type TranscriptionValue = string | number | boolean | TranscriptionConfig | readonly string[];
@@ -229,8 +233,9 @@ function segments(value: unknown, allowSpeaker: boolean): TranscriptSegment[] {
   });
 }
 
-export function readTranscript(payload: unknown, native = false): Transcript {
-  const { text, language, durationInSeconds, duration = durationInSeconds, segments: raw, providerMetadata } = object(payload);
+export function readTranscript(payload: unknown, native = false, model?: string): Transcript {
+  const wire = object(payload);
+  const { text, language, durationInSeconds, duration = durationInSeconds, segments: raw, providerMetadata } = wire;
   if (typeof text !== 'string') throw new GatewayError('The gateway returned an unreadable transcript.');
   // Vercel segments are contract-locked. Speakers come only from native output or provider metadata.
   const metadata = object(providerMetadata);
@@ -242,16 +247,26 @@ export function readTranscript(payload: unknown, native = false): Transcript {
     return [{ text: word.text, startSecond, endSecond, ...(typeof word.speaker === 'string' && { speaker: word.speaker }) }];
   }) : [];
   const providerSegments = native ? [] : words.length ? words : segments(object(metadata.gladia).utterances ?? object(metadata.openai).segments, true);
-  const cost = object(metadata.gateway).cost;
+  const cost = object(metadata.gateway).cost ?? (native ? wire.cost : undefined);
   const saved = { ...(typeof cost === 'number' && Number.isFinite(cost) && cost >= 0 && { gateway: { cost } }),
     ...(Array.isArray(google.annotations) && { google }) };
-  return { text, segments: providerSegments.length ? providerSegments : segments(raw, native),
+  const result: Transcript = { text, segments: providerSegments.length ? providerSegments : segments(raw, native),
     durationInSeconds: typeof duration === 'number' ? duration : undefined, language: typeof language === 'string' ? language : undefined,
     ...(Object.keys(saved).length && { providerMetadata: saved }) };
+  return { ...result, transcriptionResponse: native
+    ? transcriptionResult(result, model, new Date().toISOString(), payload)
+    : wire.response && typeof wire.response === 'object' ? { ...wire, response: mediaResponseDetails(object(wire.response)) } : wire };
 }
 
-export function readNativeTranscript(text: string, format: string): Transcript {
-  if (format === 'text') return { text, segments: [] };
+export function transcriptionResult({ text, segments, language, durationInSeconds, providerMetadata }: Transcript,
+  model?: string, timestamp?: string, body?: unknown): Record<string, unknown> {
+  return { text, segments, language, durationInSeconds, providerMetadata, warnings: [],
+    response: { modelId: model, timestamp, body } };
+}
+
+export function readNativeTranscript(text: string, format: string, model?: string): Transcript {
+  const complete = (result: Transcript) => ({ ...result, transcriptionResponse: transcriptionResult(result, model, new Date().toISOString(), text) });
+  if (format === 'text') return complete({ text, segments: [] });
   const seconds = (value: string) => value.replace(',', '.').split(':').reduce((n, part) => n * 60 + Number(part), 0);
   const segments = text.trim().split(/\r?\n[\t ]*\r?\n/).flatMap(block => {
     const lines = block.split(/\r?\n/);
@@ -260,15 +275,17 @@ export function readNativeTranscript(text: string, format: string): Transcript {
     const [start, , end] = lines[cue].split(/\s+/);
     return [{ text: lines.slice(cue + 1).join(' '), startSecond: seconds(start), endSecond: seconds(end) }];
   });
-  return { text: segments.map(segment => segment.text).join(' '), segments };
+  return complete({ text: segments.map(segment => segment.text).join(' '), segments });
 }
 
-export async function readTranscriptStream(response: Response, preview: (text: string) => void, signal?: AbortSignal): Promise<Transcript> {
+export async function readTranscriptStream(response: Response, preview: (text: string) => void, signal?: AbortSignal, model?: string): Promise<Transcript> {
   await expectEventStream(response);
   const reader = response.body?.pipeThrough(new TextDecoderStream()).getReader();
   if (!reader) throw new GatewayError('The transcription stream did not return a body.');
   let buffer = '', text = '';
   let data: string[] = [];
+  let details: Record<string, unknown> = { modelId: model, timestamp: new Date().toISOString() };
+  let warnings: unknown = [];
   try {
     for (;;) {
       const { done, value } = await reader.read();
@@ -288,7 +305,11 @@ export async function readTranscriptStream(response: Response, preview: (text: s
         try { part = object(JSON.parse(frame)); }
         catch { throw new GatewayError('The transcription stream returned an unreadable event.'); }
         if (part.type === 'error') throw new GatewayError('The transcription stream failed.');
-        if (part.type === 'finish' || part.type === 'transcript.text.done') return readTranscript(part);
+        const { type, ...fields } = part;
+        if (type === 'response-metadata') details = { ...details, ...fields };
+        if (type === 'stream-start' && Array.isArray(fields.warnings)) warnings = fields.warnings;
+        if (type === 'finish' || type === 'transcript.text.done')
+          return readTranscript({ segments: [], ...fields, warnings: fields.warnings ?? warnings, response: fields.response ?? details });
         if (part.type === 'transcript-delta' || part.type === 'transcript.text.delta') {
           if (typeof part.delta === 'string') { text += part.delta; preview(text); }
         } else if (part.type === 'transcript-partial' && typeof part.text === 'string') preview([text, part.text].filter(Boolean).join(' '));

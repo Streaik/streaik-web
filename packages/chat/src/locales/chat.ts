@@ -192,6 +192,8 @@ export const chatMessages = {
   'Image preview': ['Afbeeldingsvoorbeeld', 'Vista previa de la imagen'],
   'Preview': ['Voorbeeld', 'Vista previa'],
   'Response headers': ['Responsheaders', 'Encabezados de respuesta'],
+  'Request': ['Aanvraag', 'Solicitud'],
+  'Response': ['Resultaat', 'Respuesta'],
   'Generated at': ['Gegenereerd op', 'Fecha de generación'],
   'Batch cost': ['Batchkosten', 'Coste del lote'],
   'Batch: {{amount}}': ['Batch: {{amount}}', 'Lote: {{amount}}'],

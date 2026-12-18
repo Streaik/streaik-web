@@ -43,7 +43,7 @@ test('native generations translate the timestamp, usage and media type to the Ve
   assert.deepEqual(await gateway.generateImages('/v1/images/generations', { model, prompt, inputs: [] }), {
     images: ['data:image/webp;base64,UklGRg==', 'data:image/webp;base64,UklGRw=='], warnings: [],
     response: { modelId: model, timestamp: '2026-01-02T00:00:00.000Z', headers: undefined },
-    usage: { inputTokens: 10, outputTokens: 20, totalTokens: 30 }, providerMetadata: { gateway: { cost: 0.05 } },
+    usage: { inputTokens: 10, outputTokens: 20, totalTokens: 30 }, providerMetadata: { gateway: { cost: 0.05 }, openai: { output_format: 'webp' } },
   });
 });
 
@@ -65,7 +65,7 @@ test('native edits use multipart for local files and JSON for links or mixed inp
   });
   for (const inputs of [[attachment], [attachment, { url }]]) {
     const response = await gateway.generateImages('/v1/images/edits', { model, prompt, inputs });
-    assert.deepEqual(response.images, ['AQIDBA==']);
+    assert.deepEqual(response.images, ['data:image/png;base64,AQIDBA==']);
     assert.equal(response.response.modelId, model);
   }
   assert.equal(calls, 2);

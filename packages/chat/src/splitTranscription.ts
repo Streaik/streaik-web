@@ -77,5 +77,7 @@ export function mergeTranscriptionChunks(results: readonly ChunkResult[]): Trans
   }
   merged.segments.sort((a, b) => a.startSecond - b.startSecond);
   if (priced && Number.isFinite(cost)) merged.providerMetadata = { gateway: { cost } };
+  const sources = results.flatMap(({ transcript, offset, end }) => transcript.transcriptionResponse ? [{ offset, end, result: transcript.transcriptionResponse }] : []);
+  if (sources.length) merged.sourceResponses = sources;
   return merged;
 }

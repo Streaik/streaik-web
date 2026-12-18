@@ -3,7 +3,8 @@ import { ContentStorageError } from './contentStorage.ts';
 import type { ContentStorage } from './contentStorage.ts';
 import type { Conversation } from './conversations.ts';
 import type { ImageItem } from './imageLibrary.ts';
-import type { SavedSpeech } from './speechLibrary.ts';
+import { restoreSpeech, speechRecord } from './speechLibrary.ts';
+import type { SavedSpeech, SpeechRecord } from './speechLibrary.ts';
 import type { SavedTranscript } from './transcriptionLibrary.ts';
 import type { VideoJob } from './videoLibrary.ts';
 import { mediaUsageRecord, sumMediaUsage } from './mediaUsage.ts';
@@ -17,7 +18,7 @@ type Codec<T extends RecordId, Wire extends RecordId> = {
   decode: (item: Wire) => T | Promise<T>;
 };
 
-type SpeechDocument = Omit<SavedSpeech, 'audio'> & { audio: string };
+type SpeechDocument = SpeechRecord & { audio?: string };
 type TranscriptDocument = Omit<SavedTranscript, 'audio'> & { audio?: string };
 type CompletedVideo = Extract<VideoJob, { status: 'completed' }>;
 type VideoDocument = Exclude<VideoJob, CompletedVideo> | (Omit<CompletedVideo, 'videos'> & {
@@ -34,8 +35,8 @@ async function decodeBlob(value: string) {
 }
 
 const speechCodec: Codec<SavedSpeech, SpeechDocument> = {
-  encode: async item => ({ ...item, audio: await encodeBlob(item.audio) }),
-  decode: async item => ({ ...item, audio: await decodeBlob(item.audio) }),
+  encode: speechRecord,
+  decode: async ({ audio, ...item }) => item.speechResponse ? restoreSpeech(item) : { ...item, audio: await decodeBlob(audio!) },
 };
 const transcriptCodec: Codec<SavedTranscript, TranscriptDocument> = {
   encode: async item => ({ ...item, audio: item.audio == null ? undefined : await encodeBlob(item.audio) }),

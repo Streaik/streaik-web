@@ -40,9 +40,14 @@ test('native multipart keeps provider field names, repeated timestamps and model
   assert.equal(diarized.get('response_format'), 'diarized_json');
   assert.equal(diarized.get('chunking_strategy'), 'auto');
   assert.equal(diarized.get('temperature'), null);
-  assert.deepEqual(readNativeTranscript('WEBVTT\n\n00:01.000 --> 00:01.500\nHi there\n', 'vtt'), {
+  const subtitle = 'WEBVTT\n\n00:01.000 --> 00:01.500\nHi there\n';
+  const { transcriptionResponse, ...transcript } = readNativeTranscript(subtitle, 'vtt', 'openai/whisper-1');
+  assert.deepEqual(transcript, {
     text: 'Hi there', segments: [{ text: 'Hi there', startSecond: 1, endSecond: 1.5 }],
   });
+  assert.equal(transcriptionResponse.response.body, subtitle);
+  assert.equal(transcriptionResponse.response.modelId, 'openai/whisper-1');
+  assert.deepEqual(transcriptionResponse.segments, transcript.segments);
 });
 
 test('Google Live uses native language codes, mode and vocabulary', () => {

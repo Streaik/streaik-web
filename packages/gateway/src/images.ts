@@ -1,4 +1,5 @@
 import { GatewayError } from './index.ts';
+import { mediaResponseDetails } from './mediaResponse.ts';
 
 export const gatewayImageEndpoints = ['/api/images', '/v1/images/generations', '/v1/images/edits'] as const;
 export type GatewayImageEndpoint = typeof gatewayImageEndpoints[number];
@@ -171,7 +172,7 @@ export function readImageResponse(endpoint: GatewayImageEndpoint, payload: unkno
     const metadata = record(response);
     if (!Array.isArray(images) || !images.length || !images.every(inlineImage) || !Array.isArray(warnings) ||
       typeof metadata?.modelId !== 'string' || typeof metadata.timestamp !== 'string' || !Number.isFinite(Date.parse(metadata.timestamp))) throw invalid();
-    return { ...result, images, warnings, response: metadata as ImageResponse['response'] };
+    return { ...result, images, warnings, response: mediaResponseDetails(metadata) as ImageResponse['response'] };
   }
 
   if (!Array.isArray(result.data) || !result.data.length) throw invalid();
@@ -180,15 +181,26 @@ export function readImageResponse(endpoint: GatewayImageEndpoint, payload: unkno
   const images = result.data.map(item => {
     const image = record(item)?.b64_json;
     if (!inlineImage(image)) throw invalid();
-    return !dataImage.test(image) && /^(png|jpeg|webp|gif|avif|svg\+xml)$/.test(subtype) ? `data:image/${subtype};base64,${image}` : image;
+    return !dataImage.test(image) && /^(png|jpeg|webp|gif|avif|svg\+xml)$/.test(subtype) ? `data:image/${subtype};base64,${image}` : imageSource(image);
   });
   const created = typeof result.created === 'number' && result.created > 0 ? new Date(result.created * 1000) : new Date();
   if (!Number.isFinite(created.getTime())) throw invalid();
   const usage = record(result.usage);
   const cost = result.cost;
+  const { data: _, created: _created, cost: _cost, usage: _usage, headers: _headers, ...fields } = result;
+  const outputs = result.data.map(item => {
+    const { b64_json: _base64, url: _url, headers: _headers, ...rest } = record(item) ?? {};
+    return rest;
+  });
+  const { input_tokens: _input, output_tokens: _output, total_tokens: _total, ...usageDetails } = usage ?? {};
+  const native = { ...fields, ...(outputs.some(output => Object.keys(output).length) && { images: outputs }),
+    ...(Object.keys(usageDetails).length > 0 && { usage: usageDetails }) };
+  const provider = model.includes('/') ? model.slice(0, model.indexOf('/')) : 'openai';
+  const providerMetadata = { ...(typeof cost === 'number' && Number.isFinite(cost) && { gateway: { cost } }),
+    ...(Object.keys(native).length > 0 && { [provider]: native }) };
   return {
     images, warnings: [], response: { modelId: model, timestamp: created.toISOString(), headers: undefined },
     ...(usage && { usage: { inputTokens: tokenCount(usage.input_tokens), outputTokens: tokenCount(usage.output_tokens), totalTokens: tokenCount(usage.total_tokens) } }),
-    ...(typeof cost === 'number' && Number.isFinite(cost) && { providerMetadata: { gateway: { cost } } }),
+    ...(Object.keys(providerMetadata).length > 0 && { providerMetadata }),
   };
 }

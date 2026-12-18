@@ -7266,15 +7266,22 @@ test('Images uses explicit routes and persists compatible records only for the c
   await expect(orchard.getByTitle('Gateway cost', { exact: true })).toHaveText('0.00');
   await orchard.press('Enter');
   const imagePreview = page.getByRole('dialog', { name: 'Image preview' });
-  const previewTab = imagePreview.getByRole('tab', { name: 'Preview', exact: true });
+  const previewTab = imagePreview.getByRole('tab', { name: 'image/png', exact: true });
   await expect(previewTab).toHaveAttribute('aria-selected', 'true');
   await expect(imagePreview.getByRole('img', { name: 'Generated image' })).toHaveAttribute('src', `data:image/png;base64,${png}`);
+  await expect(imagePreview.getByRole('tabpanel', { name: 'image/png' }).getByTitle('Gateway cost', { exact: true })).toBeVisible();
+  const [imageDownload] = await Promise.all([page.waitForEvent('download'), imagePreview.getByRole('link', { name: 'Download' }).click()]);
+  expect(imageDownload.suggestedFilename()).toBe('streaik-image.png');
   await previewTab.press('ArrowRight');
-  const headersTab = imagePreview.getByRole('tab', { name: 'Response headers' });
+  const headersTab = imagePreview.getByRole('tab', { name: 'Headers', exact: true });
   await expect(headersTab).toBeFocused();
   await expect(headersTab).toHaveAttribute('aria-selected', 'true');
-  await expect(imagePreview.getByRole('tabpanel', { name: 'Response headers' })).toContainText('orchard-request');
-  await page.keyboard.press('Escape');
+  await expect(imagePreview.getByTitle('Gateway cost', { exact: true })).toHaveCount(0);
+  const headerPanel = imagePreview.getByRole('tabpanel', { name: 'Headers', exact: true });
+  await expect(headerPanel).toContainText('orchard-request');
+  await headerPanel.getByRole('searchbox').fill('does-not-exist');
+  await expect(headerPanel).not.toContainText('orchard-request');
+  await headersTab.press('Escape');
   await expect(imagePreview).toBeHidden();
   await expect(orchard).toBeFocused();
   await expect(top.getByRole('textbox', { name: 'Image prompt' })).toHaveValue('');
@@ -7286,8 +7293,7 @@ test('Images uses explicit routes and persists compatible records only for the c
   await expect(harbor.getByTitle('Gateway cost', { exact: true })).toHaveCount(0);
   await harbor.click();
   await expect(previewTab).toHaveAttribute('aria-selected', 'true');
-  await headersTab.click();
-  await expect(imagePreview.getByText('No response headers were recorded.')).toBeVisible();
+  await expect(headersTab).toHaveCount(0);
   await imagePreview.getByRole('button', { name: 'Close' }).click();
   await choose('/v1/images/edits');
   await expect(page.getByText('Add a reference image to edit.')).toBeVisible();
@@ -7324,7 +7330,7 @@ test('Images uses explicit routes and persists compatible records only for the c
   expect(records).toHaveLength(3);
   expect(records).toContainEqual({ id: expect.any(String), imageResponse });
   expect(records).toContainEqual({ id: expect.any(String), imageResponse: {
-    images: [png], warnings: [], response: { modelId, timestamp: '2026-01-03T00:00:00.000Z' },
+    images: [`data:image/png;base64,${png}`], warnings: [], response: { modelId, timestamp: '2026-01-03T00:00:00.000Z' },
     usage: { inputTokens: 4, outputTokens: 8, totalTokens: 12 },
   } });
   await page.reload();
@@ -8266,7 +8272,18 @@ test('Speech imports local text, routes via Decisions, and saves playable histor
   await expect(download).toHaveAttribute('download', 'Read this. From a file.wav');
   await expect(download).toHaveText('');
   await expect(library.locator('.catalog-mark img')).toBeVisible();
-  await expect(library.locator('.audio-card-preview')).toHaveCSS('-webkit-line-clamp', '3');
+  await expect(library.locator('.speech-clip-preview')).toHaveCSS('white-space', 'nowrap');
+  await expect(library.locator('.speech-clip-preview')).toHaveText('Read this.…');
+  const details = library.locator('footer').getByRole('button', { name: 'Details: Read this. From a file.' });
+  await details.click();
+  const speechDialog = page.getByRole('dialog', { name: 'Speech', exact: true });
+  await expect(speechDialog.getByRole('tab', { name: 'General' })).toHaveAttribute('aria-selected', 'true');
+  await expect(speechDialog.locator('audio')).toBeVisible();
+  await speechDialog.getByRole('tab', { name: 'Text' }).click();
+  await expect(speechDialog.getByRole('tabpanel', { name: 'Text' })).toContainText('From a file.');
+  await page.keyboard.press('Escape');
+  await expect(speechDialog).toBeHidden();
+  await expect(details).toBeFocused();
   await expect(search).toHaveAttribute('placeholder', 'Search...');
   await search.fill('no matching text');
   await expect(library.getByRole('status')).toHaveText('No matches found.');
@@ -8358,7 +8375,7 @@ test('Speech drops a Google transcript as a standalone draft and remembers edite
   await page.reload();
   const search = page.getByRole('searchbox', { name: 'Search speech' });
   await search.fill('hi joe');
-  await expect(page.locator('.speech-clip .audio-card-preview')).toHaveText('Hello Jane! Hi Joe!');
+  await expect(page.locator('.speech-clip-preview')).toHaveText('Hello Jane!…');
   await showSettings(page);
   await addKey(page, 'Google', 'test-google-key');
   await closeSettings(page);
@@ -8372,7 +8389,7 @@ test('Speech drops a Google transcript as a standalone draft and remembers edite
   await search.clear();
   await textarea.fill('Single voice');
   await composer.getByRole('button', { name: 'Send', exact: true }).click();
-  await expect(page.locator('.speech-clip .audio-card-preview').getByText('Single voice', { exact: true })).toBeVisible();
+  await expect(page.locator('.speech-clip-preview').filter({ hasText: /^Single voice$/ })).toBeVisible();
 });
 
 test('Google Live settings share voice and language across Web transports and expose reasoning', async ({ page }) => {

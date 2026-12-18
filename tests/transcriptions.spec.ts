@@ -722,7 +722,9 @@ test('all file routes, drag and drop, interrupted SSE, and scoped finished cards
     if (path === '/api/transcriptions') {
       expect(request.postDataJSON().mediaType).toBe('audio/wav');
       return route.fulfill({ json: { text: 'JSON transcript', language: 'en', segments: [{ text: 'JSON transcript', startSecond: 0, endSecond: 1 }],
-        providerMetadata: { openai: { segments: [{ text: 'JSON transcript', start: 0, end: 1, speaker: 'A' }] } } } });
+        providerMetadata: { openai: { segments: [{ text: 'JSON transcript', start: 0, end: 1, speaker: 'A' }] } },
+        request: { body: '{"input":"original-request"}' }, response: { modelId: batchModel, timestamp: '2026-01-02T03:04:00Z',
+          headers: { 'x-request-id': 'fixture-id' }, body: 'original response text' } } });
     }
     expect(request.postDataJSON().inputAudioFormat).toEqual({ type: 'audio/wav' });
     await releaseStream.promise;
@@ -741,8 +743,16 @@ test('all file routes, drag and drop, interrupted SSE, and scoped finished cards
   const metadata = page.getByRole('tabpanel', { name: 'Finished' }).locator('.audio-card-badges');
   await expect(metadata.getByText('en', { exact: true })).toBeVisible();
   await expect(metadata.locator('time')).toBeVisible();
-  await page.getByText('Segments', { exact: true }).click();
-  await expect(page.getByText('0.0–1.0 s · Speaker A')).toBeVisible();
+  await page.getByRole('button', { name: `Details: ${file.name}` }).click();
+  const dialog = page.getByRole('dialog', { name: 'Transcriptions', exact: true });
+  await dialog.getByText('Segments', { exact: true }).click();
+  await expect(dialog.getByText('0.0–1.0 s · Speaker A')).toBeVisible();
+  await dialog.getByRole('tab', { name: 'Request', exact: true }).click();
+  await expect(dialog.getByRole('tabpanel', { name: 'Request' })).toContainText('original-request');
+  await dialog.getByRole('tab', { name: 'Response', exact: true }).click();
+  await expect(dialog.getByRole('tabpanel', { name: 'Response' })).toContainText('original response text');
+  await expect(dialog.getByRole('tab', { name: 'OpenAI', exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
 
   await chooseRoute(page, '/v1/audio/transcriptions');
   const dropped = await page.evaluateHandle(({ name, bytes, type }) => {
@@ -874,7 +884,8 @@ test.describe('Dutch regional settings with English interface', () => {
     await composer.getByRole('button', { name: 'Send', exact: true }).click();
     const card = page.getByRole('tabpanel', { name: 'Finished' }).getByRole('article');
     await expect(card).toContainText('1.234 s');
-    await card.getByText('Segments', { exact: true }).click();
+    await card.getByRole('button', { name: /^Details:/ }).click();
+    await page.getByRole('dialog', { name: 'Transcriptions', exact: true }).getByText('Segments', { exact: true }).click();
     await expect(card.getByText('1.233,5–1.234,0 s', { exact: true })).toBeVisible();
   });
 });

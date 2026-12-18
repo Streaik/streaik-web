@@ -37,6 +37,8 @@ import { googleLiveTranscriptionSetup, isTranscriptionEndpoint, liveTranscriptio
 import type { GatewayTranscriptionEndpoint, LiveTranscriptionOptions, TranscriptionOptions } from './transcriptions.ts';
 export { deepgramTranscriptionSwitches, deepLTargetLanguage, gatewayTranscriptionEndpoints, googleLiveTranscriptionSetup, isLiveTranscriptionModel, isTranscriptionEndpoint, liveTranscriptionProvider, openAITranscriptionFormats, openAITranscriptionSocket, supportsFileTranscription, transcriptionFileAccept, transcriptionMediaType, transcriptionUploadLimit, usesTranscriptionWebSocket } from './transcriptions.ts';
 export type { BreadTranscriptionCredential, GatewayTranscriptionEndpoint, GoogleLiveTranscriptionConfig, LiveTranscriptionOptions, NativeSocketTranscriptionCredential, TogetherTranscriptionCredential, Transcript, TranscriptSegment, TranscriptionConfig, TranscriptionOptions } from './transcriptions.ts';
+export { transcriptionResult } from './transcriptions.ts';
+export { isMediaHeader } from './mediaResponse.ts';
 import { readTokenPricing } from './tokenPricing.ts';
 import { providerVoiceForModel, readProviderVoiceCredential } from './providerVoice.ts';
 import type { ProviderVoice } from './providerVoice.ts';
@@ -54,7 +56,7 @@ export type { DecisionChoice, DecisionChoiceResult, GatewayDecisionEndpoint } fr
 export { gatewayImageEndpoints, imageBatchSizes, imageSource, isImageEndpoint, maxImageCount, maxNativeImageCount } from './images.ts';
 export type { GatewayImageEndpoint, ImageFileInput, ImageInput, ImageJsonObject, ImageOptions, ImageProviderOptions, ImageRequest, ImageResponse } from './images.ts';
 export type { VideoAsset, VideoFileInput, VideoFrameType, VideoJsonObject, VideoOptions, VideoProviderOptions, VideoRequest, VideoStatus } from './videos.ts';
-export { gatewaySpeechEndpoints, isSpeechEndpoint, speechFormats } from './speech.ts';
+export { completeSpeechResult, gatewaySpeechEndpoints, isSpeechEndpoint, restoreSpeechAudio, speechFormats } from './speech.ts';
 export type { GatewaySpeechEndpoint, SpeechChunk, SpeechOptions, SpeechProviderConfig, SpeechRequest, SpeechResponse } from './speech.ts';
 export { isRealtimeOnlySpeechModel, isSpeechCatalogModel, supportsRealtimeSpeech } from './realtimeSpeech.ts';
 export type { TokenRates } from './tokenPricing.ts';
@@ -563,15 +565,15 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
       signal.throwIfAborted();
       const init = await transcriptionBody(endpoint, model, file, options);
       const response = await request(new URL(endpoint.slice(1), root).href, { kind: 'transcription', provider: match[1] }, { ...init, method: 'POST', signal });
-      if (endpoint === '/api/transcriptions/stream') return readTranscriptStream(response, preview, signal);
+      if (endpoint === '/api/transcriptions/stream') return readTranscriptStream(response, preview, signal, model);
       const format = init.body instanceof FormData ? init.body.get('response_format') : undefined;
-      if (format === 'text' || format === 'srt' || format === 'vtt') return readNativeTranscript(await response.text(), format);
+      if (format === 'text' || format === 'srt' || format === 'vtt') return readNativeTranscript(await response.text(), format, model);
       let payload: unknown;
       try { payload = await response.json(); } catch {
         signal.throwIfAborted();
         throw new GatewayError('The gateway returned an unreadable transcript.');
       }
-      return readTranscript(payload, endpoint === '/v1/audio/transcriptions');
+      return readTranscript(payload, endpoint === '/v1/audio/transcriptions', model);
     },
     async negotiateVoice(model: string, session: object, sdp: string, ttl: number | undefined, signal: AbortSignal): Promise<string> {
       const protocol = openAiVoiceProtocol(model);

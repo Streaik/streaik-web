@@ -1,10 +1,8 @@
 import { imageSource } from '@streaik/gateway';
 import type { ImageResponse } from '@streaik/gateway';
-import { Button } from '@streaik/themes';
-import { useEffect, useId, useRef, useState } from 'react';
 import { ChatIcon } from './ChatIcon';
-import { DialogTabs } from './DialogTabs';
 import { browserNumberFormat, useAppTranslation } from './i18n';
+import { MediaDetails } from './MediaDetails';
 
 const costFormat = browserNumberFormat({ minimumFractionDigits: 2, maximumFractionDigits: 8 });
 
@@ -31,38 +29,12 @@ export function ImageBadges({ response }: { response: ImageResponse }) {
 
 export function ImagePreview({ image, response, onClose }: { image: string; response: ImageResponse; onClose: () => void }) {
   const { t } = useAppTranslation();
-  const id = useId();
-  const dialog = useRef<HTMLDialogElement>(null);
-  const [tab, setTab] = useState<'preview' | 'headers'>('preview');
-  const { model, amount, batch } = imageDetails(response);
-  const timestamp = new Date(response.response.timestamp);
-  const rawHeaders = response.response.headers;
-  const headers = rawHeaders && typeof rawHeaders === 'object' && !Array.isArray(rawHeaders)
-    ? Object.entries(rawHeaders).filter(([, value]) => typeof value === 'string') : [];
-
-  useEffect(() => { if (dialog.current && !dialog.current.open) dialog.current.showModal(); }, []);
-
-  return <dialog ref={dialog} className="chat-settings image-preview-dialog" aria-labelledby={`${id}-title`} onClose={onClose}>
-    <header className="chat-settings-header"><h2 id={`${id}-title`}>{t('Image preview')}</h2>
-      <Button type="button" variant="subtle" className="chat-close" aria-label={t('Close')} onClick={() => dialog.current?.close()}>
-        <ChatIcon name="close" />
-      </Button>
-    </header>
-    <DialogTabs id={id} label={t('Image preview')} tabs={[
-      ['preview', t('Preview')], ['headers', t('Response headers')],
-    ]} value={tab} onChange={setTab} />
-    <div id={`${id}-preview-panel`} aria-labelledby={`${id}-preview-tab`} role="tabpanel" tabIndex={0} hidden={tab !== 'preview'}>
-      <img src={imageSource(image)} alt={t('Generated image')} />
-      <dl className="image-preview-details">
-        {model && <><dt>{t('Model')}</dt><dd>{model}</dd></>}
-        {Number.isFinite(timestamp.getTime()) && <><dt>{t('Generated at')}</dt><dd><time dateTime={timestamp.toISOString()}>{timestamp.toLocaleString()}</time></dd></>}
-        {amount && <><dt>{t(batch ? 'Batch cost' : 'Gateway cost')}</dt><dd>{amount}</dd></>}
-      </dl>
-    </div>
-    <div id={`${id}-headers-panel`} aria-labelledby={`${id}-headers-tab`} role="tabpanel" tabIndex={0} hidden={tab !== 'headers'}>
-      {headers.length ? <dl className="image-preview-details image-response-headers">
-        {headers.map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}
-      </dl> : <p>{t('No response headers were recorded.')}</p>}
-    </div>
-  </dialog>;
+  const source = imageSource(image);
+  const mime = source.slice(5, source.indexOf(';')).toLowerCase();
+  const subtype = mime.slice(6);
+  const extension = subtype === 'jpeg' ? 'jpg' : subtype === 'svg+xml' ? 'svg' : subtype;
+  return <MediaDetails image title={t('Image preview')} result={response} batch={response.images.length > 1} onClose={onClose}
+    primary={{ id: 'preview', label: mime, content: <img src={source} alt={t('Generated image')} /> }}
+    action={<a className="chat-row-button" aria-label={t('Download')} title={t('Download')} href={source}
+      download={`streaik-image.${extension}`}><ChatIcon name="download" /></a>} />;
 }

@@ -162,7 +162,10 @@ test('cloud persists image strings and round-trips inline audio, transcripts and
   const first = createCloudContentStorage(config, send);
   const second = createCloudContentStorage(config, send);
   const audio = new Blob([new Uint8Array([0, 255, 1])], { type: 'audio/wav' });
-  const speech = { id: 'speech-1', title: 'Read me', model: 'test', timestamp: 1, audio };
+  const speechResponse = { audio: { base64: 'AP8B', mediaType: 'audio/wav', format: 'wav' }, warnings: [{ type: 'other' }],
+    response: { modelId: 'test', timestamp: '2026-12-11T12:00:00Z', headers: { 'x-request-id': 'speech-1' }, body: { success: true } },
+    request: { body: '{"voice":"test"}' }, providerMetadata: { example: { native: [1, null] } } };
+  const speech = { id: 'speech-1', title: 'Read me', model: 'test', timestamp: speechResponse.response.timestamp, audio, speechResponse };
   const transcript = { id: 'transcript-1', name: 'Meeting', model: 'test', timestamp: 2, transcript: { text: 'Notes' }, audio };
   const textOnly = { ...transcript, id: 'transcript-2', audio: undefined };
   const image = { id: 'image-1', imageResponse: { images: ['data:image/png;base64,AA=='], timestamp: 3, model: 'test' } };
@@ -178,7 +181,9 @@ test('cloud persists image strings and round-trips inline audio, transcripts and
   const { operation: _, ...details } = pending;
   await second.videos.save({ ...details, status: 'completed', videos });
 
-  assert.equal(documents.get('speech').get(speech.id).doc.audio, 'data:audio/wav;base64,AP8B');
+  assert.deepEqual(documents.get('speech').get(speech.id).doc.speechResponse, speechResponse);
+  assert.equal(documents.get('speech').get(speech.id).doc.audio, undefined);
+  assert.deepEqual((await second.speech.list())[0].speechResponse, speechResponse);
   assert.equal(documents.get('transcriptions').get(textOnly.id).doc.audio, undefined);
   assert.match(documents.get('videos').get(pending.id).doc.videos[0].blob, /^data:video\/mp4;base64,/);
   assert.deepEqual(await second.images.list(), [image]);

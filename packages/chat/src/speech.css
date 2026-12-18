@@ -5,5 +5,4 @@
 .image-settings-fields.speech-speaker-row { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) auto; align-items: end; }
 .speech-clips { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr)); gap: .75rem; list-style: none; padding: 0; margin: 0; }
 .speech-clip audio { width: 100%; min-width: 0; }
-.speech-clip-actions { display: flex; }
-.speech-clip-actions a { color: inherit; text-decoration: none; }
+.speech-clip-preview { min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -1,0 +1,10 @@
+.chat-settings.media-details { box-sizing: border-box; width: min(44rem, calc(100% - 2rem)); }
+.media-details-actions { display: flex; align-items: center; gap: .25rem; }
+.media-details-actions a { color: inherit; text-decoration: none; }
+.media-details-badges { margin-block: 0 .75rem; overflow-wrap: anywhere; }
+.media-details [role='tabpanel'] { margin-block-start: .75rem; min-width: 0; }
+.media-details-text { font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
+.media-details-headers { display: grid; gap: .5rem; min-width: 0; }
+.media-details audio { width: 100%; }
+.catalog-card-footer.media-card-footer { justify-content: flex-start; }
+.media-card-footer a { color: inherit; text-decoration: none; }

@@ -1,4 +1,5 @@
 import { expectEventStream, GatewayError } from './index.ts';
+import { mediaResponseDetails } from './mediaResponse.ts';
 
 export const gatewaySpeechEndpoints = ['/api/speech', '/api/speech/stream', '/v1/audio/speech'] as const;
 export type GatewaySpeechEndpoint = typeof gatewaySpeechEndpoints[number];
@@ -12,6 +13,8 @@ export type SpeechRequest = SpeechOptions & {
   model: string; text: string; outputSampleRate?: number; streamFormat?: 'audio' | 'sse'; providerOptions?: Record<string, SpeechProviderConfig>;
 };
 export type SpeechResponse = { audio: Blob; format?: string; model: string; timestamp: string; warnings: string[];
+  speechResponse?: Record<string, unknown>;
+  gatewayCost?: number;
   /** Duration of received PCM, not provider-reported usage or gateway cost. */
   realtimeUsage?: { source: 'browser'; outputAudioMs: number } };
 export type SpeechChunk = (bytes: Uint8Array<ArrayBuffer>, mediaType: string, pcmRate?: number) => void | Promise<void>;
@@ -42,6 +45,38 @@ export function speechRequestBody(endpoint: GatewaySpeechEndpoint, { model, text
 
 const object = (value: unknown): Record<string, unknown> => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
 const string = (value: unknown): string | undefined => typeof value === 'string' && value.trim() ? value : undefined;
+export function speechResult(audio: string, mediaType: string, format: string | undefined, modelId: string, timestamp: string,
+  warnings: unknown[] = [], fields: Record<string, unknown> = {}) {
+  return { audio: { base64: audio, mediaType, format }, warnings, response: { modelId, timestamp }, ...fields };
+}
+
+async function base64(blob: Blob) {
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  if ('toBase64' in bytes && typeof bytes.toBase64 === 'function') return bytes.toBase64() as string;
+  let result = '';
+  for (let offset = 0; offset < bytes.length; offset += 24_576) result += btoa(String.fromCharCode(...bytes.subarray(offset, offset + 24_576)));
+  return result;
+}
+
+export async function completeSpeechResult({ speechResponse, audio, format, model, timestamp, gatewayCost }: Omit<SpeechResponse, 'warnings'>) {
+  const output = object(speechResponse?.audio);
+  if (typeof output.base64 === 'string') return speechResponse!;
+  const encoded = await base64(audio);
+  return { ...speechResult(encoded, audio.type, format, model, timestamp),
+    ...(gatewayCost !== undefined && { providerMetadata: { gateway: { cost: gatewayCost } } }), ...speechResponse,
+    audio: { ...output, base64: encoded, mediaType: audio.type, format } };
+}
+
+export function restoreSpeechAudio(result: Record<string, unknown>, model: string, fallbackFormat?: string) {
+  const audio = object(result.audio);
+  const bytes = decode(audio.base64, outputLimit + 44);
+  const format = string(audio.format) ?? fallbackFormat;
+  const type = audioType(string(audio.mediaType) ?? '') ?? mediaTypeFor(format) ?? 'application/octet-stream';
+  if (/^(?:pcm|pcm16|pcm_s16le|audio\/pcm|l16)$/i.test(format ?? '') && /^(openai|google)\//.test(model) && bytes.length % 2 === 0 &&
+    (type === 'application/octet-stream' || type === 'audio/pcm' || type === 'audio/l16' && model.startsWith('google/')))
+    return new Blob([wavHeader(bytes.length, 24000), bytes], { type: 'audio/wav' });
+  return new Blob([bytes], { type });
+}
 const mediaTypeFor = (format?: string) => format && Object.hasOwn(mediaTypes, format.toLowerCase()) ? mediaTypes[format.toLowerCase()] : undefined;
 function audioType(value: string) {
   const type = value.toLowerCase().split(';', 1)[0].trim();
@@ -56,11 +91,12 @@ function warningsOf(value: unknown) {
   }) : [];
 }
 
-function decode(value: unknown) {
+function decode(value: unknown, limit = outputLimit) {
   if (typeof value !== 'string') throw new GatewayError('The gateway returned invalid speech audio.');
-  if (value.length > Math.ceil(outputLimit / 3) * 4) throw new GatewayError('Speech audio is too large.');
+  if (value.length > Math.ceil(limit / 3) * 4) throw new GatewayError('Speech audio is too large.');
   try {
     const decoded = atob(value);
+    if (decoded.length > limit) throw new GatewayError('Speech audio is too large.');
     const bytes = new Uint8Array(decoded.length);
     for (let index = 0; index < bytes.length; index++) bytes[index] = decoded.charCodeAt(index);
     return bytes;
@@ -132,6 +168,10 @@ export async function readSpeech(endpoint: GatewaySpeechEndpoint, response: Resp
   let type = response.headers.get('content-type')?.toLowerCase().split(';', 1)[0].trim() ?? '';
   let format = request.outputFormat, timestamp = new Date().toISOString(), rate: number | undefined;
   const warnings: string[] = [], chunks: Uint8Array<ArrayBuffer>[] = [];
+  let saved: Record<string, unknown> | undefined;
+  let details: Record<string, unknown> = {};
+  let rawWarnings: unknown[] = [];
+  let finish: Record<string, unknown> = {};
   let size = 0;
   const isPcm = () => /^(?:pcm|pcm16|pcm_s16le|audio\/pcm|l16)$/i.test(format ?? '') &&
     (type === 'application/octet-stream' || type === 'audio/pcm' || type === 'audio/l16' && request.model.startsWith('google/'));
@@ -152,6 +192,7 @@ export async function readSpeech(endpoint: GatewaySpeechEndpoint, response: Resp
       throw new GatewayError('The gateway returned an unreadable speech response.');
     }
     const audio = object(data.audio);
+    saved = data.response && typeof data.response === 'object' ? { ...data, response: mediaResponseDetails(object(data.response)) } : data;
     format = string(audio.format) ?? format;
     type = audioType(string(audio.mediaType) ?? '') ?? mediaTypeFor(format) ?? 'application/octet-stream';
     timestamp = string(object(data.response).timestamp) ?? timestamp;
@@ -166,9 +207,21 @@ export async function readSpeech(endpoint: GatewaySpeechEndpoint, response: Resp
       if (part.type === 'error') {
         if (native) throw new GatewayError('The speech stream failed.');
         warnings.push('The speech provider reported a streaming error.');
-      } else if (part.type === (native ? 'speech.audio.done' : 'finish')) { finished = true; break; }
-      else if (part.type === 'stream-start') warnings.push(...warningsOf(part.warnings));
-      else if (part.type === 'response-metadata') timestamp = string(part.timestamp) ?? timestamp;
+      } else if (part.type === (native ? 'speech.audio.done' : 'finish')) {
+        const { type: _, ...fields } = part;
+        finish = { ...finish, ...fields };
+        finished = true; break;
+      }
+      else if (part.type === 'stream-start') {
+        if (Array.isArray(part.warnings)) rawWarnings = part.warnings;
+        warnings.push(...warningsOf(part.warnings));
+      }
+      else if (part.type === 'response-metadata') {
+        const { type: _, providerMetadata, ...fields } = part;
+        details = { ...details, ...mediaResponseDetails(fields) };
+        if (providerMetadata) finish.providerMetadata = providerMetadata;
+        timestamp = string(part.timestamp) ?? timestamp;
+      }
       else if (part.type === (native ? 'speech.audio.delta' : 'audio')) {
         if (!native) {
           const audioFormat = object(part.audioFormat);
@@ -202,5 +255,10 @@ export async function readSpeech(endpoint: GatewaySpeechEndpoint, response: Resp
       format = 'wav';
     }
   }
-  return { audio: new Blob(chunks, { type }), format, model: request.model, timestamp, warnings: [...new Set(warnings)] };
+  const speechResponse = saved ?? { ...finish, warnings: rawWarnings,
+    response: { modelId: request.model, timestamp, ...details } };
+  const cost = object(object(speechResponse.providerMetadata).gateway).cost;
+  return { audio: new Blob(chunks, { type }), format, model: request.model,
+    timestamp, warnings: [...new Set(warnings)], speechResponse,
+    ...(typeof cost === 'number' && Number.isFinite(cost) && cost >= 0 && { gatewayCost: cost }) };
 }

@@ -1,8 +1,21 @@
+import { completeSpeechResult, restoreSpeechAudio } from '@streaik/gateway';
 import type { SpeechResponse } from '@streaik/gateway';
 
-export type SavedSpeech = Pick<SpeechResponse, 'audio' | 'model' | 'timestamp' | 'format' | 'realtimeUsage'> & {
-  id: string; title: string; text?: string; textPreview?: string; gatewayCost?: number;
+export type SavedSpeech = Omit<SpeechResponse, 'warnings'> & {
+  id: string; title: string; text?: string; textPreview?: string;
 };
+export type SpeechRecord = Omit<SavedSpeech, 'audio'>;
+
+export async function speechRecord(item: SavedSpeech): Promise<SpeechRecord> {
+  const { audio: _, ...fields } = item;
+  return { ...fields, speechResponse: await completeSpeechResult(item) };
+}
+
+export function restoreSpeech(item: SpeechRecord | SavedSpeech): SavedSpeech {
+  if ('audio' in item && item.audio instanceof Blob) return item;
+  if (!item.speechResponse) throw new Error('Expected saved speech audio.');
+  return { ...item, audio: restoreSpeechAudio(item.speechResponse, item.model, item.format) };
+}
 
 export const speechText = ({ text, textPreview, title }: SavedSpeech) => text || textPreview || title;
 
@@ -23,9 +36,12 @@ async function transaction<T>(mode: IDBTransactionMode, action: (store: IDBObjec
   } finally { db.close(); }
 }
 
-export const listSpeech = (scope: string): Promise<SavedSpeech[]> =>
-  transaction('readonly', store => store.getAll(IDBKeyRange.bound([scope], [scope, []], false, true)));
-export const saveSpeech = (scope: string, item: SavedSpeech) => transaction('readwrite', store => store.put(item, [scope, item.id]));
+export const listSpeech = async (scope: string): Promise<SavedSpeech[]> =>
+  (await transaction<(SpeechRecord | SavedSpeech)[]>('readonly', store => store.getAll(IDBKeyRange.bound([scope], [scope, []], false, true)))).map(restoreSpeech);
+export async function saveSpeech(scope: string, item: SavedSpeech) {
+  const record = await speechRecord(item);
+  return transaction('readwrite', store => store.put(record, [scope, item.id]));
+}
 export const deleteSpeech = (scope: string, id: string) => transaction('readwrite', store => store.delete([scope, id]));
 
 const extensions: Record<string, string> = { 'audio/mpeg': 'mp3', 'audio/wav': 'wav', 'audio/x-wav': 'wav', 'audio/ogg': 'ogg',
