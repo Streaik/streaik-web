@@ -7,6 +7,8 @@ import { createPortal } from 'react-dom';
 import { CatalogMark } from './CatalogMark';
 import { CatalogSourceTabs } from './CatalogSourceTabs';
 import { ChatIcon } from './ChatIcon';
+import { FavoriteButton } from './FavoriteButton';
+import { skillFavoriteKey } from './favorites';
 import { useAppTranslation } from './i18n';
 import { ProtocolLinks } from './ProtocolLinks';
 import { DeleteRemoteSkill, RemoteSkillDetails } from './RemoteSkillDetails';
@@ -27,7 +29,7 @@ type Action = { kind: 'create' } | { kind: 'edit' | 'details' | 'delete'; id: st
   | { kind: 'remote-details'; skill: RemoteSkill; start: RemoteSkillStart }
   | { kind: 'remote-delete'; skill: RemoteSkill }
   | { kind: 'upload'; source: { local: SkillVersion } | { remote: RemoteSkill; version?: string } };
-type SourceTab = 'all' | 'local' | 'central';
+type SourceTab = 'all' | 'favorites' | 'local' | 'central';
 type CardAction = { label: string; icon: IconName; action: Action; danger?: boolean };
 type CardMenuItem = CardAction | { label: string; icon: IconName; actions: CardAction[] };
 
@@ -73,10 +75,11 @@ function SkillCardMenu({ name, container, actions, onAction }: {
   </Menu.Root>;
 }
 
-export function SkillsView({ store, gateway, remote, providerKeyIds, models, toolbar, menuContainer }: {
+export function SkillsView({ store, gateway, remote, providerKeyIds, models, toolbar, menuContainer, favorites, onToggleFavorite }: {
   store: LocalSkills; gateway: Gateway; remote: RemoteSkills; providerKeyIds?: readonly string[];
   models: SkillProviderModels;
   toolbar: HTMLDivElement | null; menuContainer: HTMLDivElement | null;
+  favorites: ReadonlySet<string>; onToggleFavorite: (key: string) => void;
 }) {
   const { t } = useAppTranslation();
   const { online, needsLoad, load } = remote;
@@ -90,6 +93,7 @@ export function SkillsView({ store, gateway, remote, providerKeyIds, models, too
 
   const showLocal = sourceTab !== 'central';
   const showRemote = sourceTab !== 'local' && online;
+  const favoritesOnly = sourceTab === 'favorites';
   const [importing, setImporting] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
@@ -135,7 +139,11 @@ export function SkillsView({ store, gateway, remote, providerKeyIds, models, too
   const localSearch = useCatalogSearch(store.skills, showLocal ? query : '', localSkillSearchDocument);
   const remoteSearch = useCatalogSearch(remote.skills, showRemote ? query : '', remoteSkillSearchDocument);
   const term = query.trim();
-  const localCards = (showLocal && store.ready ? localSearch.results : []).map(skill => {
+  const centralKey = (id: string) => skillFavoriteKey(id, gateway.historyScope);
+  const showFavorite = (key: string) => !favoritesOnly || favorites.has(key);
+  const favoriteButton = (key: string, name: string) => <FavoriteButton item={{ key, name }} pressed={favorites.has(key)}
+    onToggle={key => { if (favoritesOnly) search.current?.focus(); onToggleFavorite(key); }} />;
+  const localCards = (showLocal && store.ready ? localSearch.results : []).filter(skill => showFavorite(skillFavoriteKey(skill.id))).map(skill => {
     const version = defaultSkillVersion(skill);
     const { name, description } = version.metadata;
     return <article className="catalog-card agent-card" aria-label={name} key={`local:${skill.id}`}>
@@ -146,6 +154,7 @@ export function SkillsView({ store, gateway, remote, providerKeyIds, models, too
         <Tooltip content={t('Details')} visualOnly><button type="button" className="chat-row-button" aria-label={t('Details')} aria-haspopup="dialog"
           onClick={event => open({ kind: 'details', id: skill.id }, event.currentTarget)}><ChatIcon name="info" /></button></Tooltip>
         <SkillCardDownload source={{ skill }} container={menuContainer} />
+        {favoriteButton(skillFavoriteKey(skill.id), name)}
         <Tooltip content={t('Edit')} visualOnly><button type="button" className="chat-row-button" aria-label={t('Edit')} aria-haspopup="dialog"
           onClick={event => open({ kind: 'edit', id: skill.id }, event.currentTarget)}><ChatIcon name="edit" /></button></Tooltip>
         <SkillCardMenu name={name} container={menuContainer} onAction={open} actions={[
@@ -155,7 +164,7 @@ export function SkillsView({ store, gateway, remote, providerKeyIds, models, too
       </footer>
     </article>;
   });
-  const remoteCards = (showRemote ? remoteSearch.results : []).map(skill =>
+  const remoteCards = (showRemote ? remoteSearch.results : []).filter(skill => showFavorite(centralKey(skill.id))).map(skill =>
     <article className="catalog-card agent-card" aria-label={skill.name} key={`central:${skill.id}`}>
       <header className="agent-card-header"><RemoteSkillTitle skill={skill} /></header>
       <p className="skill-card-description">{skill.description}</p>
@@ -163,6 +172,7 @@ export function SkillsView({ store, gateway, remote, providerKeyIds, models, too
         <Tooltip content={t('Details')} visualOnly><button type="button" className="chat-row-button" aria-label={t('Details')} aria-haspopup="dialog"
           onClick={event => open({ kind: 'remote-details', skill, start: 'general' }, event.currentTarget)}><ChatIcon name="info" /></button></Tooltip>
         <SkillCardDownload source={{ skill, gateway }} container={menuContainer} />
+        {favoriteButton(centralKey(skill.id), skill.name)}
         <SkillCardMenu name={skill.name} container={menuContainer} onAction={open} actions={[
           { label: t('Versions'), icon: 'tag', action: { kind: 'remote-details', skill, start: 'versions' } },
           { label: t('Upload'), icon: 'upload', actions: [
@@ -180,6 +190,7 @@ export function SkillsView({ store, gateway, remote, providerKeyIds, models, too
   const hasSourceSkills = (showLocal && hasLocalSkills) || (showRemote && hasRemoteSkills);
   const noResults = !localCards.length && !remoteCards.length && !loadingLocal && !loadingRemote && !remoteError && !searchStatus;
   const emptyMessage = term && hasSourceSkills ? 'No matching skills.'
+    : favoritesOnly ? 'No favorite skills yet.'
     : sourceTab === 'central' && online && hasLocalSkills ? 'No provider skills found.' : undefined;
   const selected = action && 'id' in action ? store.skills.find(skill => skill.id === action.id) : undefined;
   const addMenu = <Menu.Root modal={false}>
@@ -228,7 +239,8 @@ export function SkillsView({ store, gateway, remote, providerKeyIds, models, too
       {importing ? t('Importing…') : [store.notice && t(store.notice), message].filter(Boolean).join(' ')}</p>}
     {error && <p role="alert" className="chat-error">{t(error)}</p>}
     {hasSkills ? <CatalogSourceTabs label={t('Skill sources')} value={sourceTab} onChange={setSourceTab} tabs={[
-      { value: 'all', label: t('All') }, { value: 'local', label: t('Local') }, { value: 'central', label: t('Central') },
+      { value: 'all', label: t('All') }, { value: 'favorites', label: t('Favorites') },
+      { value: 'local', label: t('Local') }, { value: 'central', label: t('Central') },
     ]}>{results}</CatalogSourceTabs> : results}
     {(action?.kind === 'create' || (action?.kind === 'edit' && selected)) && <SkillEditor key={selected?.id ?? 'new'} skill={selected}
       onSave={bundle => save(bundle, selected?.id)} onClose={close} />}

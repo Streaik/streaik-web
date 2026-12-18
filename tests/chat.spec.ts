@@ -2775,6 +2775,56 @@ test('the Skills plus menu imports a ZIP without enabling the imported skill', a
   await expect(settings.getByRole('switch', { name: 'weekly-notes', exact: true })).not.toBeChecked();
 });
 
+test('skill favorites cover both sources, persist, and filter with search', async ({ page }) => {
+  const local = 'weekly-notes';
+  const central = { id: 'openai/skill_digest', name: 'daily-digest', description: 'Summarize daily updates.' };
+  const extra = { id: 'openai/skill_checklist', name: 'checklist', description: 'Create a checklist.' };
+  const zip = new ZipWriter(new BlobWriter('application/zip'));
+  await zip.add(`${local}/SKILL.md`, new TextReader(`---\nname: ${local}\ndescription: Summarize weekly notes.\n---\n\n# Notes\n`), { useWebWorkers: false });
+  const buffer = Buffer.from(await (await zip.close()).arrayBuffer());
+  await mockModels(page);
+  await page.route('**/gateway/v1/skills?*', route => route.fulfill({ json: new URL(route.request().url()).searchParams.has('after')
+    ? { data: [extra], has_more: false } : { data: [central], has_more: true, last_id: central.id } }));
+  await page.goto('/');
+  await showSettings(page); await addKey(page); await closeSettings(page);
+  const skills = page.getByRole('button', { name: 'Skills', exact: true });
+  const tab = (name: string) => page.getByRole('tab', { name, exact: true });
+  const card = (name: string) => page.getByRole('article', { name, exact: true });
+  const favorite = (name: string) => card(name).getByRole('button', { name: `Favorite ${name}`, exact: true });
+  await skills.click();
+  await page.getByLabel('Skill ZIP').setInputFiles({ name: `${local}.zip`, mimeType: 'application/zip', buffer });
+  await tab('Favorites').click();
+  await expect(page.getByText('No favorite skills yet.', { exact: true })).toBeVisible();
+  await tab('Local').click();
+  await favorite(local).click();
+  await expect(favorite(local)).toHaveAttribute('aria-pressed', 'true');
+  await tab('Central').click();
+  await favorite(central.name).click();
+  await expect(favorite(central.name)).toHaveAttribute('aria-pressed', 'true');
+  await page.reload();
+  await showSettings(page); await addKey(page); await closeSettings(page); // The BYOK key is session-only.
+  await skills.click();
+  await tab('Favorites').click();
+  await expect(favorite(local)).toHaveAttribute('aria-pressed', 'true');
+  await expect(favorite(central.name)).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'Load more', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Load more', exact: true })).toHaveCount(0);
+  await expect(card(extra.name)).toHaveCount(0);
+  await tab('All').click();
+  await expect(card(extra.name)).toBeVisible();
+  await tab('Favorites').click();
+  const search = page.getByRole('searchbox', { name: 'Search skills', exact: true });
+  await search.fill('weekly');
+  await expect(card(local)).toBeVisible();
+  await expect(card(central.name)).toHaveCount(0);
+  await favorite(local).click();
+  await expect(card(local)).toHaveCount(0);
+  await expect(search).toBeFocused();
+  await search.clear();
+  await favorite(central.name).click();
+  await expect(page.getByText('No favorite skills yet.', { exact: true })).toBeVisible();
+});
+
 test('skill card footer downloads local and provider ZIPs, prompting only for multiple versions', async ({ page }) => {
   const local = 'weekly-notes';
   const single = { id: 'openai/skill_single', name: 'single-notes', description: 'One version.', default_version: '1', latest_version: '1' };

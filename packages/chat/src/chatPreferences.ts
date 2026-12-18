@@ -62,6 +62,7 @@ export type ChatPreferences = {
   pinnedViews: PinnableView[];
   favoriteModelKeys: string[];
   favoriteAgentKeys: string[];
+  favoriteSkillKeys: string[];
   shareTheme: boolean;
   shareSystemContext: boolean;
   shareUserContext: boolean;
@@ -92,7 +93,7 @@ export const composerToolDefaults: Pick<ChatPreferences, 'delay' | 'plugins' | '
   delay: 40, plugins: [], remoteSkillIds: [], toolPolicy: { stopTools: [] },
 };
 export const defaultChatPreferences: ChatPreferences = { ...composerToolDefaults, ...toolConfigurationDefaults, search: {}, enabledAgentPluginIds: [], convertAttachmentsToText: false, pinnedViews: [],
-  chatAttachments: defaultChatAttachmentPreferences, favoriteModelKeys: [], favoriteAgentKeys: [],
+  chatAttachments: defaultChatAttachmentPreferences, favoriteModelKeys: [], favoriteAgentKeys: [], favoriteSkillKeys: [],
   shareTheme: true, shareSystemContext: true, shareUserContext: true,
   dictate: true, showContextSize: true, showMessageTokens: true, showProviderLogo: true, showMetrics: false, showDecisions: false,
   decisionExecution: 'client', routeDecision: false, showVoiceModels: true, toolOutput: toolOutputDefaults, mcp: defaultMcpPreferences,
@@ -155,6 +156,7 @@ export function normalizeChatPreferences(value: StoredPreferences | null | undef
     pinnedViews: pinnableViews.filter(view => Array.isArray(pinned) && pinned.includes(view)),
     favoriteModelKeys: normalizeFavoriteKeys(value?.favoriteModelKeys),
     favoriteAgentKeys: normalizeFavoriteKeys(value?.favoriteAgentKeys),
+    favoriteSkillKeys: normalizeFavoriteKeys(value?.favoriteSkillKeys),
     shareTheme: booleanPreference(value?.shareTheme, defaultChatPreferences.shareTheme),
     shareSystemContext: booleanPreference(value?.shareSystemContext, defaultChatPreferences.shareSystemContext),
     shareUserContext: booleanPreference(value?.shareUserContext, defaultChatPreferences.shareUserContext),

@@ -2981,8 +2981,10 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const queuedIds = useMemo(() => new Set(queue.map(message => message.id)), [queue]);
   const modelFavorites = useMemo(() => new Set(preferences.favoriteModelKeys), [preferences.favoriteModelKeys]);
   const agentFavorites = useMemo(() => new Set(preferences.favoriteAgentKeys), [preferences.favoriteAgentKeys]);
+  const skillFavorites = useMemo(() => new Set(preferences.favoriteSkillKeys), [preferences.favoriteSkillKeys]);
   const toggleModelFavorite = (key: string) => onPreferences({ ...preferences, favoriteModelKeys: toggleFavorite(preferences.favoriteModelKeys, key) });
   const toggleAgentFavorite = (key: string) => onPreferences({ ...preferences, favoriteAgentKeys: toggleFavorite(preferences.favoriteAgentKeys, key) });
+  const toggleSkillFavorite = (key: string) => onPreferences({ ...preferences, favoriteSkillKeys: toggleFavorite(preferences.favoriteSkillKeys, key) });
   const modelFavoriteControls = { keys: modelFavorites, onToggle: toggleModelFavorite, container: menuContainer };
   const chatPicker = view === 'chat' && !locationIssue;
   const connectionAction = (view === 'chat' || mediaView || view === 'models' || view === 'mcp') && (vaultUnlock
@@ -3209,7 +3211,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
            supportsDirect={route.mode === 'direct' ? model => !!direct?.supports(model.provider, route.endpoint) : undefined}
            refresh={connection.ready && result ? reload : undefined} /> : view === 'skills'
           ? <SkillsView store={localSkills} gateway={gateway} remote={remoteSkills} providerKeyIds={connection.skillUploadProviderIds}
-            models={skillModels} toolbar={catalogToolbar} menuContainer={menuContainer} />
+            models={skillModels} toolbar={catalogToolbar} menuContainer={menuContainer} favorites={skillFavorites} onToggleFavorite={toggleSkillFavorite} />
           : view === 'structure' ? <StructureView store={structures} toolbar={catalogToolbar} menuContainer={menuContainer} agent={structureAgent} />
           : view === 'plugins' ? <PluginsView store={agentPlugins} skills={localSkills.skills} installedMcp={mcpServers.records}
             toolbar={catalogToolbar} menuContainer={menuContainer} onChanged={id => setAgentPlugin(id, false)} />

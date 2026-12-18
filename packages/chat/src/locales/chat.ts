@@ -393,6 +393,7 @@ export const chatMessages = {
   'Loading local skills...': ['Lokale skills laden...', 'Cargando skills locales...'],
   'No local skills yet.': ['Nog geen lokale skills.', 'Aún no hay skills locales.'],
   'No skills found.': ['Geen skills gevonden.', 'No se encontraron skills.'],
+  'No favorite skills yet.': ['Nog geen favoriete skills.', 'Todavía no hay skills favoritas.'],
   'No matching skills.': ['Geen overeenkomende skills.', 'No se encontraron skills que coincidan.'],
   'Skills are available only on Gateway routes.': ['Skills zijn alleen beschikbaar op gatewayroutes.', 'Las skills solo están disponibles en rutas de la puerta de enlace.'],
   'Connect to a gateway to browse provider skills.': ['Maak verbinding met een gateway om skills van providers te bekijken.', 'Conéctate a una puerta de enlace para explorar las skills de los proveedores.'],
