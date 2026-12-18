@@ -1,5 +1,5 @@
 {
-  "sourceManifestSha256": "d388b16956d549dbf8ff1070ad97d194bad81d4733fbf8e114b67540da634560",
+  "sourceManifestSha256": "1d0c773838d71e2ccfc258034a40ad4e973817dd8f63baad44d8bf5e68bceba0",
   "providers": [
     {
       "id": "openai",
@@ -12984,6 +12984,38 @@
         ],
         "transcription": [
           "/v1/audio/transcriptions"
+        ]
+      }
+    },
+    {
+      "id": "flexai",
+      "name": "FlexAI",
+      "description": "Open-model inference infrastructure with an OpenAI-compatible API, dynamic model discovery, and token-based billing.",
+      "category": "inference_compute",
+      "country": "US",
+      "regions": [
+        "World",
+        "Europe"
+      ],
+      "urls": {
+        "homepage": "https://flex.ai",
+        "docs": "https://docs.flex.ai/inference-api",
+        "pricing": "https://flex.ai/pricing",
+        "privacyPolicy": "https://flex.ai/privacy-policy",
+        "termsOfService": "https://flex.ai/terms-of-service",
+        "console": "https://platform.flex.ai/dashboard"
+      },
+      "apiBaseUrl": "https://api.flex.ai",
+      "endpoints": {
+        "language": [
+          "/v1/chat/completions",
+          "/v1/completions"
+        ],
+        "embedding": [
+          "/v1/embeddings"
+        ],
+        "reranking": [
+          "/v1/rerank"
         ]
       }
     }
