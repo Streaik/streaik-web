@@ -23,23 +23,68 @@ const messages = [
 const chat = '/v1/chat/completions', responses = '/v1/responses', messagesApi = '/v1/messages';
 const metrics = { gateway: { ttft: 0.2, tps: 9, cost: 0 } };
 
-test('Ditfa and Speko keep scoped options on native gateway routes', async () => {
-  const settings = { ditfa: { allow_paid: false }, speko: { intent: { language: 'en-US', optimizeFor: 'latency' } } };
+test('Ditfa and Speko keep scoped options on API Chat and native gateway routes', async () => {
+  const settings = { ditfa: { allow_paid: false }, speko: { intent: { language: 'nl-NL', optimizeFor: 'latency' },
+    constraints: { allowedProviders: { llm: ['openai'] } } } };
   for (const [provider, model] of [['ditfa', 'ditfa/openai/gpt-4o-mini'], ['speko', 'speko/complete']]) {
-    for (const endpoint of [chat, responses, messagesApi]) {
+    for (const endpoint of ['/api/chat', chat, responses, messagesApi]) {
       const request = chatProviderRequest(settings, model);
-      const gateway = createGateway(root, () => ({}), async (_url, init) => {
+      assert.deepEqual(request.providerMetadata, { [provider]: settings[provider] });
+      const gateway = createGateway(root, () => ({}), async (url, init) => {
+        assert.equal(url, new URL(endpoint.slice(1), root).href);
         const payload = JSON.parse(init.body);
+        assert.equal(payload.model, model);
+        if (endpoint === '/api/chat') {
+          assert.deepEqual(payload.providerMetadata, request.providerMetadata);
+          assert.equal(payload[provider], undefined);
+          return sse([{ type: 'finish', finishReason: 'stop' }, '[DONE]']);
+        }
         assert.deepEqual(payload[provider], settings[provider]);
         assert.equal(payload[provider === 'ditfa' ? 'speko' : 'ditfa'], undefined);
+        assert.equal(payload.providerMetadata, undefined);
         return response(endpoint, model);
       });
       const stream = await gateway.chatTransport(endpoint).sendMessages({ chatId: 'native-router', messages: [messages[0]],
-        body: { model, ...request }, trigger: 'submit-message' });
+        body: { model, ...request, ...(endpoint !== '/api/chat' && { providerMetadata: settings }) }, trigger: 'submit-message' });
       await Array.fromAsync(readUIMessageStream({ stream, terminateOnError: true }));
     }
   }
   assert.equal(chatProviderRequest(undefined, 'ditfa/openai/gpt-4o-mini'), undefined);
+});
+
+test('Direct Chat uses only the selected provider wire options and does not add a Speko Direct route', async () => {
+  const model = 'ditfa/openai/gpt-4o-mini';
+  const providerMetadata = { ditfa: { allow_paid: false }, speko: { intent: { language: 'nl-NL' } } };
+  const direct = createDirectChat(providers, () => 'fixture-key', async (url, init) => {
+    assert.equal(url, 'https://gateway.ditfa.com/v1/chat/completions');
+    const body = JSON.parse(init.body);
+    assert.equal(body.model, 'openai/gpt-4o-mini');
+    assert.deepEqual(body.ditfa, { allow_paid: false });
+    assert.equal(body.speko, undefined);
+    assert.equal(body.providerMetadata, undefined);
+    return response(chat, body.model);
+  });
+  assert.equal(direct.supports('speko', chat), false);
+  await send(direct.chatTransport(chat), model, { body: { model, providerMetadata } });
+});
+
+test('native gateway scoped options do not follow a different provider or a hosted selector', async () => {
+  const model = 'ditfa/openai/gpt-4o-mini';
+  const winner = 'openai/gpt-test';
+  const providerMetadata = { ditfa: { allow_paid: false }, speko: { intent: { language: 'nl-NL' } } };
+  const posted = [];
+  const gateway = createGateway(root, () => ({}), async (_url, init) => {
+    posted.push(JSON.parse(init.body));
+    return response(responses, winner);
+  }).chatTransport(responses);
+  await send(gateway, winner, { body: { model: winner, providerMetadata } });
+  await send(gateway, model, { body: { model, providerMetadata, hostedModelSelection: { model, models: [model, winner] } } });
+  assert.deepEqual(posted.map(body => body.model), [winner, model]);
+  assert.ok(posted[1].tools.some(tool => tool.type === 'select_model'));
+  for (const body of posted) {
+    assert.equal(body.ditfa, undefined);
+    assert.equal(body.speko, undefined);
+  }
 });
 
 test('Google Responses preserves opaque reasoning in the client tool continuation', async () => {

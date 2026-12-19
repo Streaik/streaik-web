@@ -17,7 +17,7 @@ export function SpekoChatForm({ value, onChange }: OptionsEditor) {
   const put = (name: string) => (next?: NativeValue) => onChange(setOption(value, name, next));
   const route = (key: string) => (next?: NativeValue) => {
     const updated = setOption(intent, key, next);
-    put('intent')(Object.keys(updated).length ? { language: 'en', ...updated } : undefined);
+    put('intent')(Object.keys(updated).length ? updated : undefined);
   };
   return <Card title="Routing"><FieldGrid>
     <Text label="Language" value={intent.language} onChange={route('language')} />

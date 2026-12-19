@@ -1,6 +1,6 @@
 import { expectEventStream, GatewayError, isTextModel, nativeChatEndpoints, readModelCatalog, requestHttp } from './index.ts';
 import type { NativeChatEndpoint } from './index.ts';
-import { anthropicChatProtocolHeaders } from './nativeToolOptions.ts';
+import { anthropicChatProtocolHeaders, withScopedChatOptions } from './nativeToolOptions.ts';
 import { nativeChatTransport } from './nativeChat.ts';
 import { providerLanguageEndpoints } from './providerEndpoints.ts';
 import type { ProviderEndpointMetadata } from './providerEndpoints.ts';
@@ -73,7 +73,7 @@ export function createDirectChat(catalog: readonly CatalogProvider[], getKey: (p
       return readModelCatalog({ data: succeeded.flat() });
     },
     chatTransport(endpoint: NativeChatEndpoint) {
-      return nativeChatTransport(endpoint, (qualifiedModel) => {
+      return nativeChatTransport(endpoint, (qualifiedModel, _skills, _hostedMcp, _selection, metadata) => {
         const slash = qualifiedModel.indexOf('/');
         const provider = qualifiedModel.slice(0, slash);
         const profile = profiles.find(item => item.id === provider && item.endpoints.includes(endpoint));
@@ -94,7 +94,7 @@ export function createDirectChat(catalog: readonly CatalogProvider[], getKey: (p
               selected.delete('anthropic-version'); // The fixed catalog version is not a chat default.
               anthropicChatProtocolHeaders(supplied).forEach((value, name) => selected.set(name, value));
             }
-            return expectEventStream(await requestHttp(url, selected, init, fetcher, 'provider'));
+            return expectEventStream(await requestHttp(url, selected, withScopedChatOptions(init, provider, metadata, endpoint), fetcher, 'provider'));
           },
         };
       });

@@ -208,7 +208,7 @@ function messagesArtifacts(stream: ReadableStream<InferUIMessageChunk<ChatMessag
 }
 
 export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (model: string, skills: readonly HostedSkill[], hostedMcp: readonly HostedMcpTool[],
-  selection?: HostedModelSelection) => NativeTarget): ChatTransport<ChatMessage> {
+  selection?: HostedModelSelection, providerMetadata?: unknown) => NativeTarget): ChatTransport<ChatMessage> {
   return {
     async sendMessages({ messages, body, headers, abortSignal }) {
       const { model, tools: definitions, toolChoice, instructions: gatewayInstructions, mcpInstructions, providerMetadata,
@@ -217,7 +217,7 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
       const skills = Array.isArray(hostedSkills) ? hostedSkills as HostedSkill[] : [];
       const hosted = Array.isArray(hostedMcp) ? hostedMcp as HostedMcpTool[] : [];
       const requestedSelection = endpoint === '/v1/responses' ? modelSelection(hostedModelSelection) : undefined;
-      const target = resolve(model, skills, hosted, requestedSelection);
+      const target = resolve(model, skills, hosted, requestedSelection, providerMetadata);
       if (target.gateway && !requestedSelection && model === lyriaChatModel)
         return sendLyriaNative(endpoint, target, messages, asRecord(providerMetadata)?.google, headers, abortSignal);
       const selection = target.gateway ? requestedSelection : undefined;
@@ -246,8 +246,6 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
       const openAIResponses = !managed && !target.requestBody && endpoint === '/v1/responses' && model.startsWith('openai/');
       const anthropic = !target.requestBody && model.startsWith('anthropic/');
       const anthropicOptions = anthropic ? asRecord(asRecord(providerMetadata)?.anthropic) : undefined;
-      const router = !target.requestBody && !selection ? model.split('/', 1)[0] : undefined;
-      const routerOptions = router === 'ditfa' || router === 'speko' ? asRecord(asRecord(providerMetadata)?.[router]) : undefined;
       const anthropicLimit = anthropicOptions?.max_tokens;
       const nativeOptions = openAIResponses ? asRecord(asRecord(providerMetadata)?.openai) : undefined;
       const nativeTools = Array.isArray(nativeOptions?.tools) ? nativeOptions.tools : [];
@@ -297,10 +295,6 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
         let body = target.requestBody ? target.requestBody(init.body) : extendNativeTools(init.body, definitions, endpoint, model);
         if (openAIResponses) body = mergeOpenAIResponsesOptions(body, videoMode ? { ...nativeOptions, include } : nativeOptions, registerSearch);
         if (anthropic && endpoint === '/v1/messages') body = mergeAnthropicMessagesOptions(body, anthropicOptions, toolChoice);
-        if (typeof body === 'string' && routerOptions && (target.gateway || router === 'ditfa' && endpoint === '/v1/chat/completions')) {
-          const scoped = router === 'ditfa' ? typeof routerOptions.allow_paid === 'boolean' ? { allow_paid: routerOptions.allow_paid } : undefined : routerOptions;
-          if (scoped) body = JSON.stringify({ ...JSON.parse(body), [router!]: scoped });
-        }
         if (!target.requestBody) body = withNativeReasoning(body, endpoint, reasoning);
         if (structure !== undefined && (target.requestBody || managed)) throw new GatewayError('This route does not support Structure.');
         body = withNativeStructure(body, endpoint, structure);

@@ -22,9 +22,11 @@ export const defaultSpeechPreferences: SpeechPreferences = { general: {}, native
 
 type ProviderField = { key: string; label: string } & (
   { kind: 'number'; min: number; max: number; step: number } | { kind: 'checkbox' } | { kind: 'choice'; choices: readonly string[] }
+  | { kind: 'text'; maxLength: number }
 );
 export const speechProviderFields: Readonly<Record<string, readonly ProviderField[]>> = {
   speko: [
+    { key: 'language', label: 'Language', kind: 'text', maxLength: 35 },
     { key: 'region', label: 'Region', kind: 'choice', choices: ['global', 'us-east4', 'europe-west3', 'asia-southeast1'] },
     { key: 'optimizeFor', label: 'Optimize', kind: 'choice', choices: ['balanced', 'accuracy', 'latency', 'cost'] },
     { key: 'workload', label: 'Workload', kind: 'choice', choices: ['conversation', 'transcription', 'narration'] },
@@ -98,6 +100,7 @@ export function normalizeSpeechPreferences(raw: unknown): SpeechPreferences {
         const value = values[key];
         const normalized = field.kind === 'checkbox' ? typeof value === 'boolean' ? value : undefined
           : field.kind === 'choice' ? typeof value === 'string' && field.choices.includes(value) ? value : undefined
+          : field.kind === 'text' ? text(value, field.maxLength)
           : number(value, field.min, field.max);
         return normalized === undefined || provider === 'evomlabs' && key === 'dit_steps' && !Number.isInteger(normalized)
           ? [] : [[key, normalized]];
@@ -147,8 +150,9 @@ export function speechOptionsForModel(route: SpeechRoute, model: string, setting
   const preferences = Object.hasOwn(speechProviderFields, provider) ? settings.providers[provider] : undefined;
   if (provider === 'speko') {
     const { region, optimizeFor, workload } = preferences ?? {};
-    const language = options.language ?? settings.general.language;
-    return { ...options, providerOptions: { speko: { workload, intent: { language: language ?? 'en', region, optimizeFor } } } };
+    const language = preferences?.language ?? settings.general.language;
+    const intent = language !== undefined || region !== undefined || optimizeFor !== undefined ? { language, region, optimizeFor } : undefined;
+    return intent || workload !== undefined ? { ...options, providerOptions: { [provider]: { workload, intent } } } : options;
   }
   if (!preferences || !Object.keys(preferences).length) return options;
   const config: SpeechProviderConfig = provider === 'elevenlabs' || provider === 'zeligate' ? { voice_settings: preferences } : preferences;

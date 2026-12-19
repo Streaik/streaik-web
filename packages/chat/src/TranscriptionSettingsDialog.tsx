@@ -130,10 +130,14 @@ function SpekoFields({ options, set }: FileFieldsProps) {
   const f = useFields();
   const intent = configObject(options.intent);
   const stt = configObject(options.sttOptions);
+  const setIntent = (key: string) => (value?: string) => {
+    const next = { ...intent, [key]: value };
+    set('intent', Object.values(next).some(value => value !== undefined) ? next : undefined);
+  };
   return <>
-    {f.text('Language', intent.language, language => set('intent', { ...intent, language: language ?? 'en' }))}
-    {f.choice('Region', intent.region, ['global', 'us-east4', 'europe-west3', 'asia-southeast1'], region => set('intent', { language: 'en', ...intent, region }))}
-    {f.choice('Optimize', intent.optimizeFor, ['balanced', 'accuracy', 'latency', 'cost'], optimizeFor => set('intent', { language: 'en', ...intent, optimizeFor }))}
+    {f.text('Language', intent.language, setIntent('language'))}
+    {f.choice('Region', intent.region, ['global', 'us-east4', 'europe-west3', 'asia-southeast1'], setIntent('region'))}
+    {f.choice('Optimize', intent.optimizeFor, ['balanced', 'accuracy', 'latency', 'cost'], setIntent('optimizeFor'))}
     {f.toggle('Speakers', stt.diarization, diarization => set('sttOptions', { ...stt, diarization }))}
     {f.toggle('Formatting', stt.smartFormat, smartFormat => set('sttOptions', { ...stt, smartFormat }))}
   </>;

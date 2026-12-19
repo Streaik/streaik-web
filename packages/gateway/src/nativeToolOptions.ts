@@ -88,6 +88,30 @@ export function mergeOpenAIResponsesOptions(body: BodyInit | null | undefined, o
   return JSON.stringify(request);
 }
 
+// Some gateway adapters accept provider options as a top-level protocol extension.
+// Direct requests may use it only when the upstream itself accepts that wire format.
+const scopedChatExtensions: Readonly<Record<string, {
+  direct?: NativeChatEndpoint;
+  options?: (value: Record<string, unknown>) => Record<string, unknown> | undefined;
+}>> = {
+  ditfa: { direct: '/v1/chat/completions', options: ({ allow_paid }) => typeof allow_paid === 'boolean' ? { allow_paid } : undefined },
+  speko: {},
+};
+
+export function supportsScopedChatOptions(provider: string, direct?: NativeChatEndpoint) {
+  return Object.hasOwn(scopedChatExtensions, provider) && (!direct || scopedChatExtensions[provider].direct === direct);
+}
+
+export function withScopedChatOptions(init: RequestInit, provider: string, metadata: unknown, direct?: NativeChatEndpoint) {
+  if (typeof init.body !== 'string' || !supportsScopedChatOptions(provider, direct)) return init;
+  const extension = scopedChatExtensions[provider];
+  const options = asRecord(asRecord(metadata)?.[provider]);
+  if (!options || Array.isArray(options)) return init;
+  const scoped = extension.options ? extension.options(options) : options;
+  if (!scoped) return init;
+  return { ...init, body: JSON.stringify({ ...JSON.parse(init.body), [provider]: scoped }) };
+}
+
 /** Extend only client function definitions; let the SDK own all other protocol fields. */
 export function extendNativeTools(body: BodyInit | null | undefined, definitions: unknown, endpoint: NativeChatEndpoint, model: string) {
   const provider = model.split('/')[0]?.toLowerCase();

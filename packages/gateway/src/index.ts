@@ -21,7 +21,7 @@ export type { HostedPlugin } from './hostedPlugins.ts';
 import { apiChatHasHostedSkillDiscovery, apiChatHostedMcp, apiChatHostedSearchProviders, hostedSearchProviders } from './hostedMcp.ts';
 import type { HostedMcpTool } from './hostedMcp.ts';
 export type { HostedMcpTool } from './hostedMcp.ts';
-import { anthropicChatProtocolHeaders } from './nativeToolOptions.ts';
+import { anthropicChatProtocolHeaders, withScopedChatOptions } from './nativeToolOptions.ts';
 import { decisionChoiceBody, gatewayDecisionEndpoints, readDecisionChoice } from './decisionChoice.ts';
 import { decisionSearchBody, readDecisionSearch } from './decisionSearch.ts';
 import type { DecisionChoice, DecisionChoiceResult, GatewayDecisionEndpoint } from './decisionChoice.ts';
@@ -762,7 +762,7 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
     },
     chatTransport(endpoint: GatewayChatEndpoint = '/api/chat', onWait?: ChatRetryProgress) {
       const retry = (model: unknown): ChatRetryOptions => ({ checkpoint: typeof model === 'string' && model.startsWith('moonshot/agent/'), onWait });
-      if (endpoint !== '/api/chat') return nativeChatTransport(endpoint, (model, skills, hostedMcp, selection) => {
+      if (endpoint !== '/api/chat') return nativeChatTransport(endpoint, (model, skills, hostedMcp, selection, metadata) => {
         const provider = qualifiedModelProvider(model);
         if (!provider) throw new GatewayError('Choose a valid chat model.');
         if (!root) throw new GatewayError('No gateway is configured. Choose Route → Direct to chat with a provider.');
@@ -775,7 +775,8 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
           if ((endpoint === '/v1/responses' || endpoint === '/v1/messages') && headers.get(hostedActivityHeader) === '1') protocol.set(hostedActivityHeader, '1');
           if (headers.get(mcpContextHeader) === '1') protocol.set(mcpContextHeader, '1');
           const auth: CredentialRequest = selection ? { kind: 'decision', provider: qualifiedModelProvider(selection.model)! } : { kind: 'chat', provider };
-          return expectEventStream(await request(url, auth, init, protocol, hostedSkillProviders(skills), hostedSearchProviders(hostedMcp),
+          const outgoing = selection || !init ? init : withScopedChatOptions(init, provider, metadata);
+          return expectEventStream(await request(url, auth, outgoing, protocol, hostedSkillProviders(skills), hostedSearchProviders(hostedMcp),
             selection && modelSelectionProviders(selection), hostedMcp.some(tool => tool.type === 'skill_discovery'), selection ? undefined : retry(model)));
         } };
       });
@@ -827,6 +828,7 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
 }
 
 export type Gateway = ReturnType<typeof createGateway>;
+export { supportsScopedChatOptions } from './nativeToolOptions.ts';
 export { clientToolSearchName } from './toolSearch.ts';
 export { anthropicEditor, applyPatchName, hasApplyPatch, isAnthropicEditorName } from './nativeEditors.ts';
 export { lyriaChatHistory, lyriaChatModel } from './lyriaChat.ts';

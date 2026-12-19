@@ -131,6 +131,8 @@ export function SpeechSettingsDialog({ route, models, initial, transcriptNames, 
               : field.kind === 'choice' ? <label key={field.key}><span>{t(field.label)}</span><select value={typeof option === 'string' ? option : ''}
                 onChange={event => change(event.currentTarget.value || undefined)}><option value="">{t('Default')}</option>
                 {field.choices.map(choice => <option key={choice} value={choice}>{choice}</option>)}</select></label>
+              : field.kind === 'text' ? <label key={field.key}><span>{t(field.label)}</span><input maxLength={field.maxLength}
+                value={typeof option === 'string' ? option : ''} onChange={event => change(event.currentTarget.value || undefined)} /></label>
               : <label key={field.key}><span>{t(field.label)}</span><input type="number" min={field.min} max={field.max} step={field.step}
                 value={typeof option === 'number' ? option : ''} onChange={event => change(Number.isFinite(event.currentTarget.valueAsNumber) ? event.currentTarget.valueAsNumber : undefined)} /></label>;
           })}</div>}

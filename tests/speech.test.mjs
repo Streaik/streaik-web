@@ -26,6 +26,18 @@ test('Speko speech settings emit the native routing intent only for Speko', () =
   assert.equal(speechOptionsForModel('/api/speech', 'openai/gpt-4o-mini-tts', settings).providerOptions, undefined);
 });
 
+test('Speko speech settings send only explicitly configured intent', () => {
+  const route = '/v1/audio/speech';
+  const model = 'speko/synthesize';
+  assert.equal(speechOptionsForModel(route, model, normalizeSpeechPreferences({})).providerOptions, undefined);
+  const options = (preferences) => JSON.parse(JSON.stringify(speechOptionsForModel(route, model, normalizeSpeechPreferences({
+    providers: { speko: preferences },
+  })).providerOptions));
+  assert.deepEqual(options({ region: 'europe-west3' }), { speko: { intent: { region: 'europe-west3' } } });
+  assert.deepEqual(options({ workload: 'narration' }), { speko: { workload: 'narration' } });
+  assert.deepEqual(options({ language: 'nl-NL', region: 'europe-west3' }), { speko: { intent: { language: 'nl-NL', region: 'europe-west3' } } });
+});
+
 test('speech requests match each route and scope credentials and provider settings to the selected model', async () => {
   const calls = [];
   const client = gateway(async (url, init) => {

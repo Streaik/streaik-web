@@ -9445,6 +9445,38 @@ for (const [provider, keyLabel, endpoint] of [
   });
 }
 
+test('Speko chat settings do not infer a language and reach the selected native route', { tag: '@provider-forms' }, async ({ page }) => {
+  const speko = 'speko/complete';
+  const route = '/v1/chat/completions';
+  await page.route('**/gateway/v1/models', request => request.fulfill({ json: { data: [{ id: speko, name: 'Speko Complete', type: 'language' }] } }));
+  const requests: Record<string, unknown>[] = [];
+  await page.route(`**/gateway${route}`, request => {
+    requests.push(request.request().postDataJSON());
+    return request.fulfill({ contentType: 'text/event-stream', body: nativeChatSse('Speko reply') });
+  });
+  await page.goto('/');
+  await showSettings(page); await addKey(page, 'Speko', 'test-speko-key'); await closeSettings(page);
+  await modelPicker(page).click();
+  const option = page.getByRole('option', { name: 'Speko Complete', exact: true });
+  if (await option.getAttribute('aria-selected') !== 'true') await option.click();
+  await page.keyboard.press('Escape');
+  await openRoute(page, 'Gateway');
+  await page.getByRole('menuitemradio', { name: route, exact: true }).click();
+
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+  await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
+  await settings.getByRole('tab', { name: 'Speko', exact: true }).click();
+  const language = settings.getByRole('textbox', { name: 'Language', exact: true });
+  await settings.getByRole('combobox', { name: 'Region', exact: true }).selectOption('europe-west3');
+  await expect(language).toHaveValue('');
+  await language.fill('nl-NL');
+  await settings.getByRole('button', { name: 'Save', exact: true }).click();
+  const composer = page.getByRole('textbox', { name: 'Message', exact: true });
+  await composer.fill('Hallo'); await composer.press('Enter');
+  await expect(page.getByText('Speko reply', { exact: true })).toBeVisible();
+  expect(requests).toEqual([expect.objectContaining({ model: speko, speko: { intent: { region: 'europe-west3', language: 'nl-NL' } } })]);
+});
+
 test('Anthropic chat settings send native fields and headers, persist edits, and restore explicit defaults', { tag: '@provider-forms' }, async ({ page }) => {
   const claude = 'anthropic/claude-example';
   await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [{ id: claude, name: 'Claude Example', type: 'language' }] } }));

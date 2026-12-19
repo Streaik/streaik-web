@@ -1,7 +1,7 @@
 import { useChat } from '@ai-sdk/react';
 import { clientVideoCall, openAIProgramContinuation, videoReadMode } from '@streaik/gateway';
 import { GatewayError, gatewayChatEndpoints, isSpeechCatalogModel, nativeChatEndpoints, realtimeProtocolForModel, pickChatCatalogModels,
-  managedAgentProvider, managedSessionReference, scopeManagedHistory } from '@streaik/gateway';
+  managedAgentProvider, managedSessionReference, scopeManagedHistory, supportsScopedChatOptions } from '@streaik/gateway';
 import type { AgentBackend, ChatRoute, DirectChat, GatewayChatEndpoint, HostedAgentSelection, HostedMcpTool } from '@streaik/gateway';
 import type { CatalogModel, ChatMessage, ChatReasoning, ChatToolChoice, DecisionChoiceResult, Gateway } from '@streaik/gateway';
 import { anthropicEditor, applyPatchName, hasApplyPatch, isAnthropicEditorName } from '@streaik/gateway';
@@ -1357,9 +1357,10 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
                 streaikGatewayHostedMcp: hostedScope(hostedModelSelection ? null : model) } } : chunk);
           } }))));
         }
-        const nativeOptions = provider && (provider.providerMetadata.anthropic || managedAgentProvider(model, provider.providerMetadata) ||
-          provider.providerMetadata.ditfa || provider.providerMetadata.speko ||
-          route?.endpoint === '/v1/responses' && provider.providerMetadata.openai) ? { providerMetadata: provider.providerMetadata } : {};
+        // The native transport serializes only the settings supported by its target.
+        // Keep OpenAI settings scoped to Responses, including managed-agent options.
+        const nativeOptions = configured && (!configured.providerMetadata.openai || route?.endpoint === '/v1/responses')
+          ? { providerMetadata: configured.providerMetadata } : {};
         if (route?.mode === 'gateway' && gatewayChatEndpoints.includes(route.endpoint)) {
           return reply(gateway.chatTransport(route.endpoint, setRetryWait).sendMessages({ ...request, headers,
             body: { ...request.body, ...nativeOptions, ...hostedOptions, ...await resolvedMcp(), onMcpContext: observeMcp,
@@ -2473,7 +2474,8 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const toolCapabilities = hostedRoute ? { namespaces: false, options: false } : chatToolCapabilities(runRoute, modelId);
   const providerModels = agentMode ? [] : selected.filter(model => !realtimeProtocolForModel(model) &&
     (isApiChat(route) || route.endpoint === '/v1/responses' && model.provider === 'openai' ||
-      route.endpoint === '/v1/messages' && model.provider === 'anthropic'));
+      route.endpoint === '/v1/messages' && model.provider === 'anthropic' ||
+      supportsScopedChatOptions(model.provider, route.mode === 'direct' ? route.endpoint : undefined)));
   const providerTools = voiceProtocol ? [] : chatProviderTools(preferences.providerSettings, providerModels, !!toolSearchAgent);
   // A plugin and its bundled skills and servers do not count toward saving as a Plugin.
   const standaloneMcp = new Set([...connectedMcp.map(({ record }) => record.endpoint), ...agentHostedServers.map(server => server.server_url),
