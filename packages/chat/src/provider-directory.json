@@ -1,5 +1,5 @@
 {
-  "sourceManifestSha256": "0b0be190e1f0a602c724ab1f012a31bb41d71b0918d0c62c7193fe1077d795d2",
+  "sourceManifestSha256": "649329279d7afbc50f2dea42edda0184cc0c5dda8e9ac813daa1bb70e2028e1c",
   "providers": [
     {
       "id": "openai",
@@ -13107,6 +13107,20 @@
         "pricing": "https://tryvoicely.com/pricing",
         "privacyPolicy": "https://tryvoicely.com/privacy",
         "termsOfService": "https://tryvoicely.com/terms"
+      }
+    },
+    {
+      "id": "hasabai",
+      "name": "HasabAI",
+      "description": "African language AI platform for speech-to-text, translation, text-to-speech, and conversational AI.",
+      "category": "media_voice",
+      "country": "ET",
+      "urls": {
+        "homepage": "https://www.hasab.ai",
+        "docs": "https://developer.hasab.ai",
+        "console": "https://hasab.ai/dashboard",
+        "privacyPolicy": "https://www.hasab.ai/privacy",
+        "termsOfService": "https://www.hasab.ai/terms"
       }
     }
   ]
