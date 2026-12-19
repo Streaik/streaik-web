@@ -1,5 +1,5 @@
 {
-  "sourceManifestSha256": "1d0c773838d71e2ccfc258034a40ad4e973817dd8f63baad44d8bf5e68bceba0",
+  "sourceManifestSha256": "be13dfce98ea3f780d6d672d7fec938641d5ba2060e0d8136894f59b62d39a42",
   "providers": [
     {
       "id": "openai",
@@ -13017,6 +13017,38 @@
         "reranking": [
           "/v1/rerank"
         ]
+      }
+    },
+    {
+      "id": "vakyamai",
+      "name": "VakyamAI",
+      "description": "Expressive, low-latency Indian language text-to-speech API powered by Raaga V1.",
+      "category": "media_voice",
+      "country": "IN",
+      "urls": {
+        "homepage": "https://vakyam.ai",
+        "docs": "https://docs.vakyam.ai",
+        "pricing": "https://vakyam.ai/pricing",
+        "console": "https://dashboard.vakyam.ai",
+        "privacyPolicy": "https://vakyam.ai/privacy",
+        "termsOfService": "https://vakyam.ai/terms"
+      }
+    },
+    {
+      "id": "hamsa",
+      "name": "Hamsa",
+      "description": "Arabic-first voice AI APIs for speech-to-text, text-to-speech, and voice agents.",
+      "category": "media_voice",
+      "country": "AE",
+      "regions": [
+        "Asia",
+        "Europe"
+      ],
+      "urls": {
+        "homepage": "https://tryhamsa.com",
+        "docs": "https://docs.tryhamsa.com",
+        "console": "https://agents.tryhamsa.com",
+        "pricing": "https://tryhamsa.com/pricing"
       }
     }
   ]
