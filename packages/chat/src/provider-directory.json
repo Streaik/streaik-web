@@ -1,5 +1,5 @@
 {
-  "sourceManifestSha256": "be13dfce98ea3f780d6d672d7fec938641d5ba2060e0d8136894f59b62d39a42",
+  "sourceManifestSha256": "19cc393d2ce10d67b0876b87127a302d8265802f840634b7c940f7a86d67700e",
   "providers": [
     {
       "id": "openai",
@@ -7435,6 +7435,20 @@
       }
     },
     {
+      "id": "navana",
+      "name": "Navana",
+      "description": "Bodhi speech platform for Indian-language speech-to-text and text-to-speech APIs with streaming and non-streaming modes.",
+      "category": "media_voice",
+      "country": "IN",
+      "urls": {
+        "homepage": "https://navana.ai",
+        "docs": "https://docs.navana.ai",
+        "console": "https://platform.navana.ai",
+        "privacyPolicy": "https://navana.ai/privacy-policy",
+        "termsOfService": "https://navana.ai/terms"
+      }
+    },
+    {
       "id": "navyai",
       "name": "NavyAI",
       "description": "A single API to access state-of-the-art models from OpenAI, Google, Mistral, and more.",
@@ -13049,6 +13063,35 @@
         "docs": "https://docs.tryhamsa.com",
         "console": "https://agents.tryhamsa.com",
         "pricing": "https://tryhamsa.com/pricing"
+      }
+    },
+    {
+      "id": "shunyalabs",
+      "name": "ShunyaLabs",
+      "description": "Multilingual speech recognition, text-to-speech, and voice-agent APIs with cloud and self-hosted deployment options.",
+      "category": "media_voice",
+      "country": "IN",
+      "urls": {
+        "homepage": "https://www.shunyalabs.ai",
+        "docs": "https://www.shunyalabs.ai/docs",
+        "pricing": "https://www.shunyalabs.ai/pricing",
+        "privacyPolicy": "https://www.shunyalabs.ai/privacy-policy",
+        "termsOfService": "https://www.shunyalabs.ai/terms-conditions"
+      }
+    },
+    {
+      "id": "trelis",
+      "name": "Trelis",
+      "description": "Hosted speech and agent-security APIs for transcription, speaker separation, text-to-speech, and pre-execution tool-call guard checks.",
+      "category": "media_voice",
+      "country": "IE",
+      "urls": {
+        "homepage": "https://trelis.com",
+        "docs": "https://api.trelis.com/docs",
+        "console": "https://console.trelis.com",
+        "pricing": "https://trelis.com/api/",
+        "privacyPolicy": "https://trelis.com/privacy-policy/",
+        "termsOfService": "https://trelis.com/terms-of-service/"
       }
     }
   ]
