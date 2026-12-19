@@ -39,13 +39,14 @@ export function AttachmentChip({ name, url, note, icon, artwork, children }: { n
 type ImageDraft = { prompt: string; attachments: DraftAttachment[] };
 export type ComposerBadge = { key: string; label: string; icon: 'mcp' | 'tool' | 'docs' | 'plugins'; artwork?: ReactNode; disabled?: boolean; remove: () => void };
 type DraftMcpResource = { record: McpServerRecord; uri: string; label: string; parts: AttachmentPart[]; size: number };
-type ComposerContextChoices = { disabled: boolean; open: () => void;
-  available: readonly { id: string; title: string; artwork: ReactNode; enable: () => void }[] };
+type ComposerShortcuts = { disabled: boolean; available: readonly { id: string; title: string; artwork?: ReactNode; enable: () => void }[] };
+type ComposerContextChoices = ComposerShortcuts & { open: () => void };
 type ComposerMcp = ComposerContextChoices & { servers: readonly ConnectedMcpServer[];
   connect: (record: McpServerRecord) => McpServer | undefined; formElicitation: (record: McpServerRecord) => boolean };
 type ComposerProps = { busy: boolean; canSend: boolean; dictation?: ComposerDictation } & (
   { image?: undefined; video?: undefined; speech?: undefined; convert: boolean; onSend: (parts: AttachmentPart[]) => void; onChatSettings: () => void; onViewContext: () => void; linkedDraft?: string;
-    attachmentPreferences: ChatAttachmentPreferences; mcp?: ComposerMcp; skills?: ComposerContextChoices; badges?: readonly ComposerBadge[]; usage?: Parameters<typeof ComposerUsage>[0];
+    attachmentPreferences: ChatAttachmentPreferences; mcp?: ComposerMcp; skills?: ComposerContextChoices;
+    plugins?: ComposerShortcuts; badges?: readonly ComposerBadge[]; usage?: Parameters<typeof ComposerUsage>[0];
     onStop: () => void; menuContainer: HTMLDivElement | null; active?: boolean; canSendWhileBusy?: boolean;
     voice?: { phase?: 'connecting' | 'active' | 'closing'; start: () => void; stop: () => void; manualTurn?: () => void;
       emptyOnly?: boolean; preview?: string; sendText?: (text: string) => void; mute?: () => void; muted?: boolean; interrupt?: () => void;
@@ -60,23 +61,24 @@ type ComposerProps = { busy: boolean; canSend: boolean; dictation?: ComposerDict
 const chatPolicyFor = (props: ComposerProps) => props.image || props.video || props.speech ? undefined : props.attachmentPreferences;
 class InvalidChatAttachments extends Error {}
 
-function ComposerContextMenu({ label, icon, choices, disabled, deferDialog, container }: {
-  label: string; icon: 'mcp' | 'docs'; choices: ComposerContextChoices; disabled: boolean;
+function ComposerContextMenu({ label, icon, choices, openPicker, disabled, deferDialog, container }: {
+  label: string; icon?: 'mcp' | 'docs'; choices: ComposerShortcuts; openPicker?: () => void; disabled: boolean;
   deferDialog: (open: () => void) => void; container: HTMLDivElement | null;
 }) {
   const { t } = useAppTranslation();
-  const open = () => deferDialog(choices.open);
-  if (!choices.available.length) return <Menu.Item className="chat-menu-item" aria-haspopup="dialog"
-    disabled={disabled || choices.disabled} onSelect={open}><ChatIcon name={icon} />{label}</Menu.Item>;
+  const open = openPicker && (() => deferDialog(openPicker));
+  const mark = icon && <ChatIcon name={icon} />;
+  if (!choices.available.length) return open ? <Menu.Item className="chat-menu-item" aria-haspopup="dialog"
+    disabled={disabled || choices.disabled} onSelect={open}>{mark}{label}</Menu.Item> : null;
   return <Menu.Sub>
-    <Menu.SubTrigger className="chat-menu-item" disabled={disabled || choices.disabled}><ChatIcon name={icon} />{label}
+    <Menu.SubTrigger className="chat-menu-item" disabled={disabled || choices.disabled}>{mark}{label}
       <span className="chat-menu-arrow" aria-hidden="true">›</span>
     </Menu.SubTrigger>
     <Menu.Portal container={container}>
       <Menu.SubContent className="chat-menu chat-model-context-menu" sideOffset={4} collisionPadding={8} hideWhenDetached>
         {choices.available.map(({ id, title, artwork, enable }) => <Menu.Item key={id} className="chat-menu-item"
           textValue={title} onSelect={enable}>{artwork}{title}</Menu.Item>)}
-        <Menu.Item className="chat-menu-item" aria-haspopup="dialog" onSelect={open}><ChatIcon name="more" />{t('More…')}</Menu.Item>
+        {open && <Menu.Item className="chat-menu-item" aria-haspopup="dialog" onSelect={open}><ChatIcon name="more" />{t('More…')}</Menu.Item>}
       </Menu.SubContent>
     </Menu.Portal>
   </Menu.Sub>;
@@ -103,6 +105,7 @@ export function ChatComposer(props: ComposerProps) {
   if (filePicker && !browseFiles) setFilePicker(false);
   const mcp = !image && !video && !speech ? props.mcp : undefined;
   const skills = !image && !video && !speech ? props.skills : undefined;
+  const plugins = !image && !video && !speech ? props.plugins : undefined;
   const badges = !image && !video && !speech ? props.badges : undefined;
   const usage = !image && !video && !speech ? props.usage : undefined;
   const hasUsage = usage && (!!usage.context || usage.cost !== undefined);
@@ -407,9 +410,11 @@ export function ChatComposer(props: ComposerProps) {
               disabled={mcp.disabled || preparing || dictating} onSelect={() => deferDialog(() => setMcpPicker('prompts'))}><ChatIcon name="compose" />{t('Prompts')}</Menu.Item>}
             {mcp && hasMcpPickerResources(mcp.servers) && <Menu.Item className="chat-menu-item" aria-haspopup="dialog"
               disabled={mcp.disabled || preparing} onSelect={() => deferDialog(() => setMcpPicker('resources'))}><ChatIcon name="docs" />{t('Resources')}</Menu.Item>}
-            {mcp && <ComposerContextMenu label={t('Model Context')} icon="mcp" choices={mcp}
+            {mcp && <ComposerContextMenu label={t('Model Context')} icon="mcp" choices={mcp} openPicker={mcp.open}
               disabled={preparing} deferDialog={deferDialog} container={props.menuContainer} />}
-            {skills && <ComposerContextMenu label={t('Skills')} icon="docs" choices={skills}
+            {skills && <ComposerContextMenu label={t('Skills')} icon="docs" choices={skills} openPicker={skills.open}
+              disabled={preparing} deferDialog={deferDialog} container={props.menuContainer} />}
+            {plugins && <ComposerContextMenu label={t('Plugins')} choices={plugins}
               disabled={preparing} deferDialog={deferDialog} container={props.menuContainer} />}
           </>}
         </ComposerAttachmentMenu>}

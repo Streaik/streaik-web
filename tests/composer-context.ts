@@ -9,3 +9,11 @@ export async function openComposerContext(page: Page, name: 'Skills' | 'Model Co
   } else await item.click();
   return page.getByRole('dialog', { name, exact: true });
 }
+
+export async function openComposerPlugin(page: Page, name: string, addLabel = 'Add to message') {
+  await page.getByRole('button', { name: addLabel, exact: true }).click();
+  const menu = page.getByRole('menuitem', { name: 'Plugins', exact: true });
+  await menu.waitFor();
+  await menu.press('ArrowRight');
+  return page.getByRole('menuitem', { name, exact: true });
+}

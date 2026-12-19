@@ -4,12 +4,17 @@ import { BlobWriter, TextReader, ZipWriter } from '@zip.js/zip.js';
 import { readFile } from 'node:fs/promises';
 import { exportPluginZip, importPluginZip, loadPlugin, pluginMcpSchema, pluginSchema } from '../packages/chat/src/agentPlugins';
 import { selectKeyProvider } from './provider-key-picker';
+import { openComposerPlugin } from './composer-context';
 
-async function openPluginSettings(page: Page) {
+async function openSettings(page: Page) {
   await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
-  await dialog.getByRole('tab', { name: /^Plugins(?: \(\d+\))?$/ }).click();
-  return dialog;
+  return page.getByRole('dialog', { name: 'Settings', exact: true });
+}
+
+async function expectNoPluginShortcuts(page: Page) {
+  await page.getByRole('button', { name: 'Add to message', exact: true }).click();
+  await expect(page.getByRole('menuitem', { name: 'Plugins', exact: true })).toHaveCount(0);
+  await page.keyboard.press('Escape');
 }
 
 test('gateway Hosted plugin execution in Chat Settings keeps archives out of browser execution and the context viewer', async ({ page }) => {
@@ -19,6 +24,8 @@ test('gateway Hosted plugin execution in Chat Settings keeps archives out of bro
     { path: 'skills/digest/SKILL.md', data: new Blob(['---\nname: digest\ndescription: Summarize notes.\n---\nPrivate package content.']) },
   ]);
   const archive = Buffer.from(await (await exportPluginZip(plugin)).arrayBuffer());
+  await page.goto('/');
+  await expectNoPluginShortcuts(page);
   await page.goto('/plugins');
   await page.getByLabel('Plugin ZIP').setInputFiles({ name: 'hosted-digest.zip', mimeType: 'application/zip', buffer: archive });
   await expect(page.getByRole('article', { name: 'hosted-digest' })).toContainText(description);
@@ -28,30 +35,25 @@ test('gateway Hosted plugin execution in Chat Settings keeps archives out of bro
   const general = page.getByRole('dialog', { name: 'Settings', exact: true });
   await expect(general.getByRole('tab', { name: 'Plugins', exact: true })).toHaveCount(0);
   await general.getByRole('button', { name: 'Close', exact: true }).click();
-  const chatSettings = await openPluginSettings(page);
-  const pluginsTab = chatSettings.getByRole('tab', { name: 'Plugins', exact: true });
-  await expect(pluginsTab).toHaveAttribute('aria-selected', 'true');
-  const panel = chatSettings.getByRole('tabpanel', { name: /^Plugins(?: \(\d+\))?$/ });
-  const list = panel.getByRole('region', { name: 'Plugins', exact: true });
-  const toggle = list.getByRole('switch', { name: 'hosted-digest', exact: true });
-  await expect(list.getByRole('switch')).toHaveCount(1);
-  await expect(toggle).toBeVisible();
-  await expect(panel).not.toContainText(description);
-  const search = panel.getByRole('searchbox', { name: 'Search plugins', exact: true });
-  await search.fill('not-an-installed-plugin');
-  await expect(toggle).toHaveCount(0);
-  await search.fill('meeting notes');
-  await expect(toggle).toBeVisible();
-  await search.clear();
-  const execution = panel.getByRole('combobox', { name: 'Execution', exact: true });
+  const chatSettings = await openSettings(page);
+  await expect(chatSettings.getByRole('tab', { name: 'Plugins', exact: true })).toHaveCount(0);
+  const tools = () => chatSettings.getByRole('tab', { name: /^Tools(?: \(\d+\))?$/ }).click();
+  await tools();
+  const execution = chatSettings.getByRole('tabpanel', { name: 'Hosted', exact: true })
+    .getByRole('region', { name: 'Plugins', exact: true }).getByRole('combobox', { name: 'Execution', exact: true });
   await expect(execution).toHaveText('Default');
   await execution.click();
   await expect(page.getByRole('option')).toHaveText(['Default', 'Client', 'Hosted']);
   await page.getByRole('option', { name: 'Hosted', exact: true }).click();
   await expect(execution).toHaveText('Hosted');
-  await toggle.check();
-  await expect(chatSettings.getByRole('tab', { name: 'Plugins (1)', exact: true })).toHaveAttribute('aria-selected', 'true');
   await chatSettings.getByRole('button', { name: 'Close chat settings' }).click();
+  const toggle = await openComposerPlugin(page, 'hosted-digest');
+  await expect(toggle).toBeVisible();
+  await expect(toggle.locator('svg')).toHaveCount(0);
+  await expect(page.getByRole('menuitem', { name: 'More…', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('searchbox')).toHaveCount(0);
+  await toggle.press('Enter');
+  await expectNoPluginShortcuts(page);
   await page.getByRole('button', { name: 'View context', exact: true }).click();
   const context = page.getByRole('dialog', { name: 'Context', exact: true });
   await expect(context.getByRole('tab', { name: 'Skills', exact: true })).toHaveCount(0);
@@ -63,11 +65,18 @@ test('gateway Hosted plugin execution in Chat Settings keeps archives out of bro
   await expect(card).not.toContainText(archive.toString('base64'));
   await expect(card).not.toContainText('Private package content.');
   await context.getByRole('button', { name: 'Close', exact: true }).click();
-  await openPluginSettings(page);
+  await page.reload();
+  const badge = page.getByRole('button', { name: 'Remove hosted-digest', exact: true });
+  await expect(badge).toBeVisible();
+  await expectNoPluginShortcuts(page);
+  await openSettings(page);
+  await tools();
   await chatSettings.getByRole('button', { name: 'Defaults', exact: true }).click();
   await expect(execution).toHaveText('Default');
-  await expect(toggle).not.toBeChecked();
-  await expect(pluginsTab).toHaveAttribute('aria-selected', 'true');
+  await chatSettings.getByRole('button', { name: 'Close chat settings' }).click();
+  await expectNoPluginShortcuts(page);
+  await badge.click();
+  await expect(await openComposerPlugin(page, 'hosted-digest')).toBeVisible();
 });
 
 test('saves and reopens an agent with a portable plugin selection', async ({ page }) => {
@@ -108,7 +117,99 @@ test('saves and reopens an agent with a portable plugin selection', async ({ pag
   await expect(toggle).not.toBeChecked();
 });
 
-test('Dutch chat settings localize search and keep editor plugin names consistent', async ({ page }) => {
+for (const execution of ['client', 'server'] as const) test(`the ${execution} agent attachment wins over a same-name installed plugin on turn one`, async ({ page }) => {
+  test.setTimeout(60_000);
+  const app = 'http://localhost:15175';
+  const model = 'openai/gpt-6-luna';
+  const name = 'shared-notes';
+  const agent = 'Plugin precedence fixture';
+  const zip = async (skill: string) => {
+    const plugin = await loadPlugin([
+      { path: 'plugin.json', data: new Blob([JSON.stringify({ $schema: pluginSchema, name })]) },
+      { path: `skills/${skill}/SKILL.md`, data: new Blob([`---\nname: ${skill}\ndescription: Fixture for ${skill}.\n---\nWrite notes.`]) },
+    ]);
+    return Buffer.from(await (await exportPluginZip(plugin)).arrayBuffer());
+  };
+  const libraryZip = await zip('library-notes');
+  const attachment = { type: 'base64', media_type: 'application/zip', data: (await zip('agent-notes')).toString('base64') };
+  await page.addInitScript(definition => {
+    const scope = JSON.stringify([new URL('/gateway/api/chat', location.href).href, 'byok']);
+    const key = `streaik.agents.v1:${scope}`;
+    if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({ version: 1, assignments: {}, overrides: [],
+      local: [{ id: 'plugin-precedence', definition }] }));
+  }, { name: agent, description: 'Checks which plugin is active.', instructions: 'Write notes.', models: [{ id: model, type: 'language' }],
+    tools: [{ type: 'plugins', execution, plugins: [attachment] }] });
+  const requests: { tools?: { name: string; inputSchema?: { plugins?: { plugins: unknown[] } } }[] }[] = [];
+  await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [{ id: model, type: 'language', name: 'Plugin model' }] } }));
+  await page.route('**/gateway/v1/skills*', route => route.fulfill({ json: { data: [] } }));
+  await page.route('**/test-agents/v1/models', route => route.abort());
+  await page.route('**/gateway/api/chat', route => {
+    const body = route.request().postDataJSON();
+    const user = body.messages?.findLast(({ role }: { role: string }) => role === 'user');
+    const number = /^Request (\d+)$/.exec(user?.parts?.[0]?.text ?? '')?.[1];
+    if (number) requests.push(body);
+    return route.fulfill({ headers: { 'content-type': 'text/event-stream', 'x-vercel-ai-ui-message-stream': 'v1' },
+      body: [{ type: 'start', messageId: `answer-${number ?? 'auxiliary'}` }, { type: 'start-step' },
+        { type: 'text-start', id: 'answer' }, { type: 'text-delta', id: 'answer', delta: number ? `Reply ${number}` : 'Fixture' },
+        { type: 'text-end', id: 'answer' }, { type: 'finish-step' }, { type: 'finish', finishReason: 'stop' }]
+        .map(frame => `data: ${JSON.stringify(frame)}\n\n`).join('') + 'data: [DONE]\n\n' });
+  });
+  await page.goto(`${app}/plugins`);
+  await page.getByLabel('Plugin ZIP').setInputFiles({ name: `${name}.zip`, mimeType: 'application/zip', buffer: libraryZip });
+  await expect(page.getByRole('article', { name, exact: true })).toBeVisible();
+  await page.goto(app);
+  await page.getByRole('button', { name: 'Account menu', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+  await settings.getByRole('tab', { name: 'API keys', exact: true }).click();
+  const keys = settings.getByRole('tabpanel', { name: 'API keys', exact: true });
+  await keys.getByRole('button', { name: 'Add API key', exact: true }).click();
+  await selectKeyProvider(keys, 'OpenAI');
+  await keys.getByLabel('API key', { exact: true }).fill('plugin-fixture-key');
+  await keys.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(keys.getByRole('status')).toHaveText('Provider key saved.');
+  await settings.getByRole('button', { name: 'Close', exact: true }).click();
+  if (execution === 'client') {
+    await openSettings(page);
+    await settings.getByRole('tab', { name: 'Tools', exact: true }).click();
+    await settings.getByRole('region', { name: 'Plugins', exact: true }).getByRole('combobox', { name: 'Execution' }).click();
+    await page.getByRole('option', { name: 'Hosted', exact: true }).click();
+    await settings.getByRole('button', { name: 'Close chat settings' }).click();
+  }
+  await (await openComposerPlugin(page, name)).click();
+  const badge = (label: string) => page.getByRole('button', { name: `Remove ${label}`, exact: true });
+  await expect(badge(name)).toBeVisible();
+  await page.getByRole('button', { name: 'Agent chat', exact: true }).click();
+  const picker = page.locator('.chat-picker-bar').getByRole('button', { name: /^Agents?$/ });
+  await picker.click();
+  await page.getByRole('option', { name: agent, exact: true }).click();
+  if (await picker.getAttribute('aria-expanded') === 'true') await page.keyboard.press('Escape');
+
+  const send = async (number: number) => {
+    const composer = page.getByRole('textbox', { name: 'Message', exact: true });
+    await composer.fill(`Request ${number}`);
+    await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeEnabled();
+    await composer.press('Enter');
+    await expect(page.getByText(`Reply ${number}`, { exact: true })).toBeVisible();
+  };
+  const archives = (index: number) => requests[index]?.tools?.filter(tool => tool.name === 'plugins').flatMap(tool => tool.inputSchema?.plugins?.plugins ?? []) ?? [];
+  await send(1);
+  await expect(badge(`${name} · library-notes`)).toHaveCount(0);
+  await expectNoPluginShortcuts(page);
+  if (execution === 'server') {
+    expect(archives(0)).toEqual([attachment]);
+  } else {
+    expect(archives(0)).toEqual([]);
+    await expect(badge(`${name} · agent-notes`)).toBeVisible();
+    await badge(name).click();
+    await send(2);
+    expect(archives(1)).toEqual([]);
+    await expect(badge(name)).toHaveCount(0);
+    await expect(await openComposerPlugin(page, name)).toBeVisible();
+  }
+});
+
+test('Dutch chat settings keep the local tool names consistent without a Plugins tab', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('streaik.language', 'nl'));
   const plugin = await loadPlugin([
     { path: 'plugin.json', data: new Blob([JSON.stringify({ $schema: pluginSchema, name: 'placeholder-fixture' })]) },
@@ -121,12 +222,7 @@ test('Dutch chat settings localize search and keep editor plugin names consisten
   await page.goto('/');
   await page.getByRole('button', { name: 'Chatinstellingen', exact: true }).click();
   const settings = page.getByRole('dialog', { name: 'Instellingen', exact: true });
-  await settings.getByRole('tab', { name: 'Plugins', exact: true }).click();
-  await settings.getByRole('switch', { name: 'placeholder-fixture', exact: true }).check();
-  for (const [tab, label] of [['Skills (1)', 'Skills zoeken'], ['Plugins (1)', 'Plugins zoeken']]) {
-    await settings.getByRole('tab', { name: tab, exact: true }).click();
-    await expect(settings.getByRole('searchbox', { name: label, exact: true })).toHaveAttribute('placeholder', 'Zoeken...');
-  }
+  await expect(settings.getByRole('tab', { name: 'Plugins', exact: true })).toHaveCount(0);
   await settings.getByRole('tab', { name: /^Tools(?: \(\d+\))?$/ }).click();
   await settings.getByRole('tab', { name: 'Lokaal', exact: true }).click();
   for (const name of ['Skill editor', 'Agent editor', 'Agent runtime', 'Chatgeschiedenis']) {
@@ -241,11 +337,9 @@ test('creates, edits, exports and imports a self-contained plugin ZIP', async ({
     await other.getByRole('searchbox', { name: 'Search plugins' }).fill('missing');
     await expect(other.getByText('No matching plugins.')).toBeVisible();
     await other.goto(new URL('/', page.url()).href);
-    let settings = await openPluginSettings(other);
-    const enabled = settings.getByRole('switch', { name: 'team-digest', exact: true });
-    await expect(enabled).not.toBeChecked();
-    await enabled.check();
-    await settings.getByRole('button', { name: 'Close chat settings' }).click();
+    const enabled = await openComposerPlugin(other, 'team-digest');
+    await expect(enabled).toBeVisible();
+    await enabled.click();
     const navigation = other.getByRole('navigation', { name: 'Chat navigation' });
     await navigation.getByRole('button', { name: 'More pages', exact: true }).press('Enter');
     const pluginIcon = await other.getByRole('menuitem', { name: 'Plugins', exact: true }).locator('svg').innerHTML();
@@ -264,9 +358,9 @@ test('creates, edits, exports and imports a self-contained plugin ZIP', async ({
     await context.getByRole('button', { name: 'Close', exact: true }).click();
     await removePlugin.click();
     await expect(removePlugin).toHaveCount(0);
-    settings = await openPluginSettings(other);
-    await expect(settings.getByRole('switch', { name: 'team-digest', exact: true })).not.toBeChecked();
-    await settings.getByRole('button', { name: 'Close chat settings' }).click();
+    await expect(await openComposerPlugin(other, 'team-digest')).toBeVisible();
+    await other.keyboard.press('Escape');
+    await other.keyboard.press('Escape');
     await viewContext.click();
     await expect(skills).toHaveCount(0);
   } finally { await fresh.close(); }
@@ -413,8 +507,9 @@ test('client plugin connections use standard Model Context fields and support pa
   await page.getByRole('button', { name: 'Model', exact: true }).click();
   await page.getByRole('option', { name: /Plugin settings fixture model/ }).click();
 
-  const settings = await openPluginSettings(page);
-  const pluginToggle = settings.getByRole('switch', { name: 'desk', exact: true });
+  const pluginToggle = () => openComposerPlugin(page, 'desk');
+  await (await pluginToggle()).click();
+  const settings = await openSettings(page);
   const close = () => settings.getByRole('button', { name: 'Close chat settings' }).click();
   const badge = (name: string) => page.getByRole('button', { name: `Remove ${name}`, exact: true });
   const send = async (turn: number) => {
@@ -423,7 +518,6 @@ test('client plugin connections use standard Model Context fields and support pa
     await composer.press('Enter');
     await expect(page.getByText(`Reply ${turn}`, { exact: true })).toBeVisible();
   };
-  await pluginToggle.check();
   await settings.getByRole('tab', { name: 'Model Context (2)', exact: true }).click();
   const panel = settings.getByRole('tabpanel', { name: /^Model Context/ });
   const card = (name: string) => panel.getByRole('article').filter({ has: page.getByRole('heading', { name, exact: true }) });
@@ -446,7 +540,7 @@ test('client plugin connections use standard Model Context fields and support pa
     server_url: notesEndpoint, allowed_tools: { read_only: true }, headers: { 'x-tenant': 'fixture-notes' },
   }) }) }));
 
-  await openPluginSettings(page);
+  await openSettings(page);
   await settings.getByRole('tab', { name: 'Model Context (2)', exact: true }).click();
   await mode('Provider');
   await close();
@@ -456,12 +550,11 @@ test('client plugin connections use standard Model Context fields and support pa
   }) }) }));
 
   await badge('reports').click();
-  await expect(badge('desk')).toHaveCount(0);
+  await expect(badge('desk')).toBeVisible();
   await expect(badge('notes')).toBeVisible();
   await expect(badge('desk · digest')).toBeVisible();
-  await openPluginSettings(page);
-  await expect(pluginToggle).toBeChecked();
-  await expect(settings.getByText('Partially active', { exact: true })).toBeVisible();
+  await expectNoPluginShortcuts(page);
+  await openSettings(page);
   await settings.getByRole('tab', { name: 'Model Context (1)', exact: true }).click();
   await expect(card('reports')).toHaveCount(0);
   await close();
@@ -471,22 +564,14 @@ test('client plugin connections use standard Model Context fields and support pa
   await send(3);
   expect(JSON.stringify(requests[2].tools)).not.toContain(notesEndpoint);
 
-  await openPluginSettings(page);
-  await pluginToggle.uncheck();
-  await close();
+  await badge('desk').click();
   await expect(badge('desk · digest')).toHaveCount(0);
-  await openPluginSettings(page);
-  await pluginToggle.check();
-  await close();
+  await (await pluginToggle()).click();
   for (const name of ['desk', 'desk · digest', 'reports', 'notes']) await expect(badge(name)).toBeVisible();
 
   await badge('desk · digest').click();
-  await expect(badge('desk')).toHaveCount(0);
+  await expect(badge('desk')).toBeVisible();
   await expect(badge('reports')).toBeVisible();
-  await openPluginSettings(page);
-  await pluginToggle.uncheck();
-  await pluginToggle.check();
-  await close();
   await badge('desk').click();
   for (const name of ['desk', 'desk · digest', 'reports', 'notes']) await expect(badge(name)).toHaveCount(0);
 });
@@ -552,22 +637,23 @@ test('Plugin MCP discovers on enable, uses model-safe aliases, and keeps credent
   await general.getByRole('button', { name: 'Close', exact: true }).click();
   await page.getByRole('button', { name: 'Model', exact: true }).click();
   await page.getByRole('option', { name: /Report fixture model/ }).click();
-  const settings = await openPluginSettings(page);
-  const toggle = settings.getByRole('switch', { name: 'reports-bundle', exact: true });
-  await expect(toggle).not.toBeChecked();
+  const toggle = await openComposerPlugin(page, 'reports-bundle');
+  await expect(toggle).toBeVisible();
   expect(seen).toHaveLength(0);
-  await toggle.check();
+  await toggle.click();
   await expect.poll(() => seen.some(entry => entry.name === 'anonymous' && entry.method === 'tools/list')).toBe(true);
-  await expect(settings.getByText('private requires credentials.')).toBeVisible();
-  await expect(settings.getByRole('button', { name: 'Add credentials', exact: true })).toHaveCount(1);
-  await expect(settings.getByText('MCP connection diagnostics', { exact: true })).toBeVisible();
-  await settings.getByRole('button', { name: 'Add credentials', exact: true }).click();
-  await settings.getByLabel('Header value').fill('Bearer supplied-in-chat');
-  await settings.getByRole('button', { name: 'Connect', exact: true }).click();
+  await expect(page.getByText('private requires credentials.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Add credentials', exact: true })).toHaveCount(1);
+  await page.getByText('MCP connection diagnostics', { exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Retry connection', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Add credentials', exact: true }).click();
+  await page.getByLabel('Header value').fill('Bearer supplied-in-chat');
+  await page.getByRole('button', { name: 'Connect', exact: true }).click();
   await expect.poll(() => seen.some(entry => entry.name === 'private' && entry.method === 'tools/list')).toBe(true);
   expect(seen.filter(entry => entry.credential).every(entry => entry.name === 'private')).toBe(true);
   expect(seen.filter(entry => entry.name === 'anonymous').every(entry => entry.tenant === '${PLUGIN_ROOT}')).toBe(true);
-  await expect(settings.getByRole('button', { name: 'Add credentials', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Add credentials', exact: true })).toHaveCount(0);
+  const settings = await openSettings(page);
   await settings.getByRole('tab', { name: 'Configuration', exact: true }).click();
   for (const source of ['anonymous', 'private'])
     await expect(settings.getByRole('rowheader', { name: `${reportToolName} ${source}`, exact: true })).toBeVisible();
@@ -588,9 +674,7 @@ test('Plugin MCP discovers on enable, uses model-safe aliases, and keeps credent
   await expect(page.getByText(answer, { exact: true })).toBeVisible();
   expect(calls().map(call => call.params)).toMatchObject([{ name: reportToolName, arguments: input }]);
 
-  await openPluginSettings(page);
-  await toggle.uncheck();
-  await settings.getByRole('button', { name: 'Close chat settings' }).click();
+  await page.getByRole('button', { name: 'Remove reports-bundle', exact: true }).click();
   await page.goto('/plugins');
   const download = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Download ZIP' }).click();

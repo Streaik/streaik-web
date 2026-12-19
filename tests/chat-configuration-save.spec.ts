@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { BlobWriter, TextReader, ZipWriter } from '@zip.js/zip.js';
 import { exportPluginZip, importPluginZip, loadPlugin, pluginMcpSchema, pluginSchema } from '../packages/chat/src/agentPlugins';
-import { openComposerContext } from './composer-context';
+import { openComposerContext, openComposerPlugin } from './composer-context';
 
 async function openSave(page: Page) {
   await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
@@ -43,8 +43,12 @@ test('saves a portable plugin, warns about omitted execution settings, and keeps
   await page.goto('/');
   const { dialog, card, kind, name, save } = await openSave(page);
   const general = dialog.getByRole('tab', { name: 'General', exact: true });
-  const plugins = dialog.getByRole('tab', { name: /^Plugins(?: \(\d+\))?$/ });
-  const toggle = (name: string) => dialog.getByRole('switch', { name, exact: true });
+  const setPlugin = async (name: string, checked: boolean) => {
+    await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+    if (checked) await (await openComposerPlugin(page, name)).click();
+    else await page.getByRole('button', { name: `Remove ${name}`, exact: true }).click();
+    await openSave(page);
+  };
   const setSkill = async (name: string, checked: boolean) => {
     await dialog.getByRole('button', { name: 'Close', exact: true }).click();
     const picker = await openComposerContext(page, 'Skills');
@@ -54,8 +58,7 @@ test('saves a portable plugin, warns about omitted execution settings, and keeps
   };
   const options = page.getByRole('option');
   await expect(card).toHaveCount(0);
-  await plugins.click();
-  await toggle('source').check();
+  await setPlugin('source', true);
   await general.click();
   await expect(kind).toHaveText('Agent');
   await expect(name).toHaveAttribute('placeholder', 'Name…');
@@ -79,8 +82,8 @@ test('saves a portable plugin, warns about omitted execution settings, and keeps
   await name.fill('plain');
   await save.click();
   await expect(card.getByRole('status')).toHaveText('Saved plain.');
-  await plugins.click();
-  await dialog.getByRole('combobox', { name: 'Execution' }).click();
+  await dialog.getByRole('tab', { name: /^Tools(?: \(\d+\))?$/ }).click();
+  await dialog.getByRole('region', { name: 'Plugins', exact: true }).getByRole('combobox', { name: 'Execution' }).click();
   await page.getByRole('option', { name: 'Hosted', exact: true }).click();
   await general.click();
   await name.fill('plain');
@@ -92,8 +95,11 @@ test('saves a portable plugin, warns about omitted execution settings, and keeps
   await save.click();
   await expect(card.getByRole('status')).toContainText('Saved saved-notes.');
   await expect(card.getByRole('status')).toContainText('could not be included in the plugin');
-  await plugins.click();
-  await expect(toggle('saved-notes')).not.toBeChecked();
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(await openComposerPlugin(page, 'saved-notes')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await openSave(page);
 
   await setSkill('review', false);
   await general.click();
@@ -102,8 +108,7 @@ test('saves a portable plugin, warns about omitted execution settings, and keeps
   await expect(options).toHaveText(['Agent']);
   await page.getByRole('option', { name: 'Agent', exact: true }).click();
 
-  await plugins.click();
-  await toggle('source').uncheck();
+  await setPlugin('source', false);
   await general.click();
   await expect(kind).toHaveText('Agent');
   await setSkill('outline', false);

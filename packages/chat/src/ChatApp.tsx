@@ -113,6 +113,7 @@ import { createStructureAgent } from './structurePlugin';
 import { useStructures } from './useStructures';
 import type { Structures } from './useStructures';
 import { PluginsView } from './PluginsView';
+import { PluginMcpNotices } from './PluginMcpNotices';
 import { embeddedPluginSkills } from './agentPlugins';
 import { pluginItemKey, projectClientPlugin, setClientPluginOverride } from './chatClientPlugins';
 import { agentPluginArchives, hostedPluginSelection, pluginExecutionForRoute } from './chatHostedPlugins';
@@ -921,7 +922,6 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const [contextOpen, setContextOpen] = useState(false);
   const [menuContainer, setMenuContainer] = useState<HTMLDivElement | null>(null);
   const [catalogToolbar, setCatalogToolbar] = useState<HTMLDivElement | null>(null);
-  const [pluginSettingsRequest, requestPluginSettings] = useState(0);
   const [mediaToolbar, setMediaToolbar] = useState<HTMLDivElement | null>(null);
   const saved = useRef(conversation.messages);
   const nameRequest = useRef<TextAppRequest>(undefined);
@@ -1426,14 +1426,21 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const resourceReadSettings = agentMode ? agentResourceRead(chatAgent?.tools) : preferences.resourceRead;
   const clientResourcesAllowed = allowsResourceRead(resourceReadSettings, 'client');
   const hostedResourcesAllowed = allowsResourceRead(resourceReadSettings, 'hosted');
-  const enabledAgentPlugins = useMemo(() => agentPlugins.items.filter(item => preferences.enabledAgentPluginIds.includes(item.id)),
-    [agentPlugins.items, preferences.enabledAgentPluginIds]);
-  const activeAgentPlugins = useMemo(() => view === 'chat' && !hostedRoute ? enabledAgentPlugins : [], [view, hostedRoute, enabledAgentPlugins]);
   const agentTools = view === 'chat' && !hostedRoute ? chatAgent?.tools : undefined;
   const gatewayPlugins = gatewayRoute && !realtimeProtocol;
   const pluginExecution = pluginExecutionForRoute(preferences.agentPluginExecution, gatewayPlugins ? 'gateway' : 'direct');
-  const embeddedPlugins = useMemo(() => agentPluginArchives(agentTools, gatewayPlugins, pluginExecution), [agentTools, gatewayPlugins, pluginExecution]);
+  const embeddedPlugins = useMemo(() => agentPluginArchives(agentTools, gatewayPlugins, 'client'), [agentTools, gatewayPlugins]);
   const embeddedBrowser = useEmbeddedAgentPlugins(embeddedPlugins.client);
+  const embeddedHosted = useEmbeddedAgentPlugins(embeddedPlugins.hosted);
+  const loadingPluginAttachments = embeddedBrowser.loading || embeddedHosted.loading;
+  const availableAgentPlugins = useMemo(() => {
+    if (view !== 'chat' || hostedRoute || realtimeProtocol || loadingPluginAttachments || agentMode && agentChat.loadingDefinition) return [];
+    // Reserve the name even when the attachment is disabled locally; the installed copy must not replace it.
+    const attachedNames = new Set([...embeddedBrowser.plugins, ...embeddedHosted.plugins].map(plugin => plugin.manifest.name));
+    return agentPlugins.items.filter(plugin => !attachedNames.has(plugin.manifest.name));
+  }, [view, hostedRoute, realtimeProtocol, loadingPluginAttachments, agentMode, agentChat.loadingDefinition, embeddedBrowser.plugins, embeddedHosted.plugins, agentPlugins.items]);
+  const activeAgentPlugins = useMemo(() => availableAgentPlugins.filter(plugin => preferences.enabledAgentPluginIds.includes(plugin.id)),
+    [availableAgentPlugins, preferences.enabledAgentPluginIds]);
   const browserPluginSelection = useMemo(() => {
     const candidates = [...embeddedBrowser.plugins, ...(pluginExecution === 'client' ? activeAgentPlugins : [])];
     return candidates.filter((plugin, index) => candidates.findIndex(item => item.manifest.name === plugin.manifest.name) === index)
@@ -1480,7 +1487,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const missingMcp = declaredMcp.filter(({ endpoint }) => !agentMcp.connected.some(({ record }) => record.endpoint === endpoint));
   const manualMcp = [...missingMcp, ...(agentHostedMcpRoute ? hostedDeclarations : [])].filter(({ endpoint }) => agentMcp.needsCredentials(endpoint));
   const unavailableMcp = missingMcp.filter(entry => !manualMcp.includes(entry));
-  const connectingMcp = embeddedBrowser.loading || pluginMcp.loading || agentMcp.loading || (!hostedRoute && mcpSelection.loading);
+  const connectingMcp = loadingPluginAttachments || pluginMcp.loading || agentMcp.loading || (!hostedRoute && mcpSelection.loading);
   const { toolSearch, resourceSearch } = preferences.search;
   const agentDiscovery = Array.isArray(chatAgent?.tools)
     ? chatAgent.tools.find(tool => tool && typeof tool === 'object' && 'type' in tool && tool.type === 'skill_discovery') : undefined;
@@ -2517,7 +2524,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     })),
     ...pluginSkillItems.map(({ pluginId, pluginName, skill, name }) => ({ key: `skill:${skill.id}`, label: `${pluginName} · ${name}`, icon: 'docs' as const,
       disabled: routesLocked, remove: () => removePluginItem(pluginId, 'skill', name) })),
-    ...[...browserPluginSelection.flatMap(({ source, selection }) => selection.state === 'on' ? [source] : []),
+    ...[...browserPluginSelection.flatMap(({ source, selection }) => selection.state !== 'off' ? [source] : []),
       ...(pluginExecution === 'hosted' ? activeAgentPlugins : [])].map(plugin => ({ key: `plugin:${plugin.id}`, label: plugin.manifest.name, icon: 'plugins' as const,
       disabled: routesLocked, remove: () => setAgentPlugin(plugin.id, false) })),
     ...providerTools.map(tool => {
@@ -3073,10 +3080,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
             {t('Queue paused')} <Button type="button" disabled={cancelPending} onClick={() => { setQueueNotice(''); setQueuePaused(false); }}>{t('Resume')}</Button>
           </div>}
            {voiceNotice && <p className="chat-notice chat-error" role="alert">{t(voiceNotice)}</p>}
-           {pluginMcp.issues.some(issue => issue.kind === 'credentials') && <div className="chat-notice">
-             <span role="status">{t('A plugin MCP server needs credentials.')}</span>{' '}
-             <Button type="button" variant="subtle" onClick={() => { chatSettings.current?.showModal(); requestPluginSettings(value => value + 1); }}>{t('Plugin settings')}</Button>
-           </div>}
+           {pluginMcp.issues.length > 0 && <PluginMcpNotices mcp={pluginMcp} locked={routesLocked} />}
           {worldProtocol && !worldAvailable && <p className="chat-notice" role="status">{t('Realtime worlds require WebRTC in a secure browser context.')}</p>}
           {voiceProtocol && !canUseVoice && <p className="chat-notice" role="status">{t(socketVoice
             ? 'Voice requires microphone access, WebSocket, and Web Audio.' : 'Voice requires microphone access and WebRTC.')}</p>}
@@ -3128,6 +3132,12 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
                    compact fallback={<ChatIcon name="mcp" />} /> })),
                formElicitation: clientFormElicitation } : undefined}
             skills={canPickSkills ? { disabled: routesLocked, available: skillChoices.shortcuts, open: () => setSkillsOpen(true) } : undefined}
+            plugins={{ disabled: routesLocked, available: [
+              ...browserPluginSelection.filter(({ source, selection }) => selection.state === 'off' && embeddedBrowser.plugins.includes(source))
+                .map(({ source }) => source),
+              ...availableAgentPlugins.filter(plugin => !preferences.enabledAgentPluginIds.includes(plugin.id)),
+            ].map(plugin => ({ id: plugin.id, title: plugin.manifest.name, enable: () => setAgentPlugin(plugin.id, true) }))
+              .sort((a, b) => a.title.localeCompare(b.title)) }}
             onChatSettings={() => chatSettings.current?.showModal()} onViewContext={() => setContextOpen(true)}
             reasoning={(!realtimeProtocol && !hostedRoute || geminiThinking) ? { value: preferences.reasoning,
               onChange: reasoning => onPreferences({ ...preferences, reasoning }) } : undefined}
@@ -3152,10 +3162,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
           allowPlugin: saveConnectionCount >= 2,
           onSave: canSaveChatConfiguration ? saveChatConfiguration : undefined,
         } : undefined}
-        agentPlugins={agentPlugins} pluginMcp={pluginMcp} pluginSettingsRequest={pluginSettingsRequest} hostedPluginsSupported={gatewayPlugins}
-        embeddedPlugins={browserPluginSelection.filter(({ source }) => embeddedBrowser.plugins.includes(source)).map(({ source }) => source)}
-        partialPluginIds={new Set(browserPluginSelection.flatMap(({ source, selection }) => selection.state === 'partial' ? [source.id] : []))}
-        onPluginChange={setAgentPlugin}
+        hostedPluginsSupported={gatewayPlugins}
         workflow={hostedRoute ? { value: workflow, onChange: value => { setWinnerKey(undefined); setWorkflow(value); },
           agents: agentChat.selection, lead: workflowLead, onLead: setWorkflowLead, issue: workflowRequest?.issue } : undefined}
         decisionModels={catalog.filter(model => model.type === 'decision')} searchAvailable={searchAvailable}

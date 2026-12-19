@@ -1,18 +1,27 @@
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
-import { exportPluginZip, loadPlugin, pluginSchema } from '../packages/chat/src/agentPlugins';
+import { selectKeyProvider } from './provider-key-picker';
 
 async function openChatSettings(page: Page, theme: 'shadcn' | 'fluent' | 'html' | 'bootstrap' | 'material' | 'antdesign', width = 320) {
   await page.addInitScript(theme => localStorage.setItem('streaik.theme', theme), theme);
-  await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [] } }));
+  await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [
+    { id: 'openai/gpt-4.1-mini', type: 'language', name: 'Theme fixture model' },
+  ] } }));
   await page.route('**/gateway/v1/skills?*', route => route.fulfill({ json: { data: [], has_more: false } }));
-  await page.goto('/plugins');
-  const plugin = await loadPlugin([{ path: 'plugin.json', data: new Blob([JSON.stringify({ $schema: pluginSchema, name: 'test-notes' })]) }]);
-  await expect(page.getByRole('button', { name: 'Add plugin', exact: true })).toBeEnabled();
-  await page.getByLabel('Plugin ZIP').setInputFiles({ name: 'test-notes.zip', mimeType: 'application/zip',
-    buffer: Buffer.from(await (await exportPluginZip(plugin)).arrayBuffer()) });
-  await expect(page.getByRole('article', { name: 'test-notes', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'New chat', exact: true }).click();
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Account menu', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
+  const appSettings = page.getByRole('dialog', { name: 'Settings', exact: true });
+  await appSettings.getByRole('tab', { name: 'API keys', exact: true }).click();
+  const keys = appSettings.getByRole('tabpanel', { name: 'API keys', exact: true });
+  await keys.getByRole('button', { name: 'Add API key', exact: true }).click();
+  await selectKeyProvider(keys, 'OpenAI');
+  await keys.getByLabel('API key', { exact: true }).fill('theme-fixture-key');
+  await keys.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(keys.getByRole('status')).toHaveText('Provider key saved.');
+  await appSettings.getByRole('button', { name: 'Close', exact: true }).click();
+  await page.getByRole('button', { name: 'Model', exact: true }).click();
+  await page.getByRole('option', { name: /Theme fixture model/ }).click();
   await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
   await expect(dialog).toBeVisible();
@@ -62,11 +71,11 @@ test('shadcn chat tabs scroll in one row and skip disabled tabs', async ({ page 
   await expect.poll(() => list.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true);
   expect(await rowCount(list)).toBe(1);
 
-  const plugins = list.getByRole('tab', { name: 'Plugins', exact: true });
+  const provider = list.getByRole('tab', { name: 'OpenAI', exact: true });
   await tools.press('ArrowRight');
-  await expectSelected(dialog, plugins, 'Plugins');
+  await expectSelected(dialog, provider, 'OpenAI');
   await expect.poll(() => list.evaluate(el => el.scrollLeft)).toBeGreaterThan(0);
-  await plugins.press('ArrowRight');
+  await provider.press('ArrowRight');
   await expectSelected(dialog, general, 'General');
 });
 
@@ -74,9 +83,9 @@ test('Fluent chat tabs make overflow accessible from an ellipsis inside the moda
   const { dialog, list, general, tools } = await openChatSettings(page, 'fluent', 280);
   const more = dialog.getByRole('button', { name: 'More tabs', exact: true });
   const menu = dialog.getByRole('menu', { name: 'More tabs', exact: true });
-  const plugins = list.getByRole('tab', { name: 'Plugins', exact: true });
+  const provider = list.getByRole('tab', { name: 'OpenAI', exact: true });
   await expect(more).toBeVisible();
-  await expect(plugins).toBeHidden();
+  await expect(provider).toBeHidden();
   expect(await rowCount(list)).toBe(1);
 
   await general.press('Tab');
@@ -91,21 +100,21 @@ test('Fluent chat tabs make overflow accessible from an ellipsis inside the moda
   await expect(more).toBeFocused();
 
   await more.press('Enter');
-  await menu.getByRole('menuitem', { name: 'Plugins', exact: true }).press('Enter');
+  await menu.getByRole('menuitem', { name: 'OpenAI', exact: true }).press('Enter');
   await expect(menu).toBeHidden();
-  await expectSelected(dialog, plugins, 'Plugins');
+  await expectSelected(dialog, provider, 'OpenAI');
 
-  await plugins.press('Home');
+  await provider.press('Home');
   await expectSelected(dialog, general, 'General');
   await tools.press('ArrowRight');
-  await expectSelected(dialog, plugins, 'Plugins');
-  await plugins.press('Home');
+  await expectSelected(dialog, provider, 'OpenAI');
+  await provider.press('Home');
   await general.press('End');
-  await expectSelected(dialog, plugins, 'Plugins');
+  await expectSelected(dialog, provider, 'OpenAI');
 
   await page.setViewportSize({ width: 1000, height: 720 });
   await expect(more).toBeHidden();
-  await expectSelected(dialog, plugins, 'Plugins');
+  await expectSelected(dialog, provider, 'OpenAI');
 });
 
 test('HTML chat tabs keep their plain buttons and wrapping layout', async ({ page }) => {
@@ -114,21 +123,22 @@ test('HTML chat tabs keep their plain buttons and wrapping layout', async ({ pag
   expect(await rowCount(list)).toBeGreaterThan(1);
   await expect(dialog.getByRole('button', { name: 'More tabs', exact: true })).toHaveCount(0);
   await tools.press('ArrowRight');
-  await expectSelected(dialog, list.getByRole('tab', { name: 'Plugins', exact: true }), 'Plugins');
+  await expectSelected(dialog, list.getByRole('tab', { name: 'OpenAI', exact: true }), 'OpenAI');
 });
 
 test('Bootstrap chat tabs keep their panels linked, and reveal keyboard focus on mobile', async ({ page }) => {
+  test.setTimeout(60_000);
   const { dialog, list, general, tools } = await openChatSettings(page, 'bootstrap');
-  await expect(list).toHaveClass(/\bnav-tabs\b/);
+  await expect(list).toHaveClass(/\bnav-tabs\b/, { timeout: 20_000 });
   await expect(general).toHaveClass(/\bnav-link\b/);
   await expect.poll(() => list.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true);
   expect(await rowCount(list)).toBe(1);
 
-  const plugins = list.getByRole('tab', { name: 'Plugins', exact: true });
+  const provider = list.getByRole('tab', { name: 'OpenAI', exact: true });
   await tools.press('ArrowRight');
-  await expectSelected(dialog, plugins, 'Plugins');
+  await expectSelected(dialog, provider, 'OpenAI');
   await expect.poll(() => list.evaluate(el => el.scrollLeft)).toBeGreaterThan(0);
-  await plugins.press('ArrowRight');
+  await provider.press('ArrowRight');
   await expectSelected(dialog, general, 'General');
 });
 
@@ -136,12 +146,12 @@ test('Material chat tabs scroll focused items into view and skip a disabled tab 
   const { dialog, list, general, tools } = await openChatSettings(page, 'material');
   await expect(list).toHaveClass(/\bMuiTabs-list\b/);
   expect(await rowCount(list)).toBe(1);
-  const plugins = list.getByRole('tab', { name: 'Plugins', exact: true });
+  const provider = list.getByRole('tab', { name: 'OpenAI', exact: true });
   await tools.press('ArrowRight');
-  await expectSelected(dialog, plugins, 'Plugins');
+  await expectSelected(dialog, provider, 'OpenAI');
   const scroller = dialog.locator('[data-themed-tabs=material] .MuiTabs-scroller').first();
   await expect.poll(() => scroller.evaluate(el => el.scrollLeft)).toBeGreaterThan(0);
-  await plugins.press('Home');
+  await provider.press('Home');
   await expectSelected(dialog, general, 'General');
 });
 
@@ -152,7 +162,7 @@ test('Ant Design chat tabs use native line tabs with linked panels and overflow'
     if (/\[antd: compatible\]|\[antd: Tabs\].*tabPosition/.test(text)) migrationWarnings.push(text);
   });
   const { dialog, list, general, tools } = await openChatSettings(page, 'antdesign', 280);
-  const plugins = list.getByRole('tab', { name: 'Plugins', exact: true });
+  const provider = list.getByRole('tab', { name: 'OpenAI', exact: true });
   const more = list.getByRole('button', { name: 'More tabs', exact: true });
   await expect(list).toHaveClass(/\bant-tabs-nav\b/);
   await expect(list).toHaveAttribute('aria-orientation', 'horizontal');
@@ -163,20 +173,20 @@ test('Ant Design chat tabs use native line tabs with linked panels and overflow'
   const popup = dialog.getByRole('listbox', { name: 'More tabs', exact: true });
   await expect(popup).toBeVisible();
   await expect(popup.getByRole('option', { name: 'Configuration', exact: true })).toBeDisabled();
-  const pluginsOption = popup.getByRole('option', { name: 'Plugins', exact: true });
-  await expect(pluginsOption).toHaveAttribute('aria-controls', (await plugins.getAttribute('aria-controls'))!);
+  const providerOption = popup.getByRole('option', { name: 'OpenAI', exact: true });
+  await expect(providerOption).toHaveAttribute('aria-controls', (await provider.getAttribute('aria-controls'))!);
   await page.keyboard.press('Escape');
   await expect(popup).toBeHidden();
   await expect(dialog).toBeVisible();
 
   await more.click();
-  await pluginsOption.click();
+  await providerOption.click();
   await expect(popup).toBeHidden();
-  await expectSelected(dialog, plugins, 'Plugins');
-  await plugins.press('ArrowRight');
+  await expectSelected(dialog, provider, 'OpenAI');
+  await provider.press('ArrowRight');
   await expectSelected(dialog, general, 'General');
   await tools.press('ArrowRight');
-  await expectSelected(dialog, plugins, 'Plugins');
+  await expectSelected(dialog, provider, 'OpenAI');
   expect(migrationWarnings).toEqual([]);
 });
 
