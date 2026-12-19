@@ -1,5 +1,5 @@
 {
-  "sourceManifestSha256": "1378c65863d56b9f192f23df02f39439e26d34764c80a74716b06b4d1d1ee6c1",
+  "sourceManifestSha256": "557fb229a038a1b418071da859e42b473f0d7ef25c162e2b165c06b438c0e973",
   "providers": [
     {
       "id": "openai",
@@ -13559,6 +13559,36 @@
           "/v1/chat/completions",
           "/v1/messages"
         ]
+      }
+    },
+    {
+      "id": "musher",
+      "name": "Musher",
+      "description": "Musher runs full-stack applications and agents as one system, including deployments and inference gateways.",
+      "category": "app_tools",
+      "country": "US",
+      "urls": {
+        "homepage": "https://musher.dev",
+        "docs": "https://docs.musher.dev",
+        "console": "https://console.musher.dev",
+        "pricing": "https://musher.dev/pricing",
+        "privacyPolicy": "https://musher.dev/privacy",
+        "termsOfService": "https://musher.dev/terms"
+      }
+    },
+    {
+      "id": "mobilerun",
+      "name": "mobilerun",
+      "description": "Cloud Android and iOS phones for AI agents, with device automation, phone numbers, inboxes, and API-driven task execution.",
+      "category": "app_tools",
+      "country": "DE",
+      "urls": {
+        "homepage": "https://mobilerun.ai",
+        "docs": "https://docs.mobilerun.ai",
+        "console": "https://cloud.mobilerun.ai",
+        "pricing": "https://mobilerun.ai/pricing",
+        "privacyPolicy": "https://mobilerun.ai/privacy",
+        "termsOfService": "https://mobilerun.ai/terms"
       }
     }
   ]
