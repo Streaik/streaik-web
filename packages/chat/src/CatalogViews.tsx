@@ -181,7 +181,7 @@ function ProviderBadges({ provider }: { provider: CatalogProvider }) {
   const category = providerCategories.get(provider.category ?? '');
   if (!category && !provider.regions?.length) return null;
   return <div className="catalog-badges">
-    {category && <span>{t(category)}</span>}
+    {category && <span className="catalog-type-badge"><ChatIcon name={category.icon} />{t(category.label)}</span>}
     {provider.regions?.map(area => <Tooltip key={area} content={t('AI region')}><span>{t(area)}</span></Tooltip>)}
   </div>;
 }
@@ -243,13 +243,27 @@ export function ProvidersView({ models, status }: { models: readonly CatalogMode
   const [search, setSearch] = useState('');
   const [country, setCountry] = useState('');
   const [region, setRegion] = useState('');
-  const [tab, setTab] = useState<'all' | 'available'>('all');
+  const [tab, setTab] = useState('all');
   const [details, setDetails] = useState<CatalogProvider>();
   const { results, message: searchMessage } = useCatalogSearch(directoryProviders, search, providerSearchDocument);
   const availableIds = new Set(models.map(model => model.provider.toLowerCase()));
   const matching = results.filter(provider => (!country || provider.country === country) && (!region || provider.regions?.includes(region)));
   const enabled = matching.filter(provider => availableIds.has(provider.id));
-  const visible = tab === 'available' ? enabled : matching;
+  const byCategory = new Map<string, CatalogProvider[]>();
+  for (const provider of matching) {
+    const category = provider.category;
+    if (!category || !providerCategories.has(category)) continue;
+    const group = byCategory.get(category);
+    if (group) group.push(provider);
+    else byCategory.set(category, [provider]);
+  }
+  const countedLabel = (label: string, count: number) => `${t(label)} (${number.format(count)})`;
+  const tabs = [
+    { value: 'all', label: countedLabel('All', matching.length) },
+    { value: 'available', label: countedLabel('Enabled', enabled.length) },
+    ...Array.from(providerCategories, ([value, { label, icon }]) => ({ value, icon, label: countedLabel(label, byCategory.get(value)?.length ?? 0) })),
+  ];
+  const visible = tab === 'all' ? matching : tab === 'available' ? enabled : byCategory.get(tab) ?? [];
   const message = (tab === 'available' && status) || (searchMessage && t(searchMessage));
   const empty = tab === 'available' && !search.trim() && !country && !region
     ? t('No providers have available models.') : t('No providers match these filters.');
@@ -260,9 +274,7 @@ export function ProvidersView({ models, status }: { models: readonly CatalogMode
       <Filter label={t('Country of origin')} all={t('All countries')} value={country} options={countryOptions} display={countryName} change={setCountry} />
       <Filter label={t('AI region')} all={t('All regions')} value={region} options={regionOptions} display={value => t(value)} change={setRegion} />
     </div>
-    <CatalogSourceTabs label={t('Provider availability')} value={tab} onChange={setTab}
-      tabs={[{ value: 'all', label: `${t('All')} (${number.format(matching.length)})` },
-        { value: 'available', label: `${t('Enabled')} (${number.format(enabled.length)})` }]}>
+    <CatalogSourceTabs label={t('Provider availability')} value={tab} onChange={setTab} tabs={tabs}>
       {message ? <p className="catalog-empty" role="status">{message}</p> :
         <CardGrid key={JSON.stringify([tab, search.trim(), country, region])} items={visible} empty={empty} render={provider =>
           <article className="catalog-card" key={provider.id}>

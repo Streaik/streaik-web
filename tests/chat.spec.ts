@@ -16,7 +16,7 @@ import { assertFormOutput } from './provider-form-schemas';
 import { openComposerContext } from './composer-context';
 
 const directory = JSON.parse(readFileSync(new URL('../packages/chat/src/provider-directory.json', import.meta.url), 'utf8')) as {
-  providers: { id: string; country?: string; regions?: string[]; tokenPricing?: Partial<Record<string, TokenRates>> }[];
+  providers: { id: string; category?: string; country?: string; regions?: string[]; tokenPricing?: Partial<Record<string, TokenRates>> }[];
 };
 
 const model = 'openai/gpt-4.1-mini';
@@ -10789,6 +10789,70 @@ for (const [host, url] of [['BYOK', '/'], ['Entra', 'http://localhost:15174']] a
     expect(discovery).toBe(host === 'BYOK' ? 0 : 1);
   });
 }
+
+test('provider category tabs count the filtered directory and share icons with both badges', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('streaik.theme', 'html'));
+  await page.goto('/providers');
+  const tabs = page.getByRole('tablist', { name: 'Provider availability' });
+  const categories = [
+    ['model_provider', 'Model builder'], ['gateway_router', 'Gateway'], ['inference_compute', 'Inference & compute'],
+    ['media_voice', 'Media & voice'], ['search_data', 'Search & data'], ['app_tools', 'Apps & tools'],
+  ];
+  const allTabs = tabs.getByRole('tab');
+  const count = (value: number) => value.toLocaleString('en-US');
+  const expectedTabs = (providers: typeof directory.providers) => [
+    `All (${count(providers.length)})`, 'Enabled (0)',
+    ...categories.map(([key, label]) => `${label} (${count(providers.filter(provider => provider.category === key).length)})`),
+  ];
+  await expect(allTabs).toHaveText(expectedTabs(directory.providers));
+  const categoryIcons = await allTabs.locator('svg').evaluateAll(icons => icons.slice(2).map(icon => icon.innerHTML));
+  expect(new Set(categoryIcons).size).toBe(6);
+
+  await page.getByLabel('Country of origin').selectOption('US');
+  await page.getByLabel('AI region', { exact: true }).selectOption('World');
+  await expect(allTabs).toHaveText(expectedTabs(directory.providers.filter(provider => provider.country === 'US' && provider.regions?.includes('World'))));
+  const search = page.getByRole('searchbox', { name: 'Search providers' });
+  await search.fill('valuab artific');
+  const builders = tabs.getByRole('tab', { name: 'Model builder (1)', exact: true });
+  await builders.click();
+  const panel = page.getByRole('tabpanel', { name: 'Model builder (1)', exact: true });
+  await expect(panel.getByRole('article')).toHaveCount(1);
+  await expect(panel.getByRole('heading', { name: 'OpenAI', exact: true })).toBeVisible();
+  const badgeIcon = '.catalog-type-badge svg';
+  await expect(panel.locator(badgeIcon)).toHaveJSProperty('innerHTML', categoryIcons[0]);
+  await panel.getByRole('button', { name: 'Details: OpenAI' }).click();
+  const dialog = page.getByRole('dialog', { name: 'OpenAI' });
+  await expect(dialog.locator(badgeIcon)).toHaveJSProperty('innerHTML', categoryIcons[0]);
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+
+  await search.fill('no-provider-match');
+  await expect(allTabs).toHaveText(expectedTabs([]));
+  await expect(tabs.getByRole('tab', { name: 'Model builder (0)', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('tabpanel', { name: 'Model builder (0)', exact: true }).getByRole('status')).toHaveText('No providers match these filters.');
+  await tabs.getByRole('tab', { name: 'Search & data (0)', exact: true }).click();
+  await expect(page.getByRole('tabpanel', { name: 'Search & data (0)', exact: true })).toBeVisible();
+});
+
+test('localized provider categories are reachable through Fluent overflow on a narrow screen', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('streaik.theme', 'fluent');
+    localStorage.setItem('streaik.language', 'nl');
+  });
+  await page.setViewportSize({ width: 390, height: 720 });
+  await page.goto('/providers');
+  await page.getByRole('searchbox', { name: 'Providers zoeken' }).fill('valuab artific');
+  await expect(page.getByRole('main').locator('.catalog-type-badge')).toHaveText('Modelontwikkelaar');
+  const overflow = page.getByRole('button', { name: 'Meer tabbladen', exact: true });
+  await overflow.click();
+  const apps = page.getByRole('menuitem', { name: 'Apps en tools (0)', exact: true });
+  await expect(apps.locator('svg')).toBeVisible();
+  await apps.click();
+  const tabs = page.getByRole('tablist', { name: 'Beschikbaarheid van providers' });
+  const selected = tabs.getByRole('tab', { name: 'Apps en tools (0)', exact: true });
+  await expect(selected).toBeFocused();
+  await expect(page.getByRole('tabpanel', { name: 'Apps en tools (0)', exact: true })).toBeVisible();
+  expect(await page.getByRole('main').evaluate(main => main.scrollWidth <= main.clientWidth)).toBe(true);
+});
 
 test('provider details show only that provider’s read-only model cards and keep tabs usable on narrow screens', async ({ page }) => {
   const listing = Promise.withResolvers<void>();
