@@ -523,7 +523,7 @@ export async function streamRealtimeSpeech(request: SpeechRequest, credential: (
       (request.model.startsWith('mistral/') && (!token.startsWith('rt_') || !tokenPart.test(token))) ||
       (request.model.startsWith('deepgram/') && !tokenPart.test(token)) ||
       (request.model.startsWith('smallestai/') && !/^wat_[\w.-]+$/.test(token)) ||
-      (provider === 'evomlabs' && (!/^[\w.~\-]+$/.test(token) || /_sk_live_/i.test(token) || !Number.isSafeInteger(expiry) || (expiry as number) > Date.now() / 1000 + 65)) ||
+      (provider === 'evomlabs' && (!/^[\w.~\-]+$/.test(token) || /_(?:sk|ak)_live_/i.test(token) || !Number.isSafeInteger(expiry) || (expiry as number) > Date.now() / 1000 + 65)) ||
       (provider === 'zeligate' && (!/^zsk_temp_[\w.-]+$/.test(token) || !Number.isSafeInteger(expiry) || (expiry as number) > Date.now() / 1000 + 305)) ||
       (request.model === 'voicemaker/tts' && (!/^vmst_[\w.-]+$/.test(token) || !Number.isSafeInteger(expiry) || (expiry as number) > Date.now() / 1000 + 305)) ||
       (protocol.messagePack && !/^ek-fish-[\w.-]+$/.test(token)) ||

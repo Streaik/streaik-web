@@ -80,6 +80,7 @@ test('Client rejects long-lived keys, mismatched origins and expired leases befo
   const sockets = mockSocket(t);
   for (const [model, voice, token, url, expiresAt] of [
     [evom.id, undefined, 'vc_sk_live_never', evomUrl, fresh()],
+    [evom.id, undefined, 'vc_ak_live_never', evomUrl, fresh()],
     [evom.id, undefined, 'short_fixture', 'wss://other.invalid/ws/tts/stream', fresh()],
     [zeli.id, 'custom-1', 'zsk_live_never', zeliUrl, fresh()],
     [zeli.id, 'custom-1', 'zsk_temp_fixture', zeliUrl, 1],
