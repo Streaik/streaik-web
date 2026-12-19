@@ -18,15 +18,16 @@ type TranscriptionValue = string | number | boolean | TranscriptionConfig | read
 export type TranscriptionConfig = { [key: string]: TranscriptionValue | undefined };
 export type TranscriptionOptions = { providerOptions?: Readonly<Record<string, TranscriptionConfig>>; language?: string; prompt?: string; diarization?: boolean };
 export type GoogleLiveTranscriptionConfig = { languageCodes?: string[]; customVocabulary?: string[]; mode?: 'VERBATIM' | 'SMART'; sourceText?: string };
-export type LiveTranscriptionOptions = { language?: string; google?: GoogleLiveTranscriptionConfig };
+export type LiveTranscriptionOptions = { language?: string; google?: GoogleLiveTranscriptionConfig; speechmatics?: { region?: string } };
 export type NativeSocketTranscriptionProvider = 'elevenlabs' | 'soniox' | 'mistral' | 'deepl' | 'palabraai' | 'fishaudio' | 'voicemaker';
 export type NativeSocketTranscriptionCredential = { provider: NativeSocketTranscriptionProvider; url: string; secret: string };
+export type BinaryNativeTranscriptionCredential = { provider: 'speechmatics' | 'smallestai' | 'cartesia'; url: string; secret: string };
 export type BreadTranscriptionCredential = { provider: 'breadtts'; url: string; secret: string };
 export type TogetherTranscriptionCredential = { provider: 'together'; model: string; secret: string };
 export type LiveTranscriptionCredential = { provider: 'openai'; secret: string }
   | { provider: 'gladia' | 'google' | 'assemblyai'; url: string }
   | { provider: 'deepgram'; url: string; secret: string }
-  | NativeSocketTranscriptionCredential | TogetherTranscriptionCredential | BreadTranscriptionCredential;
+  | NativeSocketTranscriptionCredential | BinaryNativeTranscriptionCredential | TogetherTranscriptionCredential | BreadTranscriptionCredential;
 
 const mediaTypes: Record<string, string> = {
   mp3: 'audio/mpeg', mpga: 'audio/mpeg', mpeg: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', mp4: 'audio/mp4',
@@ -83,6 +84,9 @@ export function liveTranscriptionProvider(model: string) {
   if (model === 'breadtts/bread-stt-1') return 'breadtts';
   if (model === 'voicemaker/transcribe') return 'voicemaker';
   if (/^fishaudio\/transcribe-stream-[12]$/.test(model)) return 'fishaudio';
+  if (/^speechmatics\/(?:standard|enhanced|melia-1|oak-1|linden-1)$/.test(model)) return 'speechmatics';
+  if (model === 'smallestai/pulse' || model === 'smallestai/pulse-2') return 'smallestai';
+  if (/^cartesia\/transcription\/realtime\/(?:(?:auto|manual)\/ink-(?:2|preview)|manual\/ink-whisper)$/.test(model)) return 'cartesia';
 }
 
 export function usesTranscriptionWebSocket(model: string) {
@@ -321,7 +325,13 @@ export async function readTranscriptStream(response: Response, preview: (text: s
   } finally { await reader.cancel().catch(() => {}); reader.releaseLock(); }
 }
 
-export function readLiveTranscriptionCredential(model: string, payload: unknown, language?: string): LiveTranscriptionCredential {
+export function speechmaticsRegion(region?: string) {
+  const selected = region ?? 'global';
+  if (!['global', 'eu', 'us', 'au'].includes(selected)) throw new GatewayError('Choose a supported Speechmatics region.');
+  return selected;
+}
+
+export function readLiveTranscriptionCredential(model: string, payload: unknown, language?: string, region?: string): LiveTranscriptionCredential {
   const provider = liveTranscriptionProvider(model);
   const { value, url, token, expires_at, expiresAt = expires_at } = object(payload);
   if (typeof expiresAt === 'number' && expiresAt * 1000 <= Date.now()) throw new GatewayError('The microphone session credential expired. Start again.');
@@ -398,6 +408,15 @@ export function readLiveTranscriptionCredential(model: string, payload: unknown,
       : `wss://api.mistral.ai/v1/audio/transcriptions/realtime?model=${native}`;
     if (url === expected && (provider !== 'mistral' || /^rt_[!#$%&'*+.^_`|~\w-]+$/.test(token)))
       return { provider, url: expected, secret: token };
+  }
+  if ((provider === 'speechmatics' || provider === 'smallestai' || provider === 'cartesia') &&
+      typeof token === 'string' && /^[!-~]{1,8192}$/.test(token) && typeof expiresAt === 'number' && Number.isSafeInteger(expiresAt)) {
+    const native = model.slice(provider.length + 1);
+    const [, , mode, ink] = native.split('/');
+    const expected = provider === 'speechmatics' ? `wss://${speechmaticsRegion(region)}.rt.speechmatics.com/v2${native === 'linden-1' ? '/agent' : ''}`
+      : provider === 'smallestai' ? `wss://api.smallest.ai/waves/v1/stt/live?model=${native}`
+        : `wss://api.cartesia.ai/stt/${mode === 'auto' ? 'turns/' : ''}websocket?cartesia_version=2026-08-14&model=${ink}`;
+    if (url === expected && (provider !== 'smallestai' || /^wat_[\w.-]+$/.test(token))) return { provider, url: expected, secret: token };
   }
   throw new GatewayError('The gateway did not return a valid microphone session credential.');
 }

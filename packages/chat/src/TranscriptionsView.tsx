@@ -24,7 +24,7 @@ import { maxSplittableFileBytes, mergeTranscriptionChunks, splitTranscription } 
 import { contentStorageMessage } from './contentStorage';
 import type { ContentStorage, StorageMode } from './contentStorage';
 import type { SavedTranscript } from './transcriptionLibrary';
-import { transcriptionPickerModels, useTranscriptionPreferences } from './transcriptionPreferences';
+import { liveTranscriptionOptions, transcriptionPickerModels, useTranscriptionPreferences } from './transcriptionPreferences';
 import { hasTranscriptionSettings, TranscriptionSettingsDialog } from './TranscriptionSettingsDialog';
 import type { TranscriptionSplitPreferences } from './transcriptionSplitPreferences';
 import { useCatalogSearch } from './useCatalogSearch';
@@ -298,7 +298,7 @@ export default function TranscriptionsView({ gateway, scope, library, storageMod
     let final: Transcript = { text: '', segments: [] };
     setError(''); setMuted(false); setTab('streaming'); setPreview({ model, text: '' }); setPhase('connecting');
     try {
-      await runMicrophone(gateway, model, { language: settings.liveLanguages[liveModel.provider]?.trim(), google: settings.googleLive }, { signal: abort.signal, stop: stop.signal,
+      await runMicrophone(gateway, model, liveTranscriptionOptions(model, settings), { signal: abort.signal, stop: stop.signal,
         ready: setMuted => {
           if (abort.signal.aborted) return;
           current.setMuted = setMuted;

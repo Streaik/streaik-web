@@ -4,7 +4,7 @@ import type { CatalogModel, Gateway } from '@streaik/gateway';
 export const composerDictationRoute = '/api/transcriptions/stream';
 type DictationTarget = { mode: 'realtime' | 'recorded'; model: string };
 // Undefined hides the control (preference off); null shows it disabled (no available target).
-export type ComposerDictation = (DictationTarget & { gateway: Gateway }) | null | undefined;
+export type ComposerDictation = (DictationTarget & { gateway: Gateway; scope?: string }) | null | undefined;
 
 export function canTranscribeLive(model: CatalogModel, capture: { socket: boolean; peer: boolean }) {
   return model.type === 'transcription' && model.tags.includes('realtime') && isLiveTranscriptionModel(model.id) &&

@@ -1,5 +1,5 @@
 import { gatewayTranscriptionEndpoints, isTranscriptionEndpoint, supportsFileTranscription } from '@streaik/gateway';
-import type { CatalogModel, GatewayTranscriptionEndpoint, GoogleLiveTranscriptionConfig, TranscriptionConfig } from '@streaik/gateway';
+import type { CatalogModel, GatewayTranscriptionEndpoint, GoogleLiveTranscriptionConfig, LiveTranscriptionOptions, TranscriptionConfig } from '@streaik/gateway';
 import { useState } from 'react';
 import { transcriptionSettingsKey } from './transcriptionSplitPreferences.ts';
 
@@ -9,6 +9,7 @@ export const transcriptionPickerModels = (catalog: readonly CatalogModel[], rout
 export type TranscriptionProviderPreferences = {
   providerOptions: Record<string, TranscriptionConfig>;
   googleLive: GoogleLiveTranscriptionConfig;
+  speechmaticsRegion?: string;
   liveLanguages: Record<string, string | undefined>;
 };
 export const defaultTranscriptionProviders: TranscriptionProviderPreferences = { providerOptions: {}, googleLive: {}, liveLanguages: {} };
@@ -20,6 +21,20 @@ function read(key: string | undefined) {
 
 function write(key: string | undefined, value: string) {
   if (key) try { localStorage.setItem(key, value); } catch { /* Retain the in-session value. */ }
+}
+
+export function liveTranscriptionOptions(model: string, settings: Partial<TranscriptionProviderPreferences>): LiveTranscriptionOptions {
+  const provider = model.split('/')[0];
+  const region = settings.speechmaticsRegion;
+  const locale = settings.liveLanguages?.[provider];
+  return { language: model === 'smallestai/pulse-2' ? 'en' : typeof locale === 'string' ? locale.trim() : undefined,
+    google: settings.googleLive, ...(provider === 'speechmatics' && { speechmatics: { region } }) };
+}
+
+export function dictationLiveOptions(scope: string | undefined, model: string) {
+  if (!/^(speechmatics|smallestai|cartesia)\//.test(model)) return undefined;
+  try { return liveTranscriptionOptions(model, JSON.parse(read(scope && transcriptionSettingsKey(scope)) ?? '{}')); }
+  catch { return undefined; }
 }
 
 export function useTranscriptionRoute(scope?: string): TranscriptionRouteSetting {
@@ -51,6 +66,7 @@ export function useTranscriptionPreferences(scope?: string) {
       };
       return { model, providerOptions: data.providerOptions ?? legacyOptions,
         googleLive: data.googleLive ?? (provider === 'google' && language ? { languageCodes: [language] } : {}),
+        speechmaticsRegion: ['global', 'eu', 'us', 'au'].includes(data.speechmaticsRegion) ? data.speechmaticsRegion : undefined,
         liveLanguages: data.liveLanguages ?? (provider !== 'google' && language ? { [provider]: language } : {}),
         // Keep the old split values until the user preferences have persisted the migration.
         split: typeof data.split === 'boolean' ? data.split : undefined, overlap: typeof data.overlap === 'number' ? data.overlap : undefined,

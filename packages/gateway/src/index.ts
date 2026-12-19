@@ -33,10 +33,10 @@ import { isSpeechEndpoint, readSpeech, speechRequestBody } from './speech.ts';
 import type { GatewaySpeechEndpoint, SpeechChunk, SpeechRequest } from './speech.ts';
 import { isRealtimeOnlySpeechModel, realtimeSpeechProvider, streamRealtimeSpeech } from './realtimeSpeech.ts';
 import type { SpeechPcm } from './realtimeSpeech.ts';
-import { googleLiveTranscriptionSetup, isTranscriptionEndpoint, liveTranscriptionProvider, openAITranscriptionSession, readLiveTranscriptionCredential, readNativeTranscript, readTranscript, readTranscriptStream, transcriptionBody } from './transcriptions.ts';
+import { googleLiveTranscriptionSetup, isTranscriptionEndpoint, liveTranscriptionProvider, openAITranscriptionSession, readLiveTranscriptionCredential, readNativeTranscript, readTranscript, readTranscriptStream, speechmaticsRegion, transcriptionBody } from './transcriptions.ts';
 import type { GatewayTranscriptionEndpoint, LiveTranscriptionOptions, TranscriptionOptions } from './transcriptions.ts';
 export { deepgramTranscriptionSwitches, deepLTargetLanguage, gatewayTranscriptionEndpoints, googleLiveTranscriptionSetup, isLiveTranscriptionModel, isTranscriptionEndpoint, liveTranscriptionProvider, openAITranscriptionFormats, openAITranscriptionSocket, supportsFileTranscription, transcriptionFileAccept, transcriptionMediaType, transcriptionUploadLimit, usesTranscriptionWebSocket } from './transcriptions.ts';
-export type { BreadTranscriptionCredential, GatewayTranscriptionEndpoint, GoogleLiveTranscriptionConfig, LiveTranscriptionOptions, NativeSocketTranscriptionCredential, TogetherTranscriptionCredential, Transcript, TranscriptSegment, TranscriptionConfig, TranscriptionOptions } from './transcriptions.ts';
+export type { BinaryNativeTranscriptionCredential, BreadTranscriptionCredential, GatewayTranscriptionEndpoint, GoogleLiveTranscriptionConfig, LiveTranscriptionOptions, NativeSocketTranscriptionCredential, TogetherTranscriptionCredential, Transcript, TranscriptSegment, TranscriptionConfig, TranscriptionOptions } from './transcriptions.ts';
 export { transcriptionResult } from './transcriptions.ts';
 export { isMediaHeader } from './mediaResponse.ts';
 import { readTokenPricing } from './tokenPricing.ts';
@@ -686,10 +686,10 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
       });
       const result: unknown = await response.json().catch(() => undefined);
       signal.throwIfAborted();
-      return readProviderVoiceCredential(provider, result);
+      return readProviderVoiceCredential(provider, result, model);
     },
     async liveTranscriptionCredential(model: string, options: LiveTranscriptionOptions | string | undefined, signal: AbortSignal) {
-      const { language, google } = typeof options === 'string' ? { language: options } : options ?? {};
+      const { language, google, speechmatics } = typeof options === 'string' ? { language: options } : options ?? {};
       const provider = liveTranscriptionProvider(model);
       if (!provider) throw new GatewayError('Choose a compatible microphone transcription model.');
       const path = provider === 'openai' || provider === 'together' ? 'v1/realtime/client_secrets' : `api/realtime/token/${model.split('/').map(encodeURIComponent).join('/')}`;
@@ -703,7 +703,10 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
             ...(language ? { language_config: { languages: [language] } } : {}),
           } } } } : provider === 'soniox' ? { sessionConfig: { providerOptions: { soniox: { expires_in_seconds: 60 } } } }
             : provider === 'mistral' ? { sessionConfig: { providerOptions: { mistral: { ttl_seconds: 60 } } } }
-              : provider === 'palabraai' ? { sessionConfig: { providerOptions: { palabraai: palabraBrowserSession } } } : {};
+              : provider === 'palabraai' ? { sessionConfig: { providerOptions: { palabraai: palabraBrowserSession } } }
+                : provider === 'speechmatics' ? { sessionConfig: { providerOptions: { speechmatics: { ttl: 60, region: speechmaticsRegion(speechmatics?.region) } } } }
+                  : provider === 'smallestai' ? { sessionConfig: { providerOptions: { smallestai: { ttl_seconds: 60 } } } }
+                    : provider === 'cartesia' ? { sessionConfig: { providerOptions: { cartesia: { expires_in: 60 } } } } : {};
       const response = await request(root && new URL(path, root).href, { kind: 'realtime', provider }, {
         method: 'POST', headers: { accept: 'application/json', 'content-type': 'application/json' }, body: JSON.stringify(body), cache: 'no-store', signal,
       });
@@ -712,7 +715,7 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
         signal.throwIfAborted();
         throw new GatewayError('The gateway returned an unreadable microphone session credential.');
       }
-      return readLiveTranscriptionCredential(model, payload, language);
+      return readLiveTranscriptionCredential(model, payload, language, speechmatics?.region);
     },
     decideChoiceResult,
     async decideSearch(endpoint: GatewayDecisionEndpoint, model: string, input: string, predicates: readonly string[], signal: AbortSignal) {

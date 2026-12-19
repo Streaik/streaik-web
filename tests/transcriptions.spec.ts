@@ -457,6 +457,9 @@ for (const fixture of [
   { provider: 'ElevenLabs', id: 'elevenlabs/scribe_v2_realtime', url: 'wss://api.elevenlabs.io/v1/speech-to-text/realtime?model_id=scribe_v2_realtime', token: 'single-use-fixture', body: {} },
   { provider: 'Soniox', id: 'soniox/stt-rt-v6', url: 'wss://stt-rt.soniox.com/transcribe-websocket', token: 'temporary-fixture', body: { sessionConfig: { providerOptions: { soniox: { expires_in_seconds: 60 } } } } },
   { provider: 'Mistral', id: 'mistral/voxtral-mini-transcribe-realtime-3-0', url: 'wss://api.mistral.ai/v1/audio/transcriptions/realtime?model=voxtral-mini-transcribe-realtime-3-0', token: 'rt_fixture', body: { sessionConfig: { providerOptions: { mistral: { ttl_seconds: 60 } } } } },
+  { provider: 'Speechmatics', id: 'speechmatics/linden-1', url: 'wss://global.rt.speechmatics.com/v2/agent', token: 'fixture.jwt', body: { sessionConfig: { providerOptions: { speechmatics: { ttl: 60, region: 'global' } } } } },
+  { provider: 'SmallestAI', id: 'smallestai/pulse-2', url: 'wss://api.smallest.ai/waves/v1/stt/live?model=pulse-2', token: 'wat_fixture', body: { sessionConfig: { providerOptions: { smallestai: { ttl_seconds: 60 } } } } },
+  { provider: 'Cartesia', id: 'cartesia/transcription/realtime/auto/ink-2', url: 'wss://api.cartesia.ai/stt/turns/websocket?cartesia_version=2026-08-14&model=ink-2', token: 'fixture-grant', body: { sessionConfig: { providerOptions: { cartesia: { expires_in: 60 } } } } },
 ]) test(`${fixture.provider} direct WebSocket supplies default-chat dictation`, async ({ page }) => {
   const { provider, id, url, token, body } = fixture;
   const key = id.split('/')[0];
@@ -470,7 +473,7 @@ for (const fixture of [
     await route.fulfill({ json: { token, url: target, expiresAt: Math.floor(Date.now() / 1000) + 60 } });
   });
   await page.route('**/gateway/api/transcriptions/**', () => { throw new Error('Direct dictation must not fall back to file transcription'); });
-  await page.routeWebSocket(u => u.href === url || key === 'elevenlabs' && u.href.startsWith(url + '&'), socket => {
+  await page.routeWebSocket(u => u.href === url || u.href.startsWith(url + (url.includes('?') ? '&' : '?')), socket => {
     const send = (packet: object) => socket.send(JSON.stringify(packet));
     const tokens = (text: string, is_final: boolean) => [{ text, is_final }];
     let previewed = false, started = false;
@@ -481,6 +484,44 @@ for (const fixture of [
       send({ message_type: 'session_started' });
     }
     if (key === 'mistral') send({ type: 'session.created' });
+    if (key === 'speechmatics' || key === 'smallestai' || key === 'cartesia') {
+      const target = new URL(socket.url());
+      expect(target.searchParams.get(key === 'speechmatics' ? 'jwt' : key === 'smallestai' ? 'api_key' : 'access_token')).toBe(token);
+      if (key === 'cartesia') send({ type: 'connected' });
+      let sequence = 0;
+      const speechSegment = (text: string, final: boolean) => ({ message: final ? 'AddSegment' : 'AddPartialSegment', segment: { transcript: text }, metadata: { start_time: 0, end_time: 1 } });
+      socket.onMessage(raw => {
+        if (typeof raw !== 'string') {
+          expect(raw.byteLength % 2).toBe(0);
+          if (key === 'speechmatics') {
+            expect(started).toBe(true);
+            send({ message: 'AudioAdded', seq_no: ++sequence });
+          }
+          frames++;
+          if (!previewed) send(key === 'speechmatics' ? speechSegment('Live preview', false) : key === 'smallestai'
+            ? { type: 'transcription', transcript: 'Live preview' } : { type: 'turn.update', transcript: 'Live preview' });
+          previewed = true;
+          return;
+        }
+        const event = JSON.parse(raw);
+        if (event.message === 'StartRecognition') {
+          expect(event).toMatchObject({ audio_format: { type: 'raw', encoding: 'pcm_s16le', sample_rate: 16000 }, turn_config: { turn_detection_mode: 'vad' } });
+          started = true;
+          send({ message: 'RecognitionStarted' });
+        } else if (event.message === 'EndOfStream') {
+          expect(event.last_seq_no).toBe(sequence);
+          stopped++;
+          send(speechSegment('Confirmed text.', true)); send({ message: 'EndOfTranscript' });
+        } else if (event.type === 'close_stream') {
+          stopped++;
+          send({ type: 'transcription', transcript: 'Confirmed text.', is_final: true, is_last: true });
+        } else if (event.type === 'close') {
+          stopped++;
+          send({ type: 'turn.end', transcript: 'Confirmed text.' }); send({ type: 'done' });
+        }
+      });
+      return;
+    }
     socket.onMessage(raw => {
       if (key === 'soniox' && typeof raw !== 'string') {
         expect(started).toBe(true);

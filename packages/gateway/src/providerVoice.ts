@@ -1,18 +1,20 @@
 import { GatewayError } from './index.ts';
 
-export type ProviderVoice = 'opperai' | 'fishaudio' | 'palabraai';
+export type ProviderVoice = 'opperai' | 'fishaudio' | 'palabraai' | 'cartesia' | 'smallestai';
 export const providerVoiceForModel = (id: string): ProviderVoice | undefined => {
   if (/^fishaudio\/agents\/[\w.-]{1,256}$/.test(id)) return 'fishaudio';
   if (/^opperai\/[\w.-]+\/[\w./:-]+$/.test(id) && id.length <= 512) return 'opperai';
   if (id === 'palabraai/s2s') return 'palabraai';
+  if (/^cartesia\/agents\/[\w-]{1,256}$/.test(id)) return 'cartesia';
+  if (/^smallestai\/[\w.-]{1,256}$/.test(id) && !/^smallestai\/(?:\.{1,2}|pulse(?:-2|-pro)?|lightning_v3\.1(?:_pro)?|electron)$/i.test(id)) return 'smallestai';
 };
 
 type FishJoin = { transport: 'livekit'; session_id: string; token: string; livekit_url: string; expires_at: string; max_duration_seconds: number };
 export type ProviderVoiceCredential = { provider: 'opperai'; url: string; protocols: string[] }
-  | { provider: 'palabraai'; url: string } | { provider: 'fishaudio'; session: FishJoin };
+  | { provider: 'palabraai' | 'cartesia' | 'smallestai'; url: string } | { provider: 'fishaudio'; session: FishJoin };
 const object = (value: unknown) => value && typeof value === 'object' ? value as Record<string, unknown> : {};
 
-export function readProviderVoiceCredential(provider: ProviderVoice, payload: unknown): ProviderVoiceCredential {
+export function readProviderVoiceCredential(provider: ProviderVoice, payload: unknown, model?: string): ProviderVoiceCredential {
   const { value, expires_at, url, providerMetadata } = object(payload);
   const invalid = () => new GatewayError('The gateway returned an invalid or expired voice credential.');
   if (typeof value !== 'string' || !/^\S{1,8192}$/.test(value) || typeof expires_at !== 'number' ||
@@ -24,6 +26,19 @@ export function readProviderVoiceCredential(provider: ProviderVoice, payload: un
     return { provider, url: 'wss://api.opper.ai/v3/realtime', protocols: [`opper-ticket.${value}`] };
   }
   if (typeof url !== 'string') throw invalid();
+  if (provider === 'cartesia' || provider === 'smallestai') {
+    if (!model || providerVoiceForModel(model) !== provider || !/^[!-~]{1,4096}$/.test(value)) throw invalid();
+    if (provider === 'cartesia') {
+      const base = `wss://api.cartesia.ai/v1/agents/websocket/${model.slice('cartesia/agents/'.length)}?cartesia_version=2026-08-14`;
+      if (url !== base) throw invalid();
+      const target = new URL(base);
+      target.searchParams.set('access_token', value);
+      return { provider, url: target.href };
+    }
+    const base = 'wss://api.smallest.ai/atoms/v1/agent/connect';
+    if (!/^wct_[\w.-]+$/.test(value) || url !== `${base}?token=${encodeURIComponent(value)}`) throw invalid();
+    return { provider, url: `${url}&input_audio_format=pcm_16000` };
+  }
   let target: URL;
   try { target = new URL(url); } catch { throw invalid(); }
   if (target.protocol !== 'wss:' || target.username || target.password || target.port || target.hash || target.search) throw invalid();

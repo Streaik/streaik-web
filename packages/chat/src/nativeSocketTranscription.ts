@@ -6,12 +6,14 @@ import { encode as pack, decode as unpack } from '@msgpack/msgpack';
 export const nativeTranscriptionSampleRate = 16000;
 const textLimit = 2_000_000;
 type Packet = Record<string, unknown>;
-type Wire = Packet | ArrayBuffer;
+type Wire = Packet | ArrayBuffer | string;
 type Send = (data: Wire) => void;
 type Callbacks = { update: (transcript: Transcript, partial: string) => void; turns?: TranscriptionTurns };
 export type NativeTranscriptionProtocol = {
   name: string; url: string; subprotocols?: string[]; waitsForReady?: boolean;
   open?: (send: Send) => void;
+  keepalive?: (send: Send) => void;
+  finishOnNormalClose?: boolean;
   decode?: (data: unknown) => unknown;
   audio: (bytes: ArrayBuffer, send: Send) => void;
   end: (send: Send) => boolean | void;

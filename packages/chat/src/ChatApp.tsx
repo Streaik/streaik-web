@@ -2299,7 +2299,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     selectDictationTarget(mediaModels.catalog, transcriptionModelIds, { ...capture, recorder: !!dictationFormat() });
   const voiceTranscriber = !realtimeProtocol && view === 'chat' && !locationIssue && microphone && mediaModels && !mediaModels.error
     ? chatVoiceTranscription(mediaModels.catalog, capture, chatAgent, agentMode ? undefined : transcriptionAgent) : undefined;
-  const dictation: ComposerDictation = dictateView ? dictationTarget ? { ...dictationTarget, gateway } : null : undefined;
+  const dictation: ComposerDictation = dictateView ? dictationTarget ? { ...dictationTarget, gateway, scope } : null : undefined;
   const mediaRouter = (view === 'images' || view === 'speech') && mediaModels ? modelDecisionRouter(agents, mediaModels.catalog, decisions.selected) : undefined;
   const vaultUnlock = connection.vaultUnlock;
   const providerKeyRequired = !connection.ready && connection.providerKeyRequired && !!connection.apiKeySettings;
@@ -2399,7 +2399,8 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const hostedSelection = activeWorkflow ? workflowRequest?.selection
     : hostedRoute && agentChat.option ? hostedAgentSelection(agentChat.option, preferred) : undefined;
   const modelId = agentMode ? hostedSelection?.id ?? browserModel?.id : selected[0]?.id;
-  const socketVoice = voiceProtocol === 'google' || voiceProtocol === 'spacexsi' || voiceProtocol === 'opperai' || voiceProtocol === 'palabraai' || voiceProtocol === 'soniox';
+  const socketVoice = voiceProtocol === 'google' || voiceProtocol === 'spacexsi' || voiceProtocol === 'opperai' || voiceProtocol === 'palabraai' || voiceProtocol === 'soniox' ||
+    voiceProtocol === 'cartesia' || voiceProtocol === 'smallestai';
   const geminiThinking = voiceProtocol === 'google-interactions' || (voiceProtocol === 'google' && modelId === gemini4Live);
   const builtInVoiceSettings = voiceProtocol === 'live' || voiceProtocol === 'realtime' || voiceProtocol === 'google' || voiceProtocol === 'google-interactions' || voiceProtocol === 'spacexsi' ? voiceProtocol : undefined;
   const canUseVoice = voiceProtocol === 'google' ? globalThis.isSecureContext === true && typeof WebSocket !== 'undefined'
@@ -2892,6 +2893,12 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
           const filteredPart = filtered.parts[0];
           return 'output' in filteredPart ? filteredPart.output : output;
         });
+      } else if (voiceProtocol === 'cartesia' || voiceProtocol === 'smallestai') {
+        const { startAgentVoiceSocket } = await import('./agentVoiceSocket');
+        const available = new Set(nativeTurn.tools.map(tool => tool.definition.name));
+        const automatic = nativeTurn.toolChoice === 'none' ? [] : nativeTurn.requestTools.filter(tool => available.has(tool.name) &&
+          (!tool.allowed_callers || tool.allowed_callers.includes('direct')));
+        voice = await startAgentVoiceSocket(gateway, modelId, voiceProtocol, run.controller.signal, events, new Set(automatic.map(tool => tool.name)));
       } else if (voiceProtocol === 'opperai' || voiceProtocol === 'palabraai') {
         const { startProviderVoiceSocket } = await import('./providerVoiceSocket');
         voice = await startProviderVoiceSocket(gateway, modelId, voiceProtocol === 'opperai'

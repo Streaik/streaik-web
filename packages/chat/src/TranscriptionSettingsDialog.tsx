@@ -181,6 +181,8 @@ export function TranscriptionSettingsDialog({ initial, onSave, onClose, route, f
               }))} /></div>
           </section>}
           {liveModel && provider === liveProvider && <section className="chat-tool-card"><h3>{t('Real-time')}</h3><div className="image-settings-fields" key={reset}>
+            {provider === 'speechmatics' && f.choice('Region', value.speechmaticsRegion, ['global', 'eu', 'us', 'au'], speechmaticsRegion =>
+              setValue(current => ({ ...current, speechmaticsRegion })), 'global')}
             {provider === 'google' ? <>
               <ListField label="Language codes" value={value.googleLive.languageCodes} onChange={languageCodes => updateGoogle({ languageCodes })} />
               <ListField label="Custom vocabulary" value={value.googleLive.customVocabulary} onChange={customVocabulary => updateGoogle({ customVocabulary })} />
@@ -188,7 +190,9 @@ export function TranscriptionSettingsDialog({ initial, onSave, onClose, route, f
               {value.googleLive.mode === 'SMART' && f.text('Source text', value.googleLive.sourceText, sourceText => updateGoogle({ sourceText }), 65536)}
             </> : provider === 'voicemaker' ? f.choice('Language', value.liveLanguages[provider], ['en', 'yo', 'ig', 'ha', 'pcm'], language =>
               setValue(current => ({ ...current, liveLanguages: { ...current.liveLanguages, [provider]: language } })), 'en')
-            : f.text(fileProvider === provider ? 'Real-time transcription language' : 'Language', value.liveLanguages[provider], language =>
+            : liveModel === 'smallestai/pulse-2' ? f.choice('Language', 'en', ['en'], () => {}, 'en')
+            : (provider !== 'cartesia' || liveModel.endsWith('/ink-whisper')) && (provider !== 'speechmatics' || !/\/(?:melia-1|oak-1)$/.test(liveModel)) &&
+              f.text(fileProvider === provider ? 'Real-time transcription language' : 'Language', value.liveLanguages[provider], language =>
               setValue(current => ({ ...current, liveLanguages: { ...current.liveLanguages, [provider]: language } })))}
           </div></section>}
         </div>;

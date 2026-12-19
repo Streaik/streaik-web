@@ -6,6 +6,8 @@ import type { TranscriptionTurns } from './chatTranscriptionTurns';
 import { getMicrophone, stopTracks } from './microphone';
 import { googleLiveTranscriptionMeter } from './googleLiveTranscriptionPricing';
 import { nativeTranscriptionProtocol, nativeTranscriptionSampleRate } from './nativeSocketTranscription';
+import type { NativeTranscriptionProtocol } from './nativeSocketTranscription';
+import { binaryNativeTranscription } from './binaryNativeTranscription';
 import { runTogetherTranscription } from './togetherTranscription';
 import { runBreadTranscription } from './breadTranscription.ts';
 
@@ -92,6 +94,9 @@ export async function runMicrophone(gateway: Gateway, model: string, options: Pa
       credential.provider === 'deepl' || credential.provider === 'palabraai' || credential.provider === 'fishaudio' || credential.provider === 'voicemaker') {
       const language = typeof options === 'string' ? options : options?.language;
       await nativeSocket(stream, events, nativeTranscriptionProtocol(credential, model, language, { update: events.update, turns: guardedTurns }));
+    } else if (credential.provider === 'speechmatics' || credential.provider === 'smallestai' || credential.provider === 'cartesia') {
+      const language = typeof options === 'string' ? options : options?.language;
+      await nativeSocket(stream, events, binaryNativeTranscription(credential, model, language, events.update, guardedTurns));
     } else await gladia(stream, credential.url, events);
   } finally { signal.removeEventListener('abort', release); release(); }
 }
@@ -143,7 +148,7 @@ export async function capturePcm(stream: MediaStream, rate: number, signal: Abor
   } finally { setup.removeEventListener('abort', close); }
 }
 
-async function nativeSocket(stream: MediaStream, events: Stop, protocol: ReturnType<typeof nativeTranscriptionProtocol>) {
+async function nativeSocket(stream: MediaStream, events: Stop, protocol: NativeTranscriptionProtocol) {
   const failure = new AbortController();
   const signal = AbortSignal.any([events.signal, failure.signal]);
   const startup = AbortSignal.any([signal, AbortSignal.timeout(25_000)]);
@@ -155,10 +160,11 @@ async function nativeSocket(stream: MediaStream, events: Stop, protocol: ReturnT
   const changes = new EventTarget();
   let ready = !protocol.waitsForReady, stopping = false, finished = false;
   let capture: Awaited<ReturnType<typeof capturePcm>> | undefined;
-  function send(data: Record<string, unknown> | ArrayBuffer) {
+  let interval: ReturnType<typeof setInterval> | undefined;
+  function send(data: Record<string, unknown> | ArrayBuffer | string) {
     if (signal.aborted) return;
     if (socket.readyState !== WebSocket.OPEN || socket.bufferedAmount > 128_000) { fail(); return; }
-    try { socket.send(data instanceof ArrayBuffer ? data : JSON.stringify(data)); } catch { fail(); }
+    try { socket.send(data instanceof ArrayBuffer || typeof data === 'string' ? data : JSON.stringify(data)); } catch { fail(); }
   }
   function finish() { finished = true; changes.dispatchEvent(new Event('finished')); }
   function message(event: MessageEvent) {
@@ -172,7 +178,11 @@ async function nativeSocket(stream: MediaStream, events: Stop, protocol: ReturnT
       if (state === 'done') finish();
     } catch { fail(); }
   }
-  const closed = () => { if (!finished) fail(); };
+  const closed = (event: CloseEvent) => {
+    if (finished) return;
+    if (stopping && protocol.finishOnNormalClose && event.code === 1000) finish();
+    else fail();
+  };
   socket.addEventListener('message', message);
   socket.addEventListener('close', closed);
   socket.addEventListener('error', fail);
@@ -184,8 +194,10 @@ async function nativeSocket(stream: MediaStream, events: Stop, protocol: ReturnT
       try { protocol.audio(bytes, send); } catch { fail(); }
     });
     startup.throwIfAborted();
+    if (protocol.keepalive) interval = setInterval(() => protocol.keepalive?.(send), 10_000);
     events.ready();
     await untilStop(events.stop, signal);
+    clearInterval(interval);
     await capture.flush();
     capture.close();
     capture = undefined;
@@ -199,6 +211,7 @@ async function nativeSocket(stream: MediaStream, events: Stop, protocol: ReturnT
       throw new GatewayError(`${protocol.name} did not confirm the end of the microphone session.`);
     });
   } finally {
+    clearInterval(interval);
     capture?.close();
     socket.removeEventListener('message', message);
     socket.removeEventListener('close', closed);

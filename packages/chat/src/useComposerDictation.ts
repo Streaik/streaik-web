@@ -56,8 +56,9 @@ export function useComposerDictation(config: ComposerDictation, blocked: boolean
     try {
       if (config.mode === 'realtime') {
         const { runMicrophone } = await import('./liveTranscription');
+        const { dictationLiveOptions } = await import('./transcriptionPreferences');
         signal.throwIfAborted();
-        await runMicrophone(config.gateway, config.model, undefined, { signal, stop, ready,
+        await runMicrophone(config.gateway, config.model, dictationLiveOptions(config.scope, config.model), { signal, stop, ready,
           update(transcript, partial) {
             final = transcript.text;
             preview(appendDictation(final, partial));
