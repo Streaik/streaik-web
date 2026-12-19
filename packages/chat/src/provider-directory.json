@@ -1,5 +1,5 @@
 {
-  "sourceManifestSha256": "d89b55ee6621ef53ba33267417495cba00bd910032628ccaddb1baa666f92903",
+  "sourceManifestSha256": "6d0b5d91fa4ad436ca00b6752897210ccc9e9708a52ccf1d5f73af611141cba9",
   "providers": [
     {
       "id": "openai",
@@ -7990,6 +7990,19 @@
       }
     },
     {
+      "id": "lunoassist",
+      "name": "LunoAssist",
+      "description": "Hosted API and runtime for AI agents with sessions, tools, memory, and SSE streaming.",
+      "category": "app_tools",
+      "urls": {
+        "homepage": "https://lunoassist.com",
+        "docs": "https://developer.lunoassist.com",
+        "pricing": "https://iqtholding.solutions/applications/luno-assistant",
+        "privacyPolicy": "https://iqtholding.solutions/privacy-policy",
+        "termsOfService": "https://iqtholding.solutions/terms-of-service"
+      }
+    },
+    {
       "id": "lunos",
       "name": "Lunos",
       "description": "A comprehensive AI platform that unifies multiple AI services and tools into one seamless experience.",
@@ -13388,6 +13401,122 @@
         "termsOfService": "https://neuronai.uz/uz/terms/",
         "privacyPolicy": "https://neuronai.uz/uz/privacy-policy/",
         "pricing": "https://neuronai.uz/uz/pricing/"
+      }
+    },
+    {
+      "id": "t0",
+      "name": "T0",
+      "description": "Hosted, sandboxed AI coding-agent sessions over a REST API with persistent Linux workspaces and model access included.",
+      "category": "app_tools",
+      "urls": {
+        "homepage": "https://t0.sikasio.com",
+        "docs": "https://t0.sikasio.com/docs",
+        "console": "https://t0.sikasio.com/dashboard",
+        "pricing": "https://t0.sikasio.com/pricing",
+        "privacyPolicy": "https://t0.sikasio.com/privacy",
+        "termsOfService": "https://t0.sikasio.com/terms"
+      }
+    },
+    {
+      "id": "everruns",
+      "name": "Everruns",
+      "description": "Open-source framework and durable runtime for building, running, and self-hosting AI agents in Rust.",
+      "category": "app_tools",
+      "country": "UA",
+      "urls": {
+        "homepage": "https://everruns.com",
+        "docs": "https://everruns.com/docs/",
+        "console": "https://app.everruns.com",
+        "termsOfService": "https://everruns.com/terms/",
+        "privacyPolicy": "https://everruns.com/privacy/"
+      }
+    },
+    {
+      "id": "cadenya",
+      "name": "Cadenya",
+      "description": "Cadenya is the agent runtime that layers tools, agents, and objectives so you can test safely and improve quickly.",
+      "category": "app_tools",
+      "country": "US",
+      "regions": [
+        "Americas"
+      ],
+      "urls": {
+        "homepage": "https://cadenya.com",
+        "docs": "https://cadenya.com/docs",
+        "console": "https://app.cadenya.com",
+        "pricing": "https://cadenya.com/pricing",
+        "privacyPolicy": "https://cadenya.com/legal/privacy",
+        "termsOfService": "https://cadenya.com/legal/subscription"
+      }
+    },
+    {
+      "id": "amp",
+      "name": "Amp",
+      "description": "Amp is a coding agent and development environment built for the frontier.",
+      "category": "app_tools",
+      "country": "US",
+      "urls": {
+        "homepage": "https://ampcode.com",
+        "docs": "https://ampcode.com/docs",
+        "pricing": "https://ampcode.com/pricing",
+        "privacyPolicy": "https://ampcode.com/privacy-policy",
+        "termsOfService": "https://ampcode.com/terms"
+      }
+    },
+    {
+      "id": "omob",
+      "name": "OMOB",
+      "description": "Managed agent platform for long-horizon autonomous workflows with sessions, tools, identity, and organization-level billing.",
+      "category": "app_tools",
+      "country": "US",
+      "urls": {
+        "homepage": "https://omob.app",
+        "docs": "https://omob.app/docs",
+        "console": "https://omob.app/studio",
+        "pricing": "https://omob.app/pricing",
+        "privacyPolicy": "https://omob.app/privacy",
+        "termsOfService": "https://omob.app/terms"
+      }
+    },
+    {
+      "id": "rush",
+      "name": "Rush",
+      "description": "Cloud platform for defining, running, and governing AI agent sessions, each in its own isolated computer with full run records.",
+      "category": "app_tools",
+      "country": "US",
+      "urls": {
+        "homepage": "https://getrush.ai",
+        "docs": "https://getrush.ai/docs",
+        "console": "https://cloud.getrush.ai",
+        "pricing": "https://getrush.ai/pricing",
+        "privacyPolicy": "https://getrush.ai/legal/privacy",
+        "termsOfService": "https://getrush.ai/legal/terms"
+      }
+    },
+    {
+      "id": "plungeai",
+      "name": "PlungeAI",
+      "description": "OpenAI-compatible model gateway with one API key for multi-provider language and embedding access plus execution planes for tools, agents, workflows, MCP, discovery, and traces.",
+      "category": "gateway_router",
+      "country": "US",
+      "urls": {
+        "homepage": "https://www.plungeai.com",
+        "docs": "https://www.plungeai.com/docs",
+        "pricing": "https://www.plungeai.com/pricing",
+        "privacyPolicy": "https://www.plungeai.com/privacy",
+        "termsOfService": "https://www.plungeai.com/terms",
+        "console": "https://dashboard.plungeai.com"
+      },
+      "apiBaseUrl": "https://api.plungeai.com",
+      "endpoints": {
+        "language": [
+          "/v1/chat/completions",
+          "/v1/messages",
+          "/v1/completions"
+        ],
+        "embedding": [
+          "/v1/embeddings"
+        ]
       }
     }
   ]
