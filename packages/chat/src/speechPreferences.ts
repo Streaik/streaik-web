@@ -7,7 +7,8 @@ import type { GoogleSingleSpeech, GoogleSpeaker } from './googleSpeech';
 export type SpeechRoute = GatewaySpeechEndpoint | 'websocket';
 export type SpeechRouteSetting = { selected?: SpeechRoute; onSelect: (value: SpeechRoute) => void };
 export const resolveSpeechRoute = (selected?: SpeechRoute, model?: CatalogModel): SpeechRoute =>
-  selected ?? (supportsRealtimeSpeech(model) && model?.provider !== 'fishaudio' ? 'websocket' : gatewaySpeechEndpoints[0]);
+  model?.provider === 'openai' && supportsRealtimeSpeech(model) ? 'websocket'
+    : selected ?? (supportsRealtimeSpeech(model) && model?.provider !== 'fishaudio' ? 'websocket' : gatewaySpeechEndpoints[0]);
 export type NativeSpeechOptions = Omit<SpeechOptions, 'language'> & Pick<SpeechRequest, 'streamFormat'>;
 type Option = string | number | boolean | undefined;
 type ProviderPreferences = Record<string, Option>;

@@ -1,4 +1,4 @@
-import { GatewayError } from './index.ts';
+import { GatewayError, openAiVoiceProtocol } from './index.ts';
 import type { CatalogModel } from './index.ts';
 import { wavHeader } from './speech.ts';
 import type { SpeechRequest, SpeechResponse } from './speech.ts';
@@ -8,15 +8,14 @@ import { encode as pack, decode as unpack } from '@msgpack/msgpack';
 const cartesiaVersion = '2026-08-14';
 const cartesiaModel = /^cartesia\/tts\/(sonic-3\.6)\/([\w-]+)$/;
 const smallestModel = /^smallestai\/(lightning_v3\.1(?:_pro)?)(?:\/([\w.-]{1,256}))?$/;
-const openAIModel = /^openai\/gpt-realtime-(?:2\.1(?:-mini)?|2|1\.5)(?:-[0-9]{4}-[0-9]{2}-[0-9]{2})?$/;
 const tokenPart = /^[!#$%&'*+.^_`|~\w-]+$/;
 const frameLimit = 2 * 1024 * 1024;
 const audioLimit = 25 * 1024 * 1024;
 
-export const isRealtimeOnlySpeechModel = (id: string) => openAIModel.test(id) || id === 'palabraai/tts';
+export const isRealtimeOnlySpeechModel = (id: string) => openAiVoiceProtocol(id) === 'realtime' || id === 'palabraai/tts';
 
 export function realtimeSpeechProvider(id: string) {
-  if (openAIModel.test(id)) return 'openai';
+  if (openAiVoiceProtocol(id) === 'realtime') return 'openai';
   if (id === 'palabraai/tts') return 'palabraai';
   if (id === 'mistral/voxtral-mini-tts-3-0') return 'mistral';
   if (id === 'deepgram/aura-2-asteria-en') return 'deepgram';
@@ -432,7 +431,7 @@ export async function streamRealtimeSpeech(request: SpeechRequest, credential: (
   const secret = await credential(AbortSignal.any([signal, AbortSignal.timeout(15_000)]), protocol.session) as
     { token?: unknown; url?: unknown; expiresAt?: unknown; value?: unknown; expires_at?: unknown } | null;
   signal.throwIfAborted();
-  const openAI = openAIModel.test(request.model);
+  const openAI = realtimeSpeechProvider(request.model) === 'openai';
   const token = openAI ? secret?.value : secret?.token;
   const expiry = openAI ? secret?.expires_at : secret?.expiresAt;
   if (typeof token !== 'string' || !/^\S{1,4096}$/.test(token) ||

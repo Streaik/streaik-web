@@ -2916,6 +2916,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
         const vad = preferencesVoice?.realtime?.vad;
         voice = await startVoiceConversation({ gateway, model: modelId, protocol: voiceProtocol, session, history, liveClient,
           ttl: preferencesVoice?.realtime?.tokenTtl, signal: run.controller.signal,
+          videoInput: selected[0]?.tags.includes('video'),
           manual: voiceProtocol === 'realtime' ? vad === null ? 'commit' : vad?.create_response === false ? 'respond' : undefined : undefined,
           transcription: preferencesVoice?.realtime?.transcription !== null, exposeInput: true,
           toolNames: new Set(functions.map(tool => tool.name)), events });
@@ -3099,6 +3100,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
               manualTurn: () => voiceRun.current?.session?.manualTurn(), sendText: voiceRun.current?.session?.sendText,
               muted: voiceMuted, microphoneAvailable: voiceRun.current?.session?.setMicrophone ? microphone && capture.socket : undefined,
               video: selected[0]?.tags.includes('video') ? voiceRun.current?.session?.sendVideo : undefined,
+              attachVideo: selected[0]?.tags.includes('video') ? voiceRun.current?.session?.attachVideo : undefined,
               mute: voiceRun.current?.session?.setMicrophone ? () => {
                 const run = voiceRun.current;
                 if (run) setNativeMicrophone(run, voiceMuted);

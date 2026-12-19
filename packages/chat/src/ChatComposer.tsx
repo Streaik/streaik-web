@@ -48,7 +48,7 @@ type ComposerProps = { busy: boolean; canSend: boolean; dictation?: ComposerDict
     onStop: () => void; menuContainer: HTMLDivElement | null; active?: boolean; canSendWhileBusy?: boolean;
     voice?: { phase?: 'connecting' | 'active' | 'closing'; start: () => void; stop: () => void; manualTurn?: () => void;
       emptyOnly?: boolean; preview?: string; sendText?: (text: string) => void; mute?: () => void; muted?: boolean; interrupt?: () => void;
-      video?: (frame: HTMLVideoElement) => Promise<void>; microphoneAvailable?: boolean };
+      video?: (frame: HTMLVideoElement) => Promise<void>; attachVideo?: (track: MediaStreamTrack | null) => Promise<void>; microphoneAvailable?: boolean };
     world?: { phase?: 'connecting' | 'active' | 'closing'; ready: boolean; submit: (text: string) => string | undefined; stop: () => void };
     reasoning?: { value: ReasoningLevel; onChange: (value: ReasoningLevel) => void } } |
   { image: { draft: ImageDraft; onChange: (value: ImageDraft) => void; onSend: () => void; onSettings: () => void }; video?: undefined; speech?: undefined; onStop: () => void; menuContainer: HTMLDivElement | null } |
@@ -85,7 +85,8 @@ export function ChatComposer(props: ComposerProps) {
   const voice = !image && !video && !speech ? props.voice : undefined;
   const [camera, setCamera] = useState(false);
   const frame = voice?.phase === 'active' && active ? voice.video : undefined;
-  useEffect(() => { setCamera(false); }, [frame]);
+  const attachVideo = voice?.phase === 'active' && active ? voice.attachVideo : undefined;
+  useEffect(() => { setCamera(false); }, [frame, attachVideo]);
   const voiceLabel = t(voice?.phase === 'connecting' ? 'Cancel voice session' : voice?.phase ? 'Stop voice session' : 'Start voice session');
   const micLabel = t(voice?.muted ? 'Unmute microphone' : 'Mute microphone');
   const cameraLabel = t(camera ? 'Disable camera' : 'Enable camera');
@@ -336,7 +337,8 @@ export function ChatComposer(props: ComposerProps) {
           </AttachmentChip>
         </li>)}
       </ul>}
-      {camera && frame && <LiveCameraPreview frame={frame} failed={() => { setCamera(false); setNotice('Camera access is unavailable.'); }} />}
+      {camera && (frame || attachVideo) && <LiveCameraPreview frame={frame} attach={attachVideo}
+        failed={() => { setCamera(false); setNotice('Camera access is unavailable.'); }} />}
       <Textarea ref={textarea} aria-label={t(image ? 'Image prompt' : video ? 'Video prompt' : speech ? 'Speech text' : 'Message')}
         placeholder={t(image ? 'Describe a new image' : video ? 'Describe a new video' : speech ? 'Enter text to generate speech'
           : world ? world.phase ? 'Send a message to steer the world' : 'Describe a world to generate' : 'Ask anything')} rows={media ? 3 : 2}
@@ -437,7 +439,7 @@ export function ChatComposer(props: ComposerProps) {
               aria-label={micLabel} title={micLabel} disabled={voice.microphoneAvailable === false} onClick={voice.mute}>
               <ChatIcon name={voice.muted ? 'micOff' : 'mic'} />
             </Button>}
-            {frame && <Button className="chat-composer-icon" type="button" variant={camera ? 'primary' : 'subtle'} aria-label={cameraLabel}
+            {(frame || attachVideo) && <Button className="chat-composer-icon" type="button" variant={camera ? 'primary' : 'subtle'} aria-label={cameraLabel}
               title={cameraLabel} disabled={!navigator.mediaDevices?.getUserMedia} onClick={() => setCamera(value => !value)}><ChatIcon name="videos" /></Button>}
             {voice.interrupt && <Button type="button" variant="subtle" onClick={voice.interrupt}>{t('Interrupt')}</Button>}
             {voice.sendText && draft.trim() && !fileCount && <Button type="submit" variant="subtle">{t('Send')}</Button>}

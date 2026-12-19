@@ -33,12 +33,14 @@ export type VoiceCallbacks = {
 type Options = {
   gateway: Gateway; model: string; protocol: 'live' | 'realtime'; session: object; ttl?: number;
   history: VoiceHistoryItem[]; liveClient: boolean; manual?: 'commit' | 'respond'; transcription: boolean; exposeInput: boolean;
+  videoInput?: boolean;
   toolNames: ReadonlySet<string>; signal: AbortSignal; events: VoiceCallbacks;
 };
-export type VoiceSession = Awaited<ReturnType<typeof startVoiceConversation>> & {
+export type VoiceSession = Omit<Awaited<ReturnType<typeof startVoiceConversation>>, 'attachVideo'> & {
   sendText?: (text: string) => void; setMuted?: (muted: boolean) => void; interrupt?: () => void;
   setMicrophone?: (enabled: boolean, changed: (active: boolean) => void) => Promise<void>;
   sendVideo?: (frame: HTMLVideoElement) => Promise<void>;
+  attachVideo?: (track: MediaStreamTrack | null) => Promise<void>;
 };
 
 /** Each adapter owns provider IDs and event ordering; it only emits normal chat rows and validated function calls. */
@@ -234,6 +236,30 @@ export function createVoiceProtocol(options: Pick<Options, 'protocol' | 'history
   };
 }
 
+function offerVideo(pc: RTCPeerConnection) {
+  const codecs = globalThis.RTCRtpSender?.getCapabilities?.('video')?.codecs.filter(codec => codec.mimeType.toLowerCase() === 'video/h264');
+  if (codecs && !codecs.length) return;
+  const video = pc.addTransceiver('video', { direction: 'sendonly' });
+  if (codecs?.length) video.setCodecPreferences?.(codecs);
+  return video;
+}
+
+function waitForIce(pc: RTCPeerConnection, signal: AbortSignal) {
+  signal.throwIfAborted();
+  if (pc.iceGatheringState === 'complete') return;
+  return new Promise<void>((resolve, reject) => {
+    function clear() {
+      pc.removeEventListener('icegatheringstatechange', changed);
+      signal.removeEventListener('abort', aborted);
+    }
+    function changed() { if (pc.iceGatheringState === 'complete') { clear(); resolve(); } }
+    function aborted() { clear(); reject(signal.reason); }
+    pc.addEventListener('icegatheringstatechange', changed);
+    signal.addEventListener('abort', aborted, { once: true });
+    changed();
+  });
+}
+
 export async function startVoiceConversation(options: Options) {
   if (!navigator.mediaDevices?.getUserMedia || typeof RTCPeerConnection === 'undefined') throw new Error('Voice requires microphone access and WebRTC.');
   options.signal.throwIfAborted();
@@ -242,6 +268,8 @@ export async function startVoiceConversation(options: Options) {
   audio.autoplay = true;
   const channel = pc.createDataChannel('oai-events');
   let stream: MediaStream | undefined;
+  let video: RTCRtpTransceiver | undefined;
+  let cameraTrack: MediaStreamTrack | null = null;
   let stopped = false;
   let closing = false;
   let closeTimer: ReturnType<typeof setTimeout> | undefined;
@@ -271,17 +299,22 @@ export async function startVoiceConversation(options: Options) {
     channel.onmessage = channel.onclose = channel.onerror = channel.onopen = null;
     pc.ontrack = pc.onconnectionstatechange = null;
     for (const track of stream?.getTracks() ?? []) track.stop();
+    cameraTrack?.stop(); cameraTrack = null;
     audio.pause(); audio.srcObject = null;
     channel.close(); pc.close();
     if (error) options.events.failure(error); else options.events.closed();
   }
   options.signal.addEventListener('abort', abort, { once: true });
-  channel.onopen = () => resolve();
+  channel.onopen = () => { if (options.protocol === 'realtime') resolve(); };
   channel.onclose = () => finish(closing ? undefined : new Error('The voice data channel closed.'));
   channel.onerror = () => finish(new Error('The voice data channel failed.'));
   channel.onmessage = ({ data }) => {
     if (typeof data !== 'string' || data.length > 512000) return;
-    try { adapter.receive(JSON.parse(data)); }
+    try {
+      const event = JSON.parse(data);
+      adapter.receive(event);
+      if (options.protocol === 'live' && obj(event).type === 'session.started') resolve();
+    }
     catch (error) { finish(error instanceof Error ? error : new Error('Invalid voice session event.')); }
   };
   pc.onconnectionstatechange = () => {
@@ -299,8 +332,10 @@ export async function startVoiceConversation(options: Options) {
     stream = await Promise.race([capture, opened.then(() => capture)]);
     lifetime.signal.throwIfAborted();
     for (const track of stream.getAudioTracks()) { track.enabled = false; pc.addTrack(track, stream); }
+    if (options.protocol === 'live' && options.videoInput) video = offerVideo(pc);
     const offer = await pc.createOffer();
     await pc.setLocalDescription(offer);
+    if (video) await waitForIce(pc, lifetime.signal);
     const answer = await options.gateway.negotiateVoice(options.model, options.session, pc.localDescription?.sdp ?? '', options.ttl, lifetime.signal);
     await pc.setRemoteDescription({ type: 'answer', sdp: answer });
     await opened;
@@ -315,14 +350,26 @@ export async function startVoiceConversation(options: Options) {
   const run = (fn: () => void) => {
     if (!stopped) try { fn(); } catch (error) { finish(error instanceof Error ? error : new Error('Voice session failed.')); }
   };
+  const sender = video?.currentDirection === 'sendonly' ? video.sender : undefined;
+  const attachVideo = sender ? async (track: MediaStreamTrack | null) => {
+    if (stopped || closing) {
+      if (track) throw new Error('The voice session has ended.');
+      return;
+    }
+    // Keep ownership during attachment so an in-flight permission/replace operation cannot leak capture.
+    cameraTrack = track;
+    await sender.replaceTrack(track);
+  } : undefined;
   return { manualTurn: () => run(adapter.manualTurn), toolResult: (id: string, value: unknown) => run(() => adapter.toolResult(id, value)),
     continueTools: (choice?: string, end?: boolean) => run(() => adapter.continueTools(choice, end)),
-    comment: (id: string, text: string) => run(() => adapter.comment(id, text)),
+    comment: (id: string, text: string) => run(() => adapter.comment(id, text)), attachVideo,
     stop: () => run(() => {
       if (closing) return;
       closing = true;
       // Stop mic capture immediately; Live can still send its buffered final transcript.
       stream?.getTracks().forEach(track => track.stop());
+      cameraTrack?.stop(); cameraTrack = null;
+      if (video) void video.sender.replaceTrack(null).catch(() => {});
       if (adapter.close()) closeTimer = setTimeout(() => finish(), 1200); else finish();
     }),
   };

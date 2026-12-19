@@ -1198,15 +1198,28 @@ test('model deep links: image edit prompts stay in the composer for manual submi
 });
 
 test('OpenAI voice uses the existing model picker, composer slot, and conversation', async ({ page }) => {
-  const realtime = 'openai/gpt-realtime', live = 'openai/gpt-live-1';
+  const realtime = 'openai/gpt-realtime', live = 'openai/gpt-live-camera-fixture';
+  let liveOffers = 0;
   await page.addInitScript(() => {
-    const probe = { sent: [] as Record<string, unknown>[], captures: 0, stops: 0, deliver: (_event: object) => {} };
+    const probe = { sent: [] as Record<string, unknown>[], captures: 0, stops: 0, cameraCaptures: 0, cameraStops: 0,
+      cameraChanges: [] as boolean[], liveAnswerApplied: false, deliver: (_event: object) => {} };
     Object.defineProperty(window, 'voiceProbe', { value: probe });
-    Object.defineProperty(navigator.mediaDevices, 'getUserMedia', { value: async () => {
+    Object.defineProperty(navigator.mediaDevices, 'getUserMedia', { value: async (constraints: MediaStreamConstraints) => {
+      if (constraints.video) {
+        if (++probe.cameraCaptures === 1) throw new DOMException('Denied', 'NotAllowedError');
+        const stream = document.createElement('canvas').captureStream();
+        const track = stream.getVideoTracks()[0];
+        const stop = track.stop.bind(track);
+        track.stop = () => { if (track.readyState === 'live') probe.cameraStops++; stop(); };
+        return stream;
+      }
       probe.captures++;
       const track = { enabled: true, stop() { probe.stops++; } };
       return { getTracks: () => [track], getAudioTracks: () => [track] };
     } });
+    const play = HTMLMediaElement.prototype.play;
+    HTMLMediaElement.prototype.play = function() { return this instanceof HTMLVideoElement ? Promise.resolve() : play.call(this); };
+    Object.defineProperty(window, 'RTCRtpSender', { value: { getCapabilities: () => ({ codecs: [{ mimeType: 'video/H264' }] }) } });
     class Channel {
       readyState = 'connecting';
       bufferedAmount = 0;
@@ -1222,18 +1235,30 @@ test('OpenAI voice uses the existing model picker, composer slot, and conversati
     }
     class Peer {
       channel = new Channel();
+      iceGatheringState = 'complete';
       localDescription?: { sdp: string };
+      video?: { currentDirection: string | null };
       createDataChannel() { return this.channel; }
       addTrack() {}
-      async createOffer() { return { sdp: 'fixture-offer' }; }
+      addTransceiver(kind: string, { direction }: RTCRtpTransceiverInit) {
+        if (kind !== 'video' || direction !== 'sendonly') throw new Error('Expected send-only video');
+        const video = { currentDirection: null, sender: { async replaceTrack(track: MediaStreamTrack | null) { probe.cameraChanges.push(!!track); } },
+          setCodecPreferences: (codecs: RTCRtpCodec[]) => { if (codecs[0]?.mimeType !== 'video/H264') throw new Error('Expected H.264'); } };
+        this.video = video;
+        return video;
+      }
+      async createOffer() { return { sdp: this.video ? 'fixture-video-offer' : 'fixture-offer' }; }
       async setLocalDescription(offer: { sdp: string }) { this.localDescription = offer; }
-      async setRemoteDescription() { this.channel.readyState = 'open'; this.channel.onopen?.(); }
+      async setRemoteDescription() {
+        this.channel.readyState = 'open'; this.channel.onopen?.();
+        if (this.video) { this.video.currentDirection = 'sendonly'; probe.liveAnswerApplied = true; }
+      }
       close() {}
     }
     Object.defineProperty(window, 'RTCPeerConnection', { value: Peer });
   });
   await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [{ id: model },
-    { id: realtime, type: 'audio', tags: ['realtime'] }, { id: live, type: 'audio', tags: ['realtime'] },
+    { id: realtime, type: 'audio', tags: ['realtime'] }, { id: live, type: 'audio', tags: ['realtime', 'video'] },
     { id: 'openai/gpt-live-transcribe', type: 'transcription', tags: ['realtime'] }] } }));
   await page.route('**/gateway/api/chat', route => route.fulfill({ contentType: 'text/event-stream',
     headers: { 'x-vercel-ai-ui-message-stream': 'v1' }, body: sse('Earlier text reply', 1) }));
@@ -1244,19 +1269,21 @@ test('OpenAI voice uses the existing model picker, composer slot, and conversati
     return route.fulfill({ json: { sessionId: 'fixture', sdp: 'fixture-answer' } });
   });
   await page.route('**/gateway/v1/live/sessions', route => {
+    liveOffers++;
     expect(route.request().postDataJSON()).toMatchObject({ session: { model: live, store: false, delegation: {
       type: 'responses', responses: { model: 'gpt-4.1-mini', parallel_tool_calls: false, tools: expect.arrayContaining([
         { type: 'web_search' }, { type: 'code_interpreter', container: { type: 'auto' } },
         { type: 'file_search', vector_store_ids: ['vs_fixture'] },
       ]) },
-    } }, transport: { type: 'webrtc', sdp: 'fixture-offer' } });
+    } }, transport: { type: 'webrtc', sdp: 'fixture-video-offer' } });
     expect(JSON.stringify(route.request().postDataJSON().session.input)).toContain('Earlier text reply');
     return route.fulfill({ json: { session: { id: 'fixture' }, transport: { type: 'webrtc', sdp: 'fixture-answer' } } });
   });
-  type Probe = { sent: object[]; captures: number; stops: number; deliver: (event: object) => void };
+  type Probe = { sent: object[]; captures: number; stops: number; cameraCaptures: number; cameraStops: number;
+    cameraChanges: boolean[]; liveAnswerApplied: boolean; deliver: (event: object) => void };
   const checkProbe = () => page.evaluate(() => {
-    const { sent, captures, stops } = (window as unknown as { voiceProbe: Probe }).voiceProbe;
-    return { sent, captures, stops };
+    const { deliver: _, ...probe } = (window as unknown as { voiceProbe: Probe }).voiceProbe;
+    return probe;
   });
   const deliver = (...events: object[]) => page.evaluate((events: object[]) => {
     const probe = (window as unknown as { voiceProbe: Probe }).voiceProbe;
@@ -1280,10 +1307,11 @@ test('OpenAI voice uses the existing model picker, composer slot, and conversati
   }
   await checkTextSettings();
   const send = page.getByRole('button', { name: 'Send', exact: true });
+  const composer = page.getByRole('textbox', { name: 'Message', exact: true });
+  await composer.fill('Earlier user message');
   await expect(send.locator('svg')).toHaveCSS('width', '18px');
   await expect(send.locator('svg')).toHaveCSS('height', '18px');
-  const composer = page.getByRole('textbox', { name: 'Message', exact: true });
-  await composer.fill('Earlier user message'); await composer.press('Enter');
+  await composer.press('Enter');
   await expect(page.getByText('Earlier text reply', { exact: true }).first()).toBeVisible();
   const voiceStart = page.getByRole('button', { name: 'Start voice session', exact: true });
   const voiceStop = page.getByRole('button', { name: 'Stop voice session', exact: true });
@@ -1307,7 +1335,7 @@ test('OpenAI voice uses the existing model picker, composer slot, and conversati
     { type: 'response.output_audio_transcript.done', response_id: 'r', transcript: 'Realtime voice reply' });
   await expect(page.getByText('Realtime voice reply', { exact: true })).toBeVisible();
   await voiceStop.click(); await expect(voiceStart).toBeVisible();
-  await chooseModel(page, 'gpt-live-1');
+  await chooseModel(page, 'gpt-live-camera-fixture');
   await openChatSettings();
   await openAiTab.click();
   await expect(openAiPanel.getByRole('heading', { name: 'GPT Live', exact: true })).toBeVisible();
@@ -1322,11 +1350,28 @@ test('OpenAI voice uses the existing model picker, composer slot, and conversati
   }
   await openAiPanel.getByLabel('Vector store IDs (comma-separated)', { exact: true }).fill('vs_fixture');
   await chatDialog.getByRole('button', { name: 'Save', exact: true }).click();
-  await voiceStart.click(); await expect(voiceStop).toBeVisible();
+  const camera = page.getByRole('button', { name: 'Enable camera', exact: true });
+  await voiceStart.click();
+  await expect.poll(async () => (await checkProbe()).liveAnswerApplied).toBe(true);
+  await expect(camera).toHaveCount(0);
+  expect((await checkProbe()).cameraCaptures).toBe(0);
+  await deliver({ type: 'session.started', session: { id: 'fixture' } });
+  await expect(voiceStop).toBeVisible();
+  await camera.click();
+  await expect(page.getByText('Camera access is unavailable.', { exact: true })).toBeVisible();
+  await camera.click();
+  await expect.poll(async () => (await checkProbe()).cameraChanges).toEqual([true]);
+  await page.getByRole('button', { name: 'Disable camera', exact: true }).click();
+  await expect.poll(async () => (await checkProbe()).cameraChanges).toEqual([true, false]);
+  await camera.click();
+  await expect.poll(async () => (await checkProbe()).cameraChanges).toEqual([true, false, true]);
+  expect(liveOffers).toBe(1);
   await deliver({ type: 'session.output_transcript.delta', delta: 'Live voice reply' });
   await expect(page.getByText('Live voice reply', { exact: true })).toBeVisible();
   await voiceStop.click(); await expect(voiceStart).toBeVisible();
+  expect((await checkProbe()).cameraStops).toBe(2);
   await chooseChatModel(page);
+  await composer.fill('Text chat is available again');
   await expect(send).toBeVisible();
   await checkTextSettings();
   await expect(page.getByText('Voice question', { exact: true })).toBeVisible();
@@ -7886,7 +7931,7 @@ const speechSockets = [
   { id: 'deepgram/aura-2-asteria-en', url: 'wss://api.deepgram.com/v1/speak?model=aura-2-asteria-en', token: 'deepgram-fixture' },
   { id: 'cartesia/tts/sonic-3.6/fixture-voice', url: 'wss://api.cartesia.ai/tts/websocket?cartesia_version=2026-08-14', token: 'cartesia-fixture' },
   { id: 'mistral/voxtral-mini-tts-3-0', url: 'wss://api.mistral.ai/v1/audio/speech/realtime?model=voxtral-mini-tts-3-0', token: 'rt_fixture' },
-  { id: 'openai/gpt-realtime-2.1-mini', url: 'wss://api.openai.com/v1/realtime?model=gpt-realtime-2.1-mini', token: 'ek_fixture' },
+  { id: 'openai/gpt-realtime', url: 'wss://api.openai.com/v1/realtime?model=gpt-realtime', token: 'ek_fixture' },
   { id: 'smallestai/lightning_v3.1/fixture-voice', url: 'wss://api.smallest.ai/waves/v1/tts/live', token: 'wat_fixture' },
 ];
 
@@ -8075,9 +8120,11 @@ for (const { id, url, token } of speechSockets) {
     if (provider === 'openai') {
       await openRoute(page, 'Gateway');
       await page.getByRole('menuitemradio', { name: '/api/speech', exact: true }).click();
-      await sendSpeech('Do not retry over HTTP');
-      await expect(page.getByRole('alert')).toContainText('This speech model requires Direct WebSocket.');
-      expect([http, tokens]).toEqual([0, 3]);
+      await sendSpeech('Use the realtime transport');
+      await expect.poll(() => inputs.length).toBe(4);
+      complete!();
+      await expect(downloads).toHaveCount(2);
+      expect([http, tokens]).toEqual([0, 4]);
     }
   });
 }
