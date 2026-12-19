@@ -1,5 +1,5 @@
 {
-  "sourceManifestSha256": "6d0b5d91fa4ad436ca00b6752897210ccc9e9708a52ccf1d5f73af611141cba9",
+  "sourceManifestSha256": "1378c65863d56b9f192f23df02f39439e26d34764c80a74716b06b4d1d1ee6c1",
   "providers": [
     {
       "id": "openai",
@@ -13516,6 +13516,48 @@
         ],
         "embedding": [
           "/v1/embeddings"
+        ]
+      }
+    },
+    {
+      "id": "agrouter",
+      "name": "AGRouter",
+      "description": "Gateway router with one endpoint for OpenAI- and Anthropic-compatible model access plus cross-provider failover.",
+      "category": "gateway_router",
+      "regions": [
+        "World"
+      ],
+      "urls": {
+        "homepage": "https://agrouter.ai",
+        "docs": "https://agrouter.ai/docs",
+        "console": "https://agrouter.ai/console",
+        "pricing": "https://agrouter.ai/pricing",
+        "privacyPolicy": "https://agrouter.ai/privacy",
+        "termsOfService": "https://agrouter.ai/terms"
+      }
+    },
+    {
+      "id": "aria",
+      "name": "Aria",
+      "description": "OpenAI-compatible model gateway with smart routing, plus hosted agent runtime and Linux workspaces.",
+      "category": "gateway_router",
+      "country": "US",
+      "regions": [
+        "World"
+      ],
+      "urls": {
+        "homepage": "https://entelic.io",
+        "docs": "https://entelic.io/model-api",
+        "pricing": "https://entelic.io/pricing",
+        "privacyPolicy": "https://entelic.io/privacy",
+        "termsOfService": "https://entelic.io/terms",
+        "console": "https://entelic.io/dashboard"
+      },
+      "apiBaseUrl": "https://api.entelic.io",
+      "endpoints": {
+        "language": [
+          "/v1/chat/completions",
+          "/v1/messages"
         ]
       }
     }
