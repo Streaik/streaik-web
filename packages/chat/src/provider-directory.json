@@ -1,5 +1,5 @@
 {
-  "sourceManifestSha256": "649329279d7afbc50f2dea42edda0184cc0c5dda8e9ac813daa1bb70e2028e1c",
+  "sourceManifestSha256": "574b784eb8ed586f1b95e0df413828591972dc422d80fc1932a610f68b31e06e",
   "providers": [
     {
       "id": "openai",
@@ -13121,6 +13121,46 @@
         "console": "https://hasab.ai/dashboard",
         "privacyPolicy": "https://www.hasab.ai/privacy",
         "termsOfService": "https://www.hasab.ai/terms"
+      }
+    },
+    {
+      "id": "everlit",
+      "name": "Everlit",
+      "description": "Audio publishing and text-to-speech platform with MCP and REST APIs for narrated articles, podcasts, and social video.",
+      "category": "media_voice",
+      "country": "US",
+      "urls": {
+        "homepage": "https://everlit.audio",
+        "docs": "https://everlit.audio/docs/tts-api",
+        "pricing": "https://everlit.audio/api#pricing",
+        "console": "https://studio.everlit.audio",
+        "termsOfService": "https://everlit.audio/legal/tos",
+        "privacyPolicy": "https://everlit.audio/legal/privacy"
+      },
+      "apiBaseUrl": "https://api.everlit.audio",
+      "endpoints": {
+        "speech": [
+          "/v1/speech",
+          "/v1/audio/speech"
+        ]
+      }
+    },
+    {
+      "id": "tabbly",
+      "name": "Tabbly",
+      "description": "Voice AI platform and text-to-speech API for multilingual, real-time conversational audio.",
+      "category": "media_voice",
+      "country": "IN",
+      "regions": [
+        "Asia",
+        "Americas"
+      ],
+      "urls": {
+        "homepage": "https://www.tabbly.io",
+        "docs": "https://tts.tabbly.io/docs",
+        "pricing": "https://www.tabbly.io/pricing",
+        "privacyPolicy": "https://www.tabbly.io/privacy",
+        "termsOfService": "https://www.tabbly.io/terms"
       }
     }
   ]
