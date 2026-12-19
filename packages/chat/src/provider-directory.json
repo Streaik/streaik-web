@@ -1,5 +1,5 @@
 {
-  "sourceManifestSha256": "574b784eb8ed586f1b95e0df413828591972dc422d80fc1932a610f68b31e06e",
+  "sourceManifestSha256": "3079bca30d2521a04de7f4fcc37062fc6df4a0d62f0ff1d25b0a5a10b41bd88c",
   "providers": [
     {
       "id": "openai",
@@ -1573,6 +1573,34 @@
         "docs": "https://www.botverse.dev/docs",
         "pricing": "https://www.botverse.dev/pricing",
         "termsOfService": "https://www.botverse.dev/tos.html"
+      }
+    },
+    {
+      "id": "botnoi",
+      "name": "Botnoi",
+      "description": "Thailand's AI media platform for text-to-speech, speech-to-text, voicebot calls, and developer APIs.",
+      "category": "media_voice",
+      "country": "TH",
+      "urls": {
+        "homepage": "https://voice.botnoi.ai",
+        "docs": "https://voice.botnoi.ai/developer/api",
+        "pricing": "https://voice.botnoi.ai/pricing",
+        "console": "https://voice.botnoi.ai/developer/api",
+        "termsOfService": "https://voice.botnoi.ai/terms",
+        "privacyPolicy": "https://voice.botnoi.ai/privacy"
+      },
+      "apiBaseUrl": "https://api-voice.botnoi.ai",
+      "endpoints": {
+        "speech": [
+          "/openapi/v1/generate_audio",
+          "/openapi/v1/generate_audio_v2",
+          "/openapi/v1/generate_audio_v4"
+        ],
+        "transcription": [
+          "/api/genai/gensub_json",
+          "/api/genai/gensub_upload",
+          "/api/genai/ws/asr"
+        ]
       }
     },
     {
@@ -7136,6 +7164,19 @@
         "pricing": "https://evolink.ai/models",
         "privacyPolicy": "https://evolink.ai/privacy",
         "termsOfService": "https://evolink.ai/terms"
+      }
+    },
+    {
+      "id": "evomlabs",
+      "name": "EvomLabs",
+      "description": "Voice AI platform for text-to-speech, speech-to-text, realtime streaming, and voice cloning.",
+      "category": "media_voice",
+      "country": "VN",
+      "urls": {
+        "homepage": "https://evomlabs.com",
+        "docs": "https://studio.evomlabs.com/docs",
+        "console": "https://studio.evomlabs.com",
+        "pricing": "https://evomlabs.com/en/pricing"
       }
     },
     {
@@ -13124,6 +13165,18 @@
       }
     },
     {
+      "id": "hoppouai",
+      "name": "HoppouAI",
+      "description": "OpenAI-compatible text-to-speech and speech-to-text APIs with streaming, voice cloning, and WebSocket support.",
+      "category": "media_voice",
+      "country": "US",
+      "urls": {
+        "homepage": "https://hoppou.ai",
+        "docs": "https://hoppou.ai/api-docs",
+        "console": "https://hoppou.ai/api-portal"
+      }
+    },
+    {
       "id": "everlit",
       "name": "Everlit",
       "description": "Audio publishing and text-to-speech platform with MCP and REST APIs for narrated articles, podcasts, and social video.",
@@ -13161,6 +13214,165 @@
         "pricing": "https://www.tabbly.io/pricing",
         "privacyPolicy": "https://www.tabbly.io/privacy",
         "termsOfService": "https://www.tabbly.io/terms"
+      }
+    },
+    {
+      "id": "ditfa",
+      "name": "Ditfa",
+      "description": "OpenAI-compatible model gateway and AI workspace by Ditfa.",
+      "category": "gateway_router",
+      "country": "OM",
+      "urls": {
+        "homepage": "https://ditfa.com",
+        "docs": "https://ditfa.com/docs/api",
+        "console": "https://platform.ditfa.com",
+        "termsOfService": "https://ditfa.com/terms",
+        "privacyPolicy": "https://ditfa.com/privacy",
+        "pricing": "https://ditfa.com/models"
+      },
+      "apiBaseUrl": "https://gateway.ditfa.com",
+      "endpoints": {
+        "language": [
+          "/v1/chat/completions"
+        ],
+        "speech": [
+          "/v1/audio/speech"
+        ],
+        "transcription": [
+          "/v1/audio/transcriptions"
+        ]
+      }
+    },
+    {
+      "id": "zeligate",
+      "name": "Zeligate",
+      "description": "Enterprise AI hiring co-worker platform with audit trails and Australian-first data sovereignty.",
+      "category": "app_tools",
+      "country": "AU",
+      "regions": [
+        "Oceania",
+        "Americas",
+        "Europe"
+      ],
+      "urls": {
+        "homepage": "https://www.zeligate.ai",
+        "docs": "https://voice.zeligate.com",
+        "pricing": "https://www.zeligate.ai/pricing",
+        "privacyPolicy": "https://www.zeligate.ai/privacy",
+        "termsOfService": "https://www.zeligate.ai/terms"
+      }
+    },
+    {
+      "id": "khayaai",
+      "name": "KhayaAI",
+      "description": "Machine translation, text-to-speech, and speech recognition APIs for African languages.",
+      "category": "model_provider",
+      "country": "GH",
+      "urls": {
+        "homepage": "https://www.khaya.ai",
+        "docs": "https://docs.khaya.ai",
+        "console": "https://app.khaya.ai",
+        "pricing": "https://www.khaya.ai/pricing",
+        "privacyPolicy": "https://www.khaya.ai/privacy-policy",
+        "termsOfService": "https://www.khaya.ai/terms-and-conditions"
+      }
+    },
+    {
+      "id": "intron",
+      "name": "Intron",
+      "description": "Intron provides speech-to-text and text-to-speech APIs optimized for African languages, accents, and code-switching.",
+      "category": "media_voice",
+      "country": "NG",
+      "urls": {
+        "homepage": "https://www.intron.io/",
+        "docs": "https://docs.voice.intron.io/docs/index/introduction",
+        "console": "https://voice.intron.io/",
+        "privacyPolicy": "https://www.intron.io/wp-content/uploads/2024/05/Revised-Introns-Privacy-Policy.pdf",
+        "termsOfService": "https://www.intron.io/wp-content/uploads/2023/12/Intron-Transcribe-App.pdf"
+      }
+    },
+    {
+      "id": "mayaresearch",
+      "name": "MayaResearch",
+      "description": "Streaming text-to-speech API for Indian languages with low-latency HTTP and WebSocket synthesis.",
+      "category": "media_voice",
+      "country": "IN",
+      "regions": [
+        "Asia",
+        "Americas"
+      ],
+      "urls": {
+        "homepage": "https://www.mayaresearch.ai",
+        "docs": "https://docs.mayaresearch.ai",
+        "console": "https://www.mayaresearch.ai/studio/developers",
+        "termsOfService": "https://www.mayaresearch.ai/terms"
+      }
+    },
+    {
+      "id": "mihuai",
+      "name": "MihuAI",
+      "description": "AI contact center platform for voice and messaging agents, with APIs for calls, campaigns, contacts, webhooks, and analytics.",
+      "category": "app_tools",
+      "country": "US",
+      "regions": [
+        "Europe",
+        "Asia"
+      ],
+      "urls": {
+        "homepage": "https://mihu.ai",
+        "docs": "https://developers.mihu.ai/introduction",
+        "console": "https://app.mihu.ai",
+        "privacyPolicy": "https://mihu.ai/privacy",
+        "termsOfService": "https://mihu.ai/terms"
+      }
+    },
+    {
+      "id": "speko",
+      "name": "Speko",
+      "description": "Complete voice AI platform and router for speech-to-text, text-to-speech, language models, and phone agents.",
+      "category": "gateway_router",
+      "country": "US",
+      "regions": [
+        "Americas"
+      ],
+      "urls": {
+        "homepage": "https://speko.com",
+        "docs": "https://docs.speko.ai",
+        "pricing": "https://speko.com/pricing",
+        "privacyPolicy": "https://speko.com/privacy-policy",
+        "termsOfService": "https://speko.com/terms-of-service",
+        "console": "https://platform.speko.ai"
+      }
+    },
+    {
+      "id": "aderra",
+      "name": "Aderra",
+      "description": "Aderra is a private AI gateway with OpenAI- and Anthropic-compatible APIs for chat, images, video, and speech.",
+      "category": "gateway_router",
+      "country": "US",
+      "urls": {
+        "homepage": "https://aderra.ai",
+        "docs": "https://aderra.ai/docs/api/",
+        "console": "https://aderra.ai/developers",
+        "termsOfService": "https://aderra.ai/terms",
+        "privacyPolicy": "https://aderra.ai/privacy",
+        "pricing": "https://aderra.ai/docs/api/pricing/"
+      }
+    },
+    {
+      "id": "readspeaker",
+      "name": "ReadSpeaker",
+      "description": "Text-to-speech API and voice technology platform with 90 languages and 300 voices for cloud, on-premise, and embedded deployments.",
+      "category": "media_voice",
+      "country": "SE",
+      "regions": [
+        "Europe"
+      ],
+      "urls": {
+        "homepage": "https://www.readspeaker.com",
+        "docs": "https://www.readspeaker.com/products/speechcloud-api/",
+        "pricing": "https://www.readspeaker.com/pricing/",
+        "privacyPolicy": "https://www.readspeaker.com/privacy/"
       }
     }
   ]
