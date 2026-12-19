@@ -3,6 +3,7 @@ import type { Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { BlobWriter, TextReader, ZipWriter } from '@zip.js/zip.js';
 import { exportPluginZip, importPluginZip, loadPlugin, pluginMcpSchema, pluginSchema } from '../packages/chat/src/agentPlugins';
+import { openComposerContext } from './composer-context';
 
 async function openSave(page: Page) {
   await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
@@ -24,6 +25,7 @@ async function installSkills(page: Page, ...names: string[]) {
 }
 
 test('saves a portable plugin, warns about omitted execution settings, and keeps the name editable on a duplicate', async ({ page }) => {
+  test.setTimeout(45_000);
   const url = 'https://notes.example.test/mcp';
   await page.route(url, route => route.fulfill({ status: 503, headers: { 'Access-Control-Allow-Origin': '*' } }));
   await page.route('**/gateway/v1/skills?*', route => route.fulfill({ json: { data: [], has_more: false } }));
@@ -42,8 +44,14 @@ test('saves a portable plugin, warns about omitted execution settings, and keeps
   const { dialog, card, kind, name, save } = await openSave(page);
   const general = dialog.getByRole('tab', { name: 'General', exact: true });
   const plugins = dialog.getByRole('tab', { name: /^Plugins(?: \(\d+\))?$/ });
-  const skills = dialog.getByRole('tab', { name: /^Skills(?: \(\d+\))?$/ });
   const toggle = (name: string) => dialog.getByRole('switch', { name, exact: true });
+  const setSkill = async (name: string, checked: boolean) => {
+    await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+    const picker = await openComposerContext(page, 'Skills');
+    await picker.getByRole('switch', { name, exact: true }).setChecked(checked);
+    await picker.getByRole('button', { name: 'Close', exact: true }).click();
+    await openSave(page);
+  };
   const options = page.getByRole('option');
   await expect(card).toHaveCount(0);
   await plugins.click();
@@ -55,15 +63,13 @@ test('saves a portable plugin, warns about omitted execution settings, and keeps
   await expect(options).toHaveText(['Agent']);
   await page.getByRole('option', { name: 'Agent', exact: true }).click();
 
-  await skills.click();
-  await toggle('outline').check();
+  await setSkill('outline', true);
   await general.click();
   await kind.click();
   await expect(options).toHaveText(['Agent']);
   await page.getByRole('option', { name: 'Agent', exact: true }).click();
 
-  await skills.click();
-  await toggle('review').check();
+  await setSkill('review', true);
   await general.click();
   await kind.click();
   await expect(options).toHaveText(['Plugin', 'Agent']);
@@ -89,8 +95,7 @@ test('saves a portable plugin, warns about omitted execution settings, and keeps
   await plugins.click();
   await expect(toggle('saved-notes')).not.toBeChecked();
 
-  await skills.click();
-  await toggle('review').uncheck();
+  await setSkill('review', false);
   await general.click();
   await expect(kind).toHaveText('Agent');
   await kind.click();
@@ -101,8 +106,7 @@ test('saves a portable plugin, warns about omitted execution settings, and keeps
   await toggle('source').uncheck();
   await general.click();
   await expect(kind).toHaveText('Agent');
-  await skills.click();
-  await toggle('outline').uncheck();
+  await setSkill('outline', false);
   await general.click();
   await expect(card).toHaveCount(0);
 
@@ -144,10 +148,7 @@ test('saves a local agent and rejects a duplicate name case-insensitively', asyn
   await expect(card).toHaveCount(0);
   await dialog.getByRole('button', { name: 'Close', exact: true }).click();
 
-  await page.getByRole('button', { name: 'Add to message', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Model Context', exact: true }).press('ArrowRight');
-  await page.getByRole('menuitem', { name: 'More…', exact: true }).click();
-  const context = page.getByRole('dialog', { name: 'Model Context', exact: true });
+  const context = await openComposerContext(page, 'Model Context');
   await context.getByRole('tab', { name: 'Installed', exact: true }).click();
   await context.getByRole('button', { name: 'Add by URL', exact: true }).click();
   const editor = page.getByRole('dialog', { name: 'Add MCP server' });

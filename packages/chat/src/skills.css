@@ -29,6 +29,18 @@
 .skill-metadata dt { color: var(--muted); font-size: .85rem; }
 .skill-metadata dd { margin: .15rem 0 0; overflow-wrap: anywhere; }
 .skill-dialog-actions { margin-top: .75rem; padding-top: .55rem; border-top: 1px solid var(--border); }
+
+.agent-dialog.chat-skill-picker { width: min(44rem, 100vw - 1.5rem); }
+.chat-skill-picker .catalog-filters { margin-block: .65rem .85rem; }
+.chat-skill-choices { display: grid; gap: .55rem; margin-block-start: .65rem; }
+.chat-skill-choice { padding: .65rem; gap: .35rem; }
+.chat-skill-choice-header, .chat-skill-choice-actions { display: flex; align-items: center; gap: .45rem; }
+.chat-skill-choice-header { justify-content: space-between; }
+.chat-skill-choice-actions { flex: none; }
+.chat-skill-choice .catalog-card-title { min-width: 0; }
+.chat-skill-choice :is(h3, p) { margin: 0; overflow-wrap: anywhere; }
+.chat-skill-choice h3 { font-size: 1rem; }
+.chat-skill-choice p { color: var(--muted); }
 .skill-version-actions { display: flex; flex-wrap: wrap; gap: .25rem; }
 .skill-icon-button { display: inline-grid; place-items: center; width: 2.25rem; height: 2.25rem; min-width: 0; padding: 0; }
 .skill-version-form { padding-top: .75rem; border-top: 1px solid var(--border); }

@@ -33,12 +33,12 @@ export function SkillTabs({ label, tabs, onChange, initialTab = 0 }: {
   </>;
 }
 
-export function SkillDialog({ title, onClose, children, pending }: { title: string; onClose: () => void; children: ReactNode; pending?: boolean }) {
+export function SkillDialog({ title, onClose, children, pending, className }: { title: string; onClose: () => void; children: ReactNode; pending?: boolean; className?: string }) {
   const { t } = useAppTranslation();
   const id = useId();
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => { if (ref.current && !ref.current.open) ref.current.showModal(); }, []);
-  return <dialog ref={ref} aria-labelledby={id} onClose={onClose} className="chat-settings agent-dialog skill-dialog"
+  return <dialog ref={ref} aria-labelledby={id} onClose={onClose} className={`chat-settings agent-dialog skill-dialog${className ? ` ${className}` : ''}`}
     onCancel={event => { if (pending) event.preventDefault(); }}>
     <header className="chat-settings-header"><h2 id={id}>{title}</h2>
       <Button variant="subtle" className="chat-close" aria-label={t('Close')} disabled={pending} onClick={() => ref.current?.close()}><ChatIcon name="close" /></Button>

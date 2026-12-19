@@ -1,17 +1,16 @@
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
-import { BlobWriter, TextReader, ZipWriter } from '@zip.js/zip.js';
+import { exportPluginZip, loadPlugin, pluginSchema } from '../packages/chat/src/agentPlugins';
 
 async function openChatSettings(page: Page, theme: 'shadcn' | 'fluent' | 'html' | 'bootstrap' | 'material' | 'antdesign', width = 320) {
   await page.addInitScript(theme => localStorage.setItem('streaik.theme', theme), theme);
   await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [] } }));
   await page.route('**/gateway/v1/skills?*', route => route.fulfill({ json: { data: [], has_more: false } }));
-  await page.goto('/');
-  await page.getByRole('button', { name: 'Skills', exact: true }).click();
-  const zip = new ZipWriter(new BlobWriter('application/zip'));
-  await zip.add('test-notes/SKILL.md', new TextReader('---\nname: test-notes\ndescription: Summarize notes.\n---\n\n# Notes\n'), { useWebWorkers: false });
-  await page.getByLabel('Skill ZIP').setInputFiles({ name: 'test-notes.zip', mimeType: 'application/zip',
-    buffer: Buffer.from(await (await zip.close()).arrayBuffer()) });
+  await page.goto('/plugins');
+  const plugin = await loadPlugin([{ path: 'plugin.json', data: new Blob([JSON.stringify({ $schema: pluginSchema, name: 'test-notes' })]) }]);
+  await expect(page.getByRole('button', { name: 'Add plugin', exact: true })).toBeEnabled();
+  await page.getByLabel('Plugin ZIP').setInputFiles({ name: 'test-notes.zip', mimeType: 'application/zip',
+    buffer: Buffer.from(await (await exportPluginZip(plugin)).arrayBuffer()) });
   await expect(page.getByRole('article', { name: 'test-notes', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'New chat', exact: true }).click();
   await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
@@ -57,29 +56,17 @@ test('the chat Tools sidebar shows its labels only on desktop', async ({ page })
   await expectSelected(dialog, sectionTab('Local'), 'Local');
 });
 
-test('an enabled skill updates the selected tab count and disabling it removes the suffix', async ({ page }) => {
-  const { dialog, list } = await openChatSettings(page, 'shadcn', 800);
-  const skills = list.getByRole('tab', { name: 'Skills', exact: true });
-  await skills.click();
-  const toggle = dialog.getByRole('switch', { name: 'test-notes', exact: true });
-  await expect(toggle).not.toBeChecked();
-  await toggle.check();
-  await expect(list.getByRole('tab', { name: 'Skills (1)', exact: true })).toHaveAttribute('aria-selected', 'true');
-  await toggle.uncheck();
-  await expect(skills).toHaveAttribute('aria-selected', 'true');
-});
-
 test('shadcn chat tabs scroll in one row and skip disabled tabs', async ({ page }) => {
   const { dialog, list, general, tools } = await openChatSettings(page, 'shadcn');
   await expect(general).toHaveAttribute('data-state', 'active');
   await expect.poll(() => list.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true);
   expect(await rowCount(list)).toBe(1);
 
-  const skills = list.getByRole('tab', { name: 'Skills', exact: true });
+  const plugins = list.getByRole('tab', { name: 'Plugins', exact: true });
   await tools.press('ArrowRight');
-  await expectSelected(dialog, skills, 'Skills');
+  await expectSelected(dialog, plugins, 'Plugins');
   await expect.poll(() => list.evaluate(el => el.scrollLeft)).toBeGreaterThan(0);
-  await skills.press('ArrowRight');
+  await plugins.press('ArrowRight');
   await expectSelected(dialog, general, 'General');
 });
 
@@ -87,9 +74,9 @@ test('Fluent chat tabs make overflow accessible from an ellipsis inside the moda
   const { dialog, list, general, tools } = await openChatSettings(page, 'fluent', 280);
   const more = dialog.getByRole('button', { name: 'More tabs', exact: true });
   const menu = dialog.getByRole('menu', { name: 'More tabs', exact: true });
-  const skills = list.getByRole('tab', { name: 'Skills', exact: true });
+  const plugins = list.getByRole('tab', { name: 'Plugins', exact: true });
   await expect(more).toBeVisible();
-  await expect(skills).toBeHidden();
+  await expect(plugins).toBeHidden();
   expect(await rowCount(list)).toBe(1);
 
   await general.press('Tab');
@@ -104,21 +91,21 @@ test('Fluent chat tabs make overflow accessible from an ellipsis inside the moda
   await expect(more).toBeFocused();
 
   await more.press('Enter');
-  await menu.getByRole('menuitem', { name: 'Skills', exact: true }).press('Enter');
+  await menu.getByRole('menuitem', { name: 'Plugins', exact: true }).press('Enter');
   await expect(menu).toBeHidden();
-  await expectSelected(dialog, skills, 'Skills');
+  await expectSelected(dialog, plugins, 'Plugins');
 
-  await skills.press('Home');
+  await plugins.press('Home');
   await expectSelected(dialog, general, 'General');
   await tools.press('ArrowRight');
-  await expectSelected(dialog, skills, 'Skills');
-  await skills.press('Home');
+  await expectSelected(dialog, plugins, 'Plugins');
+  await plugins.press('Home');
   await general.press('End');
-  await expectSelected(dialog, skills, 'Skills');
+  await expectSelected(dialog, plugins, 'Plugins');
 
   await page.setViewportSize({ width: 1000, height: 720 });
   await expect(more).toBeHidden();
-  await expectSelected(dialog, skills, 'Skills');
+  await expectSelected(dialog, plugins, 'Plugins');
 });
 
 test('HTML chat tabs keep their plain buttons and wrapping layout', async ({ page }) => {
@@ -127,7 +114,7 @@ test('HTML chat tabs keep their plain buttons and wrapping layout', async ({ pag
   expect(await rowCount(list)).toBeGreaterThan(1);
   await expect(dialog.getByRole('button', { name: 'More tabs', exact: true })).toHaveCount(0);
   await tools.press('ArrowRight');
-  await expectSelected(dialog, list.getByRole('tab', { name: 'Skills', exact: true }), 'Skills');
+  await expectSelected(dialog, list.getByRole('tab', { name: 'Plugins', exact: true }), 'Plugins');
 });
 
 test('Bootstrap chat tabs keep their panels linked, and reveal keyboard focus on mobile', async ({ page }) => {
@@ -137,11 +124,11 @@ test('Bootstrap chat tabs keep their panels linked, and reveal keyboard focus on
   await expect.poll(() => list.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true);
   expect(await rowCount(list)).toBe(1);
 
-  const skills = list.getByRole('tab', { name: 'Skills', exact: true });
+  const plugins = list.getByRole('tab', { name: 'Plugins', exact: true });
   await tools.press('ArrowRight');
-  await expectSelected(dialog, skills, 'Skills');
+  await expectSelected(dialog, plugins, 'Plugins');
   await expect.poll(() => list.evaluate(el => el.scrollLeft)).toBeGreaterThan(0);
-  await skills.press('ArrowRight');
+  await plugins.press('ArrowRight');
   await expectSelected(dialog, general, 'General');
 });
 
@@ -149,12 +136,12 @@ test('Material chat tabs scroll focused items into view and skip a disabled tab 
   const { dialog, list, general, tools } = await openChatSettings(page, 'material');
   await expect(list).toHaveClass(/\bMuiTabs-list\b/);
   expect(await rowCount(list)).toBe(1);
-  const skills = list.getByRole('tab', { name: 'Skills', exact: true });
+  const plugins = list.getByRole('tab', { name: 'Plugins', exact: true });
   await tools.press('ArrowRight');
-  await expectSelected(dialog, skills, 'Skills');
+  await expectSelected(dialog, plugins, 'Plugins');
   const scroller = dialog.locator('[data-themed-tabs=material] .MuiTabs-scroller').first();
   await expect.poll(() => scroller.evaluate(el => el.scrollLeft)).toBeGreaterThan(0);
-  await skills.press('Home');
+  await plugins.press('Home');
   await expectSelected(dialog, general, 'General');
 });
 
@@ -165,7 +152,7 @@ test('Ant Design chat tabs use native line tabs with linked panels and overflow'
     if (/\[antd: compatible\]|\[antd: Tabs\].*tabPosition/.test(text)) migrationWarnings.push(text);
   });
   const { dialog, list, general, tools } = await openChatSettings(page, 'antdesign', 280);
-  const skills = list.getByRole('tab', { name: 'Skills', exact: true });
+  const plugins = list.getByRole('tab', { name: 'Plugins', exact: true });
   const more = list.getByRole('button', { name: 'More tabs', exact: true });
   await expect(list).toHaveClass(/\bant-tabs-nav\b/);
   await expect(list).toHaveAttribute('aria-orientation', 'horizontal');
@@ -176,20 +163,20 @@ test('Ant Design chat tabs use native line tabs with linked panels and overflow'
   const popup = dialog.getByRole('listbox', { name: 'More tabs', exact: true });
   await expect(popup).toBeVisible();
   await expect(popup.getByRole('option', { name: 'Configuration', exact: true })).toBeDisabled();
-  const skillsOption = popup.getByRole('option', { name: 'Skills', exact: true });
-  await expect(skillsOption).toHaveAttribute('aria-controls', (await skills.getAttribute('aria-controls'))!);
+  const pluginsOption = popup.getByRole('option', { name: 'Plugins', exact: true });
+  await expect(pluginsOption).toHaveAttribute('aria-controls', (await plugins.getAttribute('aria-controls'))!);
   await page.keyboard.press('Escape');
   await expect(popup).toBeHidden();
   await expect(dialog).toBeVisible();
 
   await more.click();
-  await skillsOption.click();
+  await pluginsOption.click();
   await expect(popup).toBeHidden();
-  await expectSelected(dialog, skills, 'Skills');
-  await skills.press('ArrowRight');
+  await expectSelected(dialog, plugins, 'Plugins');
+  await plugins.press('ArrowRight');
   await expectSelected(dialog, general, 'General');
   await tools.press('ArrowRight');
-  await expectSelected(dialog, skills, 'Skills');
+  await expectSelected(dialog, plugins, 'Plugins');
   expect(migrationWarnings).toEqual([]);
 });
 

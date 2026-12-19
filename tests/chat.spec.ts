@@ -13,6 +13,7 @@ import { recordVideoFixture } from './video-fixtures';
 import { textPdf } from './file-text-fixtures';
 import { documentFixtures } from './office-text-fixtures';
 import { assertFormOutput } from './provider-form-schemas';
+import { openComposerContext } from './composer-context';
 
 const directory = JSON.parse(readFileSync(new URL('../packages/chat/src/provider-directory.json', import.meta.url), 'utf8')) as {
   providers: { id: string; country?: string; regions?: string[]; tokenPricing?: Partial<Record<string, TokenRates>> }[];
@@ -50,10 +51,13 @@ async function openCatalog(page: Page, name: 'Models' | 'Providers') {
   await railMore(page).click();
   await pagesMenu(page).getByRole('menuitem', { name, exact: true }).click();
 }
-async function showChatSkills(page: Page) {
+const showChatSkills = (page: Page) => openComposerContext(page, 'Skills');
+
+async function showSkillExecution(page: Page) {
   await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
-  await dialog.getByRole('tab', { name: /^Skills(?: \(\d+\))?$/ }).click();
+  await dialog.getByRole('tab', { name: /^Tools(?: \(\d+\))?$/ }).click();
+  await dialog.getByRole('tab', { name: 'Hosted', exact: true }).click();
   return dialog;
 }
 
@@ -66,10 +70,7 @@ async function expectMcpConnected(dialog: Locator, ...names: string[]) {
 }
 
 async function openInstalledMcp(page: Page) {
-  await page.getByRole('button', { name: 'Add to message', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Model Context', exact: true }).press('ArrowRight');
-  await page.getByRole('menuitem', { name: 'More…', exact: true }).click();
-  const context = page.getByRole('dialog', { name: 'Model Context', exact: true });
+  const context = await openComposerContext(page, 'Model Context');
   await context.getByRole('tab', { name: 'Installed', exact: true }).click();
   return context;
 }
@@ -2585,6 +2586,63 @@ test.describe('System context timestamps', () => {
   });
 });
 
+test('composer Skills opens directly, searches, and offers only favorites that can be enabled', async ({ page }) => {
+  const first = { id: 'openai/skill_outline', name: 'outline', description: 'Outline a brief.' };
+  const favorite = { id: 'openai/skill_digest', name: 'weekly-digest', description: 'Summarize weekly notes.' };
+  await mockModels(page);
+  await page.route('**/gateway/v1/skills?*', route => route.fulfill({ json: new URL(route.request().url()).searchParams.has('after')
+    ? { data: [favorite], has_more: false } : { data: [first], has_more: true, last_id: first.id } }));
+  await page.goto('/');
+  await showSettings(page); await addKey(page); await closeSettings(page);
+  await chooseChatModel(page);
+  const add = page.getByRole('button', { name: 'Add to message', exact: true });
+  const skills = page.getByRole('menuitem', { name: 'Skills', exact: true });
+  const mcp = page.getByRole('menuitem', { name: 'Model Context', exact: true });
+  await add.click();
+  await expect(mcp).toHaveAttribute('aria-haspopup', 'dialog');
+  await mcp.click();
+  await page.getByRole('dialog', { name: 'Model Context', exact: true }).getByRole('button', { name: 'Close', exact: true }).click();
+  await add.click();
+  await expect(skills).toHaveAttribute('aria-haspopup', 'dialog');
+  await skills.click();
+  const picker = page.getByRole('dialog', { name: 'Skills', exact: true });
+  const close = picker.getByRole('button', { name: 'Close', exact: true });
+  const all = picker.getByRole('tab', { name: 'All', exact: true });
+  const favorites = picker.getByRole('tab', { name: 'Favorites', exact: true });
+  const search = picker.getByRole('searchbox', { name: 'Search skills', exact: true });
+  await expect(all).toHaveAttribute('aria-selected', 'true');
+  await search.fill('weekly notes');
+  const card = picker.getByRole('article', { name: favorite.name, exact: true });
+  await expect(card).toContainText(favorite.description);
+  await expect(picker.getByRole('article')).toHaveCount(1);
+  await card.getByRole('button', { name: `Favorite ${favorite.name}` }).click();
+  await favorites.click();
+  await expect(card).toBeVisible();
+  await close.click();
+
+  await page.reload();
+  await showSettings(page);
+  const reloaded = page.waitForResponse(response => response.url().includes('/gateway/v1/skills?') && new URL(response.url()).searchParams.has('after'));
+  await addKey(page);
+  await closeSettings(page);
+  await reloaded;
+  await add.click();
+  await expect(skills).toHaveAttribute('aria-haspopup', 'menu');
+  await skills.press('ArrowRight');
+  await page.getByRole('menuitem', { name: 'More…', exact: true }).click();
+  await expect(all).toHaveAttribute('aria-selected', 'true');
+  await close.click();
+  await add.click();
+  await skills.press('ArrowRight');
+  await page.getByRole('menuitem', { name: favorite.name, exact: true }).click();
+  await expect(page.getByRole('button', { name: `Remove ${favorite.name}`, exact: true })).toBeVisible();
+  await add.click();
+  await expect(skills).toHaveAttribute('aria-haspopup', 'dialog');
+  await skills.click();
+  await expect(all).toHaveAttribute('aria-selected', 'true');
+  await expect(card.getByRole('switch')).toBeChecked();
+});
+
 test('local Skills tabs persist versions and chat progressively discloses approved instructions and resources', async ({ page }) => {
   const marker = 'Prefer a concise five-line digest.';
   const resource = 'List the team’s three accomplishments.';
@@ -2667,13 +2725,11 @@ test('local Skills tabs persist versions and chat progressively discloses approv
   await chooseChatModel(page);
 
   const settings = await showChatSkills(page);
-  const panel = settings.getByRole('tabpanel', { name: /^Skills(?: \(\d+\))?$/ });
-  const list = panel.getByRole('region', { name: 'Skills', exact: true });
+  const list = settings.getByRole('tabpanel', { name: 'All', exact: true });
   const toggle = list.getByRole('switch', { name: 'weekly-digest', exact: true });
   const centralToggle = list.getByRole('switch', { name: centralSkill.name, exact: true });
-  const search = panel.getByRole('searchbox', { name: 'Search skills', exact: true });
+  const search = settings.getByRole('searchbox', { name: 'Search skills', exact: true });
   await expect(search).toHaveAttribute('placeholder', 'Search...');
-  await expect(panel.getByRole('region')).toHaveCount(1);
   await expect(list.getByRole('switch')).toHaveCount(2);
   await search.fill('short');
   await expect(list.getByRole('switch')).toHaveCount(2);
@@ -2742,7 +2798,7 @@ test('local Skills tabs persist versions and chat progressively discloses approv
   await expect(card).toContainText('v1');
 });
 
-test('chat settings hide empty Skills and Plugins tabs and enable configuration only when there are tools', async ({ page }) => {
+test('chat settings omit Skills, hide empty Plugins, and enable configuration only when there are tools', async ({ page }) => {
   await mockModels(page);
   await page.goto('/');
   await showSettings(page); await addKey(page); await closeSettings(page);
@@ -2752,16 +2808,19 @@ test('chat settings hide empty Skills and Plugins tabs and enable configuration 
     checkedSkills++;
     return route.fulfill({ json: { data: [], has_more: false } });
   });
+  const picker = await showChatSkills(page);
+  await expect(picker.getByRole('status')).toHaveText('No skills found.');
+  expect(checkedSkills).toBe(1);
+  await picker.getByRole('button', { name: 'Close', exact: true }).click();
   await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
   const tab = (name: string) => settings.getByRole('tab', { name, exact: true });
-  await expect.poll(() => checkedSkills).toBe(1);
   await expect(tab('Skills')).toHaveCount(0);
   await expect(tab('Plugins')).toHaveCount(0);
   const config = tab('Configuration');
   await expect(config).toBeVisible();
   await expect(config).toBeDisabled();
-  const tools = tab('Tools');
+  const tools = settings.getByRole('tab', { name: /^Tools(?: \(\d+\))?$/ });
   await tools.click();
   await tab('Local').click();
   const charts = settings.getByRole('switch', { name: 'Charts', exact: true });
@@ -2988,7 +3047,7 @@ test('chat settings list and remember remote skills without downloading until th
   await chooseChatModel(page);
   expect(cursors).toEqual([]);
   const settings = await showChatSkills(page);
-  const skills = settings.getByRole('region', { name: 'Skills', exact: true });
+  const skills = settings.getByRole('tabpanel', { name: 'All', exact: true });
   await skills.getByRole('button', { name: 'Retry', exact: true }).click();
   const toggle = skills.getByRole('switch', { name, exact: true });
   await expect(toggle).not.toBeChecked();
@@ -3079,20 +3138,22 @@ test('chat Skills Execution switches between browser and hosted and is hidden on
   await page.goto('/');
   await showSettings(page); await addKey(page); await closeSettings(page);
   await chooseChatModel(page);
-  const settings = await showChatSkills(page);
-  const execution = settings.getByRole('combobox', { name: 'Execution', exact: true });
+  const settings = await showSkillExecution(page);
+  const execution = settings.getByRole('region', { name: 'Skills', exact: true }).getByRole('combobox', { name: 'Execution', exact: true });
   const close = settings.getByRole('button', { name: 'Close', exact: true });
-  const enabled = settings.getByRole('switch', { name: skill.name, exact: true });
   await expect(execution).toHaveText('Default');
-  await enabled.check();
   await close.click();
+  const picker = await showChatSkills(page);
+  const enabled = picker.getByRole('switch', { name: skill.name, exact: true });
+  await enabled.check();
+  await picker.getByRole('button', { name: 'Close', exact: true }).click();
   const composer = page.getByRole('textbox', { name: 'Message', exact: true });
   const send = async (prompt: string, reply: string) => {
     await composer.fill(prompt); await composer.press('Enter');
     await expect(page.getByText(reply, { exact: true })).toBeVisible();
   };
   await send('Default execution', 'Skill reply 1');
-  await showChatSkills(page);
+  await showSkillExecution(page);
   await selectOptionByName(page, execution, 'Hosted');
   await close.click();
   await page.getByRole('button', { name: 'View context', exact: true }).click();
@@ -3115,7 +3176,7 @@ test('chat Skills Execution switches between browser and hosted and is hidden on
   await openRoute(page, 'Direct');
   await page.getByRole('menuitemradio', { name: '/v1/chat/completions', exact: true }).click();
   await chooseChatModel(page);
-  await showChatSkills(page);
+  await showSkillExecution(page);
   await expect(execution).toHaveCount(0);
   await close.click();
   await send('Use Direct', 'Direct without hosted skills');
@@ -3124,8 +3185,10 @@ test('chat Skills Execution switches between browser and hosted and is hidden on
   await page.getByRole('menuitemradio', { name: '/api/chat', exact: true }).click();
   await chooseChatModel(page);
   await showChatSkills(page);
-  await expect(execution).toHaveText('Hosted');
   await expect(enabled).toBeChecked();
+  await picker.getByRole('button', { name: 'Close', exact: true }).click();
+  await showSkillExecution(page);
+  await expect(execution).toHaveText('Hosted');
   await selectOptionByName(page, execution, 'Client');
   await close.click();
   await send('Back to the browser', 'Skill reply 4');
@@ -3261,7 +3324,7 @@ test('a pinned remote skill can be downloaded, saved locally, and uploaded using
   expect(uploads).toBe(1);
   await page.getByRole('button', { name: 'New chat', exact: true }).click();
   const settings = await showChatSkills(page);
-  const skills = settings.getByRole('region', { name: 'Skills', exact: true });
+  const skills = settings.getByRole('tabpanel', { name: 'All', exact: true });
   await expect(skills.getByRole('switch', { name: 'meeting-brief', exact: true, checked: false })).toHaveCount(3);
   await settings.getByRole('button', { name: 'Close', exact: true }).click();
   await page.getByRole('button', { name: 'Skills', exact: true }).click();
@@ -4594,10 +4657,7 @@ test('Provider Model Context sends authenticated MCP upstream without browser di
   await enableVault(page);
   const endpoint = new URL('/mcp-provider-only-fixture', page.url()).href;
   const openMcp = async () => {
-    await page.getByRole('button', { name: 'Add to message', exact: true }).click();
-    await page.getByRole('menuitem', { name: 'Model Context', exact: true }).press('ArrowRight');
-    await page.getByRole('menuitem', { name: 'More…', exact: true }).click();
-    const dialog = page.getByRole('dialog', { name: 'Model Context', exact: true });
+    const dialog = await openComposerContext(page, 'Model Context');
     await dialog.getByRole('tab', { name: 'Installed', exact: true }).click();
     return dialog;
   };
@@ -4679,10 +4739,7 @@ test('Hosted Model Context forwards manual API headers without browser discovery
   const endpoint = new URL('/mcp-gateway-only-fixture', page.url()).href;
   const title = 'Gateway-only MCP fixture';
   const openMcp = async () => {
-    await page.getByRole('button', { name: 'Add to message', exact: true }).click();
-    await page.getByRole('menuitem', { name: 'Model Context', exact: true }).press('ArrowRight');
-    await page.getByRole('menuitem', { name: 'More…', exact: true }).click();
-    const dialog = page.getByRole('dialog', { name: 'Model Context', exact: true });
+    const dialog = await openComposerContext(page, 'Model Context');
     await dialog.getByRole('tab', { name: 'Installed', exact: true }).click();
     return dialog;
   };
@@ -4782,9 +4839,7 @@ test('BYOK dedicated vault credentials and public MCP reach both Gateway transpo
   await chooseChatModel(page);
   const mcp = page.getByRole('dialog', { name: 'Model Context', exact: true });
   const openMcp = async () => {
-    await page.getByRole('button', { name: 'Add to message', exact: true }).click();
-    await page.getByRole('menuitem', { name: 'Model Context', exact: true }).press('ArrowRight');
-    await page.getByRole('menuitem', { name: 'More…', exact: true }).click();
+    await openComposerContext(page, 'Model Context');
   };
   const setExecution = async (execution: string) => {
     await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
@@ -4910,9 +4965,11 @@ test('Entra users can rotate and clear grouped MCP credentials after reload, wit
   await expect(page.getByRole('region', { name: 'Installed', exact: true }).getByText('Credentials needed', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'New chat', exact: true }).click();
   await page.getByRole('button', { name: 'Add to message', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Model Context', exact: true }).press('ArrowRight');
+  const directContext = page.getByRole('menuitem', { name: 'Model Context', exact: true });
   await expect(page.getByRole('menuitem', { name: title, exact: true })).toHaveCount(0);
-  await expect(page.getByRole('menuitem', { name: 'More…', exact: true })).toBeVisible();
+  await expect(directContext).toHaveAttribute('aria-haspopup', 'dialog');
+  await directContext.click();
+  await expect(page.getByRole('dialog', { name: 'Model Context', exact: true })).toBeVisible();
 });
 
 test('Entra app-managed MCP keeps RESTCountries anonymous in Hosted chat and sends an endpoint-bound token only to protected MCP', async ({ page }) => {
@@ -5005,10 +5062,7 @@ test('Entra app-managed MCP keeps RESTCountries anonymous in Hosted chat and sen
   }
   await page.goto(site);
   await chooseChatModel(page);
-  await page.getByRole('button', { name: 'Add to message', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Model Context', exact: true }).press('ArrowRight');
-  await page.getByRole('menuitem', { name: 'More…', exact: true }).click();
-  const mcp = page.getByRole('dialog', { name: 'Model Context', exact: true });
+  const mcp = await openComposerContext(page, 'Model Context');
   await mcp.getByRole('tab', { name: 'Registry', exact: true }).click();
   await mcp.getByRole('button', { name: 'Install Entra images', exact: true }).click();
   await mcp.getByRole('button', { name: 'Install RESTCountries', exact: true }).click();
@@ -5035,9 +5089,7 @@ test('Entra app-managed MCP keeps RESTCountries anonymous in Hosted chat and sen
   await expect(page.getByText('Entra hosted reply 1', { exact: true })).toBeVisible();
   expect(exchanges).toBe(0);
   const openMcp = async () => {
-    await page.getByRole('button', { name: 'Add to message', exact: true }).click();
-    await page.getByRole('menuitem', { name: 'Model Context', exact: true }).press('ArrowRight');
-    await page.getByRole('menuitem', { name: 'More…', exact: true }).click();
+    await openComposerContext(page, 'Model Context');
     await mcp.getByRole('tab', { name: 'Installed', exact: true }).click();
   };
   await openMcp();
@@ -5083,10 +5135,7 @@ for (const path of ['/v1/messages', '/v1/chat/completions'] as const) test(`Chat
   await showSettings(page); await addKey(page); await closeSettings(page);
   await chooseChatModel(page);
   url = new URL('/native-hosted-mcp-fixture', page.url()).href;
-  await page.getByRole('button', { name: 'Add to message', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Model Context', exact: true }).press('ArrowRight');
-  await page.getByRole('menuitem', { name: 'More…', exact: true }).click();
-  const context = page.getByRole('dialog', { name: 'Model Context', exact: true });
+  const context = await openComposerContext(page, 'Model Context');
   await context.getByRole('tab', { name: 'Installed', exact: true }).click();
   await context.getByRole('button', { name: 'Add by URL', exact: true }).click();
   const editor = page.getByRole('dialog', { name: 'Add MCP server' });
@@ -5228,10 +5277,7 @@ test('chat Model Context opts into Gateway-hosted MCP and preserves per-route ap
   await openSettings();
   await expect(tab).toHaveCount(0);
   await closeSettingsDialog();
-  await page.getByRole('button', { name: 'Add to message', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Model Context', exact: true }).press('ArrowRight');
-  await page.getByRole('menuitem', { name: 'More…', exact: true }).click();
-  const context = page.getByRole('dialog', { name: 'Model Context', exact: true });
+  const context = await openComposerContext(page, 'Model Context');
   await context.getByRole('tab', { name: 'Installed', exact: true }).click();
   await context.getByRole('button', { name: 'Add by URL', exact: true }).click();
   const editor = page.getByRole('dialog', { name: 'Add MCP server' });
@@ -5956,10 +6002,7 @@ test('MCP Tool output preferences filter approved requests and replay without ch
   await page.goto('/');
   await showSettings(page); await addKey(page); await closeSettings(page);
   await chooseChatModel(page);
-  await page.getByRole('button', { name: 'Add to message', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Model Context', exact: true }).press('ArrowRight');
-  await page.getByRole('menuitem', { name: 'More…', exact: true }).click();
-  const context = page.getByRole('dialog', { name: 'Model Context', exact: true });
+  const context = await openComposerContext(page, 'Model Context');
   await context.getByRole('tab', { name: 'Installed', exact: true }).click();
   await context.getByRole('button', { name: 'Add by URL' }).click();
   const editor = page.getByRole('dialog', { name: 'Add MCP server' });
@@ -6138,10 +6181,7 @@ for (const theme of ['html', 'fluent', 'bootstrap', 'shadcn']) test(`MCP executi
   await page.goto('/');
   await showSettings(page); await addKey(page); await closeSettings(page);
   await chooseChatModel(page);
-  await page.getByRole('button', { name: 'Add to message', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Model Context', exact: true }).press('ArrowRight');
-  await page.getByRole('menuitem', { name: 'More…', exact: true }).click();
-  const context = page.getByRole('dialog', { name: 'Model Context', exact: true });
+  const context = await openComposerContext(page, 'Model Context');
   await context.getByRole('tab', { name: 'Installed', exact: true }).click();
   await context.getByRole('button', { name: 'Add by URL' }).click();
   const editor = page.getByRole('dialog', { name: 'Add MCP server' });
@@ -6315,10 +6355,7 @@ for (const approved of [true, false]) test(`MCP composer discovers resources and
   await setReadResources(false);
   const openMenu = () => page.getByRole('button', { name: 'Add to message', exact: true }).click();
   const openContext = async () => {
-    await openMenu();
-    await page.getByRole('menuitem', { name: 'Model Context', exact: true }).press('ArrowRight');
-    await page.getByRole('menuitem', { name: 'More…', exact: true }).click();
-    return page.getByRole('dialog', { name: 'Model Context', exact: true });
+    return openComposerContext(page, 'Model Context');
   };
   await openMenu();
   await expect(page.getByRole('menuitem', { name: 'Prompts', exact: true })).toHaveCount(0);
@@ -6467,7 +6504,7 @@ test('MCP argument completions are optional, contextual, and debounced for promp
   const openMenuItem = async (name: string) => {
     await page.getByRole('button', { name: 'Add to message', exact: true }).click();
     const item = page.getByRole('menuitem', { name, exact: true });
-    if (name === 'Model Context') {
+    if (await item.getAttribute('aria-haspopup') === 'menu') {
       await item.press('ArrowRight');
       await page.getByRole('menuitem', { name: 'More…', exact: true }).click();
     } else await item.click();
@@ -7196,7 +7233,7 @@ test('active providers show a flat type-specific checklist on media pages', asyn
   });
 });
 
-test('active providers find skills across pages and hide only unselected remote skills in Chat Settings', async ({ page }) => {
+test('active providers find skills across pages and hide only unselected remote skills in the chat picker', async ({ page }) => {
   const selected = { id: 'openai/skill_first', name: 'Keep selected skill', description: 'First skill.' };
   const hidden = { id: 'openai/skill_second', name: 'Hide unselected skill', description: 'Second skill.' };
   const unrelated = { id: 'anthropic/skill_third', name: 'Another provider skill', description: 'Later page.' };
@@ -9996,10 +10033,7 @@ for (const { mode, endpoint } of browserToolRoutes) test(`${mode} ${endpoint} ru
   await settings.getByRole('switch', { name: 'Chat History', exact: true }).check();
   await settings.getByRole('button', { name: 'Close', exact: true }).click();
   if (testMcp) {
-    await page.getByRole('button', { name: 'Add to message', exact: true }).click();
-    await page.getByRole('menuitem', { name: 'Model Context', exact: true }).press('ArrowRight');
-    await page.getByRole('menuitem', { name: 'More…', exact: true }).click();
-    const context = page.getByRole('dialog', { name: 'Model Context', exact: true });
+    const context = await openComposerContext(page, 'Model Context');
     await context.getByRole('tab', { name: 'Installed', exact: true }).click();
     await context.getByRole('button', { name: 'Add by URL' }).click();
     const editor = page.getByRole('dialog', { name: 'Add MCP server' });

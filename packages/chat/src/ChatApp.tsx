@@ -130,6 +130,7 @@ import { useLocalSkills } from './useLocalSkills';
 import type { LocalSkills } from './useLocalSkills';
 import { useRemoteSkills } from './useRemoteSkills';
 import type { RemoteSkills } from './useRemoteSkills';
+import { ChatSkillsPicker, useChatSkillChoices } from './ChatSkillsPicker';
 import { assignedAgent, selectAgentRoleId } from './agentCatalog';
 import type { AgentsConfig } from './agentCatalog';
 import { browserChatSkills, hostedChatSkills } from './agentChatSkills';
@@ -1397,6 +1398,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   useLayoutEffect(() => { latestMessages.current = messages; }, [messages]);
   useEffect(() => () => { void stop(); }, [stop]);
   const [modelContextOpen, setModelContextOpen] = useState(false);
+  const [skillsOpen, setSkillsOpen] = useState(false);
   const [mcpEditor, setMcpEditor] = useState<McpEditorTarget>();
   const [toolNotice, setToolNotice] = useState('');
   const [toolBusy, setToolBusy] = useState(false);
@@ -1587,7 +1589,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     onPreferences({ ...preferences, clientPluginOverrides: setClientPluginOverride(preferences.clientPluginOverrides, id,
       [...new Set([...(current ?? []), pluginItemKey(kind, name)])]) });
   }
-  // Restore saved selections even if the user never opens the Skills tab in this session.
+  // Restore saved selections even if the user never opens the Skills picker in this session.
   const restoringSkills = view === 'chat' && chatSkills.missingCatalog
     && skillCatalogError === undefined && (skillsBusy || needsSkills || !!skillCursor);
   useEffect(() => {
@@ -2471,7 +2473,6 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const saveConnectionCount = standaloneMcp.size + standaloneSkillCount;
   const activeSettingsCounts = {
     modelContext: standaloneMcp.size + attachedPluginMcp.length,
-    skills: standaloneSkillCount + pluginSkills.length,
     plugins: browserPlugins.length + (selectedPlugins?.preview.length ?? 0),
   };
   const wait = preferences.wait;
@@ -2986,6 +2987,13 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const toggleModelFavorite = (key: string) => onPreferences({ ...preferences, favoriteModelKeys: toggleFavorite(preferences.favoriteModelKeys, key) });
   const toggleAgentFavorite = (key: string) => onPreferences({ ...preferences, favoriteAgentKeys: toggleFavorite(preferences.favoriteAgentKeys, key) });
   const toggleSkillFavorite = (key: string) => onPreferences({ ...preferences, favoriteSkillKeys: toggleFavorite(preferences.favoriteSkillKeys, key) });
+  const canPickSkills = !worldProtocol && view === 'chat' && !hostedRoute;
+  const skillChoices = useChatSkillChoices({ active: canPickSkills, open: skillsOpen && canPickSkills, gateway: gatewayRoute,
+    scope: gateway.historyScope, local: localSkills, remote: remoteSkills, selected: preferences.remoteSkillIds, favorites: skillFavorites,
+    onSelected: remoteSkillIds => onPreferences({ ...preferences, remoteSkillIds }),
+    plugins: pluginSkillItems.map(({ pluginId, pluginName, skill, name }) => ({ skill, pluginName,
+      remove: () => removePluginItem(pluginId, 'skill', name) })) });
+  useEffect(() => { if (!canPickSkills) setSkillsOpen(false); }, [canPickSkills]);
   const modelFavoriteControls = { keys: modelFavorites, onToggle: toggleModelFavorite, container: menuContainer };
   const chatPicker = view === 'chat' && !locationIssue;
   const connectionAction = (view === 'chat' || mediaView || view === 'models' || view === 'mcp') && (vaultUnlock
@@ -3119,6 +3127,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
                  artwork: <CatalogMark name={record.title} icons={mcpArtworkUrls(composerMcpRegistry.get(record.endpoint), mcpArtworkScheme)}
                    compact fallback={<ChatIcon name="mcp" />} /> })),
                formElicitation: clientFormElicitation } : undefined}
+            skills={canPickSkills ? { disabled: routesLocked, available: skillChoices.shortcuts, open: () => setSkillsOpen(true) } : undefined}
             onChatSettings={() => chatSettings.current?.showModal()} onViewContext={() => setContextOpen(true)}
             reasoning={(!realtimeProtocol && !hostedRoute || geminiThinking) ? { value: preferences.reasoning,
               onChange: reasoning => onPreferences({ ...preferences, reasoning }) } : undefined}
@@ -3136,7 +3145,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
             }} />
         </div>
       </main>
-      <ChatSettingsDialog dialog={chatSettings} value={preferences} onChange={onPreferences} gateway={gatewayRoute} hostedSkillsSupported={hostedSkillsSupported}
+      <ChatSettingsDialog dialog={chatSettings} value={preferences} onChange={onPreferences} hostedSkillsSupported={hostedSkillsSupported}
         structures={!hostedRoute && !realtimeProtocol ? structures.items : undefined}
         activeCounts={activeSettingsCounts}
         saveConfiguration={saveConnectionCount > 0 || activeSettingsCounts.plugins > 0 ? {
@@ -3147,8 +3156,6 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
         embeddedPlugins={browserPluginSelection.filter(({ source }) => embeddedBrowser.plugins.includes(source)).map(({ source }) => source)}
         partialPluginIds={new Set(browserPluginSelection.flatMap(({ source, selection }) => selection.state === 'partial' ? [source.id] : []))}
         onPluginChange={setAgentPlugin}
-        pluginSkills={pluginSkillItems.map(({ pluginId, pluginName, skill, name }) => ({ skill, pluginName,
-          remove: () => removePluginItem(pluginId, 'skill', name) }))}
         workflow={hostedRoute ? { value: workflow, onChange: value => { setWinnerKey(undefined); setWorkflow(value); },
           agents: agentChat.selection, lead: workflowLead, onLead: setWorkflowLead, issue: workflowRequest?.issue } : undefined}
         decisionModels={catalog.filter(model => model.type === 'decision')} searchAvailable={searchAvailable}
@@ -3176,6 +3183,8 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
       {review && <ToolApprovalDialog key={`${review.id}:${review.kind}`} review={review} onAnswer={answerTool} onStop={stopTurn} />}
       {view === 'chat' && mcpServers.available && modelContextOpen && <ModelContextDialog store={mcpServers} options={connection.mcp}
         selection={mcpSelection} locked={routesLocked} onEdit={setMcpEditor} close={() => setModelContextOpen(false)} />}
+      {canPickSkills && skillsOpen && <ChatSkillsPicker {...skillChoices} local={localSkills} locked={routesLocked}
+        favorites={skillFavorites} onFavorite={toggleSkillFavorite} close={() => setSkillsOpen(false)} />}
       {mcpServers.available && mcpEditor && <McpServerEditor key={mcpServers.vault?.state} target={mcpEditor} options={connection.mcp} store={mcpServers} close={() => setMcpEditor(undefined)} />}
       <footer className="chat-disclaimer" hidden={view !== 'chat' || !!locationIssue}>
         <span>{t('{{appName}} can make mistakes. Check important information.', { appName })}</span>
