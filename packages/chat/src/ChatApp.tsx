@@ -1358,6 +1358,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
           } }))));
         }
         const nativeOptions = provider && (provider.providerMetadata.anthropic || managedAgentProvider(model, provider.providerMetadata) ||
+          provider.providerMetadata.ditfa || provider.providerMetadata.speko ||
           route?.endpoint === '/v1/responses' && provider.providerMetadata.openai) ? { providerMetadata: provider.providerMetadata } : {};
         if (route?.mode === 'gateway' && gatewayChatEndpoints.includes(route.endpoint)) {
           return reply(gateway.chatTransport(route.endpoint, setRetryWait).sendMessages({ ...request, headers,

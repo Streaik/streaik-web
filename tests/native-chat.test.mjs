@@ -23,6 +23,25 @@ const messages = [
 const chat = '/v1/chat/completions', responses = '/v1/responses', messagesApi = '/v1/messages';
 const metrics = { gateway: { ttft: 0.2, tps: 9, cost: 0 } };
 
+test('Ditfa and Speko keep scoped options on native gateway routes', async () => {
+  const settings = { ditfa: { allow_paid: false }, speko: { intent: { language: 'en-US', optimizeFor: 'latency' } } };
+  for (const [provider, model] of [['ditfa', 'ditfa/openai/gpt-4o-mini'], ['speko', 'speko/complete']]) {
+    for (const endpoint of [chat, responses, messagesApi]) {
+      const request = chatProviderRequest(settings, model);
+      const gateway = createGateway(root, () => ({}), async (_url, init) => {
+        const payload = JSON.parse(init.body);
+        assert.deepEqual(payload[provider], settings[provider]);
+        assert.equal(payload[provider === 'ditfa' ? 'speko' : 'ditfa'], undefined);
+        return response(endpoint, model);
+      });
+      const stream = await gateway.chatTransport(endpoint).sendMessages({ chatId: 'native-router', messages: [messages[0]],
+        body: { model, ...request }, trigger: 'submit-message' });
+      await Array.fromAsync(readUIMessageStream({ stream, terminateOnError: true }));
+    }
+  }
+  assert.equal(chatProviderRequest(undefined, 'ditfa/openai/gpt-4o-mini'), undefined);
+});
+
 test('Google Responses preserves opaque reasoning in the client tool continuation', async () => {
   const model = 'google/gemini-3.8-flash';
   const name = 'get_current_date_time';

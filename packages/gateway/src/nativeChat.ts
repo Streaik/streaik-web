@@ -246,6 +246,8 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
       const openAIResponses = !managed && !target.requestBody && endpoint === '/v1/responses' && model.startsWith('openai/');
       const anthropic = !target.requestBody && model.startsWith('anthropic/');
       const anthropicOptions = anthropic ? asRecord(asRecord(providerMetadata)?.anthropic) : undefined;
+      const router = !target.requestBody && !selection ? model.split('/', 1)[0] : undefined;
+      const routerOptions = router === 'ditfa' || router === 'speko' ? asRecord(asRecord(providerMetadata)?.[router]) : undefined;
       const anthropicLimit = anthropicOptions?.max_tokens;
       const nativeOptions = openAIResponses ? asRecord(asRecord(providerMetadata)?.openai) : undefined;
       const nativeTools = Array.isArray(nativeOptions?.tools) ? nativeOptions.tools : [];
@@ -295,6 +297,10 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
         let body = target.requestBody ? target.requestBody(init.body) : extendNativeTools(init.body, definitions, endpoint, model);
         if (openAIResponses) body = mergeOpenAIResponsesOptions(body, videoMode ? { ...nativeOptions, include } : nativeOptions, registerSearch);
         if (anthropic && endpoint === '/v1/messages') body = mergeAnthropicMessagesOptions(body, anthropicOptions, toolChoice);
+        if (typeof body === 'string' && routerOptions && (target.gateway || router === 'ditfa' && endpoint === '/v1/chat/completions')) {
+          const scoped = router === 'ditfa' ? typeof routerOptions.allow_paid === 'boolean' ? { allow_paid: routerOptions.allow_paid } : undefined : routerOptions;
+          if (scoped) body = JSON.stringify({ ...JSON.parse(body), [router!]: scoped });
+        }
         if (!target.requestBody) body = withNativeReasoning(body, endpoint, reasoning);
         if (structure !== undefined && (target.requestBody || managed)) throw new GatewayError('This route does not support Structure.');
         body = withNativeStructure(body, endpoint, structure);

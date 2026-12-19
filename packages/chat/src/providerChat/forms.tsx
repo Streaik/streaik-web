@@ -7,8 +7,12 @@ import { OpenAIChatConfigForm } from './openai/OpenAIChatConfigForm';
 import { AnthropicChatConfigForm } from './anthropic/AnthropicChatConfigForm';
 import { GoogleChatConfigForm } from './google/GoogleChatConfigForm';
 import type { ShellSkillCatalog } from './openai/ShellSkillPicker';
+import { AderraChatForm, DitfaChatForm, SpekoChatForm } from './RouterChatForms';
 
 const forms: Record<Exclude<ChatProviderId, 'openai'>, ComponentType<ProviderFormProps>> = {
+  aderra: AderraChatForm,
+  ditfa: DitfaChatForm,
+  speko: SpekoChatForm,
   cerebras: CerebrasChatConfigForm,
   together: TogetherChatConfigForm,
   anthropic: AnthropicChatConfigForm,

@@ -21,9 +21,14 @@ export type SpeechPreferences = {
 export const defaultSpeechPreferences: SpeechPreferences = { general: {}, native: {}, providers: {} };
 
 type ProviderField = { key: string; label: string } & (
-  { kind: 'number'; min: number; max: number; step: number } | { kind: 'checkbox' }
+  { kind: 'number'; min: number; max: number; step: number } | { kind: 'checkbox' } | { kind: 'choice'; choices: readonly string[] }
 );
 export const speechProviderFields: Readonly<Record<string, readonly ProviderField[]>> = {
+  speko: [
+    { key: 'region', label: 'Region', kind: 'choice', choices: ['global', 'us-east4', 'europe-west3', 'asia-southeast1'] },
+    { key: 'optimizeFor', label: 'Optimize', kind: 'choice', choices: ['balanced', 'accuracy', 'latency', 'cost'] },
+    { key: 'workload', label: 'Workload', kind: 'choice', choices: ['conversation', 'transcription', 'narration'] },
+  ],
   deepgram: [
     { key: 'sample_rate', label: 'Sample rate', kind: 'number', min: 8000, max: 48000, step: 1 },
     { key: 'bit_rate', label: 'Bit rate', kind: 'number', min: 8000, max: 320000, step: 1 },
@@ -91,7 +96,9 @@ export function normalizeSpeechPreferences(raw: unknown): SpeechPreferences {
       const values = object(object(providers)[provider]);
       const valid = fields.flatMap(({ key, ...field }): [string, Option][] => {
         const value = values[key];
-        const normalized = field.kind === 'checkbox' ? typeof value === 'boolean' ? value : undefined : number(value, field.min, field.max);
+        const normalized = field.kind === 'checkbox' ? typeof value === 'boolean' ? value : undefined
+          : field.kind === 'choice' ? typeof value === 'string' && field.choices.includes(value) ? value : undefined
+          : number(value, field.min, field.max);
         return normalized === undefined || provider === 'evomlabs' && key === 'dit_steps' && !Number.isInteger(normalized)
           ? [] : [[key, normalized]];
       });
@@ -138,6 +145,11 @@ export function speechOptionsForModel(route: SpeechRoute, model: string, setting
   if (provider === 'google') options.outputFormat ??= 'wav';
 
   const preferences = Object.hasOwn(speechProviderFields, provider) ? settings.providers[provider] : undefined;
+  if (provider === 'speko') {
+    const { region, optimizeFor, workload } = preferences ?? {};
+    const language = options.language ?? settings.general.language;
+    return { ...options, providerOptions: { speko: { workload, intent: { language: language ?? 'en', region, optimizeFor } } } };
+  }
   if (!preferences || !Object.keys(preferences).length) return options;
   const config: SpeechProviderConfig = provider === 'elevenlabs' || provider === 'zeligate' ? { voice_settings: preferences } : preferences;
   return { ...options, providerOptions: { [provider]: config } };

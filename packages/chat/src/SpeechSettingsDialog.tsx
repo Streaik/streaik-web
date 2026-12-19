@@ -125,9 +125,12 @@ export function SpeechSettingsDialog({ route, models, initial, transcriptNames, 
             </div>
           : <div className="image-settings-fields">{speechProviderFields[key].map(field => {
             const option = value.providers[key]?.[field.key];
-            const change = (option: number | boolean | undefined) => setValue(current => ({ ...current, providers: { ...current.providers,
+            const change = (option: string | number | boolean | undefined) => setValue(current => ({ ...current, providers: { ...current.providers,
               [key]: { ...current.providers[key], [field.key]: option } } }));
             return field.kind === 'checkbox' ? <Switch key={field.key} label={t(field.label)} checked={option === true} onCheckedChange={change} />
+              : field.kind === 'choice' ? <label key={field.key}><span>{t(field.label)}</span><select value={typeof option === 'string' ? option : ''}
+                onChange={event => change(event.currentTarget.value || undefined)}><option value="">{t('Default')}</option>
+                {field.choices.map(choice => <option key={choice} value={choice}>{choice}</option>)}</select></label>
               : <label key={field.key}><span>{t(field.label)}</span><input type="number" min={field.min} max={field.max} step={field.step}
                 value={typeof option === 'number' ? option : ''} onChange={event => change(Number.isFinite(event.currentTarget.valueAsNumber) ? event.currentTarget.valueAsNumber : undefined)} /></label>;
           })}</div>}

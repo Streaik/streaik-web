@@ -16,6 +16,16 @@ const sse = body => new Response(body, { headers: { 'content-type': 'text/event-
 function gateway(fetcher, auth = () => ({})) { return createGateway(new URL(endpoint), auth, fetcher); }
 const bytes = async blob => [...new Uint8Array(await blob.arrayBuffer())];
 
+test('Speko speech settings emit the native routing intent only for Speko', () => {
+  const settings = normalizeSpeechPreferences({ general: { language: 'en-US' }, providers: {
+    speko: { region: 'us-east4', optimizeFor: 'latency', workload: 'narration' },
+  } });
+  assert.deepEqual(speechOptionsForModel('/api/speech', 'speko/synthesize', settings).providerOptions, {
+    speko: { workload: 'narration', intent: { language: 'en-US', region: 'us-east4', optimizeFor: 'latency' } },
+  });
+  assert.equal(speechOptionsForModel('/api/speech', 'openai/gpt-4o-mini-tts', settings).providerOptions, undefined);
+});
+
 test('speech requests match each route and scope credentials and provider settings to the selected model', async () => {
   const calls = [];
   const client = gateway(async (url, init) => {

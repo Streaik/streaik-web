@@ -10,9 +10,19 @@ import { ImageFileField } from './ImageFileField';
 import type { VideoFrameFiles } from './videoDraft';
 import { defaultVideoPreferences, maxVideoCount, videoAspectRatioPattern, videoAspectRatios, videoResolutionPattern, videoResolutions } from './videoPreferences';
 import type { VideoPreferences } from './videoPreferences';
+import { Card, Choice, FieldGrid, setOption, Text } from './providerChat/fields';
 
 type ProviderFormProps = { model: CatalogModel; value: VideoJsonObject; onChange: (value: VideoJsonObject) => void };
-const providerForms: ReadonlyMap<string, ComponentType<ProviderFormProps>> = new Map();
+const providerForms: ReadonlyMap<string, ComponentType<ProviderFormProps>> = new Map([['aderra', AderraVideoFields]]);
+
+function AderraVideoFields({ value, onChange }: ProviderFormProps) {
+  return <Card title="Video"><FieldGrid>
+    <Choice label="Mode" value={value.mode} choices={['text', 'image', 'reference', 'edit', 'extend', 'swap', 'motion', 'lipsync', 'upscale']}
+      onChange={mode => onChange(setOption(value, 'mode', mode))} />
+    <Text label="Resolution" value={value.resolution} onChange={resolution => onChange(setOption(value, 'resolution', resolution))} />
+    <Text label="Source" value={value.source_video_ref} onChange={source => onChange(setOption(value, 'source_video_ref', source))} />
+  </FieldGrid></Card>;
+}
 
 function NumberField({ label, value, onChange, min, max, step, placeholder }: {
   label: string; value?: number; onChange: (value?: number) => void; min?: number; max?: number; step?: number | 'any'; placeholder?: string;

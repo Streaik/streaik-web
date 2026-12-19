@@ -126,11 +126,24 @@ function GoogleFields({ model, options, set }: FileFieldsProps) {
   </>;
 }
 
-const fileForms = { openai: OpenAIFields, breadtts: OpenAIFields, deepgram: DeepgramFields, gladia: GladiaFields, google: GoogleFields };
+function SpekoFields({ options, set }: FileFieldsProps) {
+  const f = useFields();
+  const intent = configObject(options.intent);
+  const stt = configObject(options.sttOptions);
+  return <>
+    {f.text('Language', intent.language, language => set('intent', { ...intent, language: language ?? 'en' }))}
+    {f.choice('Region', intent.region, ['global', 'us-east4', 'europe-west3', 'asia-southeast1'], region => set('intent', { language: 'en', ...intent, region }))}
+    {f.choice('Optimize', intent.optimizeFor, ['balanced', 'accuracy', 'latency', 'cost'], optimizeFor => set('intent', { language: 'en', ...intent, optimizeFor }))}
+    {f.toggle('Speakers', stt.diarization, diarization => set('sttOptions', { ...stt, diarization }))}
+    {f.toggle('Formatting', stt.smartFormat, smartFormat => set('sttOptions', { ...stt, smartFormat }))}
+  </>;
+}
+
+const fileForms = { openai: OpenAIFields, breadtts: OpenAIFields, deepgram: DeepgramFields, gladia: GladiaFields, google: GoogleFields, speko: SpekoFields };
 type FileProvider = keyof typeof fileForms;
 
 function fileSettingsForm(route: GatewayTranscriptionEndpoint, provider?: string) {
-  if (provider && Object.hasOwn(fileForms, provider) && (provider === 'openai' || provider === 'breadtts' || provider === 'deepgram' || route === '/api/transcriptions')) {
+  if (provider && Object.hasOwn(fileForms, provider) && (provider === 'openai' || provider === 'breadtts' || provider === 'deepgram' || provider === 'speko' || route === '/api/transcriptions')) {
     return fileForms[provider as FileProvider];
   }
 }

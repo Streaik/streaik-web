@@ -128,7 +128,16 @@ function OpenAIImageFields(props: ProviderFormProps) {
   </>;
 }
 
+function AderraImageFields({ options, setOption }: ProviderFormProps) {
+  const { t } = useAppTranslation();
+  return <section className="chat-tool-card"><h3>{t('Billing')}</h3><div className="image-settings-fields">
+    <label><span>{t('Price cap')}</span><input inputMode="numeric" pattern="[0-9]{1,18}" maxLength={18}
+      value={stringOption(options.maxPriceMicro) ?? ''} onChange={event => setOption('maxPriceMicro', event.currentTarget.value || undefined)} /></label>
+  </div></section>;
+}
+
 const providerForms: Record<string, ComponentType<ProviderFormProps>> = {
+  aderra: AderraImageFields,
   openai: OpenAIImageFields,
   imagerouter: RouterImageFields,
   openrouter: RouterImageFields,

@@ -23,6 +23,10 @@ function optionForModel(options: NativeOptions, key: string, supported: boolean)
 // Keep provider-native field names and values here and in the forms. Restrictions
 // apply both when editing and when a saved preference is replayed for another model.
 export const chatProviders = {
+  aderra: { label: 'Aderra', options: (value, id) => /^aderra\/(aderra-music(?:-|$)|lyria-3[.-]|ace-step-)/.test(id) ? value
+    : Object.fromEntries(Object.entries(value).filter(([key]) => !['lyrics', 'style', 'instrumental', 'duration', 'extras'].includes(key))) },
+  ditfa: { label: 'Ditfa', options: value => value },
+  speko: { label: 'Speko', options: value => value },
   openai: { label: 'OpenAI', options: (value, _id, allowClientSearch, onTool) => openAIChatOptions(value, allowClientSearch, onTool),
     headers: (_value, body) => openAIChatHeaders(body), persist: persistOpenAIOptions },
   anthropic: { label: 'Anthropic', options: anthropicChatOptions, headers: anthropicChatHeaders },
