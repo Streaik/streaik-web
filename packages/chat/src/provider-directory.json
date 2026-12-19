@@ -1,5 +1,5 @@
 {
-  "sourceManifestSha256": "3079bca30d2521a04de7f4fcc37062fc6df4a0d62f0ff1d25b0a5a10b41bd88c",
+  "sourceManifestSha256": "d89b55ee6621ef53ba33267417495cba00bd910032628ccaddb1baa666f92903",
   "providers": [
     {
       "id": "openai",
@@ -13373,6 +13373,21 @@
         "docs": "https://www.readspeaker.com/products/speechcloud-api/",
         "pricing": "https://www.readspeaker.com/pricing/",
         "privacyPolicy": "https://www.readspeaker.com/privacy/"
+      }
+    },
+    {
+      "id": "neuronai",
+      "name": "NeuronAI",
+      "description": "Uzbek voice and language AI platform with text-to-speech, speech-to-text, OpenAI-compatible chat completions, embeddings, and reranking.",
+      "category": "media_voice",
+      "country": "UZ",
+      "urls": {
+        "homepage": "https://neuronai.uz",
+        "docs": "https://docs.neuronai.uz/api/reference/",
+        "console": "https://my.neuronai.uz",
+        "termsOfService": "https://neuronai.uz/uz/terms/",
+        "privacyPolicy": "https://neuronai.uz/uz/privacy-policy/",
+        "pricing": "https://neuronai.uz/uz/pricing/"
       }
     }
   ]
