@@ -92,7 +92,7 @@ export function chatTranscriptionTurns(provider: string, events: TranscriptionTu
       case 'gladia': {
         if (event.type !== 'transcript') return;
         const data = object(event.data), utterance = object(data.utterance);
-        const id = utterance.start ?? data.id;
+        const id = data.id ?? utterance.start;
         const key = typeof id === 'number' || typeof id === 'string' ? String(id) : undefined;
         if (key !== undefined && seen.has(key)) return;
         const transcript = text(utterance.text);

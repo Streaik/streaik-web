@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { assemblyAITranscript, deepgramTranscript } from '../packages/chat/src/binaryTranscription.ts';
+import { chatTranscriptionTurns } from '../packages/chat/src/chatTranscriptionTurns.ts';
+import { chatVoiceTranscription } from '../packages/chat/src/chatVoiceModels.ts';
+import { createGateway } from '../packages/gateway/src/index.ts';
 import { isLiveTranscriptionModel, readLiveTranscriptionCredential, supportsFileTranscription, usesTranscriptionWebSocket } from '../packages/gateway/src/transcriptions.ts';
 
 const deepgram = 'deepgram/nova-3';
@@ -9,12 +12,12 @@ const deepgramUrl = 'wss://api.deepgram.com/v1/listen?model=nova-3';
 const assemblyAIUrl = 'wss://streaming.assemblyai.com/v3/ws?sample_rate=16000&speech_model=assemblyai-stt-3-7-realtime';
 
 test('live model gating preserves Deepgram uploads without exposing AssemblyAI as a file model', () => {
-  for (const model of [deepgram, 'deepgram/nova-2', assemblyAI, 'assemblyai/universal-streaming-english', 'assemblyai/universal-streaming-multilingual']) {
+  for (const model of [deepgram, 'deepgram/nova-2', assemblyAI, 'assemblyai/assemblyai-stt-3-7-realtime-agent', 'assemblyai/universal-3-6-pro']) {
     assert.equal(isLiveTranscriptionModel(model), true);
     assert.equal(usesTranscriptionWebSocket(model), true);
   }
   assert.equal(isLiveTranscriptionModel('deepgram/flux-general-en'), false);
-  assert.equal(isLiveTranscriptionModel('assemblyai/assemblyai-stt-3-7-realtime-agent'), false);
+  assert.equal(isLiveTranscriptionModel('assemblyai/universal-streaming-english'), false);
   assert.equal(supportsFileTranscription('/api/transcriptions/stream', { type: 'transcription', tags: ['realtime'] }), true);
   assert.equal(supportsFileTranscription('/api/transcriptions', { type: 'transcription', tags: ['realtime'] }), true);
 });
@@ -28,7 +31,12 @@ test('binary transcription credentials bind tokens to the expected provider sock
   });
   const aai = readLiveTranscriptionCredential(assemblyAI, { url: assemblyAIUrl, token: 'temporary+token=', expiresAt }, 'nl');
   assert.equal(new URL(aai.url).searchParams.get('token'), 'temporary+token=');
-  assert.equal(new URL(aai.url).searchParams.get('language_codes'), '["nl"]');
+  assert.equal(new URL(aai.url).searchParams.get('language_codes'), null);
+  assert.equal(new URL(aai.url).searchParams.get('format_turns'), null);
+  const universal = readLiveTranscriptionCredential('assemblyai/universal-3-6-pro', {
+    url: 'wss://streaming.assemblyai.com/v3/ws?sample_rate=16000&speech_model=universal-3-6-pro', token: 'temporary', expiresAt,
+  }, 'nl');
+  assert.equal(new URL(universal.url).searchParams.get('language_codes'), '["nl"]');
   assert.equal(new URL(aai.url).searchParams.get('encoding'), 'pcm_s16le');
   for (const [model, url] of [[deepgram, deepgramUrl], [assemblyAI, assemblyAIUrl]]) {
     assert.throws(() => readLiveTranscriptionCredential(model, { url, token: 'temporary', expiresAt: 1 }), /credential expired/);
@@ -38,6 +46,48 @@ test('binary transcription credentials bind tokens to the expected provider sock
       assert.throws(() => readLiveTranscriptionCredential(model, { url: wrong, token: 'temporary', expiresAt }), /valid microphone session credential/);
     }
   }
+});
+
+test('Gladia credential is the short-lived provider-issued URL, never the session id', () => {
+  const model = 'gladia/solaria-3';
+  const url = 'wss://eu.api.gladia.io/v2/live?token=short-lived';
+  const expiresAt = Math.floor(Date.now() / 1000) + 60;
+  assert.equal(usesTranscriptionWebSocket(model), true);
+  assert.deepEqual(readLiveTranscriptionCredential(model, { url, token: 'session-id', expiresAt }), { provider: 'gladia', url });
+  for (const unsafe of ['wss://eu.api.gladia.io.example/v2/live?token=t', url + '&token=second', url.replace('token=', 'id=')])
+    assert.throws(() => readLiveTranscriptionCredential(model, { url: unsafe, token: 'session-id', expiresAt }));
+  assert.throws(() => readLiveTranscriptionCredential(model, { url, expiresAt: 1 }), /credential expired/);
+});
+
+test('Gladia Connect chat requests native turn finals and submits only confirmed text once', async () => {
+  const model = 'gladia/solaria-3';
+  const item = { id: model, type: 'transcription', tags: ['realtime'] };
+  const capture = { socket: true, peer: false }, selected = { transcription: { id: model } };
+  assert.equal(chatVoiceTranscription([item], capture, selected)?.id, model);
+  assert.equal(chatVoiceTranscription([{ ...item, tags: [] }], capture, selected), undefined);
+  const target = 'wss://eu.api.gladia.io/v2/live?token=short-lived';
+  const gateway = createGateway(new URL('https://gateway.example/'), request => {
+    assert.deepEqual(request, { kind: 'realtime', provider: 'gladia' });
+    return { 'x-gladia-key': 'fixture' };
+  }, async (url, init) => {
+    assert.equal(url, `https://gateway.example/api/realtime/token/${model}`);
+    assert.equal(init.cache, 'no-store');
+    const config = JSON.parse(init.body).sessionConfig.providerOptions.gladia;
+    assert.equal(config.end_of_turn, true);
+    assert.equal(config.finals, 'end_of_turn');
+    assert.equal(config.messages_config.receive_partial_transcripts, true);
+    return Response.json({ url: target, expiresAt: Math.floor(Date.now() / 1000) + 60 });
+  });
+  assert.deepEqual(await gateway.liveTranscriptionCredential(model, { chatTurns: true }, new AbortController().signal), { provider: 'gladia', url: target });
+  const turns = [], previews = [];
+  const receive = chatTranscriptionTurns('gladia', { turn: text => turns.push(text), preview: text => previews.push(text) });
+  receive({ type: 'transcript', data: { id: 'a', is_final: false, utterance: { text: 'Partial' } } });
+  receive({ type: 'eager_end_of_turn', data: { text: 'Not final' } });
+  receive({ type: 'end_of_turn', data: {} });
+  assert.equal(previews.at(-1), 'Partial');
+  assert.deepEqual(turns, []);
+  for (const start of [0, 0.1]) receive({ type: 'transcript', data: { id: 'a', is_final: true, utterance: { start, text: 'Confirmed' } } });
+  assert.deepEqual(turns, ['Confirmed']);
 });
 
 test('Deepgram persists only is_final results and reconciles timing and terminal metadata', () => {

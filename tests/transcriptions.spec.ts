@@ -455,7 +455,7 @@ test('composer dictation can use Deepgram live audio and appends the final resul
 
 for (const fixture of [
   { provider: 'ElevenLabs', id: 'elevenlabs/scribe_v2_realtime', url: 'wss://api.elevenlabs.io/v1/speech-to-text/realtime?model_id=scribe_v2_realtime', token: 'single-use-fixture', body: {} },
-  { provider: 'Soniox', id: 'soniox/stt-rt-v6', url: 'wss://stt-rt.soniox.com/transcribe-websocket', token: 'temporary-fixture', body: { sessionConfig: { providerOptions: { soniox: { expires_in_seconds: 60 } } } } },
+  { provider: 'Soniox', id: 'soniox/stt-rt-v6', url: 'wss://stt-rt.soniox.com/transcribe-websocket', token: 'snx_temp_fixture', body: { sessionConfig: { providerOptions: { soniox: { expires_in_seconds: 60 } } } } },
   { provider: 'Mistral', id: 'mistral/voxtral-mini-transcribe-realtime-3-0', url: 'wss://api.mistral.ai/v1/audio/transcriptions/realtime?model=voxtral-mini-transcribe-realtime-3-0', token: 'rt_fixture', body: { sessionConfig: { providerOptions: { mistral: { ttl_seconds: 60 } } } } },
   { provider: 'Speechmatics', id: 'speechmatics/linden-1', url: 'wss://global.rt.speechmatics.com/v2/agent', token: 'fixture.jwt', body: { sessionConfig: { providerOptions: { speechmatics: { ttl: 60, region: 'global' } } } } },
   { provider: 'SmallestAI', id: 'smallestai/pulse-2', url: 'wss://api.smallest.ai/waves/v1/stt/live?model=pulse-2', token: 'wat_fixture', body: { sessionConfig: { providerOptions: { smallestai: { ttl_seconds: 60 } } } } },
@@ -525,13 +525,18 @@ for (const fixture of [
     socket.onMessage(raw => {
       if (key === 'soniox' && typeof raw !== 'string') {
         expect(started).toBe(true);
-        if (!raw.length) { stopped++; send({ tokens: tokens('Confirmed text.', true), finished: true, final_audio_proc_ms: 400, total_audio_proc_ms: 420 }); }
-        else { frames++; if (!previewed) send({ tokens: tokens('Live preview', false) }); previewed = true; }
+        expect(raw.length).toBeGreaterThan(0);
+        frames++; if (!previewed) send({ tokens: tokens('Live preview', false) }); previewed = true;
+        return;
+      }
+      if (key === 'soniox' && raw === '') {
+        stopped++;
+        send({ tokens: tokens('Confirmed text.', true), finished: true, final_audio_proc_ms: 400, total_audio_proc_ms: 420 });
         return;
       }
       const event = JSON.parse(String(raw));
       if (key === 'soniox') {
-        expect(event).toEqual({ api_key: token, model: 'stt-rt-v6', audio_format: 'pcm_s16le', sample_rate: 16000, num_channels: 1, enable_endpoint_detection: true });
+        expect(event).toEqual({ model: 'stt-rt-v6', audio_format: 'pcm_s16le', sample_rate: 16000, num_channels: 1, enable_endpoint_detection: true });
         started = true;
       } else if (key === 'elevenlabs') {
         expect(event).toMatchObject({ message_type: 'input_audio_chunk', sample_rate: 16000 });
@@ -1232,16 +1237,20 @@ for (const model of [liveModel, composerModel]) test(`${model} microphone uses o
   expect(secretRequests).toBe(model === liveModel ? 3 : 2);
 });
 
-test('Gladia consumes the gateway session URL, streams PCM and drains the final transcript on stop', async ({ page }) => {
+for (const model of ['solaria-1', 'solaria-3']) test(`Gladia ${model} consumes the signed URL, streams PCM and drains on stop`, async ({ page }) => {
   await mockAudio(page);
-  await page.route('**/gateway/api/realtime/token/gladia/solaria-1', async route => {
+  const connect = model === 'solaria-3';
+  const url = `wss://${connect ? 'eu.api' : 'api'}.gladia.io/v2/live?token=fixture-ephemeral`;
+  await page.route(`**/gateway/api/realtime/token/gladia/${model}`, async route => {
     expect(await route.request().headerValue('x-gladia-key')).toBe('fixture-provider-key');
-    expect(route.request().postDataJSON()).toMatchObject({ sessionConfig: { providerOptions: { gladia: { sample_rate: 16000, channels: 1, bit_depth: 16 } } } });
-    await route.fulfill({ json: { url: 'wss://api.gladia.io/v2/live?token=fixture-ephemeral', token: 'fixture-session' } });
+    expect(route.request().postDataJSON()).toMatchObject({ sessionConfig: { providerOptions: { gladia: { sample_rate: 16000, channels: 1, bit_depth: 16,
+      messages_config: { receive_partial_transcripts: true, receive_lifecycle_events: true } } } } });
+    await route.fulfill({ json: { url, token: 'fixture-session', expiresAt: Math.floor(Date.now() / 1000) + 60 } });
   });
   let voicedFrames = 0, silentFrames = 0, closeSocket: (() => void) | undefined;
-  await page.routeWebSocket('wss://api.gladia.io/v2/live?token=fixture-ephemeral', socket => {
+  await page.routeWebSocket(url, socket => {
     closeSocket = () => socket.close({ code: 1011 });
+    if (connect) socket.send(JSON.stringify({ type: 'start_recording' }));
     let previewSent = false;
     socket.onMessage(body => {
       if (typeof body !== 'string') {
@@ -1250,13 +1259,16 @@ test('Gladia consumes the gateway session URL, streams PCM and drains the final 
         if (!previewSent) socket.send(JSON.stringify({ type: 'transcript', data: { is_final: false, utterance: { text: 'Gladia draft' } } }));
         previewSent = true;
       } else if (JSON.parse(body).type === 'stop_recording') {
-        socket.send(JSON.stringify({ type: 'transcript', data: { is_final: true, utterance: { text: 'Gladia final', start: 0, end: 1, speaker: 0 } } }));
-        socket.send(JSON.stringify({ type: 'post_final_transcript' }));
+        socket.send(JSON.stringify({ type: 'stop_recording' }));
+        const final = JSON.stringify({ type: 'transcript', data: { id: 'final-1', is_final: true, utterance: { text: 'Gladia final', start: 0, end: 1, speaker: 0 } } });
+        socket.send(final);
+        socket.send(final);
+        socket.send(JSON.stringify({ type: connect ? 'end_session' : 'post_final_transcript' }));
       }
     });
   });
-  await openTranscriptions(page, 'Gladia');
-  await chooseModel(page, 'gladia/solaria-1');
+  await openTranscriptions(page, 'Gladia', [{ id: `gladia/${model}`, type: 'transcription', tags: ['realtime'] }]);
+  await chooseModel(page, `gladia/${model}`);
   await start(page).click();
   await expect(preview(page)).toContainText('Gladia draft');
   await expect.poll(() => voicedFrames).toBeGreaterThan(0);

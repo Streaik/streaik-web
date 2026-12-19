@@ -65,7 +65,8 @@ export async function runMicrophone(gateway: Gateway, model: string, options: Pa
       if (credential.provider !== 'together') throw new GatewayError('Unexpected microphone session provider.');
       return credential;
     }, callbacks, guardedTurns);
-    const credential = await gateway.liveTranscriptionCredential(model, options, AbortSignal.any([signal, AbortSignal.timeout(20_000)]));
+    const config = provider === 'gladia' && turns ? { ...(typeof options === 'string' ? { language: options } : options), chatTurns: true } : options;
+    const credential = await gateway.liveTranscriptionCredential(model, config, AbortSignal.any([signal, AbortSignal.timeout(20_000)]));
     signal.throwIfAborted();
     const events: Capture = { ...callbacks, turnEvent: guardedTurns && chatTranscriptionTurns(credential.provider, guardedTurns),
       ready: () => callbacks.ready(muted => {
@@ -89,6 +90,7 @@ export async function runMicrophone(gateway: Gateway, model: string, options: Pa
     } else if (credential.provider === 'assemblyai') {
       await binarySocket(stream, credential.url, events, {
         name: 'AssemblyAI', begin: 'Begin', stop: 'Terminate', terminal: 'Termination', minBytes: 640, message: events.turnEvent ?? assemblyAITranscript(events.update),
+        validateBegin: event => { const applied = record(event.configuration).model; return applied == null || applied === model.slice('assemblyai/'.length); },
       });
     } else if (credential.provider === 'elevenlabs' || credential.provider === 'soniox' || credential.provider === 'mistral' ||
       credential.provider === 'deepl' || credential.provider === 'palabraai' || credential.provider === 'fishaudio' || credential.provider === 'voicemaker') {
@@ -97,7 +99,7 @@ export async function runMicrophone(gateway: Gateway, model: string, options: Pa
     } else if (credential.provider === 'speechmatics' || credential.provider === 'smallestai' || credential.provider === 'cartesia') {
       const language = typeof options === 'string' ? options : options?.language;
       await nativeSocket(stream, events, binaryNativeTranscription(credential, model, language, events.update, guardedTurns));
-    } else await gladia(stream, credential.url, events);
+    } else await gladia(stream, credential.url, events, model === 'gladia/solaria-3');
   } finally { signal.removeEventListener('abort', release); release(); }
 }
 
@@ -222,6 +224,7 @@ async function nativeSocket(stream: MediaStream, events: Stop, protocol: NativeT
 
 async function binarySocket(stream: MediaStream, url: string, events: Stop, protocol: {
   name: string; subprotocols?: string[]; begin?: string; stop: string; terminal: string; minBytes?: number;
+  validateBegin?: (event: EventData) => boolean;
   message: (event: EventData) => void;
 }) {
   const failure = new AbortController();
@@ -240,23 +243,19 @@ async function binarySocket(stream: MediaStream, url: string, events: Stop, prot
     try { socket.send(payload); } catch { fail(); }
   }
   const stopMessage = JSON.stringify({ type: protocol.stop });
-  const cancel = () => {
-    if (!stopping && socket.readyState === WebSocket.OPEN) {
-      try { socket.send(stopMessage); } catch { /* Best effort; do not wait for a response on cancellation. */ }
-    }
-    socket.close();
-  };
   const closed = () => { if (!finished) fail(); };
   const message = (event: MessageEvent) => {
     if (signal.aborted || finished) return;
     const part = readEvent(event.data);
     if (part.type === 'Error' || part.type === 'error' || part.error || part.err_code) { fail(); return; }
-    if (!begun && part.type === protocol.begin) { begun = true; changes.dispatchEvent(new Event('begin')); }
+    if (!begun && part.type === protocol.begin) {
+      if (protocol.validateBegin?.(part) === false) { fail(); return; }
+      begun = true; changes.dispatchEvent(new Event('begin'));
+    }
     if (!begun || (part.type === protocol.terminal && !stopping)) return;
     protocol.message(part);
     if (part.type === protocol.terminal) { finished = true; changes.dispatchEvent(new Event('finished')); }
   };
-  events.signal.addEventListener('abort', cancel, { once: true });
   socket.addEventListener('message', message);
   socket.addEventListener('close', closed);
   socket.addEventListener('error', fail);
@@ -288,7 +287,6 @@ async function binarySocket(stream: MediaStream, url: string, events: Stop, prot
     });
   } finally {
     capture?.close();
-    events.signal.removeEventListener('abort', cancel);
     socket.removeEventListener('message', message);
     socket.removeEventListener('close', closed);
     socket.removeEventListener('error', fail);
@@ -731,32 +729,46 @@ async function google(stream: MediaStream, url: string, setup: ReturnType<typeof
   }
 }
 
-async function gladia(stream: MediaStream, url: string, events: Capture) {
+async function gladia(stream: MediaStream, url: string, events: Capture, connect: boolean) {
   const failure = new AbortController();
   const signal = AbortSignal.any([events.signal, failure.signal]);
   const startup = AbortSignal.any([signal, AbortSignal.timeout(25_000)]);
   const fail = () => failure.abort(new GatewayError('Gladia microphone transcription disconnected or failed.'));
-  const ws = new WebSocket(url);
+  let ws: WebSocket;
+  try { ws = new WebSocket(url); } catch { throw new GatewayError('Gladia could not open the microphone session.'); }
   let capture: Awaited<ReturnType<typeof capturePcm>> | undefined;
-  let stopping = false, finished = false;
+  let stopping = false, finished = false, ready = !connect;
   const changes = new EventTarget();
   const confirmed: TranscriptSegment[] = [];
+  const finalized = new Set<string | number>();
   const close = () => { ws.close(); };
+  const finish = () => { finished = true; changes.dispatchEvent(new Event('finished')); };
   const closed = (event: CloseEvent) => {
-    if (stopping && event.wasClean) { finished = true; changes.dispatchEvent(new Event('finished')); }
+    if (finished) return;
+    if (stopping && !connect && event.code === 1000) finish();
     else fail();
   };
   const message = (event: MessageEvent) => {
+    if (signal.aborted || finished) return;
     const part = readEvent(event.data);
     if (part.type === 'error') { fail(); return; }
+    if (part.type === 'start_recording') { ready = true; changes.dispatchEvent(new Event('ready')); return; }
+    if (part.type === 'end_session' || (!connect && part.type === 'post_final_transcript')) {
+      if (stopping) finish(); else fail();
+      return;
+    }
     const data = record(part.data);
-    if (stopping && part.type === 'post_final_transcript') { finished = true; changes.dispatchEvent(new Event('finished')); }
-    if (events.turnEvent) { events.turnEvent(part); return; }
+    if (events.turnEvent) { if (!events.stop.aborted) events.turnEvent(part); return; }
     if (part.type !== 'transcript') return;
     const { text, start, end, speaker, language } = record(data.utterance);
     if (typeof text !== 'string') return;
-    if (data.is_final) confirmed.push({ text, startSecond: typeof start === 'number' ? start : 0,
-      endSecond: typeof end === 'number' ? end : 0, speaker: typeof speaker === 'string' || typeof speaker === 'number' ? String(speaker) : undefined });
+    if (data.is_final === true) {
+      const id = typeof data.id === 'string' ? data.id : typeof start === 'number' ? start : undefined;
+      if (id !== undefined && finalized.has(id)) return;
+      if (id !== undefined) finalized.add(id);
+      confirmed.push({ text, startSecond: typeof start === 'number' ? start : 0,
+        endSecond: typeof end === 'number' ? end : 0, speaker: typeof speaker === 'string' || typeof speaker === 'number' ? String(speaker) : undefined });
+    }
     events.update({ text: confirmed.map(segment => segment.text.trim()).filter(Boolean).join(' '), segments: [...confirmed],
       language: typeof language === 'string' ? language : undefined }, data.is_final ? '' : text);
   };
@@ -766,6 +778,7 @@ async function gladia(stream: MediaStream, url: string, events: Capture) {
   ws.addEventListener('error', fail);
   try {
     await wait(ws, 'open', startup, () => ws.readyState === WebSocket.OPEN);
+    await wait(changes, 'ready', startup, () => ready);
     capture = await capturePcm(stream, 16000, signal, startup, bytes => {
       if (ws.readyState !== WebSocket.OPEN) return;
       if (ws.bufferedAmount > 128_000) { fail(); return; }
@@ -775,7 +788,9 @@ async function gladia(stream: MediaStream, url: string, events: Capture) {
     events.ready();
     await untilStop(events.stop, signal);
     await capture.flush();
+    capture.close();
     stopTracks(stream);
+    signal.throwIfAborted();
     stopping = true;
     ws.send(JSON.stringify({ type: 'stop_recording' }));
     const drain = AbortSignal.timeout(7000);

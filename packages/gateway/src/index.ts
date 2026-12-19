@@ -695,7 +695,7 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
       return readProviderVoiceCredential(provider, result, model);
     },
     async liveTranscriptionCredential(model: string, options: LiveTranscriptionOptions | string | undefined, signal: AbortSignal) {
-      const { language, google, speechmatics } = typeof options === 'string' ? { language: options } : options ?? {};
+      const { language, google, speechmatics, chatTurns } = typeof options === 'string' ? { language: options } : options ?? {};
       const provider = liveTranscriptionProvider(model);
       if (!provider) throw new GatewayError('Choose a compatible microphone transcription model.');
       const path = provider === 'openai' || provider === 'together' ? 'v1/realtime/client_secrets' : `api/realtime/token/${model.split('/').map(encodeURIComponent).join('/')}`;
@@ -706,7 +706,9 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
         } } } }
           : provider === 'gladia' ? { sessionConfig: { providerOptions: { gladia: {
             encoding: 'wav/pcm', sample_rate: 16000, channels: 1, bit_depth: 16,
-            ...(language ? { language_config: { languages: [language] } } : {}),
+            messages_config: { receive_partial_transcripts: true, receive_final_transcripts: true, receive_lifecycle_events: true },
+            ...(chatTurns && model === 'gladia/solaria-3' ? { end_of_turn: true, finals: 'end_of_turn' } : {}),
+            ...(language && language !== 'auto' ? { language_config: { languages: [language] } } : {}),
           } } } } : provider === 'soniox' ? { sessionConfig: { providerOptions: { soniox: { expires_in_seconds: 60 } } } }
             : provider === 'mistral' ? { sessionConfig: { providerOptions: { mistral: { ttl_seconds: 60 } } } }
               : provider === 'palabraai' ? { sessionConfig: { providerOptions: { palabraai: palabraBrowserSession } } }

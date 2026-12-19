@@ -131,8 +131,12 @@ export function nativeTranscriptionProtocol(credential: NativeSocketTranscriptio
     target.searchParams.set('token', secret);
     target.searchParams.set('audio_format', 'pcm_16000');
     target.searchParams.set('commit_strategy', turns ? 'vad' : 'manual');
-    if (lang) target.searchParams.set('language_code', lang);
+    if (lang && lang !== 'auto') target.searchParams.set('language_code', lang);
     let text = '', received = 0;
+    const segments = new Set<string | number>();
+    const errors = new Set(['error', 'auth_error', 'quota_exceeded', 'throttled', 'unaccepted_terms', 'rate_limited',
+      'queue_overflow', 'resource_exhausted', 'session_time_limit_exceeded', 'input_error', 'invalid_request',
+      'chunk_size_exceeded', 'transcriber_error']);
     function chunk(bytes: ArrayBuffer, commit: boolean) {
       return { message_type: 'input_audio_chunk', audio_base_64: btoa(String.fromCharCode(...new Uint8Array(bytes))),
         sample_rate: nativeTranscriptionSampleRate, commit };
@@ -143,7 +147,7 @@ export function nativeTranscriptionProtocol(credential: NativeSocketTranscriptio
         send(chunk(bytes, false));
       },
       end(send) {
-        if (!received) return true;
+        if (!received || turns) return true;
         // Scribe requires at least ~300 ms of uncommitted audio. Pad short utterances only.
         send(chunk(new ArrayBuffer(Math.max(2, 11200 - received)), true));
       },
@@ -154,7 +158,12 @@ export function nativeTranscriptionProtocol(credential: NativeSocketTranscriptio
           const partial = readText(event.text).trim();
           if (turns) turns.preview(partial);
           else update({ text, segments: [] }, partial);
-        } else if (type === 'committed_transcript' || type === 'committed_transcript_with_timestamps') {
+        } else if (type === 'committed_transcript') {
+          const id = event.segment_index ?? event.id;
+          if (typeof id === 'string' || typeof id === 'number') {
+            if (segments.has(id)) return;
+            segments.add(id);
+          }
           const next = readText(event.text).trim();
           if (turns) { turns.preview(''); if (next && !stopping) turns.turn(next); }
           else {
@@ -162,8 +171,11 @@ export function nativeTranscriptionProtocol(credential: NativeSocketTranscriptio
             update({ text, segments: [] }, '');
           }
           if (stopping) return 'done';
-        } else if (typeof type === 'string') {
-          // ElevenLabs uses the message type for errors (including quota and commit failures).
+        } else if (type === 'insufficient_audio_activity' && stopping) {
+          update({ text, segments: [] }, '');
+          return 'done';
+        } else if (typeof type === 'string' && (errors.has(type) || stopping && type === 'commit_throttled')) {
+          // Warnings, predictions and auxiliary metadata are not fatal or a confirmed turn.
           throw new Error('Scribe rejected the microphone session');
         }
       },
@@ -172,12 +184,18 @@ export function nativeTranscriptionProtocol(credential: NativeSocketTranscriptio
 
   if (provider === 'soniox') {
     let text = '', turn = '', finalAudioMs: number | undefined, totalAudioMs: number | undefined;
-    return { name: 'Soniox', url,
-      open: send => send({ api_key: secret, model: localModel, audio_format: 'pcm_s16le', sample_rate: nativeTranscriptionSampleRate,
-        num_channels: 1, enable_endpoint_detection: true, ...(lang && { language_hints: [lang] }) }),
-      audio: (bytes, send) => send(bytes), end: send => send(new ArrayBuffer(0)),
+    let sequence = 0;
+    return { name: 'Soniox', url, subprotocols: ['soniox-api-key', secret],
+      open: send => send({ model: localModel, audio_format: 'pcm_s16le', sample_rate: nativeTranscriptionSampleRate,
+        num_channels: 1, enable_endpoint_detection: true, ...(lang && lang !== 'auto' && { language_hints: [lang] }) }),
+      audio: (bytes, send) => send(bytes), end: send => send(''),
       receive(event, _send, stopping) {
         if (event.error_code != null || event.error_type) throw new Error('Soniox rejected the microphone session');
+        if (!Array.isArray(event.tokens) && event.finished !== true) return;
+        if (typeof event.seq === 'number' && Number.isSafeInteger(event.seq)) {
+          if (event.seq <= sequence) return;
+          sequence = event.seq;
+        }
         let partial = '';
         for (const raw of Array.isArray(event.tokens) ? event.tokens : []) {
           const token = record(raw);

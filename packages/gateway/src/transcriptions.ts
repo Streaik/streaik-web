@@ -18,7 +18,7 @@ type TranscriptionValue = string | number | boolean | TranscriptionConfig | read
 export type TranscriptionConfig = { [key: string]: TranscriptionValue | undefined };
 export type TranscriptionOptions = { providerOptions?: Readonly<Record<string, TranscriptionConfig>>; language?: string; prompt?: string; diarization?: boolean };
 export type GoogleLiveTranscriptionConfig = { languageCodes?: string[]; customVocabulary?: string[]; mode?: 'VERBATIM' | 'SMART'; sourceText?: string };
-export type LiveTranscriptionOptions = { language?: string; google?: GoogleLiveTranscriptionConfig; speechmatics?: { region?: string } };
+export type LiveTranscriptionOptions = { language?: string; google?: GoogleLiveTranscriptionConfig; speechmatics?: { region?: string }; chatTurns?: boolean };
 export type NativeSocketTranscriptionProvider = 'elevenlabs' | 'soniox' | 'mistral' | 'deepl' | 'palabraai' | 'fishaudio' | 'voicemaker';
 export type NativeSocketTranscriptionCredential = { provider: NativeSocketTranscriptionProvider; url: string; secret: string };
 export type BinaryNativeTranscriptionCredential = { provider: 'speechmatics' | 'smallestai' | 'cartesia'; url: string; secret: string };
@@ -55,7 +55,7 @@ const googleLiveSocket = 'wss://generativelanguage.googleapis.com/ws/google.ai.g
 const deepgramLiveSocket = 'wss://api.deepgram.com/v1/listen';
 const breadSocket = 'wss://api.breadtts.com/v1/audio/transcriptions/stream';
 const assemblyAILiveSocket = 'wss://streaming.assemblyai.com/v3/ws';
-const assemblyAIRealtime = 'assemblyai/assemblyai-stt-3-7-realtime';
+const assemblyAIFixedModels = new Set(['assemblyai/assemblyai-stt-3-7-realtime', 'assemblyai/assemblyai-stt-3-7-realtime-agent', 'assemblyai/universal-3-6-pro']);
 const deepLModel = /^deepl\/voice-realtime(?:\/translate-to\/([a-z]{2,3}(?:-[a-z0-9]{2,8})*))?$/i;
 const togetherBatch = new Set(['together/openai/whisper-large-v3', 'together/nvidia/parakeet-tdt-0.6b-v3']);
 const togetherLive = new Set([...togetherBatch, 'together/nvidia/nemotron-3-asr-streaming-0.6b', 'together/nvidia/nemotron-3.5-asr-streaming-0.6b']);
@@ -72,12 +72,12 @@ export function isLiveTranscriptionModel(model: string) {
 export function liveTranscriptionProvider(model: string) {
   if (model === openAIDualTranscription || openAITranscriptionSocket(model) || openAILegacyLive.test(model)) return 'openai';
   if (togetherLive.has(model)) return 'together';
-  if (model === 'gladia/solaria-1') return 'gladia';
+  if (model === 'gladia/solaria-1' || model === 'gladia/solaria-3') return 'gladia';
   if (googleLiveTranscription(model)) return 'google';
   if (model === 'deepgram/nova-3' || model === 'deepgram/nova-2') return 'deepgram';
-  if (model === assemblyAIRealtime || /^assemblyai\/universal-streaming-(english|multilingual)$/.test(model)) return 'assemblyai';
-  if (/^elevenlabs\/scribe_v2_realtime(?:_turbo|_lite)?$/.test(model)) return 'elevenlabs';
-  if (/^soniox\/stt-rt-[a-z0-9][a-z0-9._-]*$/.test(model)) return 'soniox';
+  if (assemblyAIFixedModels.has(model)) return 'assemblyai';
+  if (/^elevenlabs\/(?:scribe_v2_realtime(?:_turbo|_lite)?|scribe_v3_live)$/.test(model)) return 'elevenlabs';
+  if (model.length <= 96 && /^soniox\/stt-rt-[a-z0-9][a-z0-9._-]*$/.test(model)) return 'soniox';
   if (/^mistral\/voxtral-mini-transcribe-realtime-(?:2602|3|3-0)$/.test(model)) return 'mistral';
   if (model.length <= 96 && deepLModel.test(model)) return 'deepl';
   if (model === 'palabraai/stt') return 'palabraai';
@@ -385,19 +385,20 @@ export function readLiveTranscriptionCredential(model: string, payload: unknown,
       target.searchParams.set('speech_model', native);
       if (url === target.href) {
         target.searchParams.set('encoding', 'pcm_s16le');
-        if (model !== assemblyAIRealtime) target.searchParams.set('format_turns', 'true');
-        if (model !== 'assemblyai/universal-streaming-english') target.searchParams.set('language_detection', 'true');
-        if (language && model === assemblyAIRealtime) target.searchParams.set('language_codes', JSON.stringify([language]));
+        target.searchParams.set('language_detection', 'true');
+        if (language && language !== 'auto' && model === 'assemblyai/universal-3-6-pro') target.searchParams.set('language_codes', JSON.stringify([language]));
         target.searchParams.set('token', token);
         return { provider, url: target.href };
       }
     }
   }
-  if (provider === 'gladia' && typeof url === 'string') {
+  if (provider === 'gladia' && typeof url === 'string' && url.length <= 8192 && typeof expiresAt === 'number' &&
+      Number.isSafeInteger(expiresAt) && expiresAt <= Date.now() / 1000 + 65) {
     let target: URL | undefined;
     try { target = new URL(url); } catch { /* Use the generic error below. */ }
     if (target?.protocol === 'wss:' && !target.username && !target.password && !target.port && !target.hash &&
-      (target.hostname === 'gladia.io' || target.hostname.endsWith('.gladia.io'))) return { provider, url: target.href };
+      target.hostname.endsWith('.gladia.io') && target.searchParams.getAll('token').length === 1 && target.searchParams.get('token'))
+      return { provider, url };
   }
   if ((provider === 'elevenlabs' || provider === 'soniox' || provider === 'mistral') &&
       typeof token === 'string' && /^\S{1,4096}$/.test(token) && typeof expiresAt === 'number' && Number.isSafeInteger(expiresAt)) {
@@ -406,7 +407,9 @@ export function readLiveTranscriptionCredential(model: string, payload: unknown,
     const expected = provider === 'elevenlabs' ? `wss://api.elevenlabs.io/v1/speech-to-text/realtime?model_id=${native}`
       : provider === 'soniox' ? 'wss://stt-rt.soniox.com/transcribe-websocket'
       : `wss://api.mistral.ai/v1/audio/transcriptions/realtime?model=${native}`;
-    if (url === expected && (provider !== 'mistral' || /^rt_[!#$%&'*+.^_`|~\w-]+$/.test(token)))
+    if (url === expected && (provider !== 'mistral' || /^rt_[!#$%&'*+.^_`|~\w-]+$/.test(token)) &&
+        (provider !== 'soniox' || (/^snx_temp_[!#$%&'*+.^_`|~\w-]+$/.test(token) && expiresAt <= Date.now() / 1000 + 65)) &&
+        (provider !== 'elevenlabs' || expiresAt <= Date.now() / 1000 + 905))
       return { provider, url: expected, secret: token };
   }
   if ((provider === 'speechmatics' || provider === 'smallestai' || provider === 'cartesia') &&

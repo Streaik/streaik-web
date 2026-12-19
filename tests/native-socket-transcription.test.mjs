@@ -7,7 +7,7 @@ import { readLiveTranscriptionCredential, supportsFileTranscription } from '../p
 
 const fixtures = {
   elevenlabs: { model: 'elevenlabs/scribe_v2_realtime_turbo', url: 'wss://api.elevenlabs.io/v1/speech-to-text/realtime?model_id=scribe_v2_realtime_turbo', token: 'single-use-token' },
-  soniox: { model: 'soniox/stt-rt-v6', url: 'wss://stt-rt.soniox.com/transcribe-websocket', token: 'temporary-key' },
+  soniox: { model: 'soniox/stt-rt-v6', url: 'wss://stt-rt.soniox.com/transcribe-websocket', token: 'snx_temp_fixture.key' },
   mistral: { model: 'mistral/voxtral-mini-transcribe-realtime-2602', url: 'wss://api.mistral.ai/v1/audio/transcriptions/realtime?model=voxtral-mini-transcribe-realtime-2602', token: 'rt_temporary' },
 };
 const expiry = () => Math.floor(Date.now() / 1000) + 60;
@@ -51,8 +51,10 @@ test('ElevenLabs VAD and Soniox endpoint detection send only provider-confirmed 
   const scribe = protocol(fixtures.elevenlabs, callbacks);
   assert.equal(new URL(scribe.url).searchParams.get('commit_strategy'), 'vad');
   scribe.receive({ message_type: 'partial_transcript', text: 'Unconfirmed' }, send, false);
+  for (const message_type of ['warning', 'eager_end_of_turn', 'turn_resumed', 'committed_transcript_entities'])
+    scribe.receive({ message_type, text: 'Advisory text' }, send, false);
   assert.deepEqual(turns, []);
-  scribe.receive({ message_type: 'committed_transcript', text: 'Confirmed' }, send, false);
+  for (let i = 0; i < 2; i++) scribe.receive({ message_type: 'committed_transcript', text: 'Confirmed', segment_index: 0 }, send, false);
   const soniox = protocol(fixtures.soniox, callbacks);
   const token = (text, is_final = true) => ({ text, is_final });
   soniox.receive({ tokens: [token('First'), token(' draft', false)] }, send, false);
@@ -68,12 +70,13 @@ test('Soniox publishes provider durations as browser-observed data and waits for
   const soniox = protocol(fixtures.soniox, { update: (result, partial) => results.push([result, partial]) }, 'en');
   soniox.open(send);
   assert.equal(soniox.url, fixtures.soniox.url);
-  assert.deepEqual(sent[0], { api_key: fixtures.soniox.token, model: 'stt-rt-v6', audio_format: 'pcm_s16le', sample_rate: 16000,
+  assert.deepEqual(soniox.subprotocols, ['soniox-api-key', fixtures.soniox.token]);
+  assert.deepEqual(sent[0], { model: 'stt-rt-v6', audio_format: 'pcm_s16le', sample_rate: 16000,
     num_channels: 1, enable_endpoint_detection: true, language_hints: ['en'] });
   soniox.receive({ tokens: [{ text: 'Hello', is_final: true }, { text: ' draft', is_final: false }], final_audio_proc_ms: 420 }, send, false);
   assert.equal(results.at(-1)[1], 'draft');
   soniox.end(send);
-  assert.equal(sent.at(-1).byteLength, 0);
+  assert.equal(sent.at(-1), '');
   assert.equal(soniox.receive({ tokens: [{ text: ' world', is_final: true }, { text: '<fin>', is_final: true }], finished: true, total_audio_proc_ms: 900 }, send, true), 'done');
   assert.deepEqual(results.at(-1), [{ text: 'Hello world', segments: [], realtimeUsage: { source: 'browser', finalAudioMs: 420, totalAudioMs: 900 } }, '']);
 });
