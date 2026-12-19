@@ -1,5 +1,5 @@
 {
-  "sourceManifestSha256": "19cc393d2ce10d67b0876b87127a302d8265802f840634b7c940f7a86d67700e",
+  "sourceManifestSha256": "0b0be190e1f0a602c724ab1f012a31bb41d71b0918d0c62c7193fe1077d795d2",
   "providers": [
     {
       "id": "openai",
@@ -13092,6 +13092,21 @@
         "pricing": "https://trelis.com/api/",
         "privacyPolicy": "https://trelis.com/privacy-policy/",
         "termsOfService": "https://trelis.com/terms-of-service/"
+      }
+    },
+    {
+      "id": "voicely",
+      "name": "Voicely",
+      "description": "Browser-based and API text-to-speech platform for creators and developers, focused on Urdu, Hindi, English, and multilingual speech output.",
+      "category": "media_voice",
+      "country": "PK",
+      "urls": {
+        "homepage": "https://tryvoicely.com",
+        "docs": "https://tryvoicely.com/developers/api",
+        "console": "https://tryvoicely.com/api-access",
+        "pricing": "https://tryvoicely.com/pricing",
+        "privacyPolicy": "https://tryvoicely.com/privacy",
+        "termsOfService": "https://tryvoicely.com/terms"
       }
     }
   ]
