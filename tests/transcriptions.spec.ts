@@ -729,7 +729,10 @@ test('all file routes, drag and drop, interrupted SSE, and scoped finished cards
     expect(request.postDataJSON().inputAudioFormat).toEqual({ type: 'audio/wav' });
     await releaseStream.promise;
     return route.fulfill({ contentType: 'text/event-stream', body: 'data: {"type":"transcript-delta","delta":"Incoming transcript"}\r\n\r\n' +
-      (++streamingAttempt > 1 ? `data: ${JSON.stringify({ type: 'finish', text: finalText })}\n\n` : '') });
+      (++streamingAttempt > 1 ? [
+        { type: 'response-metadata', modelId: batchModel, headers: { 'x-request-id': 'stream-fixture-id', 'set-cookie': 'not-for-details' } },
+        { type: 'finish', text: finalText, providerMetadata: { openai: { future: 'native-terminal-metadata' }, gateway: { cost: 0.0001875 } } },
+      ].map(part => `data: ${JSON.stringify(part)}\n\n`).join('') : '') });
   });
   await openTranscriptions(page);
   await page.clock.setFixedTime(new Date('2026-01-02T03:04:00Z'));
@@ -791,6 +794,14 @@ test('all file routes, drag and drop, interrupted SSE, and scoped finished cards
   await expect(badge).toHaveAttribute('datetime', '2026-01-02T03:04:00.000Z');
   await expect(card.locator('.audio-card-preview')).toHaveCSS('-webkit-line-clamp', '3');
   await expect(card.locator('audio')).toHaveCount(0);
+  await card.getByRole('button', { name: `Details: ${file.name}` }).click();
+  await expect(dialog.locator('[title="Gateway cost"]')).toHaveText('0.0001875');
+  await dialog.getByRole('tab', { name: 'Headers', exact: true }).click();
+  await expect(dialog.getByRole('tabpanel', { name: 'Headers' })).toContainText('stream-fixture-id');
+  await expect(dialog.getByRole('tabpanel', { name: 'Headers' })).not.toContainText('not-for-details');
+  await dialog.getByRole('tab', { name: 'OpenAI', exact: true }).click();
+  await expect(dialog.getByRole('tabpanel', { name: 'OpenAI' })).toContainText('native-terminal-metadata');
+  await page.keyboard.press('Escape');
   const copy = card.getByRole('button', { name: 'Copy', exact: true });
   const download = card.getByRole('button', { name: 'Download', exact: true });
   const more = card.locator('header').getByRole('button', { name: 'More actions for interview.wav', exact: true });
