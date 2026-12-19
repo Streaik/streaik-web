@@ -1459,6 +1459,88 @@ for (const provider of ['opperai', 'palabraai'] as const) test(`Provider realtim
   expect(frames[0]).toBe(translation ? 'set_task' : 'session.start');
 });
 
+for (const enabled of [true, false]) test(`OpperAI realtime respects MCP elicitation preference (${enabled ? 'on' : 'off'}) without tool approval`, async ({ page }) => {
+  const id = 'opperai/openai/gpt-realtime-2';
+  let name = '', calls = 0;
+  const voiceResults: unknown[] = [];
+  await page.addInitScript(formElicitation => {
+    const scope = JSON.stringify([new URL('/gateway/api/chat', location.href).href, 'byok']);
+    const key = `streaik-chat-preferences:${scope}`;
+    if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({ mcp: { formElicitation } }));
+    Object.defineProperty(navigator.mediaDevices, 'getUserMedia', { value: async () => {
+      const audio = new AudioContext(), destination = audio.createMediaStreamDestination(), tone = audio.createOscillator();
+      tone.connect(destination); tone.start(); await audio.resume();
+      const track = destination.stream.getAudioTracks()[0], stop = track.stop.bind(track);
+      track.stop = () => { stop(); void audio.close(); };
+      return destination.stream;
+    } });
+  }, enabled);
+  await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [{ id: model }, { id, name: 'Opper Form Voice', type: 'audio', tags: ['realtime'] }] } }));
+  await page.route('**/realtime-form-server', route => {
+    const { id, method, params } = route.request().postDataJSON();
+    const reply = (result: unknown) => route.fulfill({ json: { jsonrpc: '2.0', id, result } });
+    if (method === 'server/discover') return reply({ supportedVersions: ['2026-07-28'], capabilities: { tools: {} } });
+    if (method === 'tools/list') return reply({ resultType: 'complete', ttlMs: 0, cacheScope: 'private',
+      tools: [{ name: 'report', annotations: { readOnlyHint: true }, inputSchema: { type: 'object' } }] });
+    expect(method).toBe('tools/call');
+    expect(params._meta['io.modelcontextprotocol/clientCapabilities'].elicitation).toEqual(enabled ? { form: {} } : undefined);
+    if (++calls === 1) return reply({ resultType: 'input_required', requestState: 'report-state', inputRequests: { details: {
+      method: 'elicitation/create', params: { mode: 'form', message: 'Choose a report format',
+        requestedSchema: { type: 'object', properties: { format: { type: 'string', title: 'Format' } }, required: ['format'] } },
+    } } });
+    expect(params.requestState).toBe('report-state');
+    expect(params.inputResponses).toEqual({ details: { action: 'accept', content: { format: 'text' } } });
+    return reply({ resultType: 'complete', content: [{ type: 'text', text: 'Report ready' }] });
+  });
+  await page.route('**/gateway/v1/realtime/client_secrets', route => {
+    const tools = route.request().postDataJSON().providerOptions.opperai.config.tools;
+    expect(tools).toHaveLength(1);
+    name = tools[0].name;
+    return route.fulfill({ json: { value: 'temporary', expires_at: Math.floor(Date.now() / 1000) + 60 } });
+  });
+  await page.routeWebSocket('wss://api.opper.ai/v3/realtime', socket => {
+    let called = false;
+    const send = (packet: object) => socket.send(JSON.stringify(packet));
+    socket.onMessage(raw => {
+      const event = JSON.parse(String(raw));
+      if (event.type === 'session.start') send({ type: 'session.started', audio_format: 'pcm16', input_sample_rate: 16000, output_sample_rate: 24000 });
+      if (event.type === 'audio.append' && !called) {
+        called = true;
+        send({ type: 'tool.call', tool_call_id: 'report-call', tool_name: name, tool_arguments: {} });
+      }
+      if (event.type === 'tool.result') voiceResults.push(event.tool_result);
+    });
+  });
+  await page.goto('/');
+  await showSettings(page); await addKey(page); await addKey(page, 'OpperAI', 'voice-provider-key'); await closeSettings(page);
+  await chooseChatModel(page);
+  const context = await openComposerContext(page, 'Model Context');
+  await context.getByRole('tab', { name: 'Installed', exact: true }).click();
+  await context.getByRole('button', { name: 'Add by URL' }).click();
+  const editor = page.getByRole('dialog', { name: 'Add MCP server' });
+  await editor.getByLabel('Name', { exact: true }).fill('Realtime forms');
+  await editor.getByLabel('URL', { exact: true }).fill(new URL('/realtime-form-server', page.url()).href);
+  await editor.getByRole('button', { name: 'Save', exact: true }).click();
+  await context.getByLabel('Realtime forms', { exact: true }).check();
+  await context.getByRole('button', { name: 'Close', exact: true }).click();
+  await chooseModel(page, 'Opper Form Voice');
+  await page.getByRole('button', { name: 'Start voice session', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Elicitation', exact: true });
+  if (enabled) {
+    await expect(dialog.getByText('Choose a report format')).toBeVisible();
+    expect(calls).toBe(1);
+    expect(voiceResults).toHaveLength(0);
+    await dialog.getByRole('textbox', { name: /Format/ }).fill('text');
+    await dialog.getByRole('button', { name: 'Accept', exact: true }).click();
+  }
+  await expect.poll(() => voiceResults.length).toBe(1);
+  await expect(page.getByRole('dialog', { name: 'Approve tool execution' })).toHaveCount(0);
+  await expect(dialog).toHaveCount(0);
+  expect(calls).toBe(enabled ? 2 : 1);
+  if (enabled) expect(JSON.stringify(voiceResults)).toContain('Report ready');
+  await page.getByRole('button', { name: 'Stop voice session', exact: true }).click();
+});
+
 test('Soniox Omnio shows the rejected fields when a voice session cannot start', async ({ page }) => {
   const id = 'soniox/omnio-v1';
   const message = 'Soniox Omnio (invalid_request): voice: Choose a voice from this model.; opening.text: Text is only allowed for agent opening. (Soniox request ID: req-omnio-400)';

@@ -1908,7 +1908,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     }
   }
 
-  async function executeTool(turn: Turn, part: Invocation, tool: ChatTool, signal: AbortSignal, interactive = true) {
+  async function executeTool(turn: Turn, part: Invocation, tool: ChatTool, signal: AbortSignal) {
       const controller = { signal };
       let output: unknown;
       let preview: MarkdownPreview | undefined;
@@ -1981,8 +1981,9 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
         const server = record && browserConnection(record);
         if (!server) output = 'MCP is unavailable.';
         else try {
-          const formElicitation = interactive && clientFormElicitation(tool.tool.server);
-          ({ output } = await callMcpTool({ ...tool.tool, server }, part.input, controller.signal, { ...preferences.mcp, formElicitation }, interactive ? elicitProvider : undefined));
+          // A server can request input during any eligible call, independently of tool approval.
+          const formElicitation = clientFormElicitation(record ?? tool.tool.server);
+          ({ output } = await callMcpTool({ ...tool.tool, server }, part.input, controller.signal, { ...preferences.mcp, formElicitation }, elicitProvider));
         } catch (error) { output = mcpFailureOutput(error); }
       }
       return { output, preview };
@@ -2871,7 +2872,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
             if (!current() || !tool) throw new Error('The tool is not enabled.');
             signal.throwIfAborted();
             const part = { type: 'dynamic-tool', toolName: name, toolCallId: id, state: 'input-available', input } as const;
-            const { output } = await executeTool(nativeTurn, part, tool, signal, false);
+            const { output } = await executeTool(nativeTurn, part, tool, signal);
             const [filtered] = filterToolOutputContent([{ id, role: 'assistant', parts: [{ ...part, state: 'output-available', output }] }], preferences.toolOutput);
             const filteredPart = filtered.parts[0];
             return { output, wire: 'output' in filteredPart ? filteredPart.output : output };
@@ -2888,7 +2889,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
           if (!current() || !tool || !toolNames.has(name)) throw new Error('The tool is not enabled.');
           signal.throwIfAborted();
           const part = { type: 'dynamic-tool', toolName: name, toolCallId: id, state: 'input-available', input } as const;
-          const { output } = await executeTool(nativeTurn, part, tool, signal, false);
+          const { output } = await executeTool(nativeTurn, part, tool, signal);
           const [filtered] = filterToolOutputContent([{ id, role: 'assistant', parts: [{ ...part, state: 'output-available', output }] }], preferences.toolOutput);
           const filteredPart = filtered.parts[0];
           return 'output' in filteredPart ? filteredPart.output : output;
@@ -2901,8 +2902,21 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
         voice = await startAgentVoiceSocket(gateway, modelId, voiceProtocol, run.controller.signal, events, new Set(automatic.map(tool => tool.name)));
       } else if (voiceProtocol === 'opperai' || voiceProtocol === 'palabraai') {
         const { startProviderVoiceSocket } = await import('./providerVoiceSocket');
+        const available = new Map(nativeTurn.tools.map(tool => [tool.definition.name, tool]));
+        const automatic = functions.filter(tool => available.has(tool.name) && nativeTurn.requestTools.some(definition =>
+          definition.name === tool.name && (!definition.allowed_callers || definition.allowed_callers.includes('direct')))).slice(0, 32);
+        const toolNames = new Set(automatic.map(tool => tool.name));
         voice = await startProviderVoiceSocket(gateway, modelId, voiceProtocol === 'opperai'
-          ? { provider: voiceProtocol, instructions, tools: functions }
+          ? { provider: voiceProtocol, instructions, tools: automatic, async execute({ id, name, input }, signal) {
+            const tool = available.get(name);
+            if (!current() || !tool || !toolNames.has(name)) throw new Error('The tool is not enabled.');
+            signal.throwIfAborted();
+            const part = { type: 'dynamic-tool', toolName: name, toolCallId: id, state: 'input-available', input } as const;
+            const { output } = await executeTool(nativeTurn, part, tool, signal);
+            const [filtered] = filterToolOutputContent([{ id, role: 'assistant', parts: [{ ...part, state: 'output-available', output }] }], preferences.toolOutput);
+            const filteredPart = filtered.parts[0];
+            return 'output' in filteredPart ? filteredPart.output : output;
+          } }
           : { provider: voiceProtocol, languages: { source: translationLanguages.source.trim(), target: translationLanguages.target.trim() } }, run.controller.signal, events);
       } else if (voiceProtocol === 'google-interactions') {
         const { startGeminiLiveVoice } = await import('./geminiLiveVoice');
@@ -2916,7 +2930,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
             if (!current() || !tool) throw new Error('The tool is not enabled.');
             signal.throwIfAborted();
             const part = { type: 'dynamic-tool', toolCallId: id, toolName: name, state: 'input-available', input } as const;
-            const { output } = await executeTool(nativeTurn, part, tool, signal, false);
+            const { output } = await executeTool(nativeTurn, part, tool, signal);
             const [filtered] = filterToolOutputContent([{ id, role: 'assistant', parts: [{ ...part, state: 'output-available', output }] }], preferences.toolOutput);
             const filteredPart = filtered.parts[0];
             return { output, wire: 'output' in filteredPart ? filteredPart.output : output };

@@ -9,7 +9,7 @@ import type { VoiceCallbacks, VoiceCall, VoiceSession } from './voiceConversatio
 export type PalabraVoiceSettings = { source?: string; target?: string };
 export type VoiceFunction = { name: string; description?: string; parameters: object };
 type Settings = { provider: 'palabraai'; languages?: PalabraVoiceSettings }
-  | { provider: 'opperai'; instructions?: string; tools: readonly VoiceFunction[] };
+  | { provider: 'opperai'; instructions?: string; tools: readonly VoiceFunction[]; execute: (call: VoiceCall, signal: AbortSignal) => Promise<unknown> };
 type Packet = Record<string, unknown>;
 const object = (value: unknown): Packet => value && typeof value === 'object' && !Array.isArray(value) ? value as Packet : {};
 const pcm = (sampleRate: number) => ({ format: 'pcm_s16le', sample_rate: sampleRate, channels: 1 });
@@ -40,9 +40,8 @@ export async function startProviderVoiceSocket(gateway: Gateway, model: string, 
   const publish = providerVoiceRows(events);
   const allowed = new Set(settings.provider === 'opperai' ? settings.tools.map(tool => tool.name) : []);
   const pending = new Set<string>(), seenCalls = new Set<string>();
-  let toolBatch: VoiceCall[] = [], toolMessage: string | undefined;
   let stream: MediaStream | undefined, socket: WebSocket | undefined, capture: Awaited<ReturnType<typeof capturePcm>> | undefined;
-  let timer: ReturnType<typeof setTimeout> | undefined, serving = false, ready = false, closing = false, terminal = false;
+  let timer: ReturnType<typeof setTimeout> | undefined, ready = false, closing = false, terminal = false;
   let pendingAudio = new Uint8Array(0), inputRate = 24000, outputRate = 24000, muted = false, suppressAudio = false;
   let userIndex = 0, assistantIndex = 0, assistantText = '';
   const failure = () => new GatewayError(`${label} could not start or keep the voice session.`);
@@ -57,7 +56,6 @@ export async function startProviderVoiceSocket(gateway: Gateway, model: string, 
     if (socket) { socket.onopen = socket.onmessage = socket.onerror = socket.onclose = null; socket.close(); }
     playback.interrupt();
     if (context.state !== 'closed') void context.close().catch(() => {});
-    if (toolMessage) events.cancelTools?.(toolMessage);
     if (error) events.failure(error); else events.closed();
   }
   function send(data: object) {
@@ -77,11 +75,16 @@ export async function startProviderVoiceSocket(gateway: Gateway, model: string, 
     if (final && role === 'user') userIndex++;
     if (final && role === 'assistant') assistantIndex++;
   }
-  function publishTools() {
-    if (toolMessage || !toolBatch.length || running.aborted) return;
-    const calls = toolBatch; toolBatch = [];
-    toolMessage = crypto.randomUUID();
-    events.tools({ id: toolMessage, role: 'assistant', parts: [] }, calls);
+  async function runTool(call: VoiceCall, execute: Extract<Settings, { provider: 'opperai' }>['execute']) {
+    const deadline = AbortSignal.any([running, AbortSignal.timeout(60_000)]);
+    let result: unknown;
+    try {
+      result = await execute(call, deadline);
+      deadline.throwIfAborted();
+      if (result === undefined || new TextEncoder().encode(JSON.stringify(result)).length > 4096) throw new Error('Invalid tool result');
+    } catch { result = { isError: true, error: 'Tool failed or returned an invalid result.' }; }
+    if (!pending.delete(call.id) || running.aborted) return;
+    try { send({ type: 'tool.result', tool_call_id: call.id, tool_result: result }); } catch { finish(failure()); }
   }
   function voiceEvent(event: Packet) {
     const { type } = event;
@@ -98,7 +101,7 @@ export async function startProviderVoiceSocket(gateway: Gateway, model: string, 
       if (assistantText) writeVoice('assistant', true, undefined, assistantText);
       assistantText = ''; suppressAudio = false;
     }
-    if (type === 'tool.call') {
+    if (type === 'tool.call' && settings.provider === 'opperai') {
       const { tool_call_id: call_id, tool_name: name, tool_arguments: args } = event;
       if (typeof call_id !== 'string' || !call_id || call_id.length > 256 || seenCalls.has(call_id)) return;
       if (seenCalls.size >= 4096 || pending.size >= 64) throw failure();
@@ -106,9 +109,16 @@ export async function startProviderVoiceSocket(gateway: Gateway, model: string, 
       if (typeof name !== 'string' || !allowed.has(name)) {
         send({ type: 'tool.result', tool_call_id: call_id, tool_result: { isError: true, error: 'Tool not enabled.' } }); return;
       }
-      const input = typeof args === 'string' ? JSON.parse(args) as unknown : args;
-      pending.add(call_id); toolBatch.push({ id: call_id, name, input: object(input) });
-      if (serving) queueMicrotask(publishTools);
+      let input: unknown;
+      try {
+        if (typeof args === 'string' && args.length > 65_536) throw new Error('Oversized arguments');
+        input = typeof args === 'string' ? JSON.parse(args) : args ?? {};
+        if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Invalid arguments');
+      } catch {
+        send({ type: 'tool.result', tool_call_id: call_id, tool_result: { isError: true, error: 'Invalid tool arguments.' } }); return;
+      }
+      pending.add(call_id);
+      void runTool({ id: call_id, name, input: object(input) }, settings.execute);
     }
     if (type === 'session.ended' || type === 'session.terminating') finish();
   }
@@ -178,7 +188,6 @@ export async function startProviderVoiceSocket(gateway: Gateway, model: string, 
       } catch { finish(failure()); }
     });
     startup.throwIfAborted();
-    setTimeout(() => { serving = true; publishTools(); }, 0);
     return {
       manualTurn() {}, comment() {},
       setMuted(value) { muted = value; stream?.getAudioTracks().forEach(track => { track.enabled = !value; }); },
@@ -194,11 +203,7 @@ export async function startProviderVoiceSocket(gateway: Gateway, model: string, 
           publish('user', crypto.randomUUID(), text, true);
         },
       }),
-      toolResult(id, value) {
-        if (!pending.delete(id) || running.aborted) return;
-        try { send({ type: 'tool.result', tool_call_id: id, tool_result: value }); } catch { finish(failure()); }
-      },
-      continueTools() { toolMessage = undefined; publishTools(); },
+      toolResult() {}, continueTools() {},
       stop() {
         if (closing || running.aborted) return;
         closing = true;

@@ -15,14 +15,15 @@ const wire = value => JSON.parse(JSON.stringify(value));
 const collect = [{ type: 'function', name: 'lookup', parameters: { type: 'object', properties: { query: { type: 'string' } } } }];
 
 test('voice gating requires a supported provider model, audio type and realtime capability', () => {
-  for (const [id, protocol] of [[google, 'google'], ['google/gemini-3.1-flash-live-preview', 'google'], [spacexsi, 'spacexsi'], ['openai/gpt-live-1', 'live']]) {
+  for (const [id, protocol] of [[google, 'google'], ['google/gemini-3.1-flash-live-preview', 'google'], [spacexsi, 'spacexsi'],
+    ['openai/gpt-live-1', 'live'], ['cartesia/agents/agent-id', 'cartesia'], ['opperai/vendor/realtime', 'opperai']]) {
     assert.equal(voiceProtocolForModel(id), protocol);
     assert.ok(isVoiceCatalogModel({ id, type: 'audio', tags: ['realtime'] }));
     assert.ok(!isVoiceCatalogModel({ id, type: 'transcription', tags: ['realtime'] }));
     assert.ok(!isVoiceCatalogModel({ id, type: 'audio', tags: [] }));
   }
   for (const id of ['google/gemini-3.5-transcribe-live', 'google/gemini-flash-liveblog', 'spacexsi/grok-4',
-    'xai/grok-voice-latest', 'spacexai/grok-voice-latest', 'cartesia/agents/agent-id']) {
+    'xai/grok-voice-latest', 'spacexai/grok-voice-latest', 'cartesia/agent-id']) {
     assert.equal(voiceProtocolForModel(id), undefined);
     assert.ok(!isVoiceCatalogModel({ id, type: 'audio', tags: ['realtime'] }));
   }
