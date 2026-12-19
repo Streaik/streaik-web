@@ -248,7 +248,7 @@ export async function readSpeech(endpoint: GatewaySpeechEndpoint, response: Resp
   signal?.throwIfAborted();
   if (!size) throw new GatewayError('The gateway did not return speech audio.');
   if (isPcm()) {
-    rate ??= /^(openai|google)\//.test(request.model) ? 24000 : undefined;
+    rate ??= /^(openai|google|evomlabs)\//.test(request.model) ? 24000 : undefined;
     if (validRate(rate) && size % 2 === 0) {
       chunks.unshift(wavHeader(size, rate));
       type = 'audio/wav';

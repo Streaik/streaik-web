@@ -22,6 +22,8 @@ export function realtimeSpeechProvider(id: string) {
   if (cartesiaModel.test(id)) return 'cartesia';
   if (smallestModel.test(id)) return 'smallestai';
   if (id === 'voicemaker/tts') return 'voicemaker';
+  if (id === 'evomlabs/loly-3.5') return 'evomlabs';
+  if (id === 'zeligate/zeli-turbo') return 'zeligate';
   if (/^fishaudio\/(s3-pro(?:-free)?|s2\.1-pro|s2-pro|drama-3)$/.test(id)) return 'fishaudio';
 }
 
@@ -36,10 +38,11 @@ type Send = (event: object) => void;
 type Protocol = {
   url: URL;
   session?: object;
+  tokenOptions?: object;
   quietPeriodMs?: number;
   cancel?: () => object;
-  connect: (token: string) => WebSocket;
-  start: (send: Send) => void;
+  connect: (token: string, url: URL) => WebSocket;
+  start: (send: Send, token: string) => void;
   event: (event: Event, send: Send) => boolean | 'pending' | void;
   binary?: (bytes: Uint8Array<ArrayBuffer>) => void;
   messagePack?: boolean;
@@ -164,6 +167,86 @@ function protocolFor(request: SpeechRequest, output: SpeechPcm): Protocol {
   if (provider === 'openai') {
     checkOptions([]);
     return openAIProtocol(localModel, request, output);
+  }
+
+  if (provider === 'evomlabs') {
+    checkOptions(['voice_id', 'language', 'speed']);
+    if (text.length > 10_000) throw invalidSetting('Text over 10,000 characters');
+    const sampleRate = rate(request.outputSampleRate, [24000]);
+    const voiceId = options.voice_id ?? (voice || undefined);
+    const locale = options.language ?? (language || undefined);
+    const pace = options.speed ?? speed;
+    if (voiceId !== undefined && (typeof voiceId !== 'string' || !voiceId.trim() || voiceId.length > 256 || /[\x00-\x1f\x7f]/.test(voiceId)))
+      throw invalidSetting('The selected voice');
+    if (locale !== undefined && (typeof locale !== 'string' || !locale.trim() || locale.length > 128)) throw invalidSetting('Language');
+    if (pace !== undefined) {
+      if (typeof pace !== 'number') throw invalidSetting('Speed');
+      checkSpeed(pace, 0.5, 1.5);
+    }
+    const url = new URL('wss://studio.evomlabs.com/ws/tts/stream');
+    let started = false;
+    return { url, tokenOptions: { text_length: text.length, voice_id: voiceId }, connect(token, issuedUrl) {
+      issuedUrl.searchParams.set('token', token);
+      return new WebSocket(issuedUrl);
+    }, start(send) {
+      send({ type: 'start', text, language: locale, speed: pace });
+    }, binary(bytes) {
+      if (!started || !bytes.length || bytes.length % 2) throw new Error('Invalid Evom Labs audio frame');
+      output(bytes, sampleRate);
+    }, event(event) {
+      if (event.type === 'start' && !started && event.sample_rate === sampleRate && event.channels === 1 && event.format === 'pcm16') started = true;
+      else if (event.type === 'done' && started) return true;
+      else throw new Error('Invalid Evom Labs synthesis event');
+    } };
+  }
+
+  if (provider === 'zeligate') {
+    checkOptions(['voice_id', 'voice_settings', 'generation_config']);
+    if (language) throw invalidSetting('Language');
+    const sampleRate = rate(request.outputSampleRate, [24000]);
+    const voiceId = options.voice_id ?? (voice || 'zeli-voice-1');
+    if (typeof voiceId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(voiceId)) throw invalidSetting('The selected voice');
+    const settings = options.voice_settings;
+    const generation = options.generation_config;
+    if (settings !== undefined && (!settings || typeof settings !== 'object' || Array.isArray(settings))) throw invalidSetting('Voice settings');
+    if (generation !== undefined && (!generation || typeof generation !== 'object' || Array.isArray(generation))) throw invalidSetting('Generation settings');
+    if (speed !== undefined && (!Number.isFinite(speed) || speed <= 0)) throw invalidSetting('Speed');
+    const voiceSettings = speed === undefined ? settings : { speed, ...settings as Record<string, unknown> | undefined };
+    const url = new URL(`wss://voice.zeligate.com/v1/text-to-speech/${voiceId}/stream-input`);
+    let pending: number | undefined;
+    return { url, tokenOptions: { voice_id: voiceId }, connect(_token, issuedUrl) {
+      issuedUrl.searchParams.set('output_format', `pcm_${sampleRate}`);
+      return new WebSocket(issuedUrl);
+    }, start(send, token) {
+      send({ text: ' ', authorization: `Bearer ${token}`, voice_settings: voiceSettings, generation_config: generation });
+      for (let start = 0; start < text.length;) {
+        let end = Math.min(start + 1000, text.length);
+        if (end < text.length) {
+          const boundary = text.lastIndexOf(' ', end - 1);
+          if (boundary > start) end = boundary + 1;
+          else if (/[\uD800-\uDBFF]/.test(text[end - 1])) end--;
+        }
+        send({ text: text.slice(start, end) });
+        start = end;
+      }
+      send({ text: '' });
+    }, event(event) {
+      if (event.error || event.detail || event.audio == null && event.isFinal !== true) throw new Error('Invalid Zeligate speech event');
+      if (event.audio != null) {
+        let pcm = decode(event.audio);
+        if (pending !== undefined) {
+          const joined = new Uint8Array(pcm.length + 1);
+          joined[0] = pending;
+          joined.set(pcm, 1);
+          pcm = joined;
+        }
+        pending = pcm.length % 2 ? pcm[pcm.length - 1] : undefined;
+        const whole = pcm.subarray(0, pcm.length - pcm.length % 2);
+        if (whole.length) output(whole, sampleRate);
+      }
+      if (event.isFinal === true && pending !== undefined) throw new Error('Truncated Zeligate audio');
+      return event.isFinal === true;
+    } };
   }
 
   if (provider === 'voicemaker') {
@@ -415,7 +498,7 @@ function protocolFor(request: SpeechRequest, output: SpeechPcm): Protocol {
   } };
 }
 
-export async function streamRealtimeSpeech(request: SpeechRequest, credential: (signal: AbortSignal, session?: object) => Promise<unknown>,
+export async function streamRealtimeSpeech(request: SpeechRequest, credential: (signal: AbortSignal, session?: object, tokenOptions?: object) => Promise<unknown>,
   signal: AbortSignal, onPcm?: SpeechPcm): Promise<SpeechResponse> {
   const chunks: Uint8Array<ArrayBuffer>[] = [];
   let bytes = 0, sampleRate = 0;
@@ -428,10 +511,11 @@ export async function streamRealtimeSpeech(request: SpeechRequest, credential: (
     if (pcm.length) onPcm?.(pcm, rate);
   });
   signal.throwIfAborted();
-  const secret = await credential(AbortSignal.any([signal, AbortSignal.timeout(15_000)]), protocol.session) as
+  const secret = await credential(AbortSignal.any([signal, AbortSignal.timeout(15_000)]), protocol.session, protocol.tokenOptions) as
     { token?: unknown; url?: unknown; expiresAt?: unknown; value?: unknown; expires_at?: unknown } | null;
   signal.throwIfAborted();
-  const openAI = realtimeSpeechProvider(request.model) === 'openai';
+  const provider = realtimeSpeechProvider(request.model);
+  const openAI = provider === 'openai';
   const token = openAI ? secret?.value : secret?.token;
   const expiry = openAI ? secret?.expires_at : secret?.expiresAt;
   if (typeof token !== 'string' || !/^\S{1,4096}$/.test(token) ||
@@ -439,6 +523,8 @@ export async function streamRealtimeSpeech(request: SpeechRequest, credential: (
       (request.model.startsWith('mistral/') && (!token.startsWith('rt_') || !tokenPart.test(token))) ||
       (request.model.startsWith('deepgram/') && !tokenPart.test(token)) ||
       (request.model.startsWith('smallestai/') && !/^wat_[\w.-]+$/.test(token)) ||
+      (provider === 'evomlabs' && (!/^[\w.~\-]+$/.test(token) || /_sk_live_/i.test(token) || !Number.isSafeInteger(expiry) || (expiry as number) > Date.now() / 1000 + 65)) ||
+      (provider === 'zeligate' && (!/^zsk_temp_[\w.-]+$/.test(token) || !Number.isSafeInteger(expiry) || (expiry as number) > Date.now() / 1000 + 305)) ||
       (request.model === 'voicemaker/tts' && (!/^vmst_[\w.-]+$/.test(token) || !Number.isSafeInteger(expiry) || (expiry as number) > Date.now() / 1000 + 305)) ||
       (protocol.messagePack && !/^ek-fish-[\w.-]+$/.test(token)) ||
       typeof expiry !== 'number' || !Number.isFinite(expiry) || expiry <= Date.now() / 1000)
@@ -446,7 +532,7 @@ export async function streamRealtimeSpeech(request: SpeechRequest, credential: (
 
   await new Promise<void>((resolve, reject) => {
     let socket: WebSocket;
-    try { socket = protocol.connect(token); }
+    try { socket = protocol.connect(token, new URL(openAI ? protocol.url.href : secret!.url as string)); }
     catch { reject(new GatewayError('Could not open the speech WebSocket.')); return; }
     socket.binaryType = 'arraybuffer';
     let settled = false;
@@ -484,7 +570,7 @@ export async function streamRealtimeSpeech(request: SpeechRequest, credential: (
     signal.addEventListener('abort', abort, { once: true });
     if (signal.aborted) { abort(); return; }
     socket.onopen = () => {
-      try { protocol.start(send); } catch { fail('Could not send speech text to the provider.'); }
+      try { protocol.start(send, token); } catch { fail('Could not send speech text to the provider.'); }
     };
     socket.onclose = () => fail('The speech WebSocket closed before completion.');
     socket.onerror = () => fail('Could not connect to the speech provider.');

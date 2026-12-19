@@ -35,6 +35,14 @@ export const speechProviderFields: Readonly<Record<string, readonly ProviderFiel
     { key: 'style', label: 'Style', kind: 'number', min: 0, max: 1, step: 0.01 },
     { key: 'use_speaker_boost', label: 'Speaker boost', kind: 'checkbox' },
   ],
+  evomlabs: [
+    { key: 'cfg_value', label: 'CFG value', kind: 'number', min: 0, max: 4, step: 0.1 },
+    { key: 'dit_steps', label: 'DIT steps', kind: 'number', min: 0, max: 64, step: 1 },
+  ],
+  zeligate: [
+    { key: 'stability', label: 'Stability', kind: 'number', min: 0, max: 1, step: 0.01 },
+    { key: 'style', label: 'Style', kind: 'number', min: 0, max: 1, step: 0.01 },
+  ],
 };
 
 function read(key?: string) {
@@ -84,7 +92,8 @@ export function normalizeSpeechPreferences(raw: unknown): SpeechPreferences {
       const valid = fields.flatMap(({ key, ...field }): [string, Option][] => {
         const value = values[key];
         const normalized = field.kind === 'checkbox' ? typeof value === 'boolean' ? value : undefined : number(value, field.min, field.max);
-        return normalized === undefined ? [] : [[key, normalized]];
+        return normalized === undefined || provider === 'evomlabs' && key === 'dit_steps' && !Number.isInteger(normalized)
+          ? [] : [[key, normalized]];
       });
       return [provider, Object.fromEntries(valid)];
     })),
@@ -130,6 +139,6 @@ export function speechOptionsForModel(route: SpeechRoute, model: string, setting
 
   const preferences = Object.hasOwn(speechProviderFields, provider) ? settings.providers[provider] : undefined;
   if (!preferences || !Object.keys(preferences).length) return options;
-  const config: SpeechProviderConfig = provider === 'elevenlabs' ? { voice_settings: preferences } : preferences;
+  const config: SpeechProviderConfig = provider === 'elevenlabs' || provider === 'zeligate' ? { voice_settings: preferences } : preferences;
   return { ...options, providerOptions: { [provider]: config } };
 }

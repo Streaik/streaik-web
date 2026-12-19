@@ -40,7 +40,7 @@ export function createChatVoiceOutput(gateway: Gateway, target: ChatVoiceSpeech,
           if (realtimeOnly) clip = result.audio;
         } catch (error) {
           signal.throwIfAborted();
-          if (started || realtimeOnly) throw error; // Never replay heard text or retry a WebSocket-only model over HTTP.
+          if (started || realtimeOnly || error instanceof Error && 'billableSpeechAttempt' in error) throw error;
         } finally { if (pcm) { signal.removeEventListener('abort', pcm.close); pcm.close(); } }
       }
     }

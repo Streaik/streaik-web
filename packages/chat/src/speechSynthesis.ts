@@ -8,6 +8,7 @@ export function synthesizeSpeech(gateway: Gateway, route: SpeechRoute, model: Ca
   settings: SpeechPreferences, signal: AbortSignal, callbacks?: {
     audio?: Parameters<Gateway['generateSpeech']>[3];
     pcm?: Parameters<Gateway['generateRealtimeSpeech']>[2];
+    automatic?: boolean;
   }) {
   const request = { ...speechOptionsForModel(route, model.id, settings), model: model.id, text };
   const transcript = parseGoogleTranscript(text);
@@ -29,5 +30,19 @@ export function synthesizeSpeech(gateway: Gateway, route: SpeechRoute, model: Ca
   }
   if (route !== 'websocket') return gateway.generateSpeech(route, request, signal, callbacks?.audio);
   if (!supportsRealtimeSpeech(model)) throw new GatewayError('This speech model does not support Direct WebSocket. Choose a Gateway route or a compatible model.');
-  return gateway.generateRealtimeSpeech(request, signal, callbacks?.pcm);
+  if (!callbacks?.automatic || !['evomlabs', 'zeligate'].includes(model.provider))
+    return gateway.generateRealtimeSpeech(request, signal, callbacks?.pcm);
+  return (async () => {
+    let receivedAudio = false;
+    try {
+      return await gateway.generateRealtimeSpeech(request, signal, (bytes, rate) => {
+        receivedAudio = true;
+        callbacks.pcm?.(bytes, rate);
+      });
+    } catch (error) {
+      signal.throwIfAborted();
+      if (receivedAudio || error instanceof Error && 'billableSpeechAttempt' in error) throw error;
+      return gateway.generateSpeech('/api/speech', request, signal, callbacks.audio);
+    }
+  })();
 }

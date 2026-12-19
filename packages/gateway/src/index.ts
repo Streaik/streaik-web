@@ -531,19 +531,25 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
       if (!provider) throw new GatewayError('This speech model does not support Direct WebSocket. Choose a Gateway route or a compatible model.');
       if (!root) throw new GatewayError('No gateway is configured.');
       const path = speech.model.split('/').map(encodeURIComponent).join('/');
-      return streamRealtimeSpeech(speech, async (credentialSignal, session) => {
+      let billableSpeechAttempt = false;
+      try { return await streamRealtimeSpeech(speech, async (credentialSignal, session, tokenOptions) => {
         const endpoint = session ? 'v1/realtime/client_secrets' : `api/realtime/token/${path}`;
+        billableSpeechAttempt = provider === 'evomlabs'; // Evom Labs charges when minting, not when playback starts.
         const response = await request(new URL(endpoint, root).href, { kind: 'realtime', provider }, {
           method: 'POST', headers: { accept: 'application/json', 'content-type': 'application/json' },
           body: session ? JSON.stringify({ session, expires_after: { anchor: 'created_at', seconds: 60 } })
-            : provider === 'palabraai' ? JSON.stringify({ sessionConfig: { providerOptions: { palabraai: palabraBrowserSession } } }) : '{}',
+            : tokenOptions || provider === 'palabraai'
+              ? JSON.stringify({ sessionConfig: { providerOptions: { [provider]: tokenOptions ?? palabraBrowserSession } } }) : '{}',
           cache: 'no-store', signal: credentialSignal,
         });
         try { return await response.json(); } catch {
           credentialSignal.throwIfAborted();
           throw new GatewayError('The gateway returned an unreadable speech credential.');
         }
-      }, signal, onPcm);
+      }, signal, onPcm); } catch (error) {
+        if (billableSpeechAttempt && error instanceof Error) Object.assign(error, { billableSpeechAttempt: true });
+        throw error;
+      }
     },
     async startVideo(video: VideoRequest, signal?: AbortSignal): Promise<string> {
       const match = /^([a-z0-9-]+)\/(\S.*)$/.exec(video.model);

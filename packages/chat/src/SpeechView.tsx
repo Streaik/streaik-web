@@ -153,7 +153,7 @@ export default function SpeechView({ gateway, scope, library, routeOverride, too
       const actualRoute = resolveSpeechRoute(routeOverride, model);
       if (actualRoute !== 'websocket') live?.close();
       let attempted = false;
-      const result = await synthesizeSpeech(gateway, actualRoute, model, text, settings, signal, { pcm: live?.append, audio: (bytes, type) => {
+      const result = await synthesizeSpeech(gateway, actualRoute, model, text, settings, signal, { automatic: routeOverride === undefined, pcm: live?.append, audio: (bytes, type) => {
         if (!attempted && audio.current && !signal.aborted) {
           attempted = true;
           // A preview failure must not affect the generation or saved clip.
