@@ -167,6 +167,7 @@ test('creates, edits, exports and imports a self-contained plugin ZIP', async ({
   await create.getByLabel('Name', { exact: true }).fill('team-digest');
   await create.getByRole('textbox', { name: 'Description', exact: true }).fill('An internal reporting bundle');
   await create.getByLabel('Homepage').fill('https://docs.example.test');
+  await create.getByLabel('Repository').fill('https://code.example.test/team-digest');
   await tab('General').press('ArrowRight');
   await expect(tab('Author')).toBeFocused();
   await tab('Author').press('Enter');
@@ -198,16 +199,23 @@ test('creates, edits, exports and imports a self-contained plugin ZIP', async ({
   await tab('Files').click();
   await create.getByRole('button', { name: 'Create', exact: true }).click();
   const card = page.getByRole('article', { name: 'team-digest' });
-  await expect(card).toContainText('Skills: 1');
-  await expect(card).toContainText('MCP servers: 1');
+  const badges = card.locator('header .catalog-badges > span');
+  await expect(badges).toHaveText(['1 skill', '1 Model Context']);
+  await expect(badges.locator('svg')).toHaveCount(2);
+  const footer = card.locator('footer');
+  for (const [label, href] of [['Homepage', 'https://docs.example.test/'], ['Repository', 'https://code.example.test/team-digest']]) {
+    const link = footer.getByRole('link', { name: label, exact: true });
+    await expect(link).toHaveAttribute('href', href);
+    await expect(link).toHaveAttribute('target', '_blank');
+  }
   await expect(search).toBeVisible();
-  await card.getByRole('button', { name: 'Edit', exact: true }).click();
+  await footer.getByRole('button', { name: 'Edit', exact: true }).click();
   const edit = page.getByRole('dialog', { name: 'Plugin', exact: true });
   await edit.getByLabel('Version', { exact: true }).fill('1.2.0');
   await edit.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(card).toContainText('1.2.0');
   const download = page.waitForEvent('download');
-  await card.getByRole('button', { name: 'Download ZIP', exact: true }).click();
+  await footer.getByRole('button', { name: 'Download ZIP', exact: true }).click();
   const bytes = await readFile((await (await download).path())!);
   const portable = await importPluginZip(new Blob([new Uint8Array(bytes)]));
   expect(portable.manifest.version).toBe('1.2.0');
@@ -229,7 +237,7 @@ test('creates, edits, exports and imports a self-contained plugin ZIP', async ({
       return data;
     }, bytes.toString('base64'));
     await other.getByRole('region', { name: 'Plugins' }).dispatchEvent('drop', { dataTransfer: transfer });
-    await expect(other.getByRole('article', { name: 'team-digest' })).toContainText('Skills: 1');
+    await expect(other.getByRole('article', { name: 'team-digest' }).locator('header .catalog-badges > span')).toHaveText(['1 skill', '1 Model Context']);
     await other.getByRole('searchbox', { name: 'Search plugins' }).fill('missing');
     await expect(other.getByText('No matching plugins.')).toBeVisible();
     await other.goto(new URL('/', page.url()).href);
@@ -277,6 +285,8 @@ test('edits imported endpoints and attachments without dropping unexposed packag
   await page.goto('/plugins');
   await page.getByLabel('Plugin ZIP').setInputFiles({ name: 'portable.zip', mimeType: 'application/zip', buffer: Buffer.from(await (await exportPluginZip(plugin)).arrayBuffer()) });
   const card = page.getByRole('article', { name: 'portable' });
+  await expect(card.locator('header .catalog-badges > span')).toHaveText(['0 skills', '3 Model Context']);
+  await expect(card.locator('footer').getByRole('link')).toHaveCount(0);
   await card.getByRole('button', { name: 'Edit', exact: true }).click();
   const edit = page.getByRole('dialog', { name: 'Plugin', exact: true });
   await edit.getByRole('tab', { name: 'Model Context' }).click();
@@ -303,13 +313,41 @@ test('edits imported endpoints and attachments without dropping unexposed packag
 
   const search = page.getByRole('searchbox', { name: 'Search plugins', exact: true });
   await search.fill('port');
-  await card.getByRole('button', { name: 'Delete', exact: true }).click();
-  await page.getByRole('dialog', { name: 'Delete plugin' }).getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(card.locator('footer').getByRole('button', { name: 'Delete', exact: true })).toHaveCount(0);
+  const more = card.getByRole('button', { name: 'More actions for portable', exact: true });
+  const remove = page.getByRole('menuitem', { name: 'Delete', exact: true });
+  const confirm = page.getByRole('dialog', { name: 'Delete plugin' });
+  await more.press('Enter');
+  await remove.press('Enter');
+  await confirm.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(more).toBeFocused();
+  await more.click();
+  await remove.click();
+  await confirm.getByRole('button', { name: 'Delete', exact: true }).click();
   await expect(search).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Add plugin', exact: true })).toBeFocused();
   await page.getByLabel('Plugin ZIP').setInputFiles({ name: 'portable.zip', mimeType: 'application/zip', buffer: bytes });
   await expect(card).toBeVisible();
   await expect(search).toHaveValue('');
+});
+
+test('plugin badge counts and links fit a narrow localized card', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.addInitScript(() => localStorage.setItem('streaik.language', 'es'));
+  const plugin = await loadPlugin([
+    { path: 'plugin.json', data: new Blob([JSON.stringify({ $schema: pluginSchema, name: 'narrow',
+      homepage: 'https://docs.example.test', repository: 'https://code.example.test/narrow' })]) },
+    ...['review', 'summarize'].map(name => ({ path: `skills/${name}/SKILL.md`,
+      data: new Blob([`---\nname: ${name}\ndescription: Example skill\n---\nExample instructions.`]) })),
+  ]);
+  await page.goto('/plugins');
+  await page.locator('.plugin-library input[type="file"][multiple]').setInputFiles({ name: 'narrow.zip', mimeType: 'application/zip',
+    buffer: Buffer.from(await (await exportPluginZip(plugin)).arrayBuffer()) });
+  const card = page.getByRole('article', { name: 'narrow' });
+  await expect(card.locator('header .catalog-badges > span')).toHaveText(['2 habilidades', '0 Contexto del modelo']);
+  await expect(card.getByRole('link', { name: 'Sitio web', exact: true })).toBeVisible();
+  await expect(card.getByRole('link', { name: 'Repositorio', exact: true })).toBeVisible();
+  expect(await card.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
 });
 
 const reportToolName = 'get_report';

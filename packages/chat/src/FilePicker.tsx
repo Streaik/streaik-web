@@ -59,8 +59,8 @@ export function FilePicker({ accepts, onPick, close }: {
   }
 
   return <dialog ref={dialog} className="chat-settings files-picker" aria-labelledby={title} onCancel={event => { event.preventDefault(); close(); }}>
-    <header className="chat-settings-header"><h2 id={title}>{t('Browse Files')}</h2></header>
-    <div className="catalog-filters"><input type="search" aria-label={t('Search files')} placeholder={t('Search files')} autoFocus
+    <header className="chat-settings-header"><h2 id={title}>{t('Files')}</h2></header>
+    <div className="catalog-filters"><input type="search" aria-label={t('Search files')} placeholder={t('Search...')} autoFocus
       value={query} onChange={event => setQuery(event.currentTarget.value)} /></div>
     {library?.issue && <p className="chat-error" role="alert">{t(library.issue)}</p>}
     {visible.length ? <ul className="files-picker-list" aria-label={t('Files')}>{visible.map(file => <li key={file.id}>

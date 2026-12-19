@@ -1,4 +1,7 @@
 export const agentMessages = {
+  '{{count, number}} skills_one': ['{{count, number}} skill', '{{count, number}} habilidad'],
+  '{{count, number}} skills_other': ['{{count, number}} skills', '{{count, number}} habilidades'],
+  '{{count, number}} Model Context': ['{{count, number}} Model Context', '{{count, number}} Contexto del modelo'],
   'General': ['Algemeen', 'General'],
   'Execution': ['Uitvoering', 'Ejecución'],
   'Route decision': ['Beslis route', 'Decisión de ruta'],

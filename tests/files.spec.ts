@@ -25,7 +25,8 @@ async function openComposerFiles(page: Page, composer: string, button = 'Add att
 async function browse(page: Page, composer: string, button = 'Add attachments') {
   const { form, trigger, files } = await openComposerFiles(page, composer, button);
   await files.getByRole('menuitem', { name: 'Search', exact: true }).click();
-  const picker = page.getByRole('dialog', { name: 'Browse Files' });
+  const picker = page.getByRole('dialog', { name: 'Files', exact: true });
+  await expect(picker.getByRole('searchbox')).toHaveAttribute('placeholder', 'Search...');
   await expect(picker.getByRole('searchbox')).toBeFocused();
   return { form, picker, trigger };
 }
@@ -328,7 +329,7 @@ test.describe('touch composer', () => {
     const files = page.getByRole('menu', { name: 'Files', exact: true });
     await expect(files).toBeInViewport({ ratio: 1 });
     await files.getByRole('menuitem', { name: 'Search', exact: true }).tap();
-    const picker = page.getByRole('dialog', { name: 'Browse Files' });
+    const picker = page.getByRole('dialog', { name: 'Files', exact: true });
     await expect(picker.getByRole('searchbox')).toBeFocused();
     await picker.getByRole('button', { name: 'Cancel', exact: true }).tap();
     await expect(add).toBeFocused();
@@ -341,4 +342,13 @@ test('Files is localized without changing the URL', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Bestanden', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Bestanden toevoegen', exact: true })).toBeEnabled();
   await expect(page).toHaveURL(/\/files$/);
+  await page.getByRole('main', { name: 'Bestanden', exact: true }).locator('input[type=file]')
+    .setInputFiles({ name: 'test.txt', mimeType: 'text/plain', buffer: Buffer.from('Test file') });
+  await expect(card(page, 'test.txt')).toBeVisible();
+  await page.goto('/');
+  await page.getByRole('button', { name: /^(Bijlagen toevoegen|Aan bericht toevoegen)$/ }).click();
+  await page.getByRole('menuitem', { name: 'Bestanden', exact: true }).press('ArrowRight');
+  await page.getByRole('menuitem', { name: 'Zoeken', exact: true }).click();
+  const picker = page.getByRole('dialog', { name: 'Bestanden', exact: true });
+  await expect(picker.getByRole('searchbox')).toHaveAttribute('placeholder', 'Zoeken...');
 });

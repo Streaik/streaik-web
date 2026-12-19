@@ -186,7 +186,10 @@ test('Usage is pinnable and separates scoped conversation metrics from standalon
   const shortcut = page.getByRole('navigation', { name: 'Chat navigation' }).getByRole('button', { name: 'Usage', exact: true });
   await expect(shortcut).toHaveCount(0);
   await more.click();
-  await page.getByRole('menuitem', { name: 'Usage', exact: true }).click();
+  const usageItem = page.getByRole('menuitem', { name: 'Usage', exact: true });
+  const usageIcon = await usageItem.locator('svg').innerHTML();
+  expect(usageIcon).not.toBe(await page.getByRole('menuitem', { name: 'Providers', exact: true }).locator('svg').innerHTML());
+  await usageItem.click();
   await expect(page).toHaveURL(/\/usage$/);
   const dashboard = page.getByRole('main').filter({ has: page.getByRole('heading', { name: 'Usage', exact: true }) });
   const agentic = dashboard.locator('dl > div').filter({ hasText: 'Agentic' });
@@ -206,6 +209,7 @@ test('Usage is pinnable and separates scoped conversation metrics from standalon
   await more.click();
   await page.getByRole('menuitem', { name: 'Pin Usage', exact: true }).press('Enter');
   await expect(shortcut).toBeVisible();
+  await expect(shortcut.locator('svg')).toHaveJSProperty('innerHTML', usageIcon);
   await page.evaluate(() => { localStorage.setItem('streaik.theme', 'material'); localStorage.setItem('streaik.color-mode', 'dark'); });
   await page.reload();
   await expect(shortcut).toHaveAttribute('aria-current', 'page');

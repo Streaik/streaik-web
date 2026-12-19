@@ -6,6 +6,7 @@ import { exportPluginZip, importPluginFolder, importPluginZip, matchesPlugin } f
 import type { InstalledPlugin } from './agentPlugins';
 import { CatalogMark } from './CatalogMark';
 import { ChatIcon } from './ChatIcon';
+import { publicWebUrl } from './favicons';
 import { useAppTranslation } from './i18n';
 import type { McpServerRecord } from './mcpConfiguration';
 import { PluginEditor } from './PluginEditor';
@@ -13,10 +14,67 @@ import { ProtocolLinks } from './ProtocolLinks';
 import { SkillDialog, skillError } from './SkillDialogs';
 import type { LocalSkill } from './skillBundles';
 import type { AgentPlugins } from './useAgentPlugins';
-import './skills.css';
 import './plugins.css';
 
 type Action = { kind: 'new' } | { kind: 'edit' | 'delete'; plugin: InstalledPlugin };
+
+function PluginCard({ plugin, busy, menuContainer, onEdit, onDelete, onDownload }: {
+  plugin: InstalledPlugin; busy: boolean; menuContainer: HTMLDivElement | null;
+  onEdit: (opener: HTMLElement) => void; onDelete: (opener: HTMLElement) => void; onDownload: () => void;
+}) {
+  const { t } = useAppTranslation();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const pendingDelete = useRef(false);
+  const { name, version, description, homepage, repository } = plugin.manifest;
+  const links = [[homepage, 'Homepage', 'website'], [repository, 'Repository', 'link']] as const;
+  const unsupportedServers = plugin.servers.filter(([, server]) => server.type !== 'streamable-http');
+
+  return <article className="catalog-card agent-card" aria-label={name}>
+    <header className="plugin-card-header">
+      <div className="agent-card-header">
+        <div className="catalog-card-title"><CatalogMark provider="" name={name} />
+          <div><h2>{name}</h2>{version && <p>{version}</p>}</div>
+        </div>
+        <div className="agent-card-actions"><Menu.Root modal={false}>
+          <Tooltip content={t('More actions')}><Menu.Trigger ref={trigger} type="button" className="chat-row-button"
+            aria-label={t('More actions for {{title}}', { title: name })}><ChatIcon name="moreVertical" /></Menu.Trigger></Tooltip>
+          {menuContainer && <Menu.Portal container={menuContainer}>
+            <Menu.Content className="chat-menu" align="end" sideOffset={4} collisionPadding={8} hideWhenDetached
+              onCloseAutoFocus={event => {
+                const button = trigger.current;
+                if (!pendingDelete.current || !button) return;
+                pendingDelete.current = false; event.preventDefault(); button.focus(); onDelete(button);
+              }}>
+              <Menu.Item className="chat-menu-item" data-danger aria-haspopup="dialog" onSelect={() => { pendingDelete.current = true; }}>
+                <ChatIcon name="trash" />{t('Delete')}
+              </Menu.Item>
+            </Menu.Content>
+          </Menu.Portal>}
+        </Menu.Root></div>
+      </div>
+      <div className="catalog-badges">
+        <span className="catalog-type-badge"><ChatIcon name="docs" />{t('{{count, number}} skills', { count: plugin.skills.length })}</span>
+        <span className="catalog-type-badge"><ChatIcon name="mcp" />{t('{{count, number}} Model Context', { count: plugin.servers.length })}</span>
+      </div>
+    </header>
+    {description && <p className="catalog-description">{description}</p>}
+    {(plugin.diagnostics.length > 0 || unsupportedServers.length > 0) &&
+      <details><summary>{t('Package diagnostics')}</summary><ul>{plugin.diagnostics.map((issue, index) => <li key={index}>{t(issue)}</li>)}
+        {unsupportedServers.map(([name, server]) => <li key={name}>{t('{{name}}: {{transport}} is not supported in the browser.', { name, transport: server.type })}</li>)}
+      </ul></details>}
+    <footer className="catalog-links">
+      <Tooltip content={t('Edit')}><button type="button" className="chat-row-button" aria-label={t('Edit')} onClick={event => onEdit(event.currentTarget)}><ChatIcon name="edit" /></button></Tooltip>
+      <Tooltip content={t('Download ZIP')}><button type="button" className="chat-row-button" aria-label={t('Download ZIP')} disabled={busy}
+        onClick={onDownload}><ChatIcon name="download" /></button></Tooltip>
+      {links.map(([value, label, icon]) => {
+        const url = value && publicWebUrl(value);
+        return url && <Tooltip key={label} content={t(label)}><a href={url.href} target="_blank" rel="noopener noreferrer" aria-label={t(label)}>
+          <ChatIcon name={icon} />
+        </a></Tooltip>;
+      })}
+    </footer>
+  </article>;
+}
 
 export function PluginsView({ store, skills, installedMcp, toolbar, menuContainer, onChanged }: {
   store: AgentPlugins; skills: readonly LocalSkill[]; installedMcp: readonly McpServerRecord[];
@@ -106,26 +164,13 @@ export function PluginsView({ store, skills, installedMcp, toolbar, menuContaine
     {error && <p className="chat-error" role="alert">{t(error)}</p>}
     {!store.ready && !store.notice && <p role="status">{t('Loading local plugins…')}</p>}
     {store.ready && hasPlugins && !results.length && <p>{t('No matching plugins.')}</p>}
-    {results.length > 0 && <div className="catalog-grid">{results.map(plugin => <article className="catalog-card agent-card" key={plugin.id} aria-label={plugin.manifest.name}>
-      <header className="agent-card-header"><div className="catalog-card-title"><CatalogMark provider="" name={plugin.manifest.name} />
-        <div><h2>{plugin.manifest.name}</h2>{plugin.manifest.version && <p>{plugin.manifest.version}</p>}</div></div>
-        <div className="agent-card-actions">
-          <Tooltip content={t('Edit')}><button type="button" className="chat-row-button" aria-label={t('Edit')} onClick={event => open({ kind: 'edit', plugin }, event.currentTarget)}><ChatIcon name="edit" /></button></Tooltip>
-          <Tooltip content={t('Download ZIP')}><button type="button" className="chat-row-button" aria-label={t('Download ZIP')} disabled={busy} onClick={() => void run(async signal => {
-            const blob = await exportPluginZip(plugin); signal.throwIfAborted();
-            const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = `${plugin.manifest.name}.zip`;
-            a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
-          })}><ChatIcon name="download" /></button></Tooltip>
-          <Tooltip content={t('Delete')}><button type="button" className="chat-row-button" aria-label={t('Delete')} onClick={event => open({ kind: 'delete', plugin }, event.currentTarget)}><ChatIcon name="trash" /></button></Tooltip>
-        </div>
-      </header>
-      {plugin.manifest.description && <p className="skill-card-description">{plugin.manifest.description}</p>}
-      <p className="agent-hint">{t('Skills')}: {plugin.skills.length} · {t('MCP servers')}: {plugin.servers.length}</p>
-      {(plugin.diagnostics.length > 0 || plugin.servers.some(([, server]) => server.type !== 'streamable-http')) &&
-        <details><summary>{t('Package diagnostics')}</summary><ul>{plugin.diagnostics.map((issue, index) => <li key={index}>{t(issue)}</li>)}
-          {plugin.servers.filter(([, server]) => server.type !== 'streamable-http').map(([name, server]) => <li key={name}>{t('{{name}}: {{transport}} is not supported in the browser.', { name, transport: server.type })}</li>)}
-        </ul></details>}
-    </article>)}</div>}
+    {results.length > 0 && <div className="catalog-grid">{results.map(plugin => <PluginCard key={plugin.id} plugin={plugin} busy={busy} menuContainer={menuContainer}
+      onEdit={target => open({ kind: 'edit', plugin }, target)} onDelete={target => open({ kind: 'delete', plugin }, target)}
+      onDownload={() => void run(async signal => {
+        const blob = await exportPluginZip(plugin); signal.throwIfAborted();
+        const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = `${plugin.manifest.name}.zip`;
+        a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+      })} />)}</div>}
     {(action?.kind === 'new' || action?.kind === 'edit') && <PluginEditor plugin={action.kind === 'edit' ? action.plugin : undefined}
       skills={skills} installedMcp={installedMcp} close={() => setAction(undefined)} save={async value => {
         const id = action.kind === 'edit' ? action.plugin.id : undefined;

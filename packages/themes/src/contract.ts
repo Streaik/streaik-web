@@ -64,7 +64,7 @@ export type DateTimeInputProps = Pick<InputProps, 'id' | 'className' | 'required
 };
 export type TextareaProps = Omit<ComponentPropsWithRef<'textarea'>, 'value' | 'defaultValue'> & { value?: string; defaultValue?: string };
 export type ThemeSettingsProps = ThemeEnv & { onChange: (value: Preferences) => void; translate: (key: string) => string };
-export type IconName = 'images' | 'videos' | 'models' | 'providers' | 'route' | 'agents' | 'plugins' | 'sidebar' | 'compose' | 'user' | 'settings' | 'logout' | 'more' | 'moreVertical' | 'pin' | 'unpin' | 'trash' |
+export type IconName = 'images' | 'videos' | 'models' | 'providers' | 'usage' | 'route' | 'agents' | 'plugins' | 'sidebar' | 'compose' | 'user' | 'settings' | 'logout' | 'more' | 'moreVertical' | 'pin' | 'unpin' | 'trash' |
   'local' | 'hosted' | 'choice' | 'configuration' | 'favorite' | 'mcp' | 'structure' |
   'copy' | 'download' | 'upload' | 'preview' | 'check' | 'tokens' | 'cost' | 'timer' | 'speed' | 'stop' | 'send' | 'search' | 'chevronDown' | 'chevronRight' | 'key' | 'lock' | 'lockOpen' | 'add' | 'edit' | 'palette' | 'refresh' | 'tag' |
   'back' | 'close' | 'website' | 'docs' | 'pricing' | 'terms' | 'privacy' | 'console' | 'info' | 'brain' | 'tool' | 'attachment' | 'link' | 'mic' | 'micOff' | 'input' | 'output' |

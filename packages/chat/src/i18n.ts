@@ -13,6 +13,7 @@ const englishOverrides: Record<string, string> = {
   Decisions_settings: 'Decisions',
   '{{count, number}} MCP tools enabled_one': '{{count, number}} MCP tool enabled',
   '{{count, number}} providers_one': '{{count, number}} provider',
+  '{{count, number}} skills_one': '{{count, number}} skill',
 };
 const resources = Object.fromEntries(Object.keys(languages).map((language, index) => [language, {
   translation: Object.fromEntries(Object.entries({ ...chatMessages, ...sampleMessages, ...agentMessages }).map(([key, values]) => [key,

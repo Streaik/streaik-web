@@ -160,7 +160,7 @@ test('settings and media are sent with each batch; settings and accepted jobs su
   await (await choosingFile).setFiles({ name: 'first.png', mimeType: 'image/png', buffer: Buffer.from([1, 2, 3]) });
   await expect(composer(page).getByRole('button', { name: 'Remove first.png' })).toBeVisible();
   await (await openFilesMenu(page)).getByRole('menuitem', { name: 'Search', exact: true }).click();
-  const picker = page.getByRole('dialog', { name: 'Browse Files' });
+  const picker = page.getByRole('dialog', { name: 'Files', exact: true });
   await expect(picker.getByRole('checkbox', { name: /notes\.txt/ })).toHaveCount(0);
   await picker.getByRole('checkbox', { name: /last\.png/ }).check();
   await picker.getByRole('button', { name: 'Add', exact: true }).click();
