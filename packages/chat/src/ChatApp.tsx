@@ -4,7 +4,9 @@ import { GatewayError, gatewayChatEndpoints, isSpeechCatalogModel, nativeChatEnd
   managedAgentProvider, managedSessionReference, scopeManagedHistory, supportsScopedChatOptions } from '@streaik/gateway';
 import type { AgentBackend, ChatRoute, DirectChat, GatewayChatEndpoint, HostedAgentSelection, HostedMcpTool } from '@streaik/gateway';
 import type { CatalogModel, ChatMessage, ChatReasoning, ChatToolChoice, DecisionChoiceResult, Gateway } from '@streaik/gateway';
-import { anthropicEditor, applyPatchName, hasApplyPatch, isAnthropicEditorName } from '@streaik/gateway';
+import { anthropicEditor, anthropicMemory, anthropicMemoryName, applyPatchName, hasApplyPatch, isAnthropicEditorName } from '@streaik/gateway';
+import { isMemoryTool, memoryPluginId, memoryResult, withoutMemoryActivity } from './memoryTools';
+import { runMemory } from './memoryStore';
 import { Button, ThemeRoot, useColorScheme, useThemeName } from '@streaik/themes';
 import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
@@ -796,7 +798,7 @@ type Turn = { model: string; route: ChatRoute; tools: ChatTool[]; context?: Requ
   structure?: StructureFormat;
   resourceServers: ReadonlyMap<string, string>;
   resourceReplay: { ids: string[]; names: string[] };
-  toolPolicy: ChatToolPolicy; toolChoice?: ChatToolChoice; toolProgress: ToolProgress; resolved: Set<string> };
+  toolPolicy: ChatToolPolicy; toolChoice?: ChatToolChoice; toolProgress: ToolProgress; resolved: Set<string>; memoryCalls?: Set<string> };
 const isApiChat = (route: ChatRoute | undefined) => !route || (route.mode === 'gateway' && route.endpoint === '/api/chat');
 const isApiChatTurn = (turn: Turn) => turn.hosted ? turn.hosted.endpoint === '/api/chat' : isApiChat(turn.route);
 const isResponsesTurn = (turn: Turn) => turn.hosted ? turn.hosted.endpoint === '/v1/responses'
@@ -809,7 +811,7 @@ const isNativeMcpApproval = (part: Invocation) => part.providerExecuted === true
   && (isProviderMcpApproval(part) || toolPartName(part)?.startsWith('mcp.'));
 const isOneShotMcpApproval = (part: Invocation) => !!part.approval && (isNativeMcpApproval(part) || isHostedMcpApproval(part));
 const mcpOutcomeUnknown = 'The MCP tool may have run, but no result was received. Check the MCP server before trying again.';
-const asyncClientTool = (tool: ChatTool) => tool.definition.name !== clientToolSearchName && !isCanvasTool(tool.definition.name);
+const asyncClientTool = (tool: ChatTool) => tool.definition.name !== clientToolSearchName && !isCanvasTool(tool.definition.name) && !isMemoryTool(tool.definition.name);
 
 function mcpReviewOutput(part: Invocation): { output: unknown } | undefined {
   const descriptor = part.approval?.descriptor;
@@ -1012,7 +1014,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
             return withDecisionActivity({ error }, activity ?? decisionActivity(agentSelection.choice, undefined, undefined, 'agent'));
           } finally { setDeciding(undefined); }
         }
-        const { route: initialRoute, decision, routeDecision, hostedModelSelection, context, resourceReplay, skillDiscoveryCalls, skillContinuation, providerSettings: initialSettings, clientToolSearch, hosted, loadHostedSkills, loadHostedPlugins, ...body } = (request.body ?? {}) as {
+        const { route: initialRoute, decision, routeDecision, hostedModelSelection, context, resourceReplay, skillDiscoveryCalls, skillContinuation, memoryCalls, providerSettings: initialSettings, clientToolSearch, hosted, loadHostedSkills, loadHostedPlugins, ...body } = (request.body ?? {}) as {
           model?: string; route?: ChatRoute; decision?: TurnDecision; routeDecision?: ModelRouter; context?: RequestContext; tools?: ChatRequestTool[];
           hostedModelSelection?: HostedModelSelection;
           providerSettings?: ProviderChatSettings; hosted?: HostedTurn; reasoning?: ChatReasoning; structure?: StructureFormat; toolChoice?: ChatToolChoice;
@@ -1021,6 +1023,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
           agentMcpCredentials?: Turn['agentMcpCredentials'];
           pluginMcpHeaders?: Turn['pluginMcpHeaders'];
           resourceReplay?: Turn['resourceReplay']; skillDiscoveryCalls?: ReadonlySet<string>; skillContinuation?: { messageId: string; callIds: string[] };
+          memoryCalls?: ReadonlySet<string>;
         };
         let route = initialRoute;
         let model = body.model;
@@ -1237,19 +1240,30 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
         }
         const patch = hasApplyPatch(configured?.providerMetadata.openai);
         const editor = anthropicEditor(configured?.providerMetadata.anthropic);
+        const memory = anthropicMemory(configured?.providerMetadata.anthropic);
+        if (memory && body.toolChoice !== 'none' && (!apiRoute && route?.endpoint !== '/v1/messages' || !scope)) {
+          throw new GatewayError('Anthropic Memory requires a local profile and API Chat or V1 Messages.');
+        }
         if (!hosted && !hostedModelSelection && body.toolChoice !== 'none' && !apiRoute &&
           (patch && route?.endpoint !== '/v1/responses' || editor && route?.endpoint !== '/v1/messages')) {
           throw new GatewayError(patch ? 'Apply Patch requires API Chat or V1 Responses.' : 'Text Editor requires API Chat or V1 Messages.');
         }
         const tools = body.tools ?? [];
-        const editorHistory = history.map(message => ({ ...message, parts: message.parts.filter(part => {
+        const editorHistory = history.map(message => {
+          const parts = message.parts.filter(part => {
           if (!('toolCallId' in part)) return true;
           const name = toolPartName(part);
+          if (isMemoryTool(name)) return memoryCalls?.has(part.toolCallId) === true && !part.providerExecuted && !!part.approval === apiRoute &&
+            (name !== anthropicMemoryName || !!memory && (apiRoute || route?.endpoint === '/v1/messages'));
           if (!name || (name !== applyPatchName && !isAnthropicEditorName(name))) return true;
           if (hosted || hostedModelSelection || part.providerExecuted || message.metadata?.model !== model || !!part.approval !== apiRoute) return false;
           return name === applyPatchName ? patch && (apiRoute || route?.endpoint === '/v1/responses')
             : name === editor?.name && (apiRoute || route?.endpoint === '/v1/messages');
-        }) }));
+          });
+          const staleMemory = message.parts.some(part => 'toolCallId' in part && isMemoryTool(toolPartName(part)) && !memoryCalls?.has(part.toolCallId));
+          if (!staleMemory) return { ...message, parts };
+          return withoutMemoryActivity(message);
+        });
         const replay = editorHistory.flatMap(message => {
           const native = message.metadata?.[nativeAsyncReplayKey] as NativeAsyncReplay | undefined;
           if (apiRoute && body.clientAsync && native?.agent === undefined && native?.model === model && message.role === 'assistant') return [message];
@@ -1619,6 +1633,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     agentEditor: !!agents,
     transcriptFiles: !!fileLibrary?.editable,
     files: !!fileLibrary?.tools,
+    memory: !!scope && !hostedRoute,
   };
   const enabledPlugins: typeof preferences.plugins = preferences.plugins.filter(id => id !== skillSearchPluginId);
   if (deviceSkillDiscovery) enabledPlugins.push(skillSearchPluginId);
@@ -1652,9 +1667,10 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     toolPartName(part) === 'tool_search' && isClientToolSearch(part.input, part.toolCallId, part.callProviderMetadata);
   const editorOptions = turn && !turn.voiceMessage && !turn.hosted ? chatProviderRequest(turn.providerSettings, turn.model)?.providerMetadata : undefined;
   const textEditor = anthropicEditor(editorOptions?.anthropic);
+  const nativeMemory = scope && anthropicMemory(editorOptions?.anthropic);
   const openAIPatch = hasApplyPatch(editorOptions?.openai);
   const localVideo = videoReadMode(editorOptions?.openai) === 'client';
-  const toolParts = parts.flatMap<{ part: Invocation; tool?: ChatTool; editor?: 'patch' | 'anthropic'; video?: true }>(part => {
+  const toolParts = parts.flatMap<{ part: Invocation; tool?: ChatTool; editor?: 'patch' | 'anthropic' | 'memory'; video?: true }>(part => {
     if (!('toolCallId' in part) || isWorldPart(part) || !turn || turn.toolProgress.seen.has(part.toolCallId)) return [];
     if (isResponsesTurn(turn) && isNativeMcpApproval(part)) return [{ part, tool: undefined }];
     if (isProviderInputCall(part)) return !turn.voiceMessage && (isApiChatTurn(turn) || turn.route.mode === 'gateway' && isHostedInputCall(part)) ? [{ part }] : [];
@@ -1671,6 +1687,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
       typeof part.callProviderMetadata?.openai?.itemId === 'string' && part.callProviderMetadata.openai.itemId &&
       part.input && typeof part.input === 'object' && 'callId' in part.input && part.input.callId === part.toolCallId) return [{ part, editor: 'patch' }];
     if (textEditor && name === textEditor.name && (isApiChatTurn(turn) || turn.route.endpoint === '/v1/messages')) return [{ part, editor: 'anthropic' }];
+    if (nativeMemory && name === anthropicMemoryName && (isApiChatTurn(turn) || turn.route.endpoint === '/v1/messages')) return [{ part, editor: 'memory' }];
     const tool = turn.tools.find(tool => tool.definition.name === name && (!turn.hosted || !isCanvasTool(tool.definition.name)));
     return tool || isSearch(part) || (isApiChatTurn(turn) && part.state === 'approval-requested') ? [{ part, tool }] : [];
   });
@@ -1683,6 +1700,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
       ...(turn.asyncTools && !turn.voiceMessage && { clientAsync: true }),
       resourceReplay: turn.resourceReplay,
       skillDiscoveryCalls: turn.skillDiscovery?.calls,
+      memoryCalls: turn.memoryCalls,
       loadHostedSkills: turn.hostedSkills?.load, loadHostedPlugins: turn.hostedPlugins?.load,
       ...(turn.hostedMcp.length > 0 && { hostedMcp: turn.hostedMcp, agentMcpCredentials: turn.agentMcpCredentials, pluginMcpHeaders: turn.pluginMcpHeaders }),
       tools: turn.requestTools, toolChoice: turn.toolChoice, clientToolSearch: !!turn.toolSearchAgent,
@@ -1765,6 +1783,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
       return;
     }
     if (toolParts.every(({ part }) => toolComplete(part) && !waitingForBrowserOutput(part))) {
+        for (const { part } of toolParts) if (isMemoryTool(toolPartName(part))) (turn.memoryCalls ??= new Set()).add(part.toolCallId);
         const choice = continueToolPolicy(turn.toolPolicy, parts, turn.toolProgress);
       if (!turn.hosted) turn.toolChoice = choice;
       if (turn.voiceMessage) {
@@ -1809,7 +1828,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     }
   }
 
-  async function completeEditor(part: Invocation, editor: 'patch' | 'anthropic') {
+  async function completeEditor(part: Invocation, editor: 'patch' | 'anthropic' | 'memory') {
     if (!turn || !last || turn.resolved.has(part.toolCallId) || operation.current || status !== 'ready') return;
     const controller = new AbortController();
     turn.resolved.add(part.toolCallId);
@@ -1822,6 +1841,16 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
       if (editor === 'patch') {
         const output = await runApplyPatch(editorFiles, part.input, controller.signal, capture);
         if (!controller.signal.aborted) await addToolOutput({ tool: applyPatchName, toolCallId: id, output });
+      } else if (editor === 'memory') {
+        let output: { text: string; isError: boolean };
+        try {
+          if (!scope) throw new Error('Memory is not enabled for this local profile.');
+          output = { text: await runMemory(scope, part.input, undefined, controller.signal), isError: false };
+        } catch (error) {
+          output = { text: error instanceof Error ? error.message : 'Could not access local memory.', isError: true };
+        }
+        if (!controller.signal.aborted) await addToolOutput({ tool: anthropicMemoryName, toolCallId: id,
+          ...(output.isError ? { state: 'output-error' as const, errorText: output.text } : { output: output.text }) });
       } else {
         const cap = textEditor?.max_characters;
         const output = await runAnthropicEditor(editorFiles, part.input, controller.signal, typeof cap === 'number' ? cap : undefined, capture);
@@ -1939,6 +1968,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
             } : undefined,
             fileLibrary: pluginReady && pluginId === filesPluginId ? fileLibrary?.tools : undefined,
             editorFiles: pluginReady && pluginId === canvasPluginId ? editorFiles : undefined,
+            memoryScope: pluginReady && pluginId === memoryPluginId ? scope : undefined,
             captureMarkdown: pluginId === canvasPluginId ? snapshot => { preview = snapshot; } : undefined,
             readLocation: pluginReady && pluginId === localLocationPluginId ? () => readChatGeolocation(controller.signal) : undefined,
             searchConversationText: tool.plugin.requiresHistory ? searchConversationText : undefined,
@@ -2023,6 +2053,8 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
         if (!part) throw new Error('Missing client tool call.');
         if (part.approval?.approved === false) return { id, part, denied: true as const };
         if (item.name === run.waitName) return { id, part, wait: true as const };
+        if (item.name === anthropicMemoryName && nativeMemory && scope && run.dialect === 'messages' && item.async !== true)
+          return { id, part, memory: true as const };
         const tool = turn.tools.find(tool => tool.definition.name === item.name);
         if (!tool) throw new Error('This async batch contains a tool that is not enabled.');
         const eligible = asyncClientTool(tool) && turn.requestTools.some(tool => tool.name === item.name && tool.async === true && !tool.allowed_callers?.includes('programmatic'));
@@ -2038,10 +2070,22 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
       run.validateLaunches(plans.flatMap(plan => plan.launch ? [plan.args.key] : []));
       const earlier = run.earlierIds();
       const results: Record<string, unknown>[] = [];
-      const completed: { id: string; output: unknown }[] = [];
+      const completed: { id: string; output: unknown; error?: string }[] = [];
       for (const plan of plans) {
+        if (isMemoryTool(toolPartName(plan.part))) (turn.memoryCalls ??= new Set()).add(plan.id);
         if (plan.denied) { results.push(run.result(plan.id, 'The user declined to run this tool.', 'failed')); continue; }
         if (plan.wait) continue;
+        if (plan.memory) {
+          try {
+            const output = await runMemory(scope!, plan.part.input, undefined, run.signal);
+            results.push(run.result(plan.id, output)); completed.push({ id: plan.id, output });
+          } catch (error) {
+            run.signal.throwIfAborted();
+            const text = error instanceof Error ? error.message : 'Could not access local memory.';
+            results.push(run.result(plan.id, text, 'failed')); completed.push({ id: plan.id, output: undefined, error: text });
+          }
+          continue;
+        }
         const call = { ...plan.part, input: plan.args.input } as Invocation;
         if (plan.launch) {
           const running = run.launch(plan.id, plan.args.key, signal => executeTool(turn, call, plan.tool, signal).then(result => result.output));
@@ -2049,22 +2093,24 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
         } else {
           const { output } = await executeTool(turn, call, plan.tool, run.signal);
           run.signal.throwIfAborted();
-          results.push(run.result(plan.id, JSON.stringify(withoutToolResultMetadata(output)) ?? 'null'));
-          completed.push({ id: plan.id, output });
+          const memory = isMemoryTool(toolPartName(plan.part)) && memoryResult(output);
+          results.push(run.result(plan.id, memory ? memory.text : JSON.stringify(withoutToolResultMetadata(output)) ?? 'null', memory && memory.isError ? 'failed' : undefined));
+          completed.push(memory ? { id: plan.id, output: memory.text, ...(memory.isError && { error: memory.text }) } : { id: plan.id, output });
         }
       }
       const wait = waits[0];
       const { late, completed: finished } = await run.collect(wait && { id: wait.id, input: wait.part.input }, earlier,
         !plans.length || !!wait && (run.dialect === 'responses' || plans.length === 1));
       completed.push(...finished);
-      const rendered = new Map(completed.map(({ id, output }) => [id, output]));
+      const rendered = new Map(completed.map(result => [result.id, result]));
       const items = run.appendReplay(prior?.dialect === run.dialect ? prior.items : [], native, [...results, ...late]);
       for (const id of seen) { turn.resolved.add(id); turn.toolProgress.seen.add(id); }
       setMessages(current => current.map(entry => ({ ...entry, ...(entry.id === message.id && { metadata: {
         ...entry.metadata, [nativeAsyncReplayKey]: { model, dialect: run.dialect, items, agent: turn.hosted?.selection.id },
       } }), parts: entry.parts.map(part => 'toolCallId' in part && (part.state === 'input-available' || part.state === 'approval-responded' && part.approval.approved)
         && rendered.has(part.toolCallId)
-        ? { ...part, state: 'output-available' as const, output: rendered.get(part.toolCallId),
+         ? { ...part, ...(rendered.get(part.toolCallId)!.error ? { state: 'output-error' as const, errorText: rendered.get(part.toolCallId)!.error! }
+             : { state: 'output-available' as const, output: rendered.get(part.toolCallId)!.output }),
           approval: part.approval && { ...part.approval, approved: true as const } } : part) })));
       await sendMessage(undefined, { body: requestBody(turn) });
     } catch {
@@ -2076,6 +2122,9 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   }
 
   async function applyToolOutput(target: Turn, id: string, tool: ChatTool, output: unknown) {
+    const memory = isMemoryTool(tool.definition.name) && memoryResult(output);
+    if (memory && !target.voiceMessage) return addToolOutput({ tool: tool.definition.name, toolCallId: id,
+      ...(memory.isError ? { state: 'output-error' as const, errorText: memory.text } : { output: memory.text }) });
     if (!target.voiceMessage) return addToolOutput({ tool: tool.definition.name, toolCallId: id, output });
     const session = voiceRun.current?.session;
     if (!session) return;
@@ -3240,7 +3289,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
         <TranscriptionsView gateway={gateway} scope={scope} library={contentStorage?.transcriptions} storageMode={storageMode} route={transcriptions.selected} toolbar={mediaToolbar} catalog={mediaModels?.catalog}
           menuContainer={menuContainer} loading={mediaReady && !mediaModels} status={mediaStatus} blocked={mediaBlocked} splitting={preferences.transcriptionSplit} launch={launch}
           showVoiceModels={preferences.showVoiceModels} showProviderLogo={preferences.showProviderLogo} favorites={modelFavoriteControls} />
-       </Suspense> : view === 'files' ? <FilesView toolbar={catalogToolbar} historyIssue={storageIssue} /> : view === 'agents'
+       </Suspense> : view === 'files' ? <FilesView key={scope} scope={scope} toolbar={catalogToolbar} historyIssue={storageIssue} /> : view === 'agents'
         ? <AgentsView key={scope} catalog={agentModels?.catalog ?? []} catalogStatus={agentModelStatus} mcpOptions={connection.mcp} installedPlugins={agentPlugins.items} structures={structures.items} {...{ mcpServers, localSkills, remoteSkills, gateway }}
           toolbar={catalogToolbar} menuContainer={menuContainer} favorites={agentFavorites} onToggleFavorite={toggleAgentFavorite}
           central={agentChat.directory} centralStatus={agentChat.directoryStatus} management={agentChat.management}

@@ -47,7 +47,8 @@ test('Files accepts uploads and drops, downloads original bytes, and reuses file
   const tabs = page.getByRole('tablist', { name: 'File sources', exact: true });
   await expect(add).toBeEnabled();
   await expect(search).toHaveCount(0);
-  await expect(tabs).toHaveCount(0);
+  await expect(tabs.getByRole('tab', { name: 'Memory', exact: true })).toBeVisible();
+  await expect(tabs.getByRole('tab', { name: 'Input', exact: true })).toHaveCount(0);
   await expect(page.getByText('No files yet.', { exact: true })).toHaveCount(0);
   const adding = page.waitForEvent('filechooser');
   await add.click();

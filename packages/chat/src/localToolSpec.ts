@@ -34,6 +34,7 @@ export type PluginContext = {
   transcriptSpeech?: { generate: Gateway['generateSpeech']; library: ContentStorage['speech']; catalog: readonly CatalogModel[] };
   fileLibrary?: FileToolLibrary;
   editorFiles?: EditorFiles;
+  memoryScope?: string;
   captureMarkdown?: CaptureMarkdown;
   readLocation?: () => Promise<GeolocationResult | undefined>;
   searchTools?: (goal: unknown) => Promise<ToolDefinition[]>;
@@ -42,6 +43,7 @@ export type PluginContext = {
 export type Property = { type: 'string'; description: string; enum?: string[]; minLength?: number; maxLength?: number }
   | { type: 'integer' | 'number'; description: string; minimum?: number }
   | { type: 'boolean'; description: string }
+  | { type: 'array'; description: string; minItems: number; maxItems: number; items: { type: 'integer' } }
   | { type: 'object'; description: string };
 export type LocalToolSpec = {
   definition: ToolDefinition;

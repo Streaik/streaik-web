@@ -8,6 +8,7 @@ import type { SavedSpeech, SpeechRecord } from './speechLibrary.ts';
 import type { SavedTranscript } from './transcriptionLibrary.ts';
 import type { VideoJob } from './videoLibrary.ts';
 import { mediaUsageRecord, sumMediaUsage } from './mediaUsage.ts';
+import { withoutMemoryActivity } from './memoryTools.ts';
 
 export type CloudContentConfig = { base: URL; headers: () => Promise<HeadersInit> };
 
@@ -174,7 +175,8 @@ export function createCloudContentStorage(config: CloudContentConfig, send: type
   }
 
   const libraries = {
-    conversations: library('conversations', identity<Conversation>()),
+    conversations: library('conversations', { ...identity<Conversation>(),
+      encode: item => ({ ...item, messages: item.messages.map(withoutMemoryActivity) }) }),
     images: library('images', identity<ImageItem>()),
     speech: library('speech', speechCodec),
     transcriptions: library('transcriptions', transcriptCodec),

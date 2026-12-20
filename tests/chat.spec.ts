@@ -9445,6 +9445,78 @@ for (const [provider, keyLabel, endpoint] of [
   });
 }
 
+for (const [endpoint, direct] of [['/api/chat', false], ['/v1/messages', false], ['/v1/messages', true]] as const) {
+  test(`Memory shares native and generic operations on ${direct ? 'Direct ' : ''}${endpoint} and lists saved files`, async ({ page }) => {
+    const api = endpoint === '/api/chat';
+    const model = 'anthropic/claude-memory-test', title = 'Anthropic Memory Fixture';
+    const path = '/memories/project/preference.txt', preference = 'Prefers short replies.';
+    await page.addInitScript(() => {
+      const scope = JSON.stringify([new URL('/gateway/api/chat', location.href).href, 'byok']);
+      const key = `streaik-chat-preferences:${scope}`;
+      if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({ plugins: ['local-memory'], providerSettings: {
+        anthropic: { tools: [{ type: 'memory_20250818', name: 'memory' }, { type: 'text_editor_20250728', name: 'str_replace_based_edit_tool' }] },
+      } }));
+    });
+    await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [{ id: model, name: title, type: 'language' }] } }));
+    if (direct) await page.route('https://api.anthropic.com/v1/models**', route => route.fulfill({
+      json: { data: [{ id: 'claude-memory-test', type: 'model', display_name: title, created_at: '2026-01-01T00:00:00Z' }], has_more: false },
+      headers: { 'access-control-allow-origin': '*' },
+    }));
+    const requests: { tools?: { type?: string; name: string; input_schema?: unknown }[]; providerMetadata?: Record<string, { tools: unknown[] }>;
+      messages: { parts?: unknown[]; content?: unknown[] }[] }[] = [];
+    await page.route(direct ? `https://api.anthropic.com${endpoint}**` : `**/gateway${endpoint}`, route => {
+      if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*',
+        'access-control-allow-methods': 'POST, OPTIONS', 'access-control-allow-headers': route.request().headers()['access-control-request-headers'] ?? '*' } });
+      const round = requests.push(route.request().postDataJSON());
+      const send = round % 2 !== 0, writing = round <= 2;
+      const done = writing ? 'Memory write done' : 'Memory read done';
+      const name = writing ? 'memory' : 'local_memory_view';
+      const id = writing ? 'memory_create' : 'memory_view';
+      const input = writing ? { command: 'create', path, file_text: preference } : { path, view_range: [1, -1] };
+      if (api && !send) return route.fulfill({ headers: { 'content-type': 'text/event-stream', 'x-vercel-ai-ui-message-stream': 'v1' },
+        body: sse(done, round, model).replace(/^data: [^\n]+\n\n/, '') });
+      const frames = api ? [{ type: 'start' }, { type: 'start-step' },
+        { type: 'tool-input-available', toolCallId: id, toolName: name, input, dynamic: true, providerExecuted: false },
+        { type: 'tool-approval-request', toolCallId: id, approvalId: `review-${id}`, signature: 'fixture-signature' },
+        { type: 'finish-step' }, { type: 'finish', finishReason: 'tool-calls' }]
+        : [{ type: 'message_start', message: { type: 'message', id: `m${round}`, role: 'assistant', model, content: [], usage: { input_tokens: 3, output_tokens: 0 } } },
+          { type: 'content_block_start', index: 0, content_block: send ? { type: 'tool_use', id, name, input: {} } : { type: 'text', text: '' } },
+          { type: 'content_block_delta', index: 0, delta: send ? { type: 'input_json_delta', partial_json: JSON.stringify(input) } : { type: 'text_delta', text: done } },
+          { type: 'content_block_stop', index: 0 }, { type: 'message_delta', delta: { stop_reason: send ? 'tool_use' : 'end_turn' }, usage: { output_tokens: 3 } }, { type: 'message_stop' }];
+      return route.fulfill({ headers: { 'content-type': 'text/event-stream', ...(direct && { 'access-control-allow-origin': '*' }), ...(api && { 'x-vercel-ai-ui-message-stream': 'v1' }) },
+        body: frames.map(frame => `data: ${JSON.stringify(frame)}\n\n`).join('') + 'data: [DONE]\n\n' });
+    });
+    await page.goto('/');
+    await showSettings(page); await addKey(page, 'Anthropic', 'fixture-anthropic'); await closeSettings(page);
+    await chooseModel(page, title);
+    if (!api) { await openRoute(page, direct ? 'Direct' : 'Gateway'); await page.getByRole('menuitemradio', { name: endpoint, exact: true }).click(); }
+    const composer = page.getByRole('textbox', { name: 'Message', exact: true });
+    const approve = page.getByRole('dialog', { name: 'Approve tool execution' }).getByRole('button', { name: 'Approve and run' });
+    for (const [prompt, done] of [['Save this preference.', 'Memory write done'], ['Read that preference.', 'Memory read done']]) {
+      await composer.fill(prompt); await composer.press('Enter');
+      if (api) await approve.click();
+      await expect(page.getByText(done, { exact: true })).toBeVisible();
+    }
+    expect(requests).toHaveLength(4);
+    const declaration = api ? requests[0].providerMetadata?.anthropic.tools : requests[0].tools;
+    expect(declaration).toContainEqual({ type: 'memory_20250818', name: 'memory' });
+    expect(declaration).toContainEqual({ type: 'text_editor_20250728', name: 'str_replace_based_edit_tool' });
+    expect(requests[0].tools?.filter(tool => tool.name.startsWith('local_memory_'))).toHaveLength(6);
+    const results = requests[3].messages.flatMap(message => api ? message.parts ?? [] : message.content ?? []);
+    expect(results).toContainEqual(expect.objectContaining(api ? { toolCallId: 'memory_view', output: expect.stringContaining(preference) }
+      : { type: 'tool_result', tool_use_id: 'memory_view', content: expect.stringContaining(preference) }));
+    expect(JSON.stringify(requests[2].messages)).not.toContain('memory_create');
+    await page.getByRole('button', { name: 'More pages', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Files', exact: true }).click();
+    await page.getByRole('tab', { name: 'Memory', exact: true }).click();
+    await expect(page.getByRole('heading', { name: path, exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Add files', exact: true })).toHaveCount(0);
+    await page.reload();
+    await page.getByRole('tab', { name: 'Memory', exact: true }).click();
+    await expect(page.getByRole('heading', { name: path, exact: true })).toBeVisible();
+  });
+}
+
 test('a custom form replaces the generic editor and saves native values', { tag: '@provider-forms' }, async ({ page }) => {
   const model = 'openai/native-form-fixture';
   const requests: Record<string, unknown>[] = [];

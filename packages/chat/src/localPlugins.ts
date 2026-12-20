@@ -19,6 +19,7 @@ import { agentEditorTools, agentRuntimeTools } from './localAgentTools.ts';
 import { googleMultiSpeakerTools } from './googleMultiSpeakerTools.ts';
 import { fileTools } from './fileTools.ts';
 import { canvasTools } from './canvasTools.ts';
+import { memoryPluginId, memoryTools } from './memoryTools.ts';
 import { applyPatchName, isAnthropicEditorName } from '@streaik/gateway';
 
 export type { ToolDefinition } from './localToolSpec.ts';
@@ -154,6 +155,7 @@ export const localPlugins = [
   { id: 'local-conversations', label: 'Chat History', requiresHistory: true, tools: historyTools },
   { id: filesPluginId, label: 'Files', requiresHistory: true, tools: fileTools },
   { id: canvasPluginId, label: 'Canvas', requiresHistory: false, tools: canvasTools },
+  { id: memoryPluginId, label: 'Memory', requiresHistory: false, tools: memoryTools },
   { id: 'local-charts', label: 'Charts', requiresHistory: false, tools: [
     define('local_chart_instructions', 'Get the format and an example for displaying a bar, line, or doughnut chart in your reply. Call when a chart would help.',
       {}, [], () => chartInstructions),
@@ -218,13 +220,14 @@ export const localPlugins = [
   { id: googleMultiSpeakerPluginId, label: 'Google Multi Speaker', requiresHistory: false, tools: googleMultiSpeakerTools },
 ] as const;
 export type LocalPluginId = (typeof localPlugins)[number]['id'];
-export type LocalPluginCapabilities = { runtimeConfigured: boolean; runtimeEnabled: boolean; agentEditor: boolean; transcriptFiles: boolean; files: boolean };
+export type LocalPluginCapabilities = { runtimeConfigured: boolean; runtimeEnabled: boolean; agentEditor: boolean; transcriptFiles: boolean; files: boolean; memory?: boolean };
 
 export function localPluginAvailability(id: LocalPluginId, capabilities?: LocalPluginCapabilities): 'enabled' | 'disabled' | 'hidden' {
   if (id === agentRuntimePluginId) return !capabilities?.runtimeConfigured ? 'hidden' : capabilities.runtimeEnabled ? 'enabled' : 'disabled';
   if (id === agentEditorPluginId && !capabilities?.agentEditor) return 'disabled';
   if (id === googleMultiSpeakerPluginId && !capabilities?.transcriptFiles) return 'disabled';
   if ((id === filesPluginId || id === canvasPluginId) && !capabilities?.files) return 'disabled';
+  if (id === memoryPluginId && !capabilities?.memory) return 'disabled';
   return 'enabled';
 }
 
@@ -261,7 +264,7 @@ export function activeChatTools(route: ChatRoute, enabled: readonly LocalPluginI
     }
   }
   const reserved = new Set([...registeredNames, ...tools.map(tool => tool.definition.name), applyPatchName,
-    clientToolSearchName, 'wait', 'async_wait', 'ai_input_required']);
+    clientToolSearchName, 'wait', 'async_wait', 'ai_input_required', 'memory']);
   for (const { remoteName } of mcpTools) if (isAnthropicEditorName(remoteName)) reserved.add(remoteName);
   const names = allocateMcpToolNames(mcpTools.map(tool => ({ server: tool.server.id, name: tool.remoteName,
     serverHint: tool.server.title, digest: tool.nameDigest })), reserved);
@@ -294,6 +297,7 @@ export async function runLocalTool(tool: Extract<ChatTool, { source: 'local' }>,
           (property.enum && !property.enum.some(item => keyword(item) === keyword(value)))
         : property.type === 'boolean' ? typeof value !== 'boolean'
         : property.type === 'object' ? !isJsonObject(value)
+        : property.type === 'array' ? !Array.isArray(value) || value.length < property.minItems || value.length > property.maxItems || !value.every(Number.isSafeInteger)
         : typeof value !== 'number' || !Number.isFinite(value) || (property.minimum === undefined ? value <= 0 : value < property.minimum) ||
           (property.type === 'integer' && !Number.isSafeInteger(value))) throw new Error(`Invalid argument: ${key}.`);
     }

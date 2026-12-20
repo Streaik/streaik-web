@@ -1,5 +1,5 @@
 import { Button, TabList } from '@streaik/themes';
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ChatIcon } from './ChatIcon';
 import { conversationTitle } from './conversations';
@@ -7,8 +7,9 @@ import { FilePreviewDialog, filePreviewKind } from './FilePreviewDialog';
 import { useFileLibrary, useLibraryFiles } from './FileLibraryProvider';
 import type { LibraryFile } from './fileLibrary';
 import { useAppTranslation } from './i18n';
+import { listMemory, memoryChange } from './memoryStore';
 
-const fileTabs = [['all', 'All'], ['input', 'Input'], ['output', 'Output']] as const;
+const fileTabs = [['all', 'All'], ['input', 'Input'], ['output', 'Output'], ['memory', 'Memory']] as const;
 type FileTab = typeof fileTabs[number][0];
 
 function downloadBlob(blob: Blob, name: string) {
@@ -57,7 +58,7 @@ function FileCard({ file }: { file: LibraryFile }) {
   </article>;
 }
 
-export function FilesView({ toolbar, historyIssue }: { toolbar: HTMLDivElement | null; historyIssue: string }) {
+export function FilesView({ toolbar, historyIssue, scope }: { toolbar: HTMLDivElement | null; historyIssue: string; scope?: string }) {
   const { t } = useAppTranslation();
   const library = useFileLibrary();
   const files = useLibraryFiles(library);
@@ -71,15 +72,35 @@ export function FilesView({ toolbar, historyIssue }: { toolbar: HTMLDivElement |
   const [issue, setIssue] = useState('');
   const [query, setQuery] = useState('');
   const [tab, setTab] = useState<FileTab>('all');
+  const [memory, setMemory] = useState<Awaited<ReturnType<typeof listMemory>>>();
+  const [memoryIssue, setMemoryIssue] = useState(false);
   const hasFiles = files.length > 0;
-  if (!hasFiles && query) setQuery('');
-  if (!hasFiles && tab !== 'all') setTab('all');
+  if (!hasFiles && tab !== 'memory' && query) setQuery('');
+  if (!hasFiles && tab !== 'memory' && tab !== 'all') setTab('all');
+  useEffect(() => {
+    if (!scope || tab !== 'memory') return;
+    let active = true;
+    let revision = 0;
+    const refresh = () => {
+      const request = ++revision;
+      void listMemory(scope).then(files => {
+        if (active && request === revision) { setMemory(files); setMemoryIssue(false); }
+      }, () => { if (active && request === revision) setMemoryIssue(true); });
+    };
+    setMemory(undefined);
+    setMemoryIssue(false);
+    refresh();
+    window.addEventListener(memoryChange, refresh);
+    window.addEventListener('focus', refresh);
+    return () => { active = false; window.removeEventListener(memoryChange, refresh); window.removeEventListener('focus', refresh); };
+  }, [scope, tab]);
 
   const term = query.trim().toLocaleLowerCase();
   const visible = files.filter(file => (tab === 'all' || (tab === 'input' ? file.source !== 'output' : file.source === 'output'))
     && (!term || file.name.toLocaleLowerCase().includes(term)));
   const empty = term ? 'No matching files.' : tab === 'input' ? 'No input files yet.' : tab === 'output' ? 'No output files yet.' : undefined;
-  const canAdd = !!library?.scope && !library.loading && !saving;
+  const canAdd = tab !== 'memory' && !!library?.scope && !library.loading && !saving;
+  const visibleMemory = memory?.filter(file => !term || file.path.toLocaleLowerCase().includes(term));
 
   async function upload(files: FileList) {
     if (!library || !canAdd || writing.current || !files.length) return;
@@ -112,24 +133,31 @@ export function FilesView({ toolbar, historyIssue }: { toolbar: HTMLDivElement |
       void upload(event.dataTransfer.files);
     }}>
     <section className="catalog-content">
-      {toolbar && createPortal(<Button type="button" className="agent-create" variant="primary" disabled={!canAdd}
+      {toolbar && tab !== 'memory' && createPortal(<Button type="button" className="agent-create" variant="primary" disabled={!canAdd}
         aria-label={t('Add files')} title={t('Add files')} onClick={() => picker.current?.click()}><ChatIcon name="add" /></Button>, toolbar)}
       <input ref={picker} type="file" multiple hidden onChange={event => {
         if (event.currentTarget.files) void upload(event.currentTarget.files);
         event.currentTarget.value = '';
       }} />
       <header className="catalog-overview-header"><h1 id={title}>{t('Files')}</h1></header>
-      {hasFiles && <div className="catalog-filters"><input type="search" aria-label={t('Search files')} placeholder={t('Search files')}
+      {(hasFiles || !!memory?.length && tab === 'memory') && <div className="catalog-filters"><input type="search" aria-label={t('Search files')} placeholder={t('Search files')}
         value={query} onChange={event => setQuery(event.currentTarget.value)} /></div>}
       {!library?.scope && <p className="catalog-count" role="status">{t('Files are available when local chat history is enabled.')}</p>}
       {library?.loading && <p role="status">{t('Loading files…')}</p>}
       {saving && <p role="status">{t('Saving files…')}</p>}
       {[library?.issue, historyIssue, issue].filter(Boolean).map(message => <p key={message} className="chat-error" role="alert">{t(message!)}</p>)}
-      {hasFiles && <>
+      {(hasFiles || !!scope) && <>
         <TabList className="catalog-tabs" label={t('File sources')} moreLabel={t('More tabs')} value={tab} onValueChange={setTab}
-          items={fileTabs.map(([key, label]) => ({ value: key, id: `${resultsId}-${key}`, panelId: resultsId, label: t(label) }))} />
+          items={fileTabs.filter(([key]) => key === 'memory' ? !!scope : key === 'all' || hasFiles).map(([key, label]) => ({ value: key, id: `${resultsId}-${key}`, panelId: resultsId, label: t(label) }))} />
         <section id={resultsId} role="tabpanel" aria-labelledby={`${resultsId}-${tab}`} tabIndex={0}>
-          {visible.length ? <div className="catalog-grid">{visible.map(file => <FileCard key={file.id} file={file} />)}</div>
+          {tab === 'memory' ? memoryIssue ? <p className="chat-error" role="alert">{t('Could not read local memory.')}</p>
+            : !visibleMemory ? <p role="status">{t('Loading files…')}</p>
+            : visibleMemory.length ? <div className="catalog-grid">{visibleMemory.map(file => <article key={file.path} className="catalog-card" aria-label={file.path}>
+              <header className="catalog-card-title"><span className="catalog-mark"><ChatIcon name="attachment" /></span>
+                <div className="file-card-heading"><h2>{file.path}</h2><div className="catalog-badges"><span>{t('Memory')}</span></div></div>
+              </header>
+            </article>)}</div> : <p className="catalog-empty" role="status">{t(term ? 'No matching files.' : 'No memory files yet.')}</p>
+            : visible.length ? <div className="catalog-grid">{visible.map(file => <FileCard key={file.id} file={file} />)}</div>
             : empty && library?.scope && !library.loading && !saving && <p className="catalog-empty" role="status">{t(empty)}</p>}
         </section>
       </>}

@@ -1,7 +1,7 @@
 import type { NativeChatEndpoint } from './index.ts';
 import { asRecord } from './directMetrics.ts';
 import { anthropicToolSearchBeta } from './toolSearch.ts';
-import { anthropicEditor, applyPatchName } from './nativeEditors.ts';
+import { anthropicEditor, anthropicMemory, anthropicMemoryName, applyPatchName } from './nativeEditors.ts';
 
 const anthropicHeaders = ['anthropic-version', 'anthropic-beta'] as const;
 
@@ -33,14 +33,18 @@ export function mergeAnthropicMessagesOptions(body: BodyInit | null | undefined,
     if (!ownedMessagesFields.has(key.toLowerCase())) Object.defineProperty(request, key, { value, enumerable: true, configurable: true, writable: true });
   }
   const editor = anthropicEditor(options);
-  const generated = Array.isArray(request.tools) ? request.tools.filter(tool => !editor || asRecord(tool)?.name !== editor.name) : [];
+  const memory = anthropicMemory(options);
+  const generated = Array.isArray(request.tools) ? request.tools.filter(tool => {
+    const name = asRecord(tool)?.name;
+    return (!editor || name !== editor.name) && (!memory || name !== anthropicMemoryName);
+  }) : [];
   if (choice !== 'none' && Array.isArray(options.tools) && options.tools.length) {
     const names = new Set(generated.map(tool => asRecord(tool)?.name).filter(name => typeof name === 'string'));
     request.tools = [...generated, ...options.tools.filter(tool => !names.has(asRecord(tool)?.name as string))];
     if (!request.tool_choice && typeof choice === 'string') {
       request.tool_choice = choice === 'auto' ? { type: 'auto' } : choice === 'required' ? { type: 'any' } : { type: 'tool', name: choice };
     }
-  } else if (choice === 'none' && editor && Array.isArray(request.tools)) {
+  } else if (choice === 'none' && (editor || memory) && Array.isArray(request.tools)) {
     if (generated.length) request.tools = generated;
     else { delete request.tools; delete request.tool_choice; }
   }

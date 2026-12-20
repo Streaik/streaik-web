@@ -830,5 +830,5 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
 export type Gateway = ReturnType<typeof createGateway>;
 export { supportsScopedChatOptions } from './nativeToolOptions.ts';
 export { clientToolSearchName } from './toolSearch.ts';
-export { anthropicEditor, applyPatchName, hasApplyPatch, isAnthropicEditorName } from './nativeEditors.ts';
+export { anthropicEditor, anthropicMemory, anthropicMemoryName, applyPatchName, hasApplyPatch, isAnthropicEditorName } from './nativeEditors.ts';
 export { lyriaChatHistory, lyriaChatModel } from './lyriaChat.ts';

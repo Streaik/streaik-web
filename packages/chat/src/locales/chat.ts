@@ -227,6 +227,8 @@ export const chatMessages = {
   'No files yet.': ['Nog geen bestanden.', 'Aún no hay archivos.'],
   'No input files yet.': ['Nog geen invoerbestanden.', 'Aún no hay archivos de entrada.'],
   'No output files yet.': ['Nog geen uitvoerbestanden.', 'Aún no hay archivos de salida.'],
+  'No memory files yet.': ['Nog geen geheugenbestanden.', 'Aún no hay archivos de memoria.'],
+  'Could not read local memory.': ['Het lokale geheugen kon niet worden gelezen.', 'No se pudo leer la memoria local.'],
   'No matching files.': ['Geen overeenkomende bestanden.', 'No hay archivos que coincidan.'],
   'No compatible files.': ['Geen geschikte bestanden.', 'No hay archivos compatibles.'],
   'Could not read the selected files.': ['Kan de geselecteerde bestanden niet lezen.', 'No se pudieron leer los archivos seleccionados.'],
