@@ -25,6 +25,7 @@ const mediaTypes: Readonly<Record<string, string>> = {
   opus: 'audio/ogg', ogg: 'audio/ogg', aac: 'audio/aac', flac: 'audio/flac', webm: 'audio/webm',
   m4a: 'audio/mp4', mp4: 'audio/mp4', zip: 'application/zip', pcm: 'application/octet-stream',
   pcm16: 'application/octet-stream', 'pcm_s16le': 'application/octet-stream',
+  mulaw: 'audio/basic', float32: 'audio/pcm-f32le',
 };
 
 export function speechRequestBody(endpoint: GatewaySpeechEndpoint, { model, text, voice, outputFormat, outputSampleRate, instructions, speed, language,
@@ -69,9 +70,18 @@ export async function completeSpeechResult({ speechResponse, audio, format, mode
 
 export function restoreSpeechAudio(result: Record<string, unknown>, model: string, fallbackFormat?: string) {
   const audio = object(result.audio);
-  const bytes = decode(audio.base64, outputLimit + 44);
+  const bytes = decode(audio.base64, outputLimit + 59);
   const format = string(audio.format) ?? fallbackFormat;
   const type = audioType(string(audio.mediaType) ?? '') ?? mediaTypeFor(format) ?? 'application/octet-stream';
+  const provider = model.split('/', 1)[0];
+  if (provider === 'mayaresearch' || provider === 'navana') {
+    const { audioFormat, sampleRate } = object(object(result.providerMetadata)[provider]);
+    const width = audioFormat === 'mulaw' ? 1 : audioFormat === 'float32' ? 4 : audioFormat === 'pcm' ? 2 : 0;
+    if (type !== 'audio/wav' && typeof sampleRate === 'number' && [8000, 16000, 24000].includes(sampleRate) && width && bytes.length % width === 0) {
+      const codec = audioFormat === 'mulaw' || audioFormat === 'float32' ? audioFormat : undefined;
+      return new Blob([wavHeader(bytes.length, sampleRate, codec), bytes, new Uint8Array(bytes.length & 1)], { type: 'audio/wav' });
+    }
+  }
   if (/^(?:pcm|pcm16|pcm_s16le|audio\/pcm|l16)$/i.test(format ?? '') && /^(openai|google)\//.test(model) && bytes.length % 2 === 0 &&
     (type === 'application/octet-stream' || type === 'audio/pcm' || type === 'audio/l16' && model.startsWith('google/')))
     return new Blob([wavHeader(bytes.length, 24000), bytes], { type: 'audio/wav' });
@@ -152,20 +162,27 @@ async function* speechEvents(body: ReadableStream<Uint8Array<ArrayBuffer>>, sign
 
 // Some streaming providers return signed, mono, little-endian PCM with a declared sample rate.
 // Wrap that in WAV for final playback; never guess a rate for an unknown provider.
-export function wavHeader(size: number, rate: number) {
-  const bytes = new Uint8Array(44), header = new DataView(bytes.buffer);
-  for (const [offset, label] of [[0, 'RIFF'], [8, 'WAVEfmt '], [36, 'data']] as const) bytes.set(new TextEncoder().encode(label), offset);
-  header.setUint32(4, size + 36, true); header.setUint32(16, 16, true);
-  header.setUint16(20, 1, true); header.setUint16(22, 1, true);
-  header.setUint32(24, rate, true); header.setUint32(28, rate * 2, true);
-  header.setUint16(32, 2, true); header.setUint16(34, 16, true); header.setUint32(40, size, true);
+export function wavHeader(size: number, rate: number, encoding?: 'mulaw' | 'float32') {
+  const width = encoding === 'mulaw' ? 1 : encoding === 'float32' ? 4 : 2;
+  const data = encoding ? 50 : 36;
+  const bytes = new Uint8Array(data + 8), header = new DataView(bytes.buffer);
+  const ascii = (offset: number, label: string) => bytes.set(new TextEncoder().encode(label), offset);
+  ascii(0, 'RIFF'); ascii(8, 'WAVEfmt '); ascii(data, 'data');
+  header.setUint32(4, size + data + (size & 1), true); header.setUint32(16, encoding ? 18 : 16, true);
+  header.setUint16(20, encoding === 'mulaw' ? 7 : encoding === 'float32' ? 3 : 1, true); header.setUint16(22, 1, true);
+  header.setUint32(24, rate, true); header.setUint32(28, rate * width, true);
+  header.setUint16(32, width, true); header.setUint16(34, width * 8, true); header.setUint32(data + 4, size, true);
+  if (encoding) { ascii(38, 'fact'); header.setUint32(42, 4, true); header.setUint32(46, size / width, true); }
   return bytes;
 }
 
 export async function readSpeech(endpoint: GatewaySpeechEndpoint, response: Response, request: SpeechRequest,
   signal?: AbortSignal, onChunk?: SpeechChunk): Promise<SpeechResponse> {
   const native = endpoint === '/v1/audio/speech';
-  let type = response.headers.get('content-type')?.toLowerCase().split(';', 1)[0].trim() ?? '';
+  const contentType = response.headers.get('content-type')?.toLowerCase() ?? '';
+  let type = contentType.split(';', 1)[0].trim();
+  const provider = request.model.split('/', 1)[0];
+  const nativeAudio = provider === 'mayaresearch' || provider === 'navana';
   let format = request.outputFormat, timestamp = new Date().toISOString(), rate: number | undefined;
   const warnings: string[] = [], chunks: Uint8Array<ArrayBuffer>[] = [];
   let saved: Record<string, unknown> | undefined;
@@ -174,8 +191,17 @@ export async function readSpeech(endpoint: GatewaySpeechEndpoint, response: Resp
   let finish: Record<string, unknown> = {};
   let size = 0;
   const isPcm = () => /^(?:pcm|pcm16|pcm_s16le|audio\/pcm|l16)$/i.test(format ?? '') &&
-    (type === 'application/octet-stream' || type === 'audio/pcm' || type === 'audio/l16' && request.model.startsWith('google/'));
+    (type === 'application/octet-stream' || type === 'audio/pcm' || type === 'audio/l16' && (provider === 'google' || provider === 'mayaresearch'));
   const validRate = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value) && value >= 8000 && value <= 192000;
+  function applyNativeFormat(metadata: unknown) {
+    if (!nativeAudio) return;
+    const audio = object(object(metadata)[provider]);
+    if (validRate(audio.sampleRate)) rate = audio.sampleRate;
+    if (typeof audio.audioFormat === 'string') {
+      format = audio.audioFormat;
+      type = format === 'float32' ? 'audio/pcm-f32le' : mediaTypeFor(format) ?? type;
+    }
+  }
   async function append(bytes: Uint8Array<ArrayBuffer>, progressive: boolean) {
     if (!bytes.length) return;
     size += bytes.length;
@@ -197,6 +223,7 @@ export async function readSpeech(endpoint: GatewaySpeechEndpoint, response: Resp
     type = audioType(string(audio.mediaType) ?? '') ?? mediaTypeFor(format) ?? 'application/octet-stream';
     timestamp = string(object(data.response).timestamp) ?? timestamp;
     warnings.push(...warningsOf(data.warnings));
+    applyNativeFormat(data.providerMetadata);
     await append(decode(audio.base64), false);
   } else if (!native || type === 'text/event-stream') {
     await expectEventStream(response);
@@ -210,6 +237,7 @@ export async function readSpeech(endpoint: GatewaySpeechEndpoint, response: Resp
       } else if (part.type === (native ? 'speech.audio.done' : 'finish')) {
         const { type: _, ...fields } = part;
         finish = { ...finish, ...fields };
+        applyNativeFormat(finish.providerMetadata);
         finished = true; break;
       }
       else if (part.type === 'stream-start') {
@@ -226,7 +254,7 @@ export async function readSpeech(endpoint: GatewaySpeechEndpoint, response: Resp
         if (!native) {
           const audioFormat = object(part.audioFormat);
           const next = string(audioFormat.type) ?? format;
-          const nextType = audioType(next ?? '') ?? mediaTypeFor(next) ?? 'application/octet-stream';
+          const nextType = next === 'float32' ? 'audio/pcm-f32le' : audioType(next ?? '') ?? mediaTypeFor(next) ?? 'application/octet-stream';
           if (size && type !== nextType) throw new GatewayError('The speech stream changed audio formats.');
           type = nextType;
           format = next;
@@ -243,11 +271,23 @@ export async function readSpeech(endpoint: GatewaySpeechEndpoint, response: Resp
       throw new GatewayError('The gateway did not return speech audio.');
     }
     type = binary === 'application/octet-stream' ? mediaTypeFor(format) ?? binary : binary;
+    if (nativeAudio) {
+      const actual = Number(response.headers.get('x-sample-rate') ?? /;\s*rate\s*=\s*"?(\d+)/.exec(contentType)?.[1]);
+      if (validRate(actual)) rate = actual;
+      if (type === 'audio/l16' || type === 'audio/pcm') format = 'pcm';
+      else if (type === 'audio/basic') format = 'mulaw';
+      if (type === 'audio/wav') format = 'wav';
+    }
     for await (const bytes of readChunks(response.body, signal)) await append(bytes, true);
   }
   signal?.throwIfAborted();
   if (!size) throw new GatewayError('The gateway did not return speech audio.');
-  if (isPcm()) {
+  if (nativeAudio && validRate(rate) && (type === 'audio/basic' || type === 'audio/pcm-f32le' && size % 4 === 0)) {
+    chunks.unshift(wavHeader(size, rate, type === 'audio/basic' ? 'mulaw' : 'float32'));
+    if (size & 1) chunks.push(new Uint8Array(1));
+    type = 'audio/wav';
+    format = 'wav';
+  } else if (isPcm()) {
     rate ??= /^(openai|google|evomlabs)\//.test(request.model) ? 24000 : undefined;
     if (validRate(rate) && size % 2 === 0) {
       chunks.unshift(wavHeader(size, rate));

@@ -143,11 +143,29 @@ function SpekoFields({ options, set }: FileFieldsProps) {
   </>;
 }
 
-const fileForms = { openai: OpenAIFields, breadtts: OpenAIFields, deepgram: DeepgramFields, gladia: GladiaFields, google: GoogleFields, speko: SpekoFields };
+function KhayaFields({ model, options, set }: FileFieldsProps) {
+  const f = useFields();
+  return <>
+    {model === 'khayaai/speech-recognition' && f.text('Language', options.language, value => set('language', value))}
+    {f.choice('Timestamps', options.timestamps, ['word', 'segment'], value => set('timestamps', value))}
+  </>;
+}
+
+function NavanaFields({ options, set }: FileFieldsProps) {
+  const f = useFields();
+  return <>
+    {f.toggle('Diagnostics', options.aux, value => set('aux', value))}
+    {f.toggle('Parse numbers', options.parse_number, value => set('parse_number', value))}
+  </>;
+}
+
+const fileForms = { openai: OpenAIFields, breadtts: OpenAIFields, deepgram: DeepgramFields, gladia: GladiaFields,
+  google: GoogleFields, speko: SpekoFields, khayaai: KhayaFields, navana: NavanaFields };
 type FileProvider = keyof typeof fileForms;
 
 function fileSettingsForm(route: GatewayTranscriptionEndpoint, provider?: string) {
-  if (provider && Object.hasOwn(fileForms, provider) && (provider === 'openai' || provider === 'breadtts' || provider === 'deepgram' || provider === 'speko' || route === '/api/transcriptions')) {
+  if (provider && Object.hasOwn(fileForms, provider) && (provider === 'openai' || provider === 'breadtts' || provider === 'deepgram' || provider === 'speko'
+    || provider === 'khayaai' || provider === 'navana' || route === '/api/transcriptions')) {
     return fileForms[provider as FileProvider];
   }
 }

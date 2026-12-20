@@ -14,7 +14,7 @@ export type Transcript = { text: string; segments: TranscriptSegment[]; duration
   sourceResponses?: { offset: number; end: number; result: Record<string, unknown> }[];
   /** Provider-reported session counters observed in the browser, not gateway billing. */
   realtimeUsage?: { source: 'browser'; finalAudioMs?: number; totalAudioMs?: number } };
-type TranscriptionValue = string | number | boolean | TranscriptionConfig | readonly string[];
+type TranscriptionValue = string | number | boolean | TranscriptionConfig | readonly (string | TranscriptionConfig)[];
 export type TranscriptionConfig = { [key: string]: TranscriptionValue | undefined };
 export type TranscriptionOptions = { providerOptions?: Readonly<Record<string, TranscriptionConfig>>; language?: string; prompt?: string; diarization?: boolean };
 export type GoogleLiveTranscriptionConfig = { languageCodes?: string[]; customVocabulary?: string[]; mode?: 'VERBATIM' | 'SMART'; sourceText?: string };
@@ -188,7 +188,12 @@ function fileOptions(route: GatewayTranscriptionEndpoint, model: string, setting
     }
     if (batch || options.response_format === 'verbose_json') copy('timestamp_granularities[]');
   } else if (provider === 'google' && batch) copy('generation_config', 'service_tier');
-  if (native && provider !== 'openai' && provider !== 'breadtts') options.response_format = 'verbose_json';
+  else if (provider === 'khayaai' || provider === 'navana') {
+    Object.assign(options, config);
+    if (provider === 'navana') delete options.language;
+  }
+  if (native && provider !== 'openai' && provider !== 'breadtts')
+    options.response_format = provider === 'khayaai' || provider === 'navana' ? options.response_format ?? 'json' : 'verbose_json';
   return options;
 }
 
@@ -211,7 +216,8 @@ export async function transcriptionBody(route: GatewayTranscriptionEndpoint, mod
     body.set('model', model);
     body.set('file', file.slice(0, file.size, mediaType), file.name);
     for (const [key, value] of Object.entries(options)) {
-      if (Array.isArray(value)) for (const item of value) body.append(key, item);
+      if (Array.isArray(value) && provider !== 'khayaai' && provider !== 'navana')
+        for (const item of value) body.append(key, typeof item === 'string' ? item : JSON.stringify(item));
       else if (value !== undefined) body.set(key, typeof value === 'object' ? JSON.stringify(value) : String(value));
     }
     return { body, headers: { accept: options.response_format === 'vtt' ? 'text/vtt' : options.response_format === 'srt' || options.response_format === 'text' ? 'text/plain' : 'application/json' } };

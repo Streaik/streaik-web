@@ -50,6 +50,20 @@ export const speechProviderFields: Readonly<Record<string, readonly ProviderFiel
     { key: 'stability', label: 'Stability', kind: 'number', min: 0, max: 1, step: 0.01 },
     { key: 'style', label: 'Style', kind: 'number', min: 0, max: 1, step: 0.01 },
   ],
+  khayaai: [
+    { key: 'stream', label: 'Stream', kind: 'checkbox' },
+  ],
+  navana: [
+    { key: 'lang', label: 'Language', kind: 'choice', choices: ['bn', 'en', 'gu', 'hi', 'kn', 'ml', 'mr', 'or', 'ta', 'te'] },
+    { key: 'output_format', label: 'Encoding', kind: 'choice', choices: ['8000:pcm16', '16000:pcm16', '24000:pcm16', '8000:float32', '16000:float32', '24000:float32'] },
+    { key: 'num_step', label: 'Steps', kind: 'number', min: 1, max: 100, step: 1 },
+    { key: 'romanized', label: 'Romanized', kind: 'checkbox' },
+  ],
+  mayaresearch: [
+    { key: 'language', label: 'Language', kind: 'choice', choices: ['hi', 'te', 'bn', 'gu', 'kn', 'ml', 'mr', 'or', 'pa', 'ta', 'en'] },
+    { key: 'sample_rate', label: 'Sample rate', kind: 'choice', choices: ['8000', '16000', '24000'] },
+    { key: 'encoding', label: 'Encoding', kind: 'choice', choices: ['pcm_s16le', 'mulaw'] },
+  ],
 };
 
 function read(key?: string) {
@@ -155,6 +169,7 @@ export function speechOptionsForModel(route: SpeechRoute, model: string, setting
     return intent || workload !== undefined ? { ...options, providerOptions: { [provider]: { workload, intent } } } : options;
   }
   if (!preferences || !Object.keys(preferences).length) return options;
-  const config: SpeechProviderConfig = provider === 'elevenlabs' || provider === 'zeligate' ? { voice_settings: preferences } : preferences;
+  const config: SpeechProviderConfig = provider === 'elevenlabs' || provider === 'zeligate' ? { voice_settings: preferences }
+    : provider === 'mayaresearch' && preferences.sample_rate ? { ...preferences, sample_rate: Number(preferences.sample_rate) } : preferences;
   return { ...options, providerOptions: { [provider]: config } };
 }
