@@ -59,6 +59,7 @@ export async function runMicrophone(gateway: Gateway, model: string, options: Pa
       turn: text => { if (!signal.aborted) turns.turn(text); },
     };
     const provider = liveTranscriptionProvider(model);
+    const native = typeof options === 'string' ? undefined : options?.native;
     if (provider === 'openai') return await runOpenAI(gateway, model, options, stream, callbacks, guardedTurns);
     if (provider === 'together') return await runTogetherTranscription(stream, async startup => {
       const credential = await gateway.liveTranscriptionCredential(model, options, startup);
@@ -79,7 +80,7 @@ export async function runMicrophone(gateway: Gateway, model: string, options: Pa
       const language = typeof options === 'string' ? options : options?.language;
       await runBreadTranscription(stream, credential, language, events, guardedTurns, capturePcm);
     } else if (credential.provider === 'google') {
-      await google(stream, credential.url, googleLiveTranscriptionSetup(model, typeof options === 'string' ? options : options?.google ?? options?.language), events,
+      await google(stream, credential.url, { ...native, ...googleLiveTranscriptionSetup(model, typeof options === 'string' ? options : options?.google ?? options?.language) }, events,
         model === 'google/gemini-transcribe-live-1' && !turns ? pricing : undefined);
     } else if (credential.provider === 'deepgram') {
       const url = new URL(credential.url);
@@ -95,10 +96,10 @@ export async function runMicrophone(gateway: Gateway, model: string, options: Pa
     } else if (credential.provider === 'elevenlabs' || credential.provider === 'soniox' || credential.provider === 'mistral' ||
       credential.provider === 'deepl' || credential.provider === 'palabraai' || credential.provider === 'fishaudio' || credential.provider === 'voicemaker') {
       const language = typeof options === 'string' ? options : options?.language;
-      await nativeSocket(stream, events, nativeTranscriptionProtocol(credential, model, language, { update: events.update, turns: guardedTurns }));
+      await nativeSocket(stream, events, nativeTranscriptionProtocol(credential, model, language, { update: events.update, turns: guardedTurns }, native));
     } else if (credential.provider === 'speechmatics' || credential.provider === 'smallestai' || credential.provider === 'cartesia') {
       const language = typeof options === 'string' ? options : options?.language;
-      await nativeSocket(stream, events, binaryNativeTranscription(credential, model, language, events.update, guardedTurns));
+      await nativeSocket(stream, events, binaryNativeTranscription(credential, model, language, events.update, guardedTurns, native));
     } else await gladia(stream, credential.url, events, model === 'gladia/solaria-3');
   } finally { signal.removeEventListener('abort', release); release(); }
 }

@@ -178,12 +178,25 @@ export function ImageSettingsDialog({ initial, onSave, onClose, models, route, r
   const maskField = (allowMask || value.mask) && <ImageFileField label={t('Edit mask')} value={value.mask}
     onChange={mask => setGeneral('mask', mask)} removeOnly={!allowMask} />;
   const maskNotice = maskIssue && <p className="chat-attachment-notice" role="status">{t(maskIssue)}</p>;
-  const renderProvider = ({ provider, Form, models, form }: typeof sections[number]) => Form ? <Form key={provider} models={models} route={route}
-    value={value} setGeneral={setGeneral} options={value.byProvider[provider] ?? {}}
-    setOption={(key, next) => setValue(current => ({ ...current,
-      byProvider: { ...current.byProvider, [provider]: { ...current.byProvider[provider], [key]: next } },
-    }))} /> : <ProviderSchemaEditor schema={form.schema} value={value.byProvider[provider] ?? {}}
-      onChange={options => setValue(current => ({ ...current, byProvider: { ...current.byProvider, [provider]: options } }))} />;
+  const renderProvider = ({ provider, Form, models, form }: typeof sections[number]) => {
+    const options = value.byProvider[provider] ?? {};
+    const openai = provider === 'openai';
+    const dallE3 = form.id === 'forms/openai/image/model/dall-e-3.json';
+    const shared = vercel ? value : value.native;
+    return <>{Form && <Form key={provider} models={models} route={route} value={value} setGeneral={setGeneral} options={options}
+      setOption={(key, next) => setValue(current => ({ ...current,
+        byProvider: { ...current.byProvider, [provider]: { ...current.byProvider[provider], [key]: next } },
+      }))} />}<ProviderSchemaEditor key={form.id} schema={form.schema} advanced={!!Form}
+      value={openai ? { ...options, size: shared.size, n: shared.n, ...(dallE3 && { quality: value.dallE3Quality }) } : options}
+      onChange={edited => setValue(current => {
+        if (!openai) return { ...current, byProvider: { ...current.byProvider, [provider]: edited } };
+        const { size, n, quality, ...native } = edited;
+        const selectedSettings = { size: typeof size === 'string' ? size : undefined, n: typeof n === 'number' ? n : undefined };
+        return { ...current, ...(vercel ? selectedSettings : { native: selectedSettings }),
+          ...(dallE3 && { dallE3Quality: typeof quality === 'string' ? quality : undefined }),
+          byProvider: { ...current.byProvider, [provider]: { ...native, quality: dallE3 ? current.byProvider[provider]?.quality : quality } } };
+      })} /></>;
+  };
   return <dialog ref={dialog} className="chat-settings chat-tools-dialog image-settings-dialog" aria-labelledby={`${id}-title`} onClose={onClose}>
     <form onSubmit={event => { event.preventDefault(); onSave(value); dialog.current?.close(); }}>
       <header className="chat-settings-header">

@@ -1,4 +1,4 @@
-import { deepgramTranscriptionSwitches, openAITranscriptionFormats } from '@streaik/gateway';
+import { deepgramTranscriptionSwitches, openAITranscriptionFormats, usesTranscriptionWebSocket } from '@streaik/gateway';
 import type { GatewayTranscriptionEndpoint, TranscriptionConfig } from '@streaik/gateway';
 import { Button, Switch } from '@streaik/themes';
 import { useId, useLayoutEffect, useRef, useState } from 'react';
@@ -6,8 +6,10 @@ import { providerName } from './aiCatalog';
 import { ChatIcon } from './ChatIcon';
 import { DialogTabs } from './DialogTabs';
 import { useAppTranslation } from './i18n';
-import { defaultTranscriptionProviders } from './transcriptionPreferences';
+import { defaultTranscriptionProviders, liveTranscriptionDraft } from './transcriptionPreferences';
 import type { TranscriptionProviderPreferences } from './transcriptionPreferences';
+import { resolveProviderForm } from './providerForms';
+import { ProviderSchemaEditor } from './ProviderSchemaEditor';
 
 function configObject(value: TranscriptionConfig[string]): TranscriptionConfig {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as TranscriptionConfig : {};
@@ -178,11 +180,11 @@ const fileOverrides: Partial<Record<string, React.ComponentType<FileFieldsProps>
 function transcriptionForm(route: string, model?: string) {
   if (!model) return;
   return resolveProviderForm({ provider: model.split('/')[0], type: 'transcription', route, model,
-    tags: route === 'websocket' ? ['realtime'] : [] });
+    tags: route === 'websocket' || route === 'webrtc' ? ['realtime'] : [] });
 }
 
 export function hasTranscriptionSettings(route: GatewayTranscriptionEndpoint, fileModel?: string, liveModel?: string) {
-  return !!(transcriptionForm('websocket', liveModel) || transcriptionForm(route, fileModel));
+  return !!(transcriptionForm(liveModel && !usesTranscriptionWebSocket(liveModel) ? 'webrtc' : 'websocket', liveModel) || transcriptionForm(route, fileModel));
 }
 
 export function TranscriptionSettingsDialog({ initial, onSave, onClose, route, fileModel, liveModel }: {
@@ -201,14 +203,19 @@ export function TranscriptionSettingsDialog({ initial, onSave, onClose, route, f
   const liveProvider = liveModel?.split('/')[0];
   const native = route === '/v1/audio/transcriptions';
   const fileForm = transcriptionForm(route, fileModel);
-  const liveForm = transcriptionForm('websocket', liveModel);
+  const liveForm = transcriptionForm(liveModel && !usesTranscriptionWebSocket(liveModel) ? 'webrtc' : 'websocket', liveModel);
   const Override = fileForm && fileOverrides[fileForm.id];
   const panels = [...new Set([fileForm && fileProvider, liveForm && liveProvider].filter((provider): provider is string => !!provider))];
   const general = native && panels.includes('openai');
   const tabs = [...(general ? [['general', t('General'), 'settings'] as const] : []), ...panels.filter(provider => !(general && provider === 'openai'))
     .map(provider => [provider, providerName(provider)] as const)];
   const active = tabs.some(([key]) => key === tab) ? tab : tabs[0]?.[0];
-  const updateGoogle = (patch: typeof value.googleLive) => setValue(current => ({ ...current, googleLive: { ...current.googleLive, ...patch } }));
+  const liveDraft = liveModel ? liveTranscriptionDraft(liveModel, value) : {};
+  const googleLive = configObject(liveDraft.inputAudioTranscription);
+  const updateLive = (options: TranscriptionConfig) => {
+    if (liveModel) setValue(current => ({ ...current, liveOptions: { ...current.liveOptions, [liveModel]: options } }));
+  };
+  const updateGoogle = (patch: typeof value.googleLive) => updateLive({ ...liveDraft, inputAudioTranscription: { ...googleLive, ...patch } });
   return <dialog ref={dialog} className="chat-settings chat-tools-dialog image-settings-dialog" aria-labelledby={`${id}-title`} onClose={onClose}>
     <form onSubmit={event => { event.preventDefault(); onSave(value); dialog.current?.close(); }}>
       <header className="chat-settings-header">
@@ -222,26 +229,20 @@ export function TranscriptionSettingsDialog({ initial, onSave, onClose, route, f
         return <div key={key} role="tabpanel" id={`${id}-${key}-panel`} aria-labelledby={`${id}-${key}-tab`} hidden={active !== key} onInvalid={() => setTab(key)}>
           {fileModel && fileForm && provider === fileProvider && <section className="chat-tool-card">
             <h3>{key === 'general' ? providerName(provider) : t(provider === 'openai' || provider === 'google' ? 'General' : 'File transcription')}</h3>
-            <div className="image-settings-fields">{Override ? <Override key={reset} model={fileModel} route={route} options={value.providerOptions[provider] ?? {}}
+            <div className="image-settings-fields">{Override && <Override key={reset} model={fileModel} route={route} options={value.providerOptions[provider] ?? {}}
               set={(name, option) => setValue(current => ({ ...current,
                 providerOptions: { ...current.providerOptions, [provider]: { ...current.providerOptions[provider], [name]: option } },
-              }))} /> : <ProviderSchemaEditor key={reset} schema={fileForm.schema} value={value.providerOptions[provider] ?? {}}
-                onChange={options => setValue(current => ({ ...current, providerOptions: { ...current.providerOptions, [provider]: options } }))} />}</div>
+              }))} />}<ProviderSchemaEditor key={`${fileForm.id}:${reset}`} schema={fileForm.schema} advanced={!!Override} value={value.providerOptions[provider] ?? {}}
+                onChange={options => setValue(current => ({ ...current, providerOptions: { ...current.providerOptions, [provider]: options } }))} /></div>
           </section>}
           {liveModel && liveForm && provider === liveProvider && <section className="chat-tool-card"><h3>{t('Real-time')}</h3><div className="image-settings-fields" key={reset}>
-            {provider === 'speechmatics' && f.choice('Region', value.speechmaticsRegion, ['global', 'eu', 'us', 'au'], speechmaticsRegion =>
-              setValue(current => ({ ...current, speechmaticsRegion })), 'global')}
-            {provider === 'google' ? <>
-              <ListField label="Language codes" value={value.googleLive.languageCodes} onChange={languageCodes => updateGoogle({ languageCodes })} />
-              <ListField label="Custom vocabulary" value={value.googleLive.customVocabulary} onChange={customVocabulary => updateGoogle({ customVocabulary })} />
-              {f.choice('Transcription mode', value.googleLive.mode, ['VERBATIM', 'SMART'], mode => updateGoogle({ mode: mode === 'SMART' || mode === 'VERBATIM' ? mode : undefined }), 'VERBATIM')}
-              {value.googleLive.mode === 'SMART' && f.text('Source text', value.googleLive.sourceText, sourceText => updateGoogle({ sourceText }), 65536)}
-            </> : provider === 'voicemaker' ? f.choice('Language', value.liveLanguages[provider], ['en', 'yo', 'ig', 'ha', 'pcm'], language =>
-              setValue(current => ({ ...current, liveLanguages: { ...current.liveLanguages, [provider]: language } })), 'en')
-            : liveModel === 'smallestai/pulse-2' ? f.choice('Language', 'en', ['en'], () => {}, 'en')
-            : (provider !== 'cartesia' || liveModel.endsWith('/ink-whisper')) && (provider !== 'speechmatics' || !/\/(?:melia-1|oak-1)$/.test(liveModel)) &&
-              f.text(fileProvider === provider ? 'Real-time transcription language' : 'Language', value.liveLanguages[provider], language =>
-              setValue(current => ({ ...current, liveLanguages: { ...current.liveLanguages, [provider]: language } })))}
+            {liveForm.id === 'forms/google/transcription/tag/realtime.json' && <>
+              <ListField label="Language codes" value={listValue(googleLive.languageCodes)} onChange={languageCodes => updateGoogle({ languageCodes })} />
+              <ListField label="Custom vocabulary" value={listValue(googleLive.customVocabulary)} onChange={customVocabulary => updateGoogle({ customVocabulary })} />
+              {f.choice('Transcription mode', googleLive.mode, ['VERBATIM', 'SMART'], mode => updateGoogle({ mode: mode === 'SMART' || mode === 'VERBATIM' ? mode : undefined }), 'VERBATIM')}
+              {googleLive.mode === 'SMART' && f.text('Source text', googleLive.sourceText, sourceText => updateGoogle({ sourceText }), 65536)}
+            </>}
+            <ProviderSchemaEditor schema={liveForm.schema} advanced={liveForm.id === 'forms/google/transcription/tag/realtime.json'} value={liveDraft} onChange={updateLive} />
           </div></section>}
         </div>;
       })}
@@ -253,5 +254,3 @@ export function TranscriptionSettingsDialog({ initial, onSave, onClose, route, f
     </form>
   </dialog>;
 }
-import { resolveProviderForm } from './providerForms';
-import { ProviderSchemaEditor } from './ProviderSchemaEditor';

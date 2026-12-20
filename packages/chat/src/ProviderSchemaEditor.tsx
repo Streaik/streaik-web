@@ -6,10 +6,15 @@ import { nativeObject } from './providerChat/settings';
 import type { NativeValue } from './providerChat/settings';
 import type { FormSchema } from './providerForms';
 
-export function ProviderSchemaEditor({ schema, value, onChange }: OptionsEditor & { schema: FormSchema }) {
-  return <FieldGrid>{Object.entries(schema.properties ?? {}).map(([key, field]) =>
+export function ProviderSchemaEditor({ schema, value, onChange, advanced }: OptionsEditor & { schema: FormSchema; advanced?: boolean }) {
+  const { t } = useAppTranslation();
+  const [expanded, setExpanded] = useState(false);
+  const fields = <FieldGrid>{Object.entries(schema.properties ?? {}).map(([key, field]) =>
     <SchemaField key={key} name={key} field={field} root={schema} value={Object.hasOwn(value, key) ? value[key] : undefined}
       onChange={next => onChange(setOption(value, key, next))} />)}</FieldGrid>;
+  return advanced ? <details className="chat-tool-card" onToggle={event => {
+    if (event.target === event.currentTarget) setExpanded(event.currentTarget.open);
+  }}><summary>{t('Native options')}</summary>{expanded && fields}</details> : fields;
 }
 
 type FieldProps = { name: string; field: FormSchema; root: FormSchema; value?: NativeValue; onChange: (value?: NativeValue) => void };

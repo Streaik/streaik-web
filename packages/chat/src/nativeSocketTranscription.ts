@@ -31,7 +31,8 @@ const append = (current: string, value: string) => {
 };
 const milliseconds = (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
 
-export function nativeTranscriptionProtocol(credential: NativeSocketTranscriptionCredential, model: string, language: string | undefined, callbacks: Callbacks): NativeTranscriptionProtocol {
+export function nativeTranscriptionProtocol(credential: NativeSocketTranscriptionCredential, model: string, language: string | undefined, callbacks: Callbacks,
+  native?: Record<string, unknown>): NativeTranscriptionProtocol {
   const { url, secret, provider } = credential;
   const { update, turns } = callbacks;
   const localModel = model.slice(provider.length + 1);
@@ -80,9 +81,10 @@ export function nativeTranscriptionProtocol(credential: NativeSocketTranscriptio
     let text = '', detected: string | undefined;
     const segments: Transcript['segments'] = [];
     const frame = (data: Packet) => Uint8Array.from(pack(data)).buffer;
-    const config = { audio: { format: 'pcm_s16le', sample_rate: nativeTranscriptionSampleRate, channels: 1 },
+    const config = { ...(lang && localModel === 'transcribe-stream-2' && { language_hints: [lang] }), ...native,
+      audio: { ...record(native?.audio), format: 'pcm_s16le', sample_rate: nativeTranscriptionSampleRate, channels: 1 },
       results: { drafts: true, ignore_timestamps: false, diarize: false, tag_audio_events: false },
-      ...(lang && localModel === 'transcribe-stream-2' && { language_hints: [lang] }) };
+    };
     return { name: 'Fish Audio', url, subprotocols: ['bearer', secret], waitsForReady: true,
       decode(data) {
         if (!(data instanceof ArrayBuffer) || data.byteLength > 1024 * 1024) throw new Error('Invalid Fish Audio frame');
@@ -186,8 +188,8 @@ export function nativeTranscriptionProtocol(credential: NativeSocketTranscriptio
     let text = '', turn = '', finalAudioMs: number | undefined, totalAudioMs: number | undefined;
     let sequence = 0;
     return { name: 'Soniox', url, subprotocols: ['soniox-api-key', secret],
-      open: send => send({ model: localModel, audio_format: 'pcm_s16le', sample_rate: nativeTranscriptionSampleRate,
-        num_channels: 1, enable_endpoint_detection: true, ...(lang && lang !== 'auto' && { language_hints: [lang] }) }),
+      open: send => send({ ...(lang && lang !== 'auto' && { language_hints: [lang] }), ...native, model: localModel,
+        audio_format: 'pcm_s16le', sample_rate: nativeTranscriptionSampleRate, num_channels: 1, enable_endpoint_detection: true }),
       audio: (bytes, send) => send(bytes), end: send => send(''),
       receive(event, _send, stopping) {
         if (event.error_code != null || event.error_type) throw new Error('Soniox rejected the microphone session');
@@ -232,7 +234,7 @@ export function nativeTranscriptionProtocol(credential: NativeSocketTranscriptio
       if (event.type === 'error') throw new Error('Mistral rejected the microphone session');
       if (event.type === 'session.created' && !created) {
         created = true;
-        send({ type: 'session.update', session: { audio_format: audioFormat, target_streaming_delay_ms: delay, ...(lang && { language: lang }) } });
+        send({ type: 'session.update', session: { ...native, audio_format: audioFormat, target_streaming_delay_ms: delay, ...(lang && { language: lang }) } });
       } else if (event.type === 'session.updated' && created && !configured) {
         const session = record(event.session), format = record(session.audio_format);
         if (format.encoding !== audioFormat.encoding || format.sample_rate !== audioFormat.sample_rate || session.target_streaming_delay_ms !== delay)

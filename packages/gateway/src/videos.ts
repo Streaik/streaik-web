@@ -25,7 +25,10 @@ function videoInput(input: VideoFileInput): VideoFileInput {
 
 export function videoRequestBody({ model, prompt, resolution, aspectRatio, seed, duration, fps, n, generateAudio,
   providerOptions, image, inputReferences, frameImages }: VideoRequest) {
-  return { model, prompt, resolution, aspectRatio, seed, duration, fps, n, generateAudio, providerOptions,
+  const provider = model.split('/', 1)[0];
+  const selected = providerOptions && Object.hasOwn(providerOptions, provider) ? providerOptions[provider] : undefined;
+  return { model, prompt, resolution, aspectRatio, seed, duration, fps, n, generateAudio,
+    providerOptions: selected === undefined ? undefined : { [provider]: selected },
     image: image && videoInput(image), inputReferences: inputReferences?.length ? inputReferences.map(videoInput) : undefined,
     frameImages: frameImages?.length ? frameImages.map(({ frameType, image }) => ({ frameType, image: videoInput(image) })) : undefined };
 }

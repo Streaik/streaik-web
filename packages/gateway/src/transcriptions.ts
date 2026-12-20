@@ -18,7 +18,7 @@ type TranscriptionValue = string | number | boolean | null | TranscriptionConfig
 export type TranscriptionConfig = { [key: string]: TranscriptionValue | undefined };
 export type TranscriptionOptions = { providerOptions?: Readonly<Record<string, TranscriptionConfig>>; language?: string; prompt?: string; diarization?: boolean };
 export type GoogleLiveTranscriptionConfig = { languageCodes?: string[]; customVocabulary?: string[]; mode?: 'VERBATIM' | 'SMART'; sourceText?: string };
-export type LiveTranscriptionOptions = { language?: string; google?: GoogleLiveTranscriptionConfig; speechmatics?: { region?: string }; chatTurns?: boolean };
+export type LiveTranscriptionOptions = { language?: string; google?: GoogleLiveTranscriptionConfig; speechmatics?: { region?: string }; chatTurns?: boolean; native?: TranscriptionConfig };
 export type NativeSocketTranscriptionProvider = 'elevenlabs' | 'soniox' | 'mistral' | 'deepl' | 'palabraai' | 'fishaudio' | 'voicemaker';
 export type NativeSocketTranscriptionCredential = { provider: NativeSocketTranscriptionProvider; url: string; secret: string };
 export type BinaryNativeTranscriptionCredential = { provider: 'speechmatics' | 'smallestai' | 'cartesia'; url: string; secret: string };
@@ -98,19 +98,22 @@ export function openAITranscriptionSocket(model: string) {
   return openAILive.test(model) || openAIWhisper.test(model);
 }
 
-export function openAITranscriptionSession(model: string, language?: string) {
+export function openAITranscriptionSession(model: string, language?: string, native?: TranscriptionConfig) {
   const socket = openAITranscriptionSocket(model);
-  return { type: 'transcription', audio: { input: {
+  const { audio: rawAudio, ...config } = native ?? {};
+  for (const key of Object.keys(config)) if (['type', 'model', 'tools', 'tool_choice', 'headers', 'authorization', 'api_key', 'api-key'].includes(key.toLowerCase())) delete config[key];
+  const audio = object(rawAudio), input = object(audio.input);
+  return { ...config, type: 'transcription', audio: { ...audio, input: { ...input,
     ...(socket ? { format: { type: 'audio/pcm', rate: 24000 } } : {}),
-    transcription: { model, ...(language ? openAILive.test(model) ? { languages: [language] } : { language } : {}) },
+    transcription: { ...(language ? openAILive.test(model) ? { languages: [language] } : { language } : {}), ...object(input.transcription), model },
     turn_detection: socket ? null : { type: 'server_vad' },
   } } };
 }
 
 export function googleLiveTranscriptionSetup(model: string, config?: GoogleLiveTranscriptionConfig | string) {
-  const { languageCodes = [], mode = 'VERBATIM', customVocabulary, sourceText } = typeof config === 'string' ? { languageCodes: [config] } : config ?? {};
+  const { languageCodes = [], mode = 'VERBATIM', customVocabulary, sourceText, ...extras } = typeof config === 'string' ? { languageCodes: [config] } : config ?? {};
   return { model: `models/${model.slice('google/'.length)}`, generationConfig: { responseModalities: ['TEXT'] },
-    inputAudioTranscription: { languageCodes, mode, ...(customVocabulary?.length ? { customVocabulary } : {}),
+    inputAudioTranscription: { ...extras, languageCodes, mode, ...(customVocabulary?.length ? { customVocabulary } : {}),
       ...(mode === 'SMART' && sourceText ? { sourceText } : {}) } };
 }
 
@@ -131,69 +134,56 @@ function fileOptions(route: GatewayTranscriptionEndpoint, model: string, setting
   const config = settings.providerOptions?.[provider] ?? {};
   const native = route === '/v1/audio/transcriptions';
   const batch = route === '/api/transcriptions';
-  const options: TranscriptionConfig = {};
-  const language = config.language ?? settings.language;
-  if (typeof language === 'string' && language.trim()) options.language = language.trim();
-  function copy(...keys: string[]) {
-    for (const key of keys) {
-      const value = config[key];
-      if (typeof value === 'string' ? value.trim() : value !== undefined) options[key] = typeof value === 'string' ? value.trim() : value;
-    }
-  }
+  const owned = new Set(['model', 'file', 'audio', 'inputaudioformat', 'mediatype', 'headers', 'authorization', 'api_key', 'api-key', 'x-api-key']);
+  const options: TranscriptionConfig = Object.fromEntries(Object.entries(config).filter(([key, value]) => value !== undefined && !owned.has(key.toLowerCase())));
+  if (options.language === undefined && settings.language?.trim()) options.language = settings.language.trim();
+  if (typeof options.language === 'string') options.language = options.language.trim() || undefined;
+  // The compatibility endpoints always return the SDK response, not a native response format.
+  if (!native) delete options.response_format;
   if (provider === 'openai') {
     const diarized = model.includes('transcribe-diarize');
     if (!diarized) {
-      copy('prompt', 'temperature');
       if (options.prompt === undefined && settings.prompt?.trim()) options.prompt = settings.prompt.trim();
-    } else if (native || batch) {
-      options.chunking_strategy = 'auto';
+    } else {
+      delete options.prompt;
+      delete options.temperature;
+      if ((native || batch) && options.chunking_strategy === undefined) options.chunking_strategy = 'auto';
     }
     const formats = openAITranscriptionFormats(model);
     if (native) options.response_format = typeof config.response_format === 'string' && formats.includes(config.response_format) ? config.response_format : formats[0];
     const timestamps = config['timestamp_granularities[]'];
+    delete options['timestamp_granularities[]'];
     if (model === 'openai/whisper-1' && (batch || options.response_format === 'verbose_json') && Array.isArray(timestamps)) {
       const allowed = timestamps.filter(value => value === 'word' || value === 'segment');
       // The SDK adapter accepts one multipart value per key; native multipart supports repetition.
       if (allowed.length) options['timestamp_granularities[]'] = native ? allowed : allowed[0];
     }
   } else if (provider === 'together') {
-    copy('temperature', 'timestamp_granularities', 'diarize', 'min_speakers', 'max_speakers');
     if (model === 'together/openai/whisper-large-v3') {
-      copy('prompt');
       if (options.prompt === undefined && settings.prompt?.trim()) options.prompt = settings.prompt.trim();
-    }
+    } else delete options.prompt;
     if (options.diarize === undefined && settings.diarization) options.diarize = true;
   } else if (provider === 'deepgram') {
-    copy(...deepgramTranscriptionSwitches);
-    copy(model.startsWith('deepgram/nova-3') ? 'keyterm' : 'keywords');
+    delete options[model.startsWith('deepgram/nova-3') ? 'keywords' : 'keyterm'];
     if (options.detect_language === true) delete options.language;
   } else if (provider === 'gladia') {
-    if (batch) {
-      copy('language_config', 'diarization', 'diarization_config', 'custom_vocabulary', 'custom_vocabulary_config', 'detect_entities', 'sentiment_analysis', 'summarization');
-      if (options.diarization === undefined && settings.diarization) options.diarization = true;
-    }
+    if (batch && options.diarization === undefined && settings.diarization) options.diarization = true;
   } else if (provider === 'fishaudio') {
-    copy('ignore_timestamps', 'diarize', 'num_speakers', 'min_speakers', 'max_speakers', 'tag_audio_events');
-    if (model === 'fishaudio/transcribe-2-pro') copy('text_format', 'verbatim', 'keyterms');
     if (options.diarize === undefined && settings.diarization) options.diarize = true;
   } else if (provider === 'voicemaker') {
-    copy('diarization', 'num_speakers');
     if (options.diarization === undefined && settings.diarization) options.diarization = true;
   } else if (provider === 'breadtts') {
-    copy('vocabulary', 'prompt', 'temperature');
     if (native && Array.isArray(options.vocabulary)) options.vocabulary = JSON.stringify(options.vocabulary);
     if (native) {
       const formats = openAITranscriptionFormats(model);
       options.response_format = typeof config.response_format === 'string' && formats.includes(config.response_format) ? config.response_format : formats[0];
     }
-    if (batch || options.response_format === 'verbose_json') copy('timestamp_granularities[]');
-  } else if (provider === 'google' && batch) copy('generation_config', 'service_tier');
-  else if (provider === 'khayaai' || provider === 'navana') {
-    Object.assign(options, config);
-    if (provider === 'navana') delete options.language;
+    if (!batch && options.response_format !== 'verbose_json') delete options['timestamp_granularities[]'];
+  } else if (provider === 'navana' && !Object.hasOwn(config, 'language')) {
+    delete options.language;
   }
   if (native && provider !== 'openai' && provider !== 'breadtts')
-    options.response_format = provider === 'khayaai' || provider === 'navana' ? options.response_format ?? 'json' : 'verbose_json';
+    options.response_format ??= provider === 'khayaai' || provider === 'navana' ? 'json' : 'verbose_json';
   return options;
 }
 

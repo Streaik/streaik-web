@@ -7,10 +7,10 @@ import { transcriptionSettingsKey } from '../packages/chat/src/transcriptionSpli
 
 const audio = new File(['audio'], 'test.wav', { type: 'audio/wav' });
 
-test('Vercel routes send only selected and supported provider options', async () => {
+test('Vercel routes send selected native options without accepting request controls', async () => {
   const settings = { providerOptions: {
     openai: { language: '  en ', prompt: 'Terms', temperature: 0, response_format: 'text' },
-    deepgram: { detect_language: true, language: 'nl', smart_format: false, keyterm: 'Streaik', prompt: 'not supported' },
+    deepgram: { detect_language: true, language: 'nl', smart_format: false, keyterm: 'Streaik', future_option: [0, false, null], model: 'ignored' },
     google: { generation_config: { temperature: 0.4 } },
     gladia: { language_config: { languages: ['nl'], code_switching: true }, diarization: true },
   } };
@@ -20,7 +20,7 @@ test('Vercel routes send only selected and supported provider options', async ()
     const openai = await json(route, 'openai/gpt-4o-transcribe');
     assert.deepEqual(openai.providerOptions, { openai: { language: 'en', prompt: 'Terms', temperature: 0 } });
     const deepgram = await json(route, 'deepgram/nova-3');
-    assert.deepEqual(deepgram.providerOptions, { deepgram: { detect_language: true, smart_format: false, keyterm: 'Streaik' } });
+    assert.deepEqual(deepgram.providerOptions, { deepgram: { detect_language: true, smart_format: false, keyterm: 'Streaik', future_option: [0, false, null] } });
   }
   assert.deepEqual((await json(batch, 'google/gemini-3.5-flash')).providerOptions, { google: settings.providerOptions.google });
   assert.deepEqual((await json(batch, 'gladia/solaria-1')).providerOptions, { gladia: settings.providerOptions.gladia });

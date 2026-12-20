@@ -9445,6 +9445,30 @@ for (const [provider, keyLabel, endpoint] of [
   });
 }
 
+test('a custom form can edit schema fields in its native options panel', { tag: '@provider-forms' }, async ({ page }) => {
+  const model = 'openai/native-form-fixture';
+  const requests: Record<string, unknown>[] = [];
+  await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [{ id: model, name: 'Native Options Fixture', type: 'language' }] } }));
+  await page.route('**/gateway/api/chat', route => {
+    requests.push(route.request().postDataJSON());
+    return route.fulfill({ contentType: 'text/event-stream', headers: { 'x-vercel-ai-ui-message-stream': 'v1' }, body: sse('Native options saved', 1, model) });
+  });
+  await page.goto('/');
+  await showSettings(page); await addKey(page, 'OpenAI', 'fixture-key'); await closeSettings(page);
+  await chooseModel(page, 'Native Options Fixture');
+  await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+  await settings.getByRole('tab', { name: 'OpenAI', exact: true }).click();
+  const native = settings.locator('details').filter({ has: page.getByText('Native options', { exact: true }) });
+  await native.locator('summary').click();
+  await native.getByRole('combobox', { name: 'Text verbosity' }).selectOption({ label: 'high' });
+  await settings.getByRole('button', { name: 'Save', exact: true }).click();
+  const message = page.getByRole('textbox', { name: 'Message', exact: true });
+  await message.fill('Test the native option'); await message.press('Enter');
+  await expect(page.getByText('Native options saved', { exact: true })).toBeVisible();
+  expect(requests[0].providerMetadata).toMatchObject({ openai: { text: { verbosity: 'high' } } });
+});
+
 test('a catalog-only form edits a native value and sends it without a provider override', { tag: '@provider-forms' }, async ({ page }) => {
   const model = 'zerog/form-fixture';
   const requests: Record<string, unknown>[] = [];

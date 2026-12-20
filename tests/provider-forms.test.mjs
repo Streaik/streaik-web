@@ -7,14 +7,74 @@ import { chatProviderRequest, persistentProviderChatSettings } from '../packages
 import { normalizeSpeechPreferences, speechOptionsForModel } from '../packages/chat/src/speechPreferences.ts';
 import { normalizeRealtimeSettings, realtimeSession } from '../packages/chat/src/realtimeSettings.ts';
 import { withScopedChatOptions } from '../packages/gateway/src/nativeToolOptions.ts';
+import { liveTranscriptionOptions } from '../packages/chat/src/transcriptionPreferences.ts';
+import { openAITranscriptionSession, googleLiveTranscriptionSetup, transcriptionBody } from '../packages/gateway/src/transcriptions.ts';
+import { videoRequestBody } from '../packages/gateway/src/videos.ts';
+import { speechRequestBody } from '../packages/gateway/src/speech.ts';
 
 const fixtures = process.env.STREAIK_CATALOG_DIR
   ? resolve(process.env.STREAIK_CATALOG_DIR, 'metadata/tools/fixtures/form-schemas.json')
   : new URL('../../streaik-catalog/metadata/tools/fixtures/form-schemas.json', import.meta.url);
+const cases = JSON.parse(readFileSync(fixtures, 'utf8'));
 
 test('the bundled directory resolves the catalog selection fixtures', () => {
-  for (const { context, schema } of JSON.parse(readFileSync(fixtures, 'utf8')).selection)
+  for (const { context, schema } of cases.selection)
     assert.equal(resolveProviderForm(context)?.id ?? null, schema, JSON.stringify(context));
+});
+
+test('all registered file transcription routes forward opaque edited values but not envelope fields', async () => {
+  const file = new File(['audio'], 'voice.wav', { type: 'audio/wav' });
+  const future = { values: [0, false, null] };
+  for (const { context, schema } of cases.selection) {
+    const { provider, model = `${provider}/form-fixture`, route, type } = context;
+    if (!schema || type !== 'transcription' || !route.startsWith('/')) continue;
+    const settings = { providerOptions: { [provider]: { ...cases.validation[schema].valid, future_option: future, model: 'ignored' } } };
+    const { body } = await transcriptionBody(route, model, file, settings);
+    if (body instanceof FormData) {
+      assert.equal(body.get('model'), model);
+      assert.deepEqual(JSON.parse(body.get('future_option')), future, `${schema} ${route}`);
+    } else {
+      const request = JSON.parse(body);
+      assert.equal(request.model, model);
+      assert.deepEqual(request.providerOptions[provider].future_option, future, `${schema} ${route}`);
+      assert.equal(Object.hasOwn(request.providerOptions[provider], 'model'), false);
+    }
+  }
+});
+
+test('each registered video form keeps edits in the selected native scope', () => {
+  for (const { context, schema } of cases.selection) {
+    const { provider, model = `${provider}/form-fixture`, type } = context;
+    if (!schema || type !== 'video') continue;
+    const native = { ...cases.validation[schema].valid, future: [0, false, null] };
+    const sent = videoRequestBody({ model, prompt: 'A new scene', providerOptions: { other: { ignored: true }, [provider]: native } });
+    assert.deepEqual(sent.providerOptions, { [provider]: native }, schema);
+  }
+});
+
+test('all registered HTTP speech routes preserve opaque native settings through the client serializer', () => {
+  for (const { context, schema } of cases.selection) {
+    const { provider, model = `${provider}/form-fixture`, route, type } = context;
+    if (!schema || type !== 'speech' || !route.startsWith('/')) continue;
+    const draft = { ...cases.validation[schema].valid, future_option: [0, false, null] };
+    const settings = normalizeSpeechPreferences({ providers: { [provider]: draft, other: { ignored: true } } });
+    const outgoing = speechRequestBody(route, { model, text: 'Read this', ...speechOptionsForModel(route, model, settings) }, provider);
+    const selected = route === '/v1/audio/speech' ? outgoing : outgoing.providerOptions[provider];
+    assert.deepEqual(selected.future_option, draft.future_option, `${schema} ${route}`);
+    assert.equal(outgoing.model, model);
+  }
+});
+
+test('edited live OpenAI and Google drafts reach the native session without overriding routing', () => {
+  const openai = 'openai/gpt-live-transcribe';
+  const google = 'google/gemini-3.5-transcribe-live';
+  const drafts = { [openai]: { audio: { input: { transcription: { languages: ['nl'], model: 'ignored', future: null } } } },
+    [google]: { inputAudioTranscription: { languageCodes: ['nl-NL'], mode: 'SMART', sourceText: 'Sample', future: [0, false, null] } } };
+  const a = liveTranscriptionOptions(openai, { liveOptions: drafts });
+  assert.deepEqual(openAITranscriptionSession(openai, a.language, a.native).audio.input.transcription,
+    { model: openai, languages: ['nl'], future: null });
+  const g = liveTranscriptionOptions(google, { liveOptions: drafts });
+  assert.deepEqual(googleLiveTranscriptionSetup(google, g.google).inputAudioTranscription, drafts[google].inputAudioTranscription);
 });
 
 test('a bulk editor cannot apply a model-specific configuration to a different form', () => {

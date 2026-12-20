@@ -12,7 +12,7 @@ const text = (value: unknown) => {
 const audio: NativeTranscriptionProtocol['audio'] = (bytes, send) => send(bytes);
 
 export function binaryNativeTranscription(credential: BinaryNativeTranscriptionCredential, model: string, language: string | undefined,
-  update: (result: Transcript, partial: string) => void, turns?: TranscriptionTurns): NativeTranscriptionProtocol {
+  update: (result: Transcript, partial: string) => void, turns?: TranscriptionTurns, options?: Record<string, unknown>): NativeTranscriptionProtocol {
   const { url, secret, provider } = credential;
   const target = new URL(url);
   const native = model.slice(provider.length + 1);
@@ -51,8 +51,9 @@ export function binaryNativeTranscription(credential: BinaryNativeTranscriptionC
     const multilingual = native === 'melia-1' || native === 'oak-1';
     const locale = multilingual ? 'multi' : lang || 'en';
     if (!multilingual && (!/^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$/.test(locale) || locale === 'auto')) throw new Error('Choose a Speechmatics language.');
-    const setup = { message: 'StartRecognition', audio_format: { type: 'raw', encoding: 'pcm_s16le', sample_rate: 16000 },
-      transcription_config: { model: native, language: locale, enable_partials: true },
+    const { region: _region, ...config } = options ?? {};
+    const setup = { ...config, message: 'StartRecognition', audio_format: { type: 'raw', encoding: 'pcm_s16le', sample_rate: 16000 },
+      transcription_config: { ...object(options?.transcription_config), model: native, language: locale, enable_partials: true },
       ...(agent && { turn_config: { turn_detection_mode: 'vad' } }) };
     target.searchParams.set('jwt', secret);
     let sent = 0, acknowledged = 0, ready = false, delimiter = ' ';

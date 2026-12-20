@@ -143,20 +143,22 @@ export function writeSpeechPreferences(scope: string | undefined, value: SpeechP
 }
 
 export function speechOptionsForModel(route: SpeechRoute, model: string, settings: SpeechPreferences): Omit<SpeechRequest, 'model' | 'text'> {
+  const provider = model.split('/', 1)[0];
+  const preferences = Object.hasOwn(settings.providers, provider) ? nativeSpeechPreferences(provider, settings.providers[provider]) : undefined;
+  const providerOptions = preferences && Object.keys(preferences).length ? { [provider]: preferences } : undefined;
   if (model === 'google/lyria-3-clip-preview' || model === 'google/lyria-3.5' || model === 'google/lyria-4') {
     const configured = route === '/v1/audio/speech' ? settings.native : settings.general;
     return { instructions: configured.instructions, outputFormat: model !== 'google/lyria-3-clip-preview' && configured.outputFormat === 'wav' ? 'wav' : 'mp3' };
   }
   if (route === 'websocket' && model === 'palabraai/tts') {
     const { voice, language } = settings.general;
-    return { voice, language };
+    return { voice, language, ...(providerOptions && { providerOptions }) };
   }
   if (route === 'websocket' && isRealtimeOnlySpeechModel(model)) {
     // HTTP preferences (including encoded formats) do not configure a Realtime session.
     const { voice, instructions, speed } = settings.general;
-    return { voice, instructions, speed };
+    return { voice, instructions, speed, ...(providerOptions && { providerOptions }) };
   }
-  const provider = model.split('/', 1)[0];
   const native = route === '/v1/audio/speech';
   const options: NativeSpeechOptions & { language?: string } = native ? { ...settings.native } : { ...settings.general };
   if (provider === 'openai' && !native) {
@@ -170,7 +172,6 @@ export function speechOptionsForModel(route: SpeechRoute, model: string, setting
   // Gemini returns raw PCM by default; request a playable container when no format was chosen.
   if (provider === 'google') options.outputFormat ??= 'wav';
 
-  const preferences = Object.hasOwn(settings.providers, provider) ? nativeSpeechPreferences(provider, settings.providers[provider]) : undefined;
   if (provider === 'speko') {
     const intent = preferences?.intent;
     if (settings.general.language !== undefined && (intent === undefined || intent !== null && typeof intent === 'object' && !Array.isArray(intent)) &&
