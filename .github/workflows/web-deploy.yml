@@ -34,8 +34,10 @@ jobs:
         run: npm ci
 
       - name: Run tests
+        env:
+          STREAIK_CATALOG_DIR: ${{ github.workspace }}/.catalog
         run: npm test
-
+        
       - name: Check provider form output
         env:
           STREAIK_CATALOG_DIR: ${{ github.workspace }}/.catalog
