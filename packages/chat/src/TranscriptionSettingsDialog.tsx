@@ -96,7 +96,10 @@ function GladiaFields({ options, set }: FileFieldsProps) {
       {f.toggle('Summarization', options.summarization, value => set('summarization', value))}
     </div>
     {options.custom_vocabulary === true && <ListField label="Vocabulary" value={listValue(vocabulary.vocabulary)}
-      onChange={terms => set('custom_vocabulary_config', terms?.length ? { ...vocabulary, vocabulary: terms } : undefined)} />}
+      onChange={terms => {
+        const { vocabulary: _previous, ...other } = vocabulary;
+        set('custom_vocabulary_config', terms?.length ? { ...other, vocabulary: terms } : Object.keys(other).length ? other : undefined);
+      }} />}
   </>;
 }
 
@@ -159,20 +162,27 @@ function NavanaFields({ options, set }: FileFieldsProps) {
   </>;
 }
 
-const fileForms = { openai: OpenAIFields, breadtts: OpenAIFields, deepgram: DeepgramFields, gladia: GladiaFields,
-  google: GoogleFields, speko: SpekoFields, khayaai: KhayaFields, navana: NavanaFields };
-type FileProvider = keyof typeof fileForms;
+const fileOverrides: Partial<Record<string, React.ComponentType<FileFieldsProps>>> = {
+  'forms/openai/transcription.json': OpenAIFields,
+  'forms/openai/transcription/model/whisper-1.json': OpenAIFields,
+  'forms/openai/transcription/model/gpt-4o-transcribe-diarize.json': OpenAIFields,
+  'forms/breadtts/transcription.json': OpenAIFields,
+  'forms/deepgram/transcription.json': DeepgramFields,
+  'forms/gladia/transcription.json': GladiaFields,
+  'forms/google/transcription.json': GoogleFields,
+  'forms/speko/transcription.json': SpekoFields,
+  'forms/khayaai/transcription.json': KhayaFields,
+  'forms/navana/transcription.json': NavanaFields,
+};
 
-function fileSettingsForm(route: GatewayTranscriptionEndpoint, provider?: string) {
-  if (provider && Object.hasOwn(fileForms, provider) && (provider === 'openai' || provider === 'breadtts' || provider === 'deepgram' || provider === 'speko'
-    || provider === 'khayaai' || provider === 'navana' || route === '/api/transcriptions')) {
-    return fileForms[provider as FileProvider];
-  }
+function transcriptionForm(route: string, model?: string) {
+  if (!model) return;
+  return resolveProviderForm({ provider: model.split('/')[0], type: 'transcription', route, model,
+    tags: route === 'websocket' ? ['realtime'] : [] });
 }
 
 export function hasTranscriptionSettings(route: GatewayTranscriptionEndpoint, fileModel?: string, liveModel?: string) {
-  // A supported real-time model always has settings, even when there is no file form.
-  return !!(liveModel || fileSettingsForm(route, fileModel?.split('/')[0]));
+  return !!(transcriptionForm('websocket', liveModel) || transcriptionForm(route, fileModel));
 }
 
 export function TranscriptionSettingsDialog({ initial, onSave, onClose, route, fileModel, liveModel }: {
@@ -190,8 +200,10 @@ export function TranscriptionSettingsDialog({ initial, onSave, onClose, route, f
   const fileProvider = fileModel?.split('/')[0];
   const liveProvider = liveModel?.split('/')[0];
   const native = route === '/v1/audio/transcriptions';
-  const Form = fileSettingsForm(route, fileProvider);
-  const panels = [...new Set([Form && fileProvider, liveProvider].filter((provider): provider is string => !!provider))];
+  const fileForm = transcriptionForm(route, fileModel);
+  const liveForm = transcriptionForm('websocket', liveModel);
+  const Override = fileForm && fileOverrides[fileForm.id];
+  const panels = [...new Set([fileForm && fileProvider, liveForm && liveProvider].filter((provider): provider is string => !!provider))];
   const general = native && panels.includes('openai');
   const tabs = [...(general ? [['general', t('General'), 'settings'] as const] : []), ...panels.filter(provider => !(general && provider === 'openai'))
     .map(provider => [provider, providerName(provider)] as const)];
@@ -208,14 +220,15 @@ export function TranscriptionSettingsDialog({ initial, onSave, onClose, route, f
       {tabs.map(([key]) => {
         const provider = key === 'general' ? 'openai' : key;
         return <div key={key} role="tabpanel" id={`${id}-${key}-panel`} aria-labelledby={`${id}-${key}-tab`} hidden={active !== key} onInvalid={() => setTab(key)}>
-          {fileModel && Form && provider === fileProvider && <section className="chat-tool-card">
+          {fileModel && fileForm && provider === fileProvider && <section className="chat-tool-card">
             <h3>{key === 'general' ? providerName(provider) : t(provider === 'openai' || provider === 'google' ? 'General' : 'File transcription')}</h3>
-            <div className="image-settings-fields"><Form key={reset} model={fileModel} route={route} options={value.providerOptions[provider] ?? {}}
+            <div className="image-settings-fields">{Override ? <Override key={reset} model={fileModel} route={route} options={value.providerOptions[provider] ?? {}}
               set={(name, option) => setValue(current => ({ ...current,
                 providerOptions: { ...current.providerOptions, [provider]: { ...current.providerOptions[provider], [name]: option } },
-              }))} /></div>
+              }))} /> : <ProviderSchemaEditor key={reset} schema={fileForm.schema} value={value.providerOptions[provider] ?? {}}
+                onChange={options => setValue(current => ({ ...current, providerOptions: { ...current.providerOptions, [provider]: options } }))} />}</div>
           </section>}
-          {liveModel && provider === liveProvider && <section className="chat-tool-card"><h3>{t('Real-time')}</h3><div className="image-settings-fields" key={reset}>
+          {liveModel && liveForm && provider === liveProvider && <section className="chat-tool-card"><h3>{t('Real-time')}</h3><div className="image-settings-fields" key={reset}>
             {provider === 'speechmatics' && f.choice('Region', value.speechmaticsRegion, ['global', 'eu', 'us', 'au'], speechmaticsRegion =>
               setValue(current => ({ ...current, speechmaticsRegion })), 'global')}
             {provider === 'google' ? <>
@@ -240,3 +253,5 @@ export function TranscriptionSettingsDialog({ initial, onSave, onClose, route, f
     </form>
   </dialog>;
 }
+import { resolveProviderForm } from './providerForms';
+import { ProviderSchemaEditor } from './ProviderSchemaEditor';

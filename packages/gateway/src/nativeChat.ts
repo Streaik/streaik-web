@@ -295,6 +295,8 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
         let body = target.requestBody ? target.requestBody(init.body) : extendNativeTools(init.body, definitions, endpoint, model);
         if (openAIResponses) body = mergeOpenAIResponsesOptions(body, videoMode ? { ...nativeOptions, include } : nativeOptions, registerSearch);
         if (anthropic && endpoint === '/v1/messages') body = mergeAnthropicMessagesOptions(body, anthropicOptions, toolChoice);
+        if (endpoint === '/v1/chat/completions' && !target.requestBody && !managed)
+          body = mergeCompatibleChatOptions(body, providerMetadata, model);
         if (!target.requestBody) body = withNativeReasoning(body, endpoint, reasoning);
         if (structure !== undefined && (target.requestBody || managed)) throw new GatewayError('This route does not support Structure.');
         body = withNativeStructure(body, endpoint, structure);
@@ -460,3 +462,4 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
   };
 }
 import { prepareVideoAttachments, videoReadMode, withVideoAttachments } from './videoRead.ts';
+import { mergeCompatibleChatOptions } from './nativeToolOptions.ts';

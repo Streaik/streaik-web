@@ -7,7 +7,7 @@ export const isSpeechEndpoint = (value: unknown): value is GatewaySpeechEndpoint
 export const speechFormats = ['mp3', 'wav', 'opus', 'aac', 'flac', 'pcm'] as const;
 
 export type SpeechOptions = { voice?: string; outputFormat?: string; instructions?: string; speed?: number; language?: string };
-type SpeechParameter = string | number | boolean | null | SpeechParameter[] | SpeechProviderConfig;
+type SpeechParameter = string | number | boolean | null | readonly SpeechParameter[] | SpeechProviderConfig;
 export type SpeechProviderConfig = { [key: string]: SpeechParameter | undefined };
 export type SpeechRequest = SpeechOptions & {
   model: string; text: string; outputSampleRate?: number; streamFormat?: 'audio' | 'sse'; providerOptions?: Record<string, SpeechProviderConfig>;

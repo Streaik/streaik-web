@@ -20,7 +20,7 @@ import { patchAgentProviderModels, withAgentProviderOptions } from './agentProvi
 import { ChatIcon } from './ChatIcon';
 import { DialogTabs } from './DialogTabs';
 import { useAppTranslation } from './i18n';
-import { chatProviders } from './providerChat/settings';
+import { chatProviderLabel } from './providerChat/settings';
 import type { ChatProviderId, NativeOptions } from './providerChat/settings';
 import type { McpOptions } from './mcp';
 
@@ -75,9 +75,10 @@ export function AgentEditor({ entry, seed, catalog, catalogStatus, tags, mcpServ
   const discovery = useMcpSelection(mcpServers);
   const [requestedTab, setTab] = useState<EditorTab>('general');
   const [error, setError] = useState<Error>();
-  const providers = agentProviderGroups(draft.models, catalog);
+  const formRoute = draft.route ?? '/api/chat';
+  const providers = agentProviderGroups(draft.models, catalog, formRoute);
   const providerTabs = Array.from(providers, ([provider, entries]) => ({ provider, entries, key: `provider-${provider}` as const }));
-  const tabs = [...baseTabs, ...providerTabs.map(({ key, provider }) => [key, chatProviders[provider].label] as const)];
+  const tabs = [...baseTabs, ...providerTabs.map(({ key, provider }) => [key, chatProviderLabel(provider) ?? provider] as const)];
   const tab = tabs.some(([key]) => key === requestedTab) ? requestedTab : 'general';
   const id = useId();
   const panels = useRef<HTMLDivElement>(null);
@@ -96,8 +97,12 @@ export function AgentEditor({ entry, seed, catalog, catalogStatus, tags, mcpServ
     setError(undefined);
   }
 
-  function patchProvider(provider: ChatProviderId, previous: NativeOptions, next: NativeOptions) {
-    setDraft(old => ({ ...old, models: patchAgentProviderModels(old.models, provider, previous, next) }));
+  function patchProvider(provider: ChatProviderId, indexes: readonly number[], previous: NativeOptions, next: NativeOptions) {
+    setDraft(old => {
+      const changed = patchAgentProviderModels(indexes.map(index => old.models[index]), provider, previous, next);
+      const updates = new Map(indexes.map((index, i) => [index, changed[i]]));
+      return { ...old, models: old.models.map((model, i) => updates.get(i) ?? model) };
+    });
     setError(undefined);
   }
 
@@ -144,7 +149,7 @@ export function AgentEditor({ entry, seed, catalog, catalogStatus, tags, mcpServ
         </section>)}
         {providerTabs.map(({ key, provider, entries }) => <section key={key} className="agent-panel" id={`${id}-${key}-panel`}
           role="tabpanel" aria-labelledby={`${id}-${key}-tab`} hidden={key !== tab}>
-          <AgentProviderFields provider={provider} entries={entries} onChange={patchModel} onChangeAll={patchProvider}
+          <AgentProviderFields provider={provider} entries={entries} route={formRoute} onChange={patchModel} onChangeAll={patchProvider}
             shellSkills={tab === key ? { local: localSkills, remote: remoteSkills, onBusyChange: setShellSkillBusy } : undefined} />
         </section>)}
       </div>

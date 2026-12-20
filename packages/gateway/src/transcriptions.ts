@@ -14,7 +14,7 @@ export type Transcript = { text: string; segments: TranscriptSegment[]; duration
   sourceResponses?: { offset: number; end: number; result: Record<string, unknown> }[];
   /** Provider-reported session counters observed in the browser, not gateway billing. */
   realtimeUsage?: { source: 'browser'; finalAudioMs?: number; totalAudioMs?: number } };
-type TranscriptionValue = string | number | boolean | TranscriptionConfig | readonly (string | TranscriptionConfig)[];
+type TranscriptionValue = string | number | boolean | null | TranscriptionConfig | readonly TranscriptionValue[];
 export type TranscriptionConfig = { [key: string]: TranscriptionValue | undefined };
 export type TranscriptionOptions = { providerOptions?: Readonly<Record<string, TranscriptionConfig>>; language?: string; prompt?: string; diarization?: boolean };
 export type GoogleLiveTranscriptionConfig = { languageCodes?: string[]; customVocabulary?: string[]; mode?: 'VERBATIM' | 'SMART'; sourceText?: string };

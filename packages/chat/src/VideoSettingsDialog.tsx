@@ -11,9 +11,11 @@ import type { VideoFrameFiles } from './videoDraft';
 import { defaultVideoPreferences, maxVideoCount, videoAspectRatioPattern, videoAspectRatios, videoResolutionPattern, videoResolutions } from './videoPreferences';
 import type { VideoPreferences } from './videoPreferences';
 import { Card, Choice, FieldGrid, setOption, Text } from './providerChat/fields';
+import { ProviderSchemaEditor } from './ProviderSchemaEditor';
+import { resolveProviderForm } from './providerForms';
 
 type ProviderFormProps = { model: CatalogModel; value: VideoJsonObject; onChange: (value: VideoJsonObject) => void };
-const providerForms: ReadonlyMap<string, ComponentType<ProviderFormProps>> = new Map([['aderra', AderraVideoFields]]);
+const providerOverrides: ReadonlyMap<string, ComponentType<ProviderFormProps>> = new Map([['forms/aderra/video.json', AderraVideoFields]]);
 
 function AderraVideoFields({ value, onChange }: ProviderFormProps) {
   return <Card title="Video"><FieldGrid>
@@ -60,8 +62,9 @@ export function VideoSettingsDialog({ model, initial, frameFiles, onSave, onClos
   const [frames, setFrames] = useState(frameFiles);
   const [selectedTab, setTab] = useState('general');
   const provider = model?.provider;
-  const ProviderForm = provider && providerForms.get(provider);
-  const providerTab = provider && ProviderForm ? `provider-${provider}` : undefined;
+  const form = model && resolveProviderForm({ provider: model.provider, type: 'video', route: '/api/videos', model: model.id, tags: model.tags });
+  const Override = form && providerOverrides.get(form.id);
+  const providerTab = provider && form ? `provider-${provider}` : undefined;
   const tab = selectedTab === providerTab ? selectedTab : 'general';
   function setOption<K extends keyof VideoPreferences>(key: K, option: VideoPreferences[K]) {
     setValue(current => ({ ...current, [key]: option }));
@@ -108,11 +111,14 @@ export function VideoSettingsDialog({ model, initial, frameFiles, onSave, onClos
           </div>
         </section>
       </div>
-      {model && provider && providerTab && ProviderForm && <div id={`${id}-${providerTab}-panel`} role="tabpanel"
+      {model && provider && providerTab && form && <div id={`${id}-${providerTab}-panel`} role="tabpanel"
         aria-labelledby={`${id}-${providerTab}-tab`} hidden={tab !== providerTab} onInvalid={() => setTab(providerTab)}>
-        <ProviderForm model={model} value={value.byProvider[provider] ?? {}} onChange={options => setValue(current => ({
+        {(() => {
+          const props = { value: value.byProvider[provider] ?? {}, onChange: (options: VideoJsonObject) => setValue(current => ({
           ...current, byProvider: { ...current.byProvider, [provider]: options },
-        }))} />
+          })) };
+          return Override ? <Override model={model} {...props} /> : <ProviderSchemaEditor schema={form.schema} {...props} />;
+        })()}
       </div>}
       <footer className="chat-tool-footer">
         <Button type="button" variant="subtle" onClick={() => { setValue(defaultVideoPreferences); setFrames({}); setTab('general'); }}>{t('Restore defaults')}</Button>

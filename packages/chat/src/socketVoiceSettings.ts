@@ -39,44 +39,42 @@ const optionalDate = (value: unknown) => typeof value === 'string' && value.trim
 
 export function normalizeGoogleVoice(value: unknown): GoogleVoiceSettings {
   const v = obj(value), setup = obj(v.bidiGenerateContentSetup);
-  const voiceName = choice(obj(obj(obj(obj(setup.generationConfig).speechConfig).voiceConfig).prebuiltVoiceConfig).voiceName, googleVoices);
-  const vad = obj(obj(setup.realtimeInputConfig).automaticActivityDetection), compression = obj(setup.contextWindowCompression);
+  const realtime = obj(setup.realtimeInputConfig), vad = obj(realtime.automaticActivityDetection), compression = obj(setup.contextWindowCompression);
   return {
+    ...v,
     uses: number(v.uses, 1, 100), expireTime: optionalDate(v.expireTime), newSessionExpireTime: optionalDate(v.newSessionExpireTime),
     ...(v.speech != null && { speech: normalizeGoogleSpeech(v.speech) }),
     ...(v.bidiGenerateContentSetup != null && { bidiGenerateContentSetup: {
-      generationConfig: voiceName ? { speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName } } } } : undefined,
-      ...(setup.inputAudioTranscription != null && { inputAudioTranscription: {} }),
-      ...(setup.outputAudioTranscription != null && { outputAudioTranscription: {} }),
-      realtimeInputConfig: Object.keys(vad).length ? { automaticActivityDetection: { disabled: vad.disabled === true ? true : undefined,
-        prefixPaddingMs: number(vad.prefixPaddingMs, 0, 10000), silenceDurationMs: number(vad.silenceDurationMs, 0, 10000) } } : undefined,
-      contextWindowCompression: setup.contextWindowCompression != null ? { triggerTokens: number(compression.triggerTokens, 1, 2_000_000),
-        slidingWindow: { targetTokens: number(obj(compression.slidingWindow).targetTokens, 1, 2_000_000) } } : undefined,
-      tools: Array.isArray(setup.tools) && setup.tools.some(tool => obj(tool).googleSearch != null) ? [{ googleSearch: {} }] : undefined,
-    } }),
+      ...setup,
+      ...(Object.keys(vad).length && { realtimeInputConfig: { ...realtime, automaticActivityDetection: { ...vad,
+        prefixPaddingMs: number(vad.prefixPaddingMs, 0, 10000), silenceDurationMs: number(vad.silenceDurationMs, 0, 10000) } } }),
+      ...(setup.contextWindowCompression != null && { contextWindowCompression: { ...compression, triggerTokens: number(compression.triggerTokens, 1, 2_000_000),
+        slidingWindow: { ...obj(compression.slidingWindow), targetTokens: number(obj(compression.slidingWindow).targetTokens, 1, 2_000_000) } } }),
+    } as GoogleVoiceSettings['bidiGenerateContentSetup'] }),
   };
 }
 
 export const gemini4Live = 'google/gemini-4-live';
 
 export function googleLiveSpeech(settings: GoogleVoiceSettings) {
-  return settings.speech ?? { voice: settings.bidiGenerateContentSetup?.generationConfig?.speechConfig?.voiceConfig.prebuiltVoiceConfig.voiceName };
+  return settings.speech ?? { voice: settings.bidiGenerateContentSetup?.generationConfig?.speechConfig?.voiceConfig?.prebuiltVoiceConfig?.voiceName };
 }
 
 function format(value: unknown): VoiceFormat | undefined {
   const f = obj(value);
-  if (f.type === 'audio/pcm') return { type: f.type, rate: choice(f.rate, spacexsiPcmRates) ?? 24000 };
-  if (f.type === 'audio/pcma' || f.type === 'audio/pcmu') return { type: f.type };
+  if (f.type === 'audio/pcm') return { ...f, type: f.type, rate: choice(f.rate, spacexsiPcmRates) ?? 24000 };
+  if (f.type === 'audio/pcma' || f.type === 'audio/pcmu') return { ...f, type: f.type };
 }
 
 export function normalizeSpaceXSIVoice(value: unknown): SpaceXSIVoiceSettings {
   const v = obj(value), s = obj(v.session), a = obj(s.audio), t = obj(s.turn_detection);
   const ttl = number(obj(v.expires_after).seconds, 1, 3600);
-  return { expires_after: ttl ? { seconds: ttl } : undefined, session: {
+  return { ...v, expires_after: ttl ? { ...obj(v.expires_after), seconds: ttl } : undefined, session: {
+    ...s,
     voice: choice(s.voice, spacexsiVoices), instructions: typeof s.instructions === 'string' && s.instructions.trim() ? s.instructions.slice(0, 16000) : undefined,
-    turn_detection: s.turn_detection === null ? null : t.type === 'server_vad' ? { type: 'server_vad',
+    turn_detection: s.turn_detection === null ? null : t.type === 'server_vad' ? { ...t, type: 'server_vad',
       idle_timeout_ms: number(t.idle_timeout_ms, 1, 600000) } : undefined,
-    audio: { input: { format: format(obj(a.input).format) }, output: { format: format(obj(a.output).format) } },
+    audio: { ...a, input: { ...obj(a.input), format: format(obj(a.input).format) }, output: { ...obj(a.output), format: format(obj(a.output).format) } },
   } };
 }
 
@@ -96,12 +94,15 @@ export function socketVoiceSetup(provider: SocketVoiceProvider, model: string, s
     }
     const config = normalizeGoogleVoice(settings?.google);
     const setup = config.bidiGenerateContentSetup ?? defaultGoogleVoiceSetup;
-    const nativeTools = [...(allowBuiltIns ? setup.tools ?? [] : []), ...(tools.length ? [{ functionDeclarations:
+    const builtIns = Array.isArray(setup.tools) ? setup.tools.filter(tool => Object.hasOwn(obj(tool), 'googleSearch')) : [];
+    const nativeTools = [...(allowBuiltIns ? builtIns : []), ...(tools.length ? [{ functionDeclarations:
       tools.map(({ name, description, parameters }) => ({ name, description, parametersJsonSchema: parameters })) }] : [])];
     const initialHistory = history.length > 0 && /^google\/gemini-3\.1-flash-live(?:-|$)/.test(model);
     const { voice, language } = googleLiveSpeech(config);
+    const { speechConfig, ...generation } = setup.generationConfig ?? {};
     const generationConfig = model === gemini4Live ? {
-      ...(voice || language ? { speechConfig: { ...(voice && { voiceConfig: { voice } }), ...(language && { languageCode: language }) } } : {}),
+      ...generation,
+      ...(voice || language ? { speechConfig: { ...speechConfig, ...(voice && { voiceConfig: { voice } }), ...(language && { languageCode: language }) } } : {}),
       ...(reasoning && reasoning !== 'none' ? { thinkingConfig: { thinkingLevel: reasoning.toUpperCase() } } : {}),
     } : setup.generationConfig;
     const session = { ...setup, model: `models/${model.slice('google/'.length)}`,
@@ -112,12 +113,12 @@ export function socketVoiceSetup(provider: SocketVoiceProvider, model: string, s
     return { ...common, tokenOptions: { ...config, bidiGenerateContentSetup: session }, session, input: pcm16, output: pcm24, initialHistory,
       manual: setup.realtimeInputConfig?.automaticActivityDetection?.disabled === true };
   }
-  const config = normalizeSpaceXSIVoice(settings?.spacexsi), s = config.session;
+  const { session: s, ...tokenOptions } = normalizeSpaceXSIVoice(settings?.spacexsi);
   const input = s?.audio?.input?.format ?? pcm24, output = s?.audio?.output?.format ?? pcm24;
-  return { ...common, tokenOptions: { expires_after: config.expires_after }, input, output, manual: s?.turn_detection === null,
-    session: { voice: s?.voice, instructions: [instructions, s?.instructions].filter(Boolean).join('\n\n') || undefined,
+  return { ...common, tokenOptions, input, output, manual: s?.turn_detection === null,
+    session: { ...s, voice: s?.voice, instructions: [instructions, s?.instructions].filter(Boolean).join('\n\n') || undefined,
       turn_detection: s?.turn_detection === undefined ? { type: 'server_vad' } : s.turn_detection,
-      audio: { input: { format: input, transcription: { model: 'grok-transcribe' } }, output: { format: output } },
+      audio: { ...s?.audio, input: { ...s?.audio?.input, format: input, transcription: { model: 'grok-transcribe' } }, output: { ...s?.audio?.output, format: output } },
       tools: tools.length ? tools : undefined } };
 }
 import { roboticsModel } from '@streaik/gateway';

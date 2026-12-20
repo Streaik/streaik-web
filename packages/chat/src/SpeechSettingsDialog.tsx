@@ -9,7 +9,10 @@ import { googleSpeechVoices } from './googleSpeech';
 import type { GoogleSpeaker } from './googleSpeech';
 import { GoogleSpeechFields } from './GoogleSpeechFields';
 import { useAppTranslation } from './i18n';
-import { defaultSpeechPreferences, normalizeSpeechPreferences, speechProviderFields } from './speechPreferences';
+import { defaultSpeechPreferences, normalizeSpeechPreferences, speechFieldContainer, speechProviderFields } from './speechPreferences';
+import { commonProviderForm } from './providerForms';
+import { ProviderSchemaEditor } from './ProviderSchemaEditor';
+import { nativeObject } from './providerChat/settings';
 import type { NativeSpeechOptions, SpeechPreferences, SpeechRoute } from './speechPreferences';
 
 const voices = ['alloy', 'ash', 'ballad', 'coral', 'echo', 'fable', 'onyx', 'nova', 'sage', 'shimmer', 'verse', 'marin', 'cedar'];
@@ -85,15 +88,19 @@ export function SpeechSettingsDialog({ route, models, initial, transcriptNames, 
   const id = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => { if (dialog.current && !dialog.current.open) dialog.current.showModal(); }, []);
-  const [value, setValue] = useState(initial);
+  const [value, setValue] = useState(() => normalizeSpeechPreferences(initial));
   const [tab, setTab] = useState('general');
   const [reset, setReset] = useState(0);
   const [issue, setIssue] = useState('');
   const native = route === '/v1/audio/speech';
   const realtimeOnly = route === 'websocket' && models.length > 0 && models.every(model => isRealtimeOnlySpeechModel(model.id));
   const palabra = realtimeOnly && models.every(model => model.id === 'palabraai/tts');
-  const providers = [...new Set(models.map(({ id }) => id.split('/', 1)[0]))].filter(provider =>
-    Object.hasOwn(speechProviderFields, provider) || provider === 'google' && route !== 'websocket' || provider === 'openai' && !native && !realtimeOnly);
+  const forms = new Map([...new Set(models.map(({ provider }) => provider))].flatMap(provider => {
+    const form = commonProviderForm(models.filter(model => model.provider === provider), 'speech', route);
+    return form ? [[provider, form] as const] : [];
+  }));
+  const providers = [...forms.keys()].filter(provider => provider !== 'openai' || !native && !realtimeOnly)
+    .filter(provider => provider !== 'palabraai' || !palabra);
   const tabs = [['general', t('General'), 'settings'] as const, ...providers.map(provider => [provider, providerName(provider)] as const)];
   const active = tabs.some(([key]) => key === tab) ? tab : 'general';
   return <dialog ref={dialog} className="chat-settings chat-tools-dialog image-settings-dialog" aria-labelledby={`${id}-title`} onClose={onClose}>
@@ -123,10 +130,18 @@ export function SpeechSettingsDialog({ route, models, initial, transcriptNames, 
               <GoogleSpeakerFields speakers={value.googleSpeakers ?? []} names={transcriptNames}
                 onChange={googleSpeakers => { setIssue(''); setValue(current => ({ ...current, googleSpeakers })); }} />
             </div>
-          : <div className="image-settings-fields">{speechProviderFields[key].map(field => {
-            const option = value.providers[key]?.[field.key];
-            const change = (option: string | number | boolean | undefined) => setValue(current => ({ ...current, providers: { ...current.providers,
-              [key]: { ...current.providers[key], [field.key]: option } } }));
+          : Object.hasOwn(speechProviderFields, key) ? <div className="image-settings-fields">{speechProviderFields[key].map(field => {
+            const branch = speechFieldContainer(key) ?? (key === 'speko' && field.key !== 'workload' ? 'intent' : undefined);
+            const properties = forms.get(key)?.schema.properties;
+            if (!(branch ? properties?.[branch]?.properties?.[field.key] : properties?.[field.key])) return null;
+            const read = (options?: typeof value.providers[string]) => branch ? nativeObject(options?.[branch]) : options;
+            const stored = read(value.providers[key])?.[field.key];
+            const option = key === 'mayaresearch' && field.key === 'sample_rate' && typeof stored === 'number' ? String(stored) : stored;
+            const change = (option: string | number | boolean | undefined) => setValue(current => {
+              const prior = current.providers[key];
+              const options = { ...read(prior), [field.key]: option };
+              return { ...current, providers: { ...current.providers, [key]: branch ? { ...prior, [branch]: options } : options } };
+            });
             return field.kind === 'checkbox' ? <Switch key={field.key} label={t(field.label)} checked={option === true} onCheckedChange={change} />
               : field.kind === 'choice' ? <label key={field.key}><span>{t(field.label)}</span><select value={typeof option === 'string' ? option : ''}
                 onChange={event => change(event.currentTarget.value || undefined)}><option value="">{t('Default')}</option>
@@ -135,7 +150,8 @@ export function SpeechSettingsDialog({ route, models, initial, transcriptNames, 
                 value={typeof option === 'string' ? option : ''} onChange={event => change(event.currentTarget.value || undefined)} /></label>
               : <label key={field.key}><span>{t(field.label)}</span><input type="number" min={field.min} max={field.max} step={field.step}
                 value={typeof option === 'number' ? option : ''} onChange={event => change(Number.isFinite(event.currentTarget.valueAsNumber) ? event.currentTarget.valueAsNumber : undefined)} /></label>;
-          })}</div>}
+          })}</div> : <ProviderSchemaEditor key={reset} schema={forms.get(key)!.schema} value={value.providers[key] ?? {}}
+            onChange={options => setValue(current => ({ ...current, providers: { ...current.providers, [key]: options } }))} />}
         </section>
       </div>)}
       {issue && <p className="chat-attachment-notice" role="alert">{t(issue)}</p>}

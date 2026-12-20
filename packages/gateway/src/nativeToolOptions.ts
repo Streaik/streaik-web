@@ -92,9 +92,8 @@ export function mergeOpenAIResponsesOptions(body: BodyInit | null | undefined, o
 // Direct requests may use it only when the upstream itself accepts that wire format.
 const scopedChatExtensions: Readonly<Record<string, {
   direct?: NativeChatEndpoint;
-  options?: (value: Record<string, unknown>) => Record<string, unknown> | undefined;
 }>> = {
-  ditfa: { direct: '/v1/chat/completions', options: ({ allow_paid }) => typeof allow_paid === 'boolean' ? { allow_paid } : undefined },
+  ditfa: { direct: '/v1/chat/completions' },
   speko: {},
 };
 
@@ -102,14 +101,26 @@ export function supportsScopedChatOptions(provider: string, direct?: NativeChatE
   return Object.hasOwn(scopedChatExtensions, provider) && (!direct || scopedChatExtensions[provider].direct === direct);
 }
 
+export function mergeCompatibleChatOptions(body: BodyInit | null | undefined, metadata: unknown, model: string) {
+  if (typeof body !== 'string') return body;
+  const provider = model.split('/', 1)[0];
+  if (supportsScopedChatOptions(provider)) return body;
+  const options = asRecord(asRecord(metadata)?.[provider]);
+  if (!options || Array.isArray(options)) return body;
+  const request = JSON.parse(body);
+  for (const [name, value] of Object.entries(options)) {
+    const key = name.toLowerCase();
+    if (!ownedResponsesFields.has(key) && !['functions', 'function_call', 'parallel_tool_calls', 'n', 'provideroptions', '__proto__', 'constructor'].includes(key))
+      request[name] = value;
+  }
+  return JSON.stringify(request);
+}
+
 export function withScopedChatOptions(init: RequestInit, provider: string, metadata: unknown, direct?: NativeChatEndpoint) {
   if (typeof init.body !== 'string' || !supportsScopedChatOptions(provider, direct)) return init;
-  const extension = scopedChatExtensions[provider];
   const options = asRecord(asRecord(metadata)?.[provider]);
   if (!options || Array.isArray(options)) return init;
-  const scoped = extension.options ? extension.options(options) : options;
-  if (!scoped) return init;
-  return { ...init, body: JSON.stringify({ ...JSON.parse(init.body), [provider]: scoped }) };
+  return { ...init, body: JSON.stringify({ ...JSON.parse(init.body), [provider]: options }) };
 }
 
 /** Extend only client function definitions; let the SDK own all other protocol fields. */

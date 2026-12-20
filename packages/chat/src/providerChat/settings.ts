@@ -35,38 +35,35 @@ export const chatProviders = {
   together: { label: 'Together AI', options: (value, id) => optionForModel(value, 'reasoning_effort', supportsGptOssEffort(id)) },
 } satisfies Record<string, ProviderAdapter>;
 
-export type ChatProviderId = keyof typeof chatProviders;
+export type ChatProviderId = string;
 export type ProviderChatSettings = Readonly<Partial<Record<ChatProviderId, NativeOptions>>>;
 
-const isProvider = (id: string): id is ChatProviderId => Object.hasOwn(chatProviders, id);
+const adapterFor = (id: string): ProviderAdapter | undefined => Object.hasOwn(chatProviders, id) ? chatProviders[id as keyof typeof chatProviders] : undefined;
+export const chatProviderLabel = (id: string) => adapterFor(id)?.label;
 export function chatProviderForModel(modelId: string): ChatProviderId | undefined {
   const separator = modelId.indexOf('/');
   if (separator < 1 || separator === modelId.length - 1) return;
   const provider = modelId.slice(0, separator);
-  if (isProvider(provider)) return provider;
+  if (/^[a-z0-9][a-z0-9_-]*$/.test(provider)) return provider;
 }
 
 export const nativeObject = (value: unknown): NativeOptions | undefined =>
   value !== null && typeof value === 'object' && !Array.isArray(value) ? value as NativeOptions : undefined;
 
 export function normalizeProviderChatSettings(value: unknown): ProviderChatSettings {
-  const settings: Partial<Record<ChatProviderId, NativeOptions>> = {};
+  const settings: [string, NativeOptions][] = [];
   for (const [id, config] of Object.entries(nativeObject(value) ?? {})) {
     const options = nativeObject(config);
-    if (!isProvider(id) || !options) continue;
+    if (!options) continue;
     const native = id === 'openai' ? normalizeOpenAIOptions(options) : options;
-    if (Object.keys(native).length) settings[id] = native;
+    if (Object.keys(native).length) settings.push([id, native]);
   }
-  return settings;
+  return Object.fromEntries(settings);
 }
 
 export function persistentProviderChatSettings(value: unknown): ProviderChatSettings {
   const settings = normalizeProviderChatSettings(value);
-  return Object.fromEntries(Object.entries(settings).map(([id, options]) => {
-    if (!isProvider(id)) return [id, options];
-    const provider = chatProviders[id];
-    return [id, 'persist' in provider ? provider.persist(options) : options];
-  }));
+  return Object.fromEntries(Object.entries(settings).map(([id, options]) => [id, options && (adapterFor(id)?.persist?.(options) ?? options)]));
 }
 
 export function activeChatProviders(models: readonly ChatModel[]) {
@@ -87,7 +84,7 @@ export function chatProviderRequest(settings: ProviderChatSettings | undefined, 
   if (!modelId) return;
   const provider = chatProviderForModel(modelId);
   if (!provider) return;
-  const saved = settings?.[provider] ?? (provider === 'anthropic' || provider === 'openai' ? {} : undefined);
+  const saved = (settings && Object.hasOwn(settings, provider) ? settings[provider] : undefined) ?? (provider === 'anthropic' || provider === 'openai' ? {} : undefined);
   if (!saved) return;
   if (gateway && provider === 'openai') {
     const agent = nativeObject(saved.agent);
@@ -95,12 +92,12 @@ export function chatProviderRequest(settings: ProviderChatSettings | undefined, 
     if (agent || /^openai\/agent\//.test(modelId) && environment)
       return { providerMetadata: { openai: { ...(agent && { agent }), ...(environment && { environment }) } }, headers: undefined };
   }
-  const adapter: ProviderAdapter = chatProviders[provider];
-  const options = adapter.options(saved, modelId, allowClientSearch, onTool);
+  const adapter = adapterFor(provider);
+  const options = adapter?.options(saved, modelId, allowClientSearch, onTool) ?? saved;
   // Raw pass-through lists retain their source indexes. Adapters that transform
   // a list report the original index for each entry they forward.
   if (onTool && options.tools === saved.tools && Array.isArray(options.tools)) options.tools.forEach((_, index) => onTool(index));
   if (Object.values(options).some(value => value !== undefined)) return {
-    providerMetadata: { [provider]: options }, headers: adapter.headers?.(saved, options),
+    providerMetadata: { [provider]: options }, headers: adapter?.headers?.(saved, options),
   };
 }

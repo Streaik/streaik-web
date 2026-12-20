@@ -102,7 +102,7 @@ export { maxSkillZipBytes } from './skills.ts';
 export type CredentialRequest = { kind: 'models'; resource?: 'skills' } | { kind: 'chat' | 'decision' | 'image' | 'video' | 'skill' | 'transcription' | 'speech' | 'realtime'; provider: string };
 export type Credentials = (request: CredentialRequest) => HeadersInit | Promise<HeadersInit>;
 /** `created` is the model creation time in Unix seconds, when the provider supplies it. */
-export type ChatModel = { id: string; name: string; provider: string; created?: number };
+export type ChatModel = { id: string; name: string; provider: string; created?: number; tags?: readonly string[] };
 export type CatalogModel = ChatModel & {
   type?: string;
   tags: readonly string[];

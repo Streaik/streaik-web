@@ -8,19 +8,23 @@ import { AnthropicChatConfigForm } from './anthropic/AnthropicChatConfigForm';
 import { GoogleChatConfigForm } from './google/GoogleChatConfigForm';
 import type { ShellSkillCatalog } from './openai/ShellSkillPicker';
 import { AderraChatForm, DitfaChatForm, SpekoChatForm } from './RouterChatForms';
+import { commonProviderForm } from '../providerForms';
+import { ProviderSchemaEditor } from '../ProviderSchemaEditor';
 
-const forms: Record<Exclude<ChatProviderId, 'openai'>, ComponentType<ProviderFormProps>> = {
-  aderra: AderraChatForm,
-  ditfa: DitfaChatForm,
-  speko: SpekoChatForm,
-  cerebras: CerebrasChatConfigForm,
-  together: TogetherChatConfigForm,
-  anthropic: AnthropicChatConfigForm,
-  google: GoogleChatConfigForm,
+const overrides: Partial<Record<string, ComponentType<ProviderFormProps & { shellSkills?: ShellSkillCatalog }>>> = {
+  'forms/openai/language.json': OpenAIChatConfigForm,
+  'forms/aderra/language.json': AderraChatForm,
+  'forms/ditfa/language.json': DitfaChatForm,
+  'forms/speko/language.json': SpekoChatForm,
+  'forms/cerebras/language.json': CerebrasChatConfigForm,
+  'forms/together/language.json': TogetherChatConfigForm,
+  'forms/anthropic/language.json': AnthropicChatConfigForm,
+  'forms/google/language.json': GoogleChatConfigForm,
 };
 
-export function ProviderChatForm({ provider, shellSkills, ...props }: ProviderFormProps & { provider: ChatProviderId; shellSkills?: ShellSkillCatalog }) {
-  if (provider === 'openai') return <OpenAIChatConfigForm {...props} shellSkills={shellSkills} />;
-  const Form = forms[provider];
-  return <Form {...props} />;
+export function ProviderChatForm({ provider, route, ...props }: ProviderFormProps & { provider: ChatProviderId; route: string; shellSkills?: ShellSkillCatalog }) {
+  const form = commonProviderForm(props.models, 'language', route);
+  if (!form || form.provider !== provider) return null;
+  const Override = overrides[form.id];
+  return Override ? <Override {...props} /> : <ProviderSchemaEditor schema={form.schema} {...props} />;
 }

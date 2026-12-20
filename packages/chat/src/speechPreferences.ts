@@ -10,8 +10,7 @@ export const resolveSpeechRoute = (selected?: SpeechRoute, model?: CatalogModel)
   model?.provider === 'openai' && supportsRealtimeSpeech(model) ? 'websocket'
     : selected ?? (supportsRealtimeSpeech(model) && model?.provider !== 'fishaudio' ? 'websocket' : gatewaySpeechEndpoints[0]);
 export type NativeSpeechOptions = Omit<SpeechOptions, 'language'> & Pick<SpeechRequest, 'streamFormat'>;
-type Option = string | number | boolean | undefined;
-type ProviderPreferences = Record<string, Option>;
+type ProviderPreferences = SpeechProviderConfig;
 export type SpeechPreferences = {
   general: SpeechOptions; native: NativeSpeechOptions;
   providers: Record<string, ProviderPreferences>;
@@ -86,6 +85,27 @@ export function useSpeechRoute(scope?: string): SpeechRouteSetting {
 }
 
 const object = (value: unknown) => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
+export const speechFieldContainer = (provider: string) => provider === 'elevenlabs' || provider === 'zeligate' ? 'voice_settings' : undefined;
+
+// Read the old flat preferences once into the provider's JSON shape. Do not reconstruct
+// native documents from the controls: unknown settings and explicit nulls remain intact.
+function nativeSpeechPreferences(provider: string, value: ProviderPreferences): ProviderPreferences {
+  const container = speechFieldContainer(provider);
+  const keys = container ? speechProviderFields[provider].map(field => field.key) : provider === 'speko' ? ['language', 'region', 'optimizeFor'] : [];
+  const branch = container ?? 'intent';
+  const options = { ...value };
+  if (keys.length && (options[branch] === undefined || options[branch] !== null && typeof options[branch] === 'object' && !Array.isArray(options[branch]))) {
+    const nested = { ...options[branch] as ProviderPreferences | undefined };
+    for (const key of keys) if (Object.hasOwn(options, key) && !Object.hasOwn(nested, key)) {
+      nested[key] = options[key];
+      delete options[key];
+    }
+    if (Object.keys(nested).length) options[branch] = nested;
+  }
+  if (provider === 'mayaresearch' && typeof options.sample_rate === 'string' && /^(8000|16000|24000)$/.test(options.sample_rate))
+    options.sample_rate = Number(options.sample_rate);
+  return options;
+}
 const text = (value: unknown, max: number) => typeof value === 'string' ? value.trim().slice(0, max) || undefined : undefined;
 const number = (value: unknown, min: number, max: number) => typeof value === 'number' && value >= min && value <= max ? value : undefined;
 function speechOptions(raw: unknown, min: number, max: number): SpeechOptions {
@@ -108,19 +128,8 @@ export function normalizeSpeechPreferences(raw: unknown): SpeechPreferences {
       const name = text(speaker, 128);
       return name && isGoogleSpeechVoice(voice) ? [{ speaker: name, voice }] : [];
     }) : [],
-    providers: Object.fromEntries(Object.entries(speechProviderFields).map(([provider, fields]) => {
-      const values = object(object(providers)[provider]);
-      const valid = fields.flatMap(({ key, ...field }): [string, Option][] => {
-        const value = values[key];
-        const normalized = field.kind === 'checkbox' ? typeof value === 'boolean' ? value : undefined
-          : field.kind === 'choice' ? typeof value === 'string' && field.choices.includes(value) ? value : undefined
-          : field.kind === 'text' ? text(value, field.maxLength)
-          : number(value, field.min, field.max);
-        return normalized === undefined || provider === 'evomlabs' && key === 'dit_steps' && !Number.isInteger(normalized)
-          ? [] : [[key, normalized]];
-      });
-      return [provider, Object.fromEntries(valid)];
-    })),
+    providers: Object.fromEntries(Object.entries(object(providers)).flatMap(([provider, value]) => value && typeof value === 'object' && !Array.isArray(value)
+      ? [[provider, nativeSpeechPreferences(provider, value as ProviderPreferences)]] : [])),
   };
 }
 
@@ -161,15 +170,13 @@ export function speechOptionsForModel(route: SpeechRoute, model: string, setting
   // Gemini returns raw PCM by default; request a playable container when no format was chosen.
   if (provider === 'google') options.outputFormat ??= 'wav';
 
-  const preferences = Object.hasOwn(speechProviderFields, provider) ? settings.providers[provider] : undefined;
+  const preferences = Object.hasOwn(settings.providers, provider) ? nativeSpeechPreferences(provider, settings.providers[provider]) : undefined;
   if (provider === 'speko') {
-    const { region, optimizeFor, workload } = preferences ?? {};
-    const language = preferences?.language ?? settings.general.language;
-    const intent = language !== undefined || region !== undefined || optimizeFor !== undefined ? { language, region, optimizeFor } : undefined;
-    return intent || workload !== undefined ? { ...options, providerOptions: { [provider]: { workload, intent } } } : options;
+    const intent = preferences?.intent;
+    if (settings.general.language !== undefined && (intent === undefined || intent !== null && typeof intent === 'object' && !Array.isArray(intent)) &&
+        !Object.hasOwn(intent ?? {}, 'language'))
+      return { ...options, providerOptions: { [provider]: { ...preferences, intent: { ...intent, language: settings.general.language } } } };
   }
   if (!preferences || !Object.keys(preferences).length) return options;
-  const config: SpeechProviderConfig = provider === 'elevenlabs' || provider === 'zeligate' ? { voice_settings: preferences }
-    : provider === 'mayaresearch' && preferences.sample_rate ? { ...preferences, sample_rate: Number(preferences.sample_rate) } : preferences;
-  return { ...options, providerOptions: { [provider]: config } };
+  return { ...options, providerOptions: { [provider]: preferences } };
 }

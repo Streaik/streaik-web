@@ -70,7 +70,7 @@ import type { NativeAsyncReplay, NativeAsyncTurn } from '@streaik/gateway';
 import { ClientAsyncTools } from './clientAsyncTools';
 import { agentHostedMcp, browserMcpAllows, chatHostedMcp, chatHostedSearch, chatMcpExecution, chatMcpFormElicitation, chatMcpSettingsKey, hostedAsyncRequestTools, hostedMcpRoute, supportsHostedWait, withMcpHeaders } from './chatModelContext';
 import { hostedToolConfigurationKey, toolOptions, wireToolOptions } from './toolConfiguration';
-import { chatProviderForModel, chatProviderRequest, chatProviders } from './providerChat/settings';
+import { chatProviderForModel, chatProviderRequest, chatProviderLabel } from './providerChat/settings';
 import type { ProviderChatSettings } from './providerChat/settings';
 import { chatProviderTools, removeNativeTool } from './providerChat/tools';
 import { filterToolOutputContent, withoutToolResultMetadata } from './toolOutputContent';
@@ -2472,11 +2472,11 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     onRouteLock(routesLocked);
   }, [onRouteLock, routesLocked]);
   const toolCapabilities = hostedRoute ? { namespaces: false, options: false } : chatToolCapabilities(runRoute, modelId);
-  const providerModels = agentMode ? [] : selected.filter(model => !realtimeProtocolForModel(model) &&
-    (isApiChat(route) || route.endpoint === '/v1/responses' && model.provider === 'openai' ||
-      route.endpoint === '/v1/messages' && model.provider === 'anthropic' ||
-      supportsScopedChatOptions(model.provider, route.mode === 'direct' ? route.endpoint : undefined)));
-  const providerTools = voiceProtocol ? [] : chatProviderTools(preferences.providerSettings, providerModels, !!toolSearchAgent);
+  const providerModels = agentMode ? [] : selected.filter(model => !realtimeProtocolForModel(model));
+  // Badges describe tools the request transport actually forwards, not form availability.
+  const providerToolModels = providerModels.filter(model => isApiChat(route) || route.endpoint === '/v1/responses' && model.provider === 'openai' ||
+    route.endpoint === '/v1/messages' && model.provider === 'anthropic' || supportsScopedChatOptions(model.provider, route.mode === 'direct' ? route.endpoint : undefined));
+  const providerTools = voiceProtocol ? [] : chatProviderTools(preferences.providerSettings, providerToolModels, !!toolSearchAgent);
   // A plugin and its bundled skills and servers do not count toward saving as a Plugin.
   const standaloneMcp = new Set([...connectedMcp.map(({ record }) => record.endpoint), ...agentHostedServers.map(server => server.server_url),
     ...preferenceMcp.map(server => server.server_url)]);
@@ -2533,7 +2533,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
       ...(pluginExecution === 'hosted' ? activeAgentPlugins : [])].map(plugin => ({ key: `plugin:${plugin.id}`, label: plugin.manifest.name, icon: 'plugins' as const,
       disabled: routesLocked, remove: () => setAgentPlugin(plugin.id, false) })),
     ...providerTools.map(tool => {
-      const provider = chatProviders[tool.provider].label;
+      const provider = chatProviderLabel(tool.provider) ?? tool.provider;
       const name = tool.label ? t(tool.label) : t('Tool');
       const label = name.toLowerCase().startsWith(`${provider.toLowerCase()} `) ? provider + name.slice(provider.length) : `${provider} ${name}`;
       return { key: `provider-tool:${tool.provider}:${tool.index}`, icon: 'tool' as const, label, disabled: routesLocked,
@@ -3196,7 +3196,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
         browserToolsSupported={!hostedRoute} localToolsSupported={localToolsSupported}
         localPluginCapabilities={localPluginCapabilities}
         hasHistory={hasHistory} locked={routesLocked} localSkills={localSkills} remoteSkills={remoteSkills}
-        providerModels={providerModels} namespaceSupported={toolCapabilities.namespaces} toolOptionsSupported={toolCapabilities.options}
+        providerModels={providerModels} providerRoute={route.endpoint} namespaceSupported={toolCapabilities.namespaces} toolOptionsSupported={toolCapabilities.options}
         toolUsageSupported={!modelId?.startsWith('google/')} hostedConfigTools={[...preferenceMcp, ...hostedPluginServers, ...hostedSearch, ...(agentMode ? [] : [...hostedDateTime, ...hostedDiscovery])]}
         hostedPluginMcpKeys={new Map([...pluginMcpDescriptors].map(([label, { record }]) => [label, chatMcpSettingsKey(record)]))}
         toolRows={configuredTools.map(({ tool, source, options, namespace }) => ({ key: toolPolicyKey(tool), configKey: toolConfigurationKey(tool),

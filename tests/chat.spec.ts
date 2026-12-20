@@ -9445,6 +9445,28 @@ for (const [provider, keyLabel, endpoint] of [
   });
 }
 
+test('a catalog-only form edits a native value and sends it without a provider override', { tag: '@provider-forms' }, async ({ page }) => {
+  const model = 'zerog/form-fixture';
+  const requests: Record<string, unknown>[] = [];
+  await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [{ id: model, name: 'ZeroG Form Fixture', type: 'language' }] } }));
+  await page.route('**/gateway/api/chat', route => {
+    requests.push(route.request().postDataJSON());
+    return route.fulfill({ contentType: 'text/event-stream', headers: { 'x-vercel-ai-ui-message-stream': 'v1' }, body: sse('Native options saved', 1, model) });
+  });
+  await page.goto('/');
+  await showSettings(page); await addKey(page, 'ZeroG', 'fixture-key'); await closeSettings(page);
+  await chooseModel(page, 'ZeroG Form Fixture');
+  await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+  await settings.getByRole('tab', { name: 'ZeroG', exact: true }).click();
+  await settings.getByRole('combobox', { name: 'Verify TEE', exact: true }).selectOption({ label: 'false' });
+  await settings.getByRole('button', { name: 'Save', exact: true }).click();
+  const message = page.getByRole('textbox', { name: 'Message', exact: true });
+  await message.fill('Test the catalog form'); await message.press('Enter');
+  await expect(page.getByText('Native options saved', { exact: true })).toBeVisible();
+  expect(requests[0].providerMetadata).toEqual({ zerog: { verify_tee: false } });
+});
+
 test('Speko chat settings do not infer a language and reach the selected native route', { tag: '@provider-forms' }, async ({ page }) => {
   const speko = 'speko/complete';
   const route = '/v1/chat/completions';

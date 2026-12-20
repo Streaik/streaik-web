@@ -113,11 +113,11 @@ test('speech defaults stay live until explicitly overridden and only selected pr
   assert.equal(select(undefined, model)[0].id, model);
   assert.equal(select([google], model)[0].id, google);
   const preferences = normalizeSpeechPreferences({ general: { speed: 1.2, language: 'nl' }, native: { voice: 'cedar', streamFormat: 'sse' },
-    providers: { google: { temperature: 0, input: 'do not accept' }, elevenlabs: { stability: 0.4, use_speaker_boost: false } } });
+    providers: { google: { generation_config: { temperature: 0 } }, elevenlabs: { stability: 0.4, use_speaker_boost: false } } });
   const gemini = speechOptionsForModel('/api/speech', google, preferences);
   assert.equal(gemini.outputFormat, 'wav');
   assert.equal(gemini.language, 'nl');
-  assert.equal(gemini.providerOptions, undefined);
+  assert.deepEqual(gemini.providerOptions, { google: { generation_config: { temperature: 0 } } });
   const compatible = speechOptionsForModel('/v1/audio/speech', model, preferences);
   assert.equal(compatible.streamFormat, 'sse');
   assert.equal(compatible.voice, 'cedar');
@@ -128,7 +128,7 @@ test('speech defaults stay live until explicitly overridden and only selected pr
   assert.equal(vercel.streamFormat, undefined);
 });
 
-test('a dropped Google transcript stays standalone and sends native settings only for dialogue', async () => {
+test('a dropped Google transcript sends its speaker configuration and retains unrelated native options', async () => {
   const transcript = JSON.stringify([{ type: 'user_input', content: ['Joe', 'Jane'].map(speaker => ({ type: 'text',
     text: `Hello from ${speaker}!`, annotations: [{ type: 'speech_metadata', speaker, style: 'calm' }] })) }]);
   const file = new File([transcript], 'dialogue.json', { type: 'application/json' });
@@ -137,7 +137,7 @@ test('a dropped Google transcript stays standalone and sends native settings onl
   assert.equal(mergeSpeechText('First', 'Second'), 'First\n\nSecond');
   const model = { id: 'google/gemini-3.8-flash-tts' };
   const settings = normalizeSpeechPreferences({ googleSpeakers: [{ speaker: ' Joe ', voice: 'Puck' }, { speaker: 'Jane', voice: 'Kore' }],
-    general: { instructions: 'Do not prefix structured turns.', voice: 'Kore' }, providers: { google: { temperature: 1 } } });
+    general: { instructions: 'Do not prefix structured turns.', voice: 'Kore' }, providers: { google: { generation_config: { temperature: 1 } } } });
   const calls = [];
   const client = { generateSpeech(route, request) { calls.push({ route, request }); } };
   for (const route of ['/api/speech', '/v1/audio/speech', '/api/speech/stream']) {
@@ -149,11 +149,11 @@ test('a dropped Google transcript stays standalone and sends native settings onl
     assert.equal(request.outputFormat, 'wav');
     assert.equal(request.instructions, undefined);
     assert.equal(request.voice, undefined);
-    assert.deepEqual(request.providerOptions, { google: { generation_config: { speech_config: { speakers: settings.googleSpeakers } } } });
+    assert.deepEqual(request.providerOptions, { google: { generation_config: { temperature: 1, speech_config: { speakers: settings.googleSpeakers } } } });
   }
   assert.throws(() => synthesizeSpeech(client, '/api/speech', model, transcript, { ...settings, googleSpeakers: [] }), /exact names/);
   await synthesizeSpeech(client, '/api/speech', model, 'Read me.', settings, new AbortController().signal);
-  assert.equal(calls.at(-1).request.providerOptions, undefined);
+  assert.deepEqual(calls.at(-1).request.providerOptions, { google: { generation_config: { temperature: 1 } } });
   assert.equal(calls.at(-1).request.voice, 'Kore');
 });
 

@@ -346,12 +346,12 @@ test('native chat settings round-trip per profile and apply to the matching mode
   const cerebras = { reasoning_effort: 'high', seed: 0, parallel_tool_calls: false, future_option: { nested: [null, true] } };
   saveChatPreferences('alpha', { ...defaultChatPreferences, providerSettings: { cerebras, together: [], groq: { seed: 1 } } });
   const settings = loadChatPreferences('alpha').providerSettings;
-  assert.deepEqual(settings, { cerebras });
+  assert.deepEqual(settings, { cerebras, groq: { seed: 1 } });
   assert.deepEqual(loadChatPreferences('beta').providerSettings, {});
   assert.deepEqual(chatProviderRequest(settings, 'cerebras/gpt-oss-120b')?.providerMetadata, { cerebras });
   const { reasoning_effort, ...other } = cerebras;
   assert.deepEqual(chatProviderRequest(settings, 'cerebras/llama-3.1-8b')?.providerMetadata, { cerebras: other });
-  assert.equal(chatProviderRequest(settings, 'groq/gpt-oss-120b'), undefined);
+  assert.deepEqual(chatProviderRequest(settings, 'groq/gpt-oss-120b')?.providerMetadata, { groq: { seed: 1 } });
 });
 
 test('OpenAI response options preserve native tool order, isolate session settings and never persist secret values', (t) => {

@@ -34,7 +34,8 @@ import type { LocalSkills } from './useLocalSkills';
 import type { RemoteSkills } from './useRemoteSkills';
 import { useProviderFilters } from './ProviderFilters';
 import { isRemoteSkillOff } from './providerSelection';
-import { activeChatProviders, chatProviders, normalizeProviderChatSettings } from './providerChat/settings';
+import { activeChatProviders, chatProviderLabel, normalizeProviderChatSettings } from './providerChat/settings';
+import { commonProviderForm, resolveProviderForm } from './providerForms';
 import type { ChatProviderId, ProviderChatSettings } from './providerChat/settings';
 import { ProviderChatForm } from './providerChat/forms';
 import { ToolConfigurationEditor } from './ToolConfigurationEditor';
@@ -116,7 +117,7 @@ function ChatToolExecutionCard({ title, value = defaultChatSearch, models, onCha
   </ChatToolCard>;
 }
 
-export function ChatSettingsDialog({ dialog, value, onChange, saveConfiguration, hostedSkillsSupported, hostedPluginsSupported, browserToolsSupported, localToolsSupported, localPluginCapabilities, hasHistory, locked, localSkills, remoteSkills, providerModels, decisionModels, searchAvailable, toolRows, hostedConfigTools, hostedPluginMcpKeys, namespaceSupported, toolOptionsSupported, toolUsageSupported, voice, modelContext, workflow, activeCounts, structures }: {
+export function ChatSettingsDialog({ dialog, value, onChange, saveConfiguration, hostedSkillsSupported, hostedPluginsSupported, browserToolsSupported, localToolsSupported, localPluginCapabilities, hasHistory, locked, localSkills, remoteSkills, providerModels, providerRoute, decisionModels, searchAvailable, toolRows, hostedConfigTools, hostedPluginMcpKeys, namespaceSupported, toolOptionsSupported, toolUsageSupported, voice: voiceContext, modelContext, workflow, activeCounts, structures }: {
   dialog: DialogRef; value: ChatPreferences; onChange: (preferences: ChatPreferences) => void;
   structures?: readonly Structure[];
   saveConfiguration?: ChatConfigurationSaveCardProps;
@@ -124,6 +125,7 @@ export function ChatSettingsDialog({ dialog, value, onChange, saveConfiguration,
   localPluginCapabilities: LocalPluginCapabilities;
   browserToolsSupported: boolean; localToolsSupported: boolean; hasHistory: boolean; locked: boolean; localSkills: LocalSkills; remoteSkills: RemoteSkills;
   providerModels: readonly ChatModel[];
+  providerRoute: string;
   decisionModels: readonly CatalogModel[];
   searchAvailable: Readonly<Record<(typeof chatSearchKinds)[number], boolean>>;
   voice?: { protocol: Exclude<VoiceProtocol, ProviderVoice>; model?: string; models: readonly ChatModel[]; agents: readonly LiveClientAgent[] };
@@ -161,9 +163,12 @@ export function ChatSettingsDialog({ dialog, value, onChange, saveConfiguration,
   const [voiceDraft, setVoiceDraft] = useState<RealtimeSettings>();
   const [resetKey, setResetKey] = useState(0);
   const [shellSkillBusy, setShellSkillBusy] = useState(false);
-  const providers = activeChatProviders(providerModels);
+  const providers = activeChatProviders(providerModels.filter(model => commonProviderForm([model], 'language', providerRoute)));
+  const voiceProtocol = voiceContext?.protocol;
+  const voiceProvider = voiceProtocol === 'google-interactions' ? 'google' : voiceProtocol === 'live' || voiceProtocol === 'realtime' ? 'openai' : voiceProtocol;
+  const voice = voiceContext && voiceProvider && resolveProviderForm({ provider: voiceProvider, type: 'audio', route: voiceContext.protocol,
+    model: voiceContext.model }) ? voiceContext : undefined;
   if (voice) providers.delete('openai');
-  const voiceProvider = voice?.protocol === 'google-interactions' ? 'google' : voice?.protocol;
   const voiceLabel = providerName(voiceProvider === 'google' || voiceProvider === 'spacexsi' ? voiceProvider : 'openai');
   const voiceSettings = voiceDraft ?? value.realtimeSettings ?? {};
   const hasModelContext = modelContext.servers.length > 0 || !!modelContext.route && modelContext.installed === true;
@@ -179,7 +184,7 @@ export function ChatSettingsDialog({ dialog, value, onChange, saveConfiguration,
   if (hasModelContext) tabs.push(['model-context', counted(t('Model Context'), activeCounts.modelContext)]);
   tabs.push(['tools', counted(t('Tools'), hostedCount + localCount)], ['tool-configuration', t('Configuration'), undefined, !toolRows.length && !hostedRows.length]);
   if (voice) tabs.push(['realtime', voiceLabel]);
-  for (const provider of providers.keys()) tabs.push([provider, chatProviders[provider].label]);
+  for (const provider of providers.keys()) tabs.push([provider, chatProviderLabel(provider) ?? providerName(provider)]);
   const tab = tabs.some(([key, , , disabled]) => key === requestedTab && !disabled) ? requestedTab : 'general';
   if (tab !== requestedTab) setTab(tab);
   const providerTab = [...providers.keys()].find(provider => provider === tab);
@@ -326,8 +331,8 @@ export function ChatSettingsDialog({ dialog, value, onChange, saveConfiguration,
     </div>}
     {[...providers].map(([provider, models]) => <div key={provider} id={`${id}-${provider}-panel`}
       role="tabpanel" aria-labelledby={`${id}-${provider}-tab`} hidden={tab !== provider}>
-      {tab === provider && <fieldset className="chat-provider-fields" disabled={locked} aria-label={chatProviders[provider].label}>
-        <ProviderChatForm key={resetKey} provider={provider} value={providerSettings[provider] ?? {}} models={models}
+      {tab === provider && <fieldset className="chat-provider-fields" disabled={locked} aria-label={chatProviderLabel(provider) ?? providerName(provider)}>
+        <ProviderChatForm key={resetKey} provider={provider} route={providerRoute} value={providerSettings[provider] ?? {}} models={models}
           shellSkills={{ local: localSkills, remote: remoteSkills, remoteSkillOff, onBusyChange: setShellSkillBusy }}
           onChange={next => {
             if (dialog.current?.open) setDraft(current => ({ ...(current ?? value.providerSettings), [provider]: next }));

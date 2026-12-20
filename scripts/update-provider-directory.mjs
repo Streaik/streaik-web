@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
+import formTools from '../../streaik-catalog/metadata/tools/form-schemas.cjs';
 
 // The committed snapshot makes web builds independent of the sibling checkout.
 // Regenerate deliberately from the desired revision of streaik-catalog.
@@ -50,7 +51,8 @@ const providers = verified('providers/index.json').map(({ id, file }) => {
   return { id, name, description, category, country: providerCountry, regions: inferenceRegions, urls,
     apiBaseUrl: base, endpoints: grouped, tokenPricing: pricing };
 });
-const snapshot = JSON.stringify({ sourceManifestSha256: sha256(manifest), providers }, null, 2) + '\n';
+const forms = formTools.registeredForms(verified('form-registrations.json'), [...files.keys()].filter(file => file.startsWith('forms/')), verified);
+const snapshot = JSON.stringify({ sourceManifestSha256: sha256(manifest), providers, forms }, null, 2) + '\n';
 if (process.argv.includes('--check')) {
   if (snapshot !== readFileSync(output, 'utf8').replace(/\r\n/g, '\n')) throw new Error('The provider directory snapshot is out of date.');
 } else {

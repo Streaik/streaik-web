@@ -3,6 +3,8 @@ import type { ChatModel, GatewayImageEndpoint, ImageJsonObject } from '@streaik/
 import { Button } from '@streaik/themes';
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ComponentType } from 'react';
+import { resolveProviderForm } from './providerForms';
+import { ProviderSchemaEditor } from './ProviderSchemaEditor';
 import { ChatIcon } from './ChatIcon';
 import { DialogTabs } from './DialogTabs';
 import { providerName } from './aiCatalog';
@@ -136,11 +138,12 @@ function AderraImageFields({ options, setOption }: ProviderFormProps) {
   </div></section>;
 }
 
-const providerForms: Record<string, ComponentType<ProviderFormProps>> = {
-  aderra: AderraImageFields,
-  openai: OpenAIImageFields,
-  imagerouter: RouterImageFields,
-  openrouter: RouterImageFields,
+const providerOverrides: Partial<Record<string, ComponentType<ProviderFormProps>>> = {
+  'forms/aderra/image.json': AderraImageFields,
+  'forms/openai/image.json': OpenAIImageFields,
+  'forms/openai/image/model/dall-e-3.json': OpenAIImageFields,
+  'forms/imagerouter/image.json': RouterImageFields,
+  'forms/openrouter/image.json': RouterImageFields,
 };
 
 export function ImageSettingsDialog({ initial, onSave, onClose, models, route, references }: {
@@ -154,11 +157,20 @@ export function ImageSettingsDialog({ initial, onSave, onClose, models, route, r
   const [selectedTab, setTab] = useState('general');
   const [value, setValue] = useState(initial);
   const vercel = route === '/api/images';
-  const providerTabs = Object.entries(providerForms).flatMap(([provider, Form]) => {
-    if (!vercel && provider === 'openai') return [];
-    const selected = models.filter(model => model.provider === provider);
-    return selected.length ? [{ provider, Form, models: selected }] : [];
+  const sections = [...new Set(models.map(model => model.provider))].flatMap(provider => {
+    const applicable = models.filter(model => model.provider === provider).flatMap(model => {
+      const form = resolveProviderForm({ provider, type: 'image', route, model: model.id, tags: model.tags });
+      return form ? [{ model, form }] : [];
+    });
+    const form = applicable[0]?.form;
+    if (!form) return [];
+    const Form = providerOverrides[form.id];
+    // The existing OpenAI override handles both of its configured model variants.
+    const matching = applicable.filter(entry => entry.form.id === form.id || Form && providerOverrides[entry.form.id] === Form);
+    return [{ provider, Form, form, models: matching.map(({ model }) => model) }];
   });
+  const providerTabs = sections.filter(({ provider }) => vercel || provider !== 'openai');
+  const nativeImage = !vercel && sections.find(({ provider }) => provider === 'openai');
   const tab = providerTabs.some(({ provider }) => provider === selectedTab) ? selectedTab : 'general';
   const allowMask = route !== '/v1/images/generations';
   const maskIssue = value.mask && imageMaskIssue(route, models, references);
@@ -166,11 +178,12 @@ export function ImageSettingsDialog({ initial, onSave, onClose, models, route, r
   const maskField = (allowMask || value.mask) && <ImageFileField label={t('Edit mask')} value={value.mask}
     onChange={mask => setGeneral('mask', mask)} removeOnly={!allowMask} />;
   const maskNotice = maskIssue && <p className="chat-attachment-notice" role="status">{t(maskIssue)}</p>;
-  const renderProvider = ({ provider, Form, models }: { provider: string; Form: ComponentType<ProviderFormProps>; models: readonly ChatModel[] }) => <Form key={provider} models={models} route={route}
+  const renderProvider = ({ provider, Form, models, form }: typeof sections[number]) => Form ? <Form key={provider} models={models} route={route}
     value={value} setGeneral={setGeneral} options={value.byProvider[provider] ?? {}}
     setOption={(key, next) => setValue(current => ({ ...current,
       byProvider: { ...current.byProvider, [provider]: { ...current.byProvider[provider], [key]: next } },
-    }))} />;
+    }))} /> : <ProviderSchemaEditor schema={form.schema} value={value.byProvider[provider] ?? {}}
+      onChange={options => setValue(current => ({ ...current, byProvider: { ...current.byProvider, [provider]: options } }))} />;
   return <dialog ref={dialog} className="chat-settings chat-tools-dialog image-settings-dialog" aria-labelledby={`${id}-title`} onClose={onClose}>
     <form onSubmit={event => { event.preventDefault(); onSave(value); dialog.current?.close(); }}>
       <header className="chat-settings-header">
@@ -205,7 +218,10 @@ export function ImageSettingsDialog({ initial, onSave, onClose, models, route, r
           </div>
           {maskNotice}
         </section></> : <>
-          {renderProvider({ provider: 'openai', Form: OpenAIImageFields, models })}
+          {nativeImage ? renderProvider(nativeImage) : <section className="chat-tool-card"><div className="image-settings-fields">
+            <ImageSizeField value={value.native.size} onChange={size => setGeneral('native', { ...value.native, size })} />
+            <NumberField label="Number of images" value={value.native.n} onChange={n => setGeneral('native', { ...value.native, n })} min={1} max={maxNativeImageCount} required />
+          </div></section>}
           {maskField && <section className="chat-tool-card">{maskField}{maskNotice}</section>}
         </>}
       </div>
