@@ -229,20 +229,19 @@ export function TranscriptionSettingsDialog({ initial, onSave, onClose, route, f
         return <div key={key} role="tabpanel" id={`${id}-${key}-panel`} aria-labelledby={`${id}-${key}-tab`} hidden={active !== key} onInvalid={() => setTab(key)}>
           {fileModel && fileForm && provider === fileProvider && <section className="chat-tool-card">
             <h3>{key === 'general' ? providerName(provider) : t(provider === 'openai' || provider === 'google' ? 'General' : 'File transcription')}</h3>
-            <div className="image-settings-fields">{Override && <Override key={reset} model={fileModel} route={route} options={value.providerOptions[provider] ?? {}}
+            <div className="image-settings-fields">{Override ? <Override key={reset} model={fileModel} route={route} options={value.providerOptions[provider] ?? {}}
               set={(name, option) => setValue(current => ({ ...current,
                 providerOptions: { ...current.providerOptions, [provider]: { ...current.providerOptions[provider], [name]: option } },
-              }))} />}<ProviderSchemaEditor key={`${fileForm.id}:${reset}`} schema={fileForm.schema} advanced={!!Override} value={value.providerOptions[provider] ?? {}}
-                onChange={options => setValue(current => ({ ...current, providerOptions: { ...current.providerOptions, [provider]: options } }))} /></div>
+              }))} /> : <ProviderSchemaEditor key={`${fileForm.id}:${reset}`} schema={fileForm.schema} value={value.providerOptions[provider] ?? {}}
+                onChange={options => setValue(current => ({ ...current, providerOptions: { ...current.providerOptions, [provider]: options } }))} />}</div>
           </section>}
           {liveModel && liveForm && provider === liveProvider && <section className="chat-tool-card"><h3>{t('Real-time')}</h3><div className="image-settings-fields" key={reset}>
-            {liveForm.id === 'forms/google/transcription/tag/realtime.json' && <>
+            {liveForm.id === 'forms/google/transcription/tag/realtime.json' ? <>
               <ListField label="Language codes" value={listValue(googleLive.languageCodes)} onChange={languageCodes => updateGoogle({ languageCodes })} />
               <ListField label="Custom vocabulary" value={listValue(googleLive.customVocabulary)} onChange={customVocabulary => updateGoogle({ customVocabulary })} />
               {f.choice('Transcription mode', googleLive.mode, ['VERBATIM', 'SMART'], mode => updateGoogle({ mode: mode === 'SMART' || mode === 'VERBATIM' ? mode : undefined }), 'VERBATIM')}
               {googleLive.mode === 'SMART' && f.text('Source text', googleLive.sourceText, sourceText => updateGoogle({ sourceText }), 65536)}
-            </>}
-            <ProviderSchemaEditor schema={liveForm.schema} advanced={liveForm.id === 'forms/google/transcription/tag/realtime.json'} value={liveDraft} onChange={updateLive} />
+            </> : <ProviderSchemaEditor key={liveForm.id} schema={liveForm.schema} value={liveDraft} onChange={updateLive} />}
           </div></section>}
         </div>;
       })}

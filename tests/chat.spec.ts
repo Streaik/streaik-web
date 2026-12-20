@@ -9445,7 +9445,7 @@ for (const [provider, keyLabel, endpoint] of [
   });
 }
 
-test('a custom form can edit schema fields in its native options panel', { tag: '@provider-forms' }, async ({ page }) => {
+test('a custom form replaces the generic editor and saves native values', { tag: '@provider-forms' }, async ({ page }) => {
   const model = 'openai/native-form-fixture';
   const requests: Record<string, unknown>[] = [];
   await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [{ id: model, name: 'Native Options Fixture', type: 'language' }] } }));
@@ -9459,9 +9459,9 @@ test('a custom form can edit schema fields in its native options panel', { tag: 
   await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
   await settings.getByRole('tab', { name: 'OpenAI', exact: true }).click();
-  const native = settings.locator('details').filter({ has: page.getByText('Native options', { exact: true }) });
-  await native.locator('summary').click();
-  await native.getByRole('combobox', { name: 'Text verbosity' }).selectOption({ label: 'high' });
+  await expect(settings.getByText('Native options', { exact: true })).toHaveCount(0);
+  await expect(settings.locator('.chat-provider-schema')).toHaveCount(0);
+  await settings.getByRole('combobox', { name: 'Text verbosity', exact: true }).selectOption({ label: 'high' });
   await settings.getByRole('button', { name: 'Save', exact: true }).click();
   const message = page.getByRole('textbox', { name: 'Message', exact: true });
   await message.fill('Test the native option'); await message.press('Enter');
@@ -9483,7 +9483,11 @@ test('a catalog-only form edits a native value and sends it without a provider o
   await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
   await settings.getByRole('tab', { name: 'ZeroG', exact: true }).click();
-  await settings.getByRole('combobox', { name: 'Verify TEE', exact: true }).selectOption({ label: 'false' });
+  await expect(settings.getByText('Native options', { exact: true })).toHaveCount(0);
+  const verify = settings.getByRole('combobox', { name: 'Verify TEE', exact: true });
+  await expect(verify).toHaveClass(/\bui-select\b/);
+  await verify.click();
+  await settings.getByRole('option', { name: 'false', exact: true }).click();
   await settings.getByRole('button', { name: 'Save', exact: true }).click();
   const message = page.getByRole('textbox', { name: 'Message', exact: true });
   await message.fill('Test the catalog form'); await message.press('Enter');

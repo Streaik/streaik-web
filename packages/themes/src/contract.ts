@@ -55,7 +55,7 @@ export type MultiSelectProps = Omit<SelectProps, 'multiple' | 'value' | 'onValue
   selectionSummary?: string;
 };
 export type InputProps = Omit<ComponentPropsWithRef<'input'>, 'children' | 'size' | 'value' | 'defaultValue' | 'type'> & {
-  type?: 'text' | 'email' | 'url' | 'date' | 'datetime-local'; value?: string; defaultValue?: string;
+  type?: 'text' | 'email' | 'url' | 'date' | 'datetime-local' | 'number'; value?: string; defaultValue?: string;
 };
 export type DateTimeInputProps = Pick<InputProps, 'id' | 'className' | 'required' | 'aria-labelledby' | 'aria-describedby' | 'aria-invalid'> & {
   value: string;

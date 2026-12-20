@@ -298,13 +298,18 @@ body { margin: 0; }
 .chat-provider-fields { display: grid; gap: .65rem; margin: 0; padding: 0; border: 0; min-inline-size: 0; container: chat-provider / inline-size; }
 .chat-provider-field-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: .65rem; align-items: start; }
 .chat-provider-field-grid > * { min-inline-size: 0; overflow-wrap: anywhere; }
-.chat-provider-field-grid :is(select, input:not([type=checkbox]), textarea) { min-inline-size: 0; inline-size: 100%; }
+.chat-provider-field-grid :is(select, input:not([type=checkbox]), textarea):where(:not(.chat-provider-schema *)) { min-inline-size: 0; inline-size: 100%; }
 @container chat-provider (min-width: 32rem) {
   .chat-provider-field-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 .chat-provider-fields label, .chat-provider-select { display: grid; gap: .3rem; }
-.chat-provider-fields :is(select, input:not([type=checkbox]), textarea) { max-width: 100%; box-sizing: border-box; color: var(--foreground); background: var(--background); border: 1px solid var(--border); border-radius: .35rem; padding: .4rem .55rem; font: inherit; }
+.chat-provider-fields :is(select, input:not([type=checkbox]), textarea):where(:not(.chat-provider-schema *)) { max-width: 100%; box-sizing: border-box; color: var(--foreground); background: var(--background); border: 1px solid var(--border); border-radius: .35rem; padding: .4rem .55rem; font: inherit; }
 .chat-provider-fields fieldset { border: 0; padding: 0; margin: 0; min-inline-size: 0; display: grid; gap: .6rem; }
+.chat-provider-field-grid.chat-provider-schema { grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); }
+.chat-provider-schema-group { grid-column: 1 / -1; border: 0; margin: 0; padding: 0; min-inline-size: 0; }
+.chat-provider-schema-group > legend { float: none; inline-size: auto; margin: 0 0 .35rem; padding: 0; font: inherit; font-weight: 600; }
+.chat-provider-schema-field, .chat-provider-schema > label { display: grid; gap: .3rem; }
+.chat-provider-schema :is(.ui-select, .ui-input, .ui-textarea) { inline-size: 100%; box-sizing: border-box; }
 .chat-provider-actions { display: flex; gap: .5rem; flex-wrap: wrap; }
 .chat-shell-skills { display: grid; gap: .25rem; list-style: none; margin: 0; padding: 0; }
 .chat-shell-skills li { display: flex; align-items: center; justify-content: space-between; gap: .5rem; overflow-wrap: anywhere; }

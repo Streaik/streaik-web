@@ -26,5 +26,5 @@ export function ProviderChatForm({ provider, route, ...props }: ProviderFormProp
   const form = commonProviderForm(props.models, 'language', route);
   if (!form || form.provider !== provider) return null;
   const Override = overrides[form.id];
-  return <>{Override && <Override {...props} />}<ProviderSchemaEditor key={form.id} schema={form.schema} {...props} advanced={!!Override} /></>;
+  return Override ? <Override {...props} /> : <ProviderSchemaEditor key={form.id} schema={form.schema} {...props} />;
 }

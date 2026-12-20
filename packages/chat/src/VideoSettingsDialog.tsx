@@ -117,7 +117,7 @@ export function VideoSettingsDialog({ model, initial, frameFiles, onSave, onClos
           const props = { value: value.byProvider[provider] ?? {}, onChange: (options: VideoJsonObject) => setValue(current => ({
           ...current, byProvider: { ...current.byProvider, [provider]: options },
           })) };
-          return <>{Override && <Override model={model} {...props} />}<ProviderSchemaEditor schema={form.schema} advanced={!!Override} {...props} /></>;
+          return Override ? <Override model={model} {...props} /> : <ProviderSchemaEditor schema={form.schema} {...props} />;
         })()}
       </div>}
       <footer className="chat-tool-footer">

@@ -1,26 +1,23 @@
-import { useState } from 'react';
+import { Input, Select, Textarea } from '@streaik/themes';
+import { useId, useState } from 'react';
 import { useAppTranslation } from './i18n';
-import { Decimal, FieldGrid, Integer, setOption } from './providerChat/fields';
+import { Decimal, Integer, setOption } from './providerChat/fields';
 import type { OptionsEditor } from './providerChat/fields';
 import { nativeObject } from './providerChat/settings';
 import type { NativeValue } from './providerChat/settings';
 import type { FormSchema } from './providerForms';
 
-export function ProviderSchemaEditor({ schema, value, onChange, advanced }: OptionsEditor & { schema: FormSchema; advanced?: boolean }) {
-  const { t } = useAppTranslation();
-  const [expanded, setExpanded] = useState(false);
-  const fields = <FieldGrid>{Object.entries(schema.properties ?? {}).map(([key, field]) =>
+export function ProviderSchemaEditor({ schema, value, onChange }: OptionsEditor & { schema: FormSchema }) {
+  return <div className="chat-provider-field-grid chat-provider-schema">{Object.entries(schema.properties ?? {}).map(([key, field]) =>
     <SchemaField key={key} name={key} field={field} root={schema} value={Object.hasOwn(value, key) ? value[key] : undefined}
-      onChange={next => onChange(setOption(value, key, next))} />)}</FieldGrid>;
-  return advanced ? <details className="chat-tool-card" onToggle={event => {
-    if (event.target === event.currentTarget) setExpanded(event.currentTarget.open);
-  }}><summary>{t('Native options')}</summary>{expanded && fields}</details> : fields;
+      onChange={next => onChange(setOption(value, key, next))} />)}</div>;
 }
 
 type FieldProps = { name: string; field: FormSchema; root: FormSchema; value?: NativeValue; onChange: (value?: NativeValue) => void };
 
 function SchemaField({ name, field, root, value, onChange }: FieldProps) {
   const { t } = useAppTranslation();
+  const id = useId();
   const ref = field.$ref?.match(/^#\/definitions\/([^/]+)$/)?.[1]?.replaceAll('~1', '/').replaceAll('~0', '~');
   const schema = (ref && root.definitions?.[ref]) || field;
   const label = schema.title ?? field.title ?? name;
@@ -30,17 +27,19 @@ function SchemaField({ name, field, root, value, onChange }: FieldProps) {
   if (choices && choices.every(item => item === null || typeof item !== 'object')) {
     const index = choices.findIndex(item => Object.is(item, value));
     const legacy = value !== undefined && index < 0;
-    return <label>{t(label)}<select value={legacy ? 'legacy' : index < 0 ? '' : String(index)} onChange={event => {
-      const selected = event.currentTarget.value;
-      if (selected !== 'legacy') onChange(selected === '' ? undefined : choices[Number(selected)] as NativeValue);
-    }}><option value="">{t('Provider default')}</option>
-      {legacy && <option value="legacy">{JSON.stringify(value)}</option>}
-      {choices.map((item, index) => <option key={index} value={String(index)}>{String(item)}</option>)}
-    </select></label>;
+    return <div className="chat-provider-schema-field"><label htmlFor={id}>{t(label)}</label>
+      <Select id={id} label={t(label)} value={legacy ? 'legacy' : index < 0 ? 'default' : String(index)} options={[
+        { value: 'default', label: t('Provider default') },
+        ...(legacy ? [{ value: 'legacy', label: JSON.stringify(value) }] : []),
+        ...choices.map((item, index) => ({ value: String(index), label: String(item) })),
+      ]} onValueChange={selected => {
+        if (selected !== 'legacy') onChange(selected === 'default' ? undefined : choices[Number(selected)] as NativeValue);
+      }} />
+    </div>;
   }
   if (simple && schema.type === 'object' && schema.properties && Object.keys(schema.properties).length &&
       (value === undefined || nativeObject(value))) {
-    return <fieldset><legend>{t(label)}</legend><ProviderSchemaEditor schema={{ ...schema, definitions: root.definitions }}
+    return <fieldset className="chat-provider-schema-group"><legend>{t(label)}</legend><ProviderSchemaEditor schema={{ ...schema, definitions: root.definitions }}
       value={nativeObject(value) ?? {}} onChange={next => onChange(Object.keys(next).length || value !== undefined ? next : undefined)} /></fieldset>;
   }
   if (simple && (schema.type === 'integer' || schema.type === 'number') && (value === undefined || typeof value === 'number')) {
@@ -48,17 +47,22 @@ function SchemaField({ name, field, root, value, onChange }: FieldProps) {
     return <NumberField label={label} value={value} min={schema.minimum} max={schema.maximum} onChange={onChange} />;
   }
   if (simple && schema.type === 'string' && (value === undefined || typeof value === 'string')) {
-    return <label>{t(label)}<input value={value ?? ''} minLength={schema.minLength} maxLength={schema.maxLength} pattern={schema.pattern}
-      onChange={event => onChange(event.currentTarget.value || undefined)} /></label>;
+    return <div className="chat-provider-schema-field"><label htmlFor={id}>{t(label)}</label>
+      <Input id={id} value={value ?? ''} minLength={schema.minLength} maxLength={schema.maxLength} pattern={schema.pattern}
+        onChange={event => onChange(event.currentTarget.value || undefined)} />
+    </div>;
   }
   return <JsonValueField label={label} value={value} onChange={onChange} type={schema.type} />;
 }
 
 function JsonValueField({ label, value, onChange, type }: { label: string; value?: NativeValue; onChange: FieldProps['onChange']; type: FormSchema['type'] }) {
   const { t } = useAppTranslation();
+  const id = useId();
   const [draft, setDraft] = useState<string>();
   const [invalid, setInvalid] = useState(false);
-  return <label>{t(label)}<textarea rows={4} aria-invalid={invalid} value={draft ?? (value === undefined ? '' : JSON.stringify(value, null, 2))}
+  return <div className="chat-provider-schema-field"><label htmlFor={id}>{t(label)}</label>
+    <Textarea id={id} rows={4} aria-invalid={invalid} aria-describedby={invalid ? `${id}-error` : undefined}
+      value={draft ?? (value === undefined ? '' : JSON.stringify(value, null, 2))}
     onBlur={() => { if (!invalid) setDraft(undefined); }} onChange={event => {
       const text = event.currentTarget.value;
       setDraft(text);
@@ -70,5 +74,5 @@ function JsonValueField({ label, value, onChange, type }: { label: string; value
         setInvalid(false);
         onChange(parsed);
       } catch { setInvalid(true); }
-    }} />{invalid && <span role="alert">{t('Enter a valid JSON value.')}</span>}</label>;
+    }} />{invalid && <span id={`${id}-error`} role="alert">{t('Enter a valid JSON value.')}</span>}</div>;
 }

@@ -1,5 +1,5 @@
 import type { ChatModel } from '@streaik/gateway';
-import { Switch } from '@streaik/themes';
+import { Input, Switch } from '@streaik/themes';
 import { useId, useState } from 'react';
 import type { ReactNode } from 'react';
 import { ChatToolCard } from '../ChatToolCard';
@@ -70,8 +70,8 @@ export function Decimal(props: NumberField) {
 function NumberInput({ label, value, min, max, onChange, disabled, integer }: NumberField & { integer?: boolean }) {
   const { t } = useAppTranslation();
   const [input, setInput] = useState<string>();
-  return <label>{t(label)}<input type="number" step={integer ? 1 : 'any'} min={min} max={max} disabled={disabled}
-    value={input ?? (typeof value === 'number' ? value : '')} onBlur={() => setInput(undefined)} onChange={event => {
+  return <label>{t(label)}<Input type="number" step={integer ? 1 : 'any'} min={min} max={max} disabled={disabled}
+    value={input ?? (typeof value === 'number' ? String(value) : '')} onBlur={() => setInput(undefined)} onChange={event => {
       const { value, valueAsNumber, validity } = event.currentTarget;
       setInput(value);
       if (!value && !validity.badInput) onChange();

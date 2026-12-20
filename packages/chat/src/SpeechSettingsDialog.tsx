@@ -99,9 +99,6 @@ export function SpeechSettingsDialog({ route, models, initial, transcriptNames, 
     return form ? [[provider, form] as const] : [];
   }));
   const palabra = realtimeOnly && forms.size === 1 && forms.has('palabraai');
-  const realtimeForm = realtimeOnly && forms.size === 1 ? [...forms.values()][0] : undefined;
-  const changeProvider = (provider: string, options: SpeechPreferences['providers'][string]) =>
-    setValue(current => ({ ...current, providers: { ...current.providers, [provider]: options } }));
   const providers = [...forms.keys()].filter(provider => provider !== 'openai' || !native && !realtimeOnly)
     .filter(provider => provider !== 'palabraai' || !palabra);
   const tabs = [['general', t('General'), 'settings'] as const, ...providers.map(provider => [provider, providerName(provider)] as const)];
@@ -124,18 +121,16 @@ export function SpeechSettingsDialog({ route, models, initial, transcriptNames, 
       {tabs.map(([key]) => <div key={key} role="tabpanel" id={`${id}-${key}-panel`} aria-labelledby={`${id}-${key}-tab`}
         hidden={key !== active} onInvalid={() => setTab(key)}>
         <section className="chat-tool-card">
-          {key === 'general' ? <><SpeechFields key={`${route}:${reset}`} options={native ? value.native : value.general} native={native} compatible={native} realtimeOnly={realtimeOnly} palabra={palabra}
+          {key === 'general' ? <SpeechFields key={`${route}:${reset}`} options={native ? value.native : value.general} native={native} compatible={native} realtimeOnly={realtimeOnly} palabra={palabra}
             onChange={options => setValue(current => ({ ...current, [native ? 'native' : 'general']: options }))} />
-            {realtimeForm && <ProviderSchemaEditor schema={realtimeForm.schema} advanced value={value.providers[realtimeForm.provider] ?? {}}
-              onChange={options => changeProvider(realtimeForm.provider, options)} />}</>
           : key === 'openai' ? <SpeechFields key={reset} options={value.native} compatible
               onChange={native => setValue(current => ({ ...current, native }))} />
-          : key === 'google' ? <><div className="speech-fields">
+          : key === 'google' ? <div className="speech-fields">
               <GoogleSpeechFields value={value.googleSpeech ?? {}} onChange={googleSpeech => setValue(current => ({ ...current, googleSpeech }))} />
               <GoogleSpeakerFields speakers={value.googleSpeakers ?? []} names={transcriptNames}
                 onChange={googleSpeakers => { setIssue(''); setValue(current => ({ ...current, googleSpeakers })); }} />
-            </div><ProviderSchemaEditor schema={forms.get(key)!.schema} advanced value={value.providers[key] ?? {}} onChange={options => changeProvider(key, options)} /></>
-          : Object.hasOwn(speechProviderFields, key) ? <><div className="image-settings-fields">{speechProviderFields[key].map(field => {
+            </div>
+          : Object.hasOwn(speechProviderFields, key) ? <div className="image-settings-fields">{speechProviderFields[key].map(field => {
             const branch = speechFieldContainer(key) ?? (key === 'speko' && field.key !== 'workload' ? 'intent' : undefined);
             const properties = forms.get(key)?.schema.properties;
             if (!(branch ? properties?.[branch]?.properties?.[field.key] : properties?.[field.key])) return null;
@@ -155,8 +150,7 @@ export function SpeechSettingsDialog({ route, models, initial, transcriptNames, 
                 value={typeof option === 'string' ? option : ''} onChange={event => change(event.currentTarget.value || undefined)} /></label>
               : <label key={field.key}><span>{t(field.label)}</span><input type="number" min={field.min} max={field.max} step={field.step}
                 value={typeof option === 'number' ? option : ''} onChange={event => change(Number.isFinite(event.currentTarget.valueAsNumber) ? event.currentTarget.valueAsNumber : undefined)} /></label>;
-          })}</div><ProviderSchemaEditor key={reset} schema={forms.get(key)!.schema} advanced value={value.providers[key] ?? {}}
-            onChange={options => setValue(current => ({ ...current, providers: { ...current.providers, [key]: options } }))} /></>
+          })}</div>
             : <ProviderSchemaEditor key={reset} schema={forms.get(key)!.schema} value={value.providers[key] ?? {}}
               onChange={options => setValue(current => ({ ...current, providers: { ...current.providers, [key]: options } }))} />}
         </section>

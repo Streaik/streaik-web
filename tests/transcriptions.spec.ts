@@ -96,10 +96,11 @@ test('a discovered SonexLabs transcription model uploads through the existing BY
   await expect(start(page)).toBeDisabled();
 });
 
-test('only the native OpenAI route uses General; Vercel routes keep provider settings separate', async ({ page }) => {
+test('only the native OpenAI route uses General; Vercel routes keep provider settings separate', { tag: '@provider-forms' }, async ({ page }) => {
   await openTranscriptions(page);
   let dialog = await transcriptionSettings(page);
   await expect(dialog.getByRole('tab', { name: 'OpenAI', selected: true })).toBeVisible();
+  await expect(dialog.getByText('Native options', { exact: true })).toHaveCount(0);
   await expect(dialog.getByRole('tab', { name: 'General' })).toHaveCount(0);
   await expect(dialog.getByRole('heading', { name: 'General', exact: true })).toBeVisible();
   await expect(dialog.getByLabel('Response format')).toHaveCount(0);
@@ -131,7 +132,7 @@ test('only the native OpenAI route uses General; Vercel routes keep provider set
   await expect(page.getByText('Plain text transcript', { exact: true })).toBeVisible();
 });
 
-test('transcription settings are disabled without a form for the selected model and route', async ({ page }) => {
+test('transcription settings are disabled without a form for the selected model and route', { tag: '@provider-forms' }, async ({ page }) => {
   const googleBatchModel = 'google/gemini-2.5-flash';
   const modelWithoutForm = 'openrouter/transcription-model';
   await openTranscriptions(page, 'Google', [
@@ -1296,10 +1297,10 @@ for (const model of ['solaria-1', 'solaria-3']) test(`Gladia ${model} consumes t
   await expect(page.locator('html')).toHaveAttribute('data-track', 'stopped');
 });
 
-for (const [model, languageOptions] of [
-  ['openai/gpt-live-transcribe', { languages: ['nl'] }],
-  ['openai/gpt-realtime-whisper', { language: 'nl' }],
-] as const) test(`${model} stays enabled with no file model and uses ephemeral WebSocket transcription`, async ({ page }) => {
+for (const [model, label, element, edit, languageOptions] of [
+  ['openai/gpt-live-transcribe', 'Languages', 'textarea', '["nl"]', { languages: ['nl'] }],
+  ['openai/gpt-realtime-whisper', 'Language', 'input', 'nl', { language: 'nl' }],
+] as const) test(`${model} saves native language settings and uses ephemeral WebSocket transcription`, { tag: '@provider-forms' }, async ({ page }, testInfo) => {
   await mockAudio(page);
   await page.route('**/gateway/v1/realtime/client_secrets', async route => {
     expect(route.request().postDataJSON()).toEqual({ session: { type: 'transcription', audio: { input: {
@@ -1320,15 +1321,24 @@ for (const [model, languageOptions] of [
       }
     });
   });
-    await openTranscriptions(page, 'OpenAI', [{ id: model, type: 'transcription', tags: ['realtime'] }]);
-    await chooseModel(page, model);
-    await expect(start(page)).toBeEnabled();
-  await expect(page.getByRole('button', { name: 'Dictate', exact: true })).toBeDisabled();
-  await expect(page.getByText('Dictate needs a file transcription model.')).toBeVisible();
+  await openTranscriptions(page, 'OpenAI', [{ id: model, type: 'transcription', tags: ['realtime'] }]);
+  await chooseModel(page, model);
+  await expect(start(page)).toBeEnabled();
   const dialog = await transcriptionSettings(page);
   await expect(dialog.getByLabel('Real-time model')).toHaveCount(0);
-  await dialog.getByLabel('Language', { exact: true }).fill('nl');
+  await expect(dialog.getByText('Native options', { exact: true })).toHaveCount(0);
+  const groups = dialog.locator('.chat-provider-schema-group');
+  await expect(groups).toHaveCount(3);
+  for (const group of await groups.all()) await expect(group).toHaveCSS('border-top-width', '0px');
+  const realtime = dialog.locator('section').filter({ has: page.getByRole('heading', { name: 'Real-time', exact: true }) });
+  const language = realtime.getByRole('textbox', { name: label, exact: true }).and(realtime.locator(element));
+  await expect(language).toHaveClass(element === 'input' ? /\bui-input\b/ : /\bui-textarea\b/);
+  await language.fill(edit);
+  await dialog.screenshot({ path: testInfo.outputPath('realtime-settings.png') });
   await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await transcriptionSettings(page);
+  await expect(language).toHaveValue(element === 'input' ? edit : JSON.stringify(['nl'], null, 2));
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
   // Wrap Playwright's routed WebSocket after its init script has installed it.
   await page.evaluate(() => {
     const RoutedWebSocket = window.WebSocket;
