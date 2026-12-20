@@ -2537,6 +2537,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
       const name = tool.label ? t(tool.label) : t('Tool');
       const label = name.toLowerCase().startsWith(`${provider.toLowerCase()} `) ? provider + name.slice(provider.length) : `${provider} ${name}`;
       return { key: `provider-tool:${tool.provider}:${tool.index}`, icon: 'tool' as const, label, disabled: routesLocked,
+        artwork: <CatalogMark provider={tool.provider} name={provider} compact fallback={<ChatIcon name="tool" />} />,
         remove: () => onPreferences({ ...preferences, providerSettings: removeNativeTool(preferences.providerSettings, tool) }) };
     }),
   ];

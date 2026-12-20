@@ -9844,7 +9844,12 @@ test('Google settings and composer tool badges persist native values and clear i
   const url = { type: 'url_context' };
   const badges = page.getByRole('list', { name: 'Active chat context' });
   const urlBadge = badges.getByRole('button', { name: 'Remove Google Url context', exact: true });
-  await expect(badges.getByRole('button', { name: 'Remove Google search', exact: true })).toBeVisible();
+  const searchBadge = badges.getByRole('button', { name: 'Remove Google search', exact: true });
+  const googleFavicon = /^https:\/\/t0\.gstatic\.com\/faviconV2\?.*&url=https%3A%2F%2Fai\.google\.dev%2F&size=128$/;
+  const searchMark = badges.getByRole('listitem').filter({ has: page.getByRole('button', { name: 'Remove Google search', exact: true }) }).locator('.catalog-mark');
+  await expect(searchBadge).toBeVisible();
+  await expect(searchMark.locator('img')).toHaveAttribute('src', googleFavicon);
+  await expect.poll(() => searchMark.locator('img').evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
   await expect(urlBadge).toBeVisible();
   expect(await send(2)).toEqual({ google: { generation_config: { thinking_level: 'low' }, service_tier: 'priority', response_format: [
     { type: 'text', mime_type: 'application/json', schema: { type: 'object' } }, { type: 'image', delivery: 'inline', image_size: '2K' },
@@ -9859,9 +9864,11 @@ test('Google settings and composer tool badges persist native values and clear i
   await openRoute(page, 'Gateway');
   await page.getByRole('menuitemradio', { name: '/v1/chat/completions', exact: true }).click();
   await expect(urlBadge).toHaveCount(0);
+  await page.route(googleFavicon, route => route.abort());
   await openRoute(page, 'Gateway');
   await page.getByRole('menuitemradio', { name: '/api/chat', exact: true }).click();
   await expect(urlBadge).toBeVisible();
+  await expect(searchMark.locator('svg')).toBeVisible();
   await urlBadge.click();
   await expect(urlBadge).toHaveCount(0);
   await expect(page).toHaveURL(/\/c\/[0-9a-f-]{36}$/);

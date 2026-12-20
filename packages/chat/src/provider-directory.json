@@ -1,5 +1,5 @@
 {
-  "sourceManifestSha256": "a312121080a9ccfa416cfba4b6d774d6135b8bfaa5c7a5fb45ee246e33980076",
+  "sourceManifestSha256": "51861b1c2be8ed41e1ecc1ee7439bb324016333d426d2346489182a6d1e3b710",
   "providers": [
     {
       "id": "openai",
@@ -13697,6 +13697,49 @@
           "source_video_ref": {
             "title": "Source",
             "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "id": "forms/beastlabai/language.json",
+      "provider": "beastlabai",
+      "type": "language",
+      "routes": [
+        "/api/chat",
+        "/v1/chat/completions",
+        "/v1/responses"
+      ],
+      "priority": 0,
+      "schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "title": "BeastLab settings",
+        "type": "object",
+        "properties": {
+          "reasoning_effort": {
+            "title": "Reasoning effort",
+            "enum": [
+              "low",
+              "medium",
+              "high",
+              "vhigh",
+              "xhigh",
+              "yolo"
+            ]
+          },
+          "web_search_options": {
+            "title": "Web search",
+            "type": "object",
+            "properties": {
+              "search_context_size": {
+                "title": "Search context size",
+                "enum": [
+                  "low",
+                  "medium",
+                  "high"
+                ]
+              }
+            }
           }
         }
       }
