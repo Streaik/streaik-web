@@ -1,5 +1,5 @@
 {
-  "sourceManifestSha256": "de3948a12afbf6bee10418709a570ce64edf40db86af919e1337c7afda7f10d6",
+  "sourceManifestSha256": "01e826b5e86ca25b7c6cfcce22dbdb4f587d8953d210764c4ba94cfd7adff3dc",
   "providers": [
     {
       "id": "openai",
@@ -5771,7 +5771,7 @@
         "privacyPolicy": "https://api.eagmgroup.com/legal-policies#privacy-policy",
         "termsOfService": "https://api.eagmgroup.com/legal-policies"
       }
-    },    
+    },
     {
       "id": "verbatik",
       "name": "Verbatik",
@@ -5855,7 +5855,7 @@
         "privacyPolicy": "https://app.brainiall.com/en/privacy",
         "pricing": "https://app.brainiall.com/pricing"
       }
-    },  
+    },
     {
       "id": "openlimits",
       "name": "OpenLimits",
@@ -13660,6 +13660,81 @@
         "privacyPolicy": "https://www.protoface.com/terms/privacy-policy",
         "termsOfService": "https://www.protoface.com/terms/terms-and-conditions",
         "console": "https://app.protoface.com"
+      }
+    },
+    {
+      "id": "openspeech",
+      "name": "OpenSpeech",
+      "description": "Prepaid text-to-speech studio and API for generating MP3 or WAV recordings with model presets and voice selection.",
+      "category": "media_voice",
+      "urls": {
+        "homepage": "https://www.openspeech.dev",
+        "docs": "https://app.openspeech.dev/docs",
+        "pricing": "https://app.openspeech.dev/pricing",
+        "console": "https://app.openspeech.dev/studio",
+        "privacyPolicy": "https://app.openspeech.dev/privacy"
+      }
+    },
+    {
+      "id": "menavoice",
+      "name": "MenaVoice",
+      "description": "Arabic-first voice platform for text-to-speech, speech-to-text, and voice cloning via web app and REST API.",
+      "category": "media_voice",
+      "urls": {
+        "homepage": "https://menavoice.ai",
+        "docs": "https://docs.menavoice.ai",
+        "pricing": "https://docs.menavoice.ai/models/pricing-and-rate-limits",
+        "console": "https://app.menavoice.ai",
+        "privacyPolicy": "https://menavoice.ai/ar/privacy",
+        "termsOfService": "https://menavoice.ai/ar/terms"
+      }
+    },
+    {
+      "id": "mansa",
+      "name": "Mansa",
+      "description": "African language AI platform with multilingual chat, translation, transcription, text-to-speech, and voice agent APIs.",
+      "category": "model_provider",
+      "country": "GH",
+      "urls": {
+        "homepage": "https://www.mymansa.ai",
+        "docs": "https://platform.mymansa.ai/docs",
+        "console": "https://platform.mymansa.ai",
+        "pricing": "https://platform.mymansa.ai/docs/pricing",
+        "privacyPolicy": "https://www.mymansa.ai/privacy",
+        "termsOfService": "https://www.mymansa.ai/terms"
+      }
+    },
+    {
+      "id": "amanai",
+      "name": "Amanai",
+      "description": "OpenAI- and Anthropic-compatible AI gateway with prepaid per-token billing across chat, media, realtime, embeddings, rerank, and typed decision APIs.",
+      "category": "gateway_router",
+      "country": "ID",
+      "urls": {
+        "homepage": "https://amanai.sh",
+        "docs": "https://amanai.sh/docs/reference",
+        "console": "https://amanai.sh/dashboard",
+        "pricing": "https://amanai.sh/docs/billing",
+        "termsOfService": "https://amanai.sh/legal/terms",
+        "privacyPolicy": "https://amanai.sh/legal/privacy"
+      }
+    },
+    {
+      "id": "stellarbase",
+      "name": "StellarBase",
+      "description": "European AI platform with managed inference APIs (StellarCloud) and anonymization gateway APIs (StellarGate).",
+      "category": "inference_compute",
+      "country": "CZ",
+      "regions": [
+        "Europe"
+      ],
+      "urls": {
+        "homepage": "https://www.stellarbase.ai",
+        "docs": "https://www.stellarbase.ai/docs/inference/api-reference",
+        "pricing": "https://www.stellarbase.ai/pricing/api",
+        "privacyPolicy": "https://www.stellarbase.ai/legal/privacy-policy",
+        "termsOfService": "https://www.stellarbase.ai/legal/terms-of-use",
+        "console": "https://app.stellarbase.ai"
       }
     }
   ],
