@@ -24,16 +24,18 @@ function SchemaField({ name, field, root, value, onChange }: FieldProps) {
   if (schema.readOnly) return null;
   const simple = !schema.oneOf && !schema.anyOf && !schema.allOf && !schema.if;
   const choices = schema.enum ?? (schema.type === 'boolean' ? [true, false] : undefined);
-  if (choices && choices.every(item => item === null || typeof item !== 'object')) {
-    const index = choices.findIndex(item => Object.is(item, value));
+  const titled = schema.oneOf?.length && schema.oneOf.every(item => item.title && Object.hasOwn(item, 'const')) ? schema.oneOf : undefined;
+  const values = titled?.map(item => item.const) ?? choices;
+  if (values && (titled || values.every(item => item === null || typeof item !== 'object'))) {
+    const index = values.findIndex(item => titled ? JSON.stringify(item) === JSON.stringify(value) : Object.is(item, value));
     const legacy = value !== undefined && index < 0;
     return <div className="chat-provider-schema-field"><label htmlFor={id}>{t(label)}</label>
       <Select id={id} label={t(label)} value={legacy ? 'legacy' : index < 0 ? 'default' : String(index)} options={[
         { value: 'default', label: t('Provider default') },
         ...(legacy ? [{ value: 'legacy', label: JSON.stringify(value) }] : []),
-        ...choices.map((item, index) => ({ value: String(index), label: String(item) })),
+        ...values.map((item, index) => ({ value: String(index), label: titled ? t(titled[index].title!) : String(item) })),
       ]} onValueChange={selected => {
-        if (selected !== 'legacy') onChange(selected === 'default' ? undefined : choices[Number(selected)] as NativeValue);
+        if (selected !== 'legacy') onChange(selected === 'default' ? undefined : values[Number(selected)] as NativeValue);
       }} />
     </div>;
   }

@@ -105,6 +105,17 @@ test('Ditfa receives its namespace without filtering future native fields', () =
   assert.deepEqual(JSON.parse(request.body), { model: 'test', ditfa: metadata.ditfa });
 });
 
+test('Mansa web tool choices stay native and scoped on both gateway chat routes', () => {
+  const model = 'mansa/mansa-ai';
+  const schema = resolveProviderForm({ provider: 'mansa', type: 'language', route: '/api/chat', model }).schema;
+  for (const { const: tools } of schema.properties.tools.oneOf) {
+    const mansa = { tools, future: [null, 0, false] };
+    const settings = { mansa };
+    assert.deepEqual(chatProviderRequest(settings, model).providerMetadata, settings);
+    assert.deepEqual(JSON.parse(withScopedChatOptions({ body: JSON.stringify({ model }) }, 'mansa', settings).body), { model, mansa });
+  }
+});
+
 test('real-time options retain untouched native fields without replacing session controls', () => {
   const settings = normalizeRealtimeSettings({ realtime: {
     model: 'not-the-selected-model', tools: [{ type: 'function', name: 'not-a-client-tool' }], future: [0, false, null],

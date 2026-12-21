@@ -98,6 +98,7 @@ const scopedChatExtensions: Readonly<Record<string, {
   direct?: NativeChatEndpoint;
 }>> = {
   ditfa: { direct: '/v1/chat/completions' },
+  mansa: {},
   speko: {},
 };
 
