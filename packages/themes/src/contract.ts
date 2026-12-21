@@ -4,7 +4,7 @@ export type ColorMode = 'system' | 'light' | 'dark';
 export type Preferences = Readonly<Record<string, string>>;
 export type ThemeEnv = { scheme: Exclude<ColorMode, 'system'>; preferences: Preferences };
 export type JsonViewerProps = { value: object | string | number | boolean | null; label?: string };
-export type ChartRendererProps = { spec: ChartSpec } & ThemeEnv;
+export type ChartRendererProps = { spec: ChartSpec; formatValue?: (value: number) => string } & ThemeEnv;
 export type CsvTableRendererProps = CsvTableData & ThemeEnv;
 export type ButtonProps = ComponentPropsWithRef<'button'> & { variant?: 'primary' | 'subtle' };
 export type SwitchProps = {

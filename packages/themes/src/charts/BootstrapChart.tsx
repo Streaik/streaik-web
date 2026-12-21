@@ -9,6 +9,6 @@ const colors = {
     ink: '#dee2e6', grid: '#495057', surface: '#212529' },
 };
 
-export default function BootstrapChart({ spec, scheme }: ChartRendererProps) {
-  return <ChartJsPlot spec={spec} colors={colors[scheme]} />;
+export default function BootstrapChart({ spec, formatValue, scheme }: ChartRendererProps) {
+  return <ChartJsPlot spec={spec} formatValue={formatValue} colors={colors[scheme]} />;
 }

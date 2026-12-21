@@ -195,6 +195,14 @@ test('Usage is pinnable and separates scoped conversation metrics from standalon
   const agentic = dashboard.locator('dl > div').filter({ hasText: 'Agentic' });
   await expect(agentic).toHaveText('Agentic75%');
   await expect(dashboard.getByRole('figure', { name: 'Activity over time' })).toBeVisible();
+  const overview = dashboard.getByRole('tabpanel', { name: 'Overview', exact: true });
+  await expect(overview.getByRole('tab', { name: 'Temperature', exact: true })).toHaveCount(0);
+  await expect(overview.getByRole('tab', { name: 'Finish', exact: true })).toHaveCount(0);
+  for (const list of [dashboard.getByRole('tablist', { name: 'Usage', exact: true }), overview.getByRole('tablist', { name: 'Overview' })]) {
+    const icons = await list.getByRole('tab').locator('svg[aria-hidden=true]').evaluateAll(nodes => nodes.map(node => node.innerHTML));
+    expect(icons).toHaveLength(await list.getByRole('tab').count());
+    expect(new Set(icons).size).toBe(icons.length);
+  }
   expect(mediaReads).toHaveLength(0);
   await dashboard.getByRole('tab', { name: 'Summary', exact: true }).press('ArrowDown');
   await expect(dashboard.getByRole('tab', { name: 'Conversations', exact: true })).toHaveAttribute('aria-selected', 'true');
@@ -202,6 +210,7 @@ test('Usage is pinnable and separates scoped conversation metrics from standalon
   await dashboard.getByRole('tab', { name: 'Media', exact: true }).click();
   await expect(dashboard.getByRole('alert')).toHaveText(/Some media usage could not be loaded/);
   await expect(dashboard.getByRole('row', { name: /Images/ })).toHaveText('Images40.753 / 4');
+  await expect(dashboard.getByRole('row', { name: /Videos/ })).toHaveText('Videos3——');
   denySpeech = false;
   await dashboard.getByRole('button', { name: 'Retry' }).click();
   await expect(dashboard.getByRole('row', { name: /Speech/ })).toHaveText('Speech10—');
@@ -215,6 +224,25 @@ test('Usage is pinnable and separates scoped conversation metrics from standalon
   await expect(shortcut).toHaveAttribute('aria-current', 'page');
   await expect(dashboard.locator('.streaik-material-chart').first()).toBeVisible();
   await expect(agentic).toHaveText('Agentic75%');
+  await expect(dashboard.getByRole('tab', { name: 'Artificial Intelligence', exact: true })).toBeVisible();
+  await dashboard.getByRole('tab', { name: 'Consumption', exact: true }).click();
+  const consumption = dashboard.getByRole('tabpanel', { name: 'Consumption', exact: true });
+  await expect(consumption.getByRole('tab', { name: 'Cost', exact: true })).toBeVisible();
+  await consumption.getByRole('tab', { name: 'Models', exact: true }).click();
+  const table = consumption.getByRole('table', { name: 'Model costs', exact: true });
+  await expect(table.getByRole('columnheader')).toHaveText(['Model', 'Total', 'Per request', 'Per 1M tokens', 'Requests', 'Coverage', 'Share']);
+  await expect(table.getByRole('row').nth(1).getByRole('cell')).toHaveText(['echo/example', '0.13', '0.13', '6,250', '2', '50%', '100%']);
+  await expect(consumption.getByRole('heading', { name: 'Top models by cost' })).toBeVisible();
+  const modelTrend = consumption.getByRole('figure', { name: 'Cumulative cost by model' });
+  await expect(modelTrend.locator('.streaik-material-chart')).toBeVisible();
+  await modelTrend.getByText('Chart data', { exact: true }).click();
+  await expect(modelTrend.getByRole('table').getByRole('cell', { name: '0.13', exact: true })).toBeVisible();
+  await page.setViewportSize({ width: 610, height: 800 });
+  expect(await table.evaluate(node => node.parentElement!.scrollWidth > node.parentElement!.clientWidth)).toBe(true);
+  await expect(modelTrend).toBeVisible();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await dashboard.getByRole('tab', { name: 'Overview', exact: true }).click();
+  await overview.getByRole('tab', { name: 'Summary', exact: true }).click();
   await page.setViewportSize({ width: 610, height: 800 });
   await expect(dashboard.getByRole('figure', { name: 'Activity over time' })).toBeVisible();
   const settings = await storageSettings(page);

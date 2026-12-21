@@ -31,6 +31,7 @@ export type UsageModelStat = {
   count: number;
   tokens: number;
   cost: number;
+  messagesWithCost: number;
 };
 
 export type UsageProviderStat = {
@@ -68,6 +69,7 @@ export type UsageMessageFact = {
   inputTokens: number;
   outputTokens: number;
   cost: number;
+  reportedCost?: number;
   textChars: number;
   partCount: number;
   toolCount: number;
@@ -510,10 +512,12 @@ export const buildUsageAnalytics = ({
           count: 0,
           tokens: 0,
           cost: 0,
+          messagesWithCost: 0,
         };
         modelStat.count += 1;
         modelStat.tokens += tokens.total;
         modelStat.cost += cost;
+        if (reportedCost !== undefined) modelStat.messagesWithCost++;
         stats.set(entityKey, modelStat);
       }
 
@@ -610,6 +614,7 @@ export const buildUsageAnalytics = ({
         inputTokens: tokens.input,
         outputTokens: tokens.output,
         cost,
+        reportedCost,
         textChars: messageTextChars,
         partCount: parts.length,
         toolCount: messageToolCount,

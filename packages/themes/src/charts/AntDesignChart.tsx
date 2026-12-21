@@ -8,6 +8,6 @@ const colors = {
     ink: '#f5f5f5', grid: '#434343', surface: '#1f1f1f' },
 };
 
-export default function AntDesignChart({ spec, scheme }: ChartRendererProps) {
-  return <ChartJsPlot spec={spec} colors={colors[scheme]} />;
+export default function AntDesignChart({ spec, formatValue, scheme }: ChartRendererProps) {
+  return <ChartJsPlot spec={spec} formatValue={formatValue} colors={colors[scheme]} />;
 }

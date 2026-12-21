@@ -11,7 +11,7 @@ ChartJS.register(ArcElement, BarController, BarElement, CategoryScale, DoughnutC
 
 export type ChartJsColors = { palette: readonly string[]; ink: string; grid: string; surface: string };
 
-export default function ChartJsPlot({ spec, colors: { palette, ink, grid, surface } }: Pick<ChartRendererProps, 'spec'> & { colors: ChartJsColors }) {
+export default function ChartJsPlot({ spec, formatValue, colors: { palette, ink, grid, surface } }: Pick<ChartRendererProps, 'spec' | 'formatValue'> & { colors: ChartJsColors }) {
   const { type, labels, series } = spec;
   const pie = type === 'doughnut';
   const color = (index: number) => palette[index % palette.length];
@@ -24,9 +24,10 @@ export default function ChartJsPlot({ spec, colors: { palette, ink, grid, surfac
   };
   const options: ChartOptions<typeof type> = {
     responsive: true, maintainAspectRatio: false, animation: false,
-    plugins: { legend: { position: 'bottom', labels: { color: ink, boxWidth: 10, padding: 14 } } },
+    plugins: { legend: { position: 'bottom', labels: { color: ink, boxWidth: 10, padding: 14 } },
+      ...(formatValue && { tooltip: { callbacks: { label: item => `${pie ? item.label : item.dataset.label}: ${formatValue(series[item.datasetIndex].values[item.dataIndex])}` } } }) },
     ...(!pie && { scales: { x: { grid: { display: false }, ticks: { color: ink, maxRotation: 0 } },
-      y: { grid: { color: grid }, ticks: { color: ink }, beginAtZero: type === 'bar' } } }),
+      y: { grid: { color: grid }, ticks: { color: ink, callback: formatValue && (value => formatValue(Number(value))) }, beginAtZero: type === 'bar' } } }),
   };
   return <div className="streaik-chart-plot"><Chart key={type} type={type} data={data} options={options}
     role="img" aria-label={spec.title ?? 'Chart'} /></div>;
