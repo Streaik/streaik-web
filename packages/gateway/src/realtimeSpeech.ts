@@ -1,4 +1,4 @@
-import { GatewayError, openAiVoiceProtocol } from './index.ts';
+import { GatewayError, openAiVoiceAlias, openAiVoiceProtocol } from './index.ts';
 import type { CatalogModel } from './index.ts';
 import { wavHeader } from './speech.ts';
 import type { SpeechRequest, SpeechResponse } from './speech.ts';
@@ -82,11 +82,12 @@ const readVerbatim = 'Read the supplied text aloud verbatim. Do not answer, expl
 
 function openAIProtocol(localModel: string, request: SpeechRequest, output: SpeechPcm): Protocol {
   const { text, language } = request;
+  const alias = openAiVoiceAlias(request.model);
   const native = request.providerOptions?.openai;
   const rawAudio = native?.audio;
   const audio = rawAudio && typeof rawAudio === 'object' && !Array.isArray(rawAudio) ? rawAudio as Record<string, unknown> : {};
   const rawOutput = audio.output && typeof audio.output === 'object' && !Array.isArray(audio.output) ? audio.output as Record<string, unknown> : {};
-  const voice = typeof rawOutput.voice === 'string' ? rawOutput.voice : request.voice ?? 'marin';
+  const voice = alias?.voice ?? (typeof rawOutput.voice === 'string' ? rawOutput.voice : request.voice ?? 'marin');
   const speed = typeof rawOutput.speed === 'number' ? rawOutput.speed : request.speed ?? 1;
   const instructions = typeof native?.instructions === 'string' ? native.instructions : request.instructions;
   if (!openAIVoices.has(voice)) throw invalidSetting('The selected voice');
@@ -100,7 +101,7 @@ function openAIProtocol(localModel: string, request: SpeechRequest, output: Spee
     audio: { input: { turn_detection: null }, output: { ...rawOutput, format: { type: 'audio/pcm', rate }, voice, speed } } };
   const session = { ...config, model: `openai/${localModel}` };
   const url = new URL('wss://api.openai.com/v1/realtime');
-  url.searchParams.set('model', localModel);
+  url.searchParams.set('model', alias?.model ?? localModel);
   let offset = 0, ready = false;
   let active: { requestId: string; id?: string; bytes: number } | undefined;
   function next(send: Send) {

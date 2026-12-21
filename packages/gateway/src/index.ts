@@ -226,7 +226,15 @@ export function pickChatModels(models: readonly CatalogModel[]): ChatModel[] {
     ...(created !== undefined && { created }) }));
 }
 
+// The Gateway catalog owns the list of available aliases; here we only parse the public ID.
+export function openAiVoiceAlias(id: string) {
+  const match = /^openai\/([a-z0-9.-]+)\/([a-z]+)$/.exec(id);
+  return match && { model: match[1], voice: match[2] };
+}
+
 export function openAiVoiceProtocol(id: string): 'live' | 'realtime' | undefined {
+  const alias = openAiVoiceAlias(id);
+  if (alias) id = `openai/${alias.model}`;
   if (!/^openai\/[a-z0-9.-]+$/i.test(id) || /(?:^|[-./])(transcribe|transcription|whisper|stt|asr|tts)(?:[-.]|$)/i.test(id)) return;
   if (/^openai\/gpt-live(?:-|$)/i.test(id)) return 'live';
   if (/^openai\/gpt-(?:4o-)?realtime(?:-|$)/i.test(id)) return 'realtime';
@@ -605,6 +613,11 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
     async negotiateVoice(model: string, session: object, sdp: string, ttl: number | undefined, signal: AbortSignal): Promise<string> {
       const protocol = openAiVoiceProtocol(model);
       if (!protocol || !sdp) throw new GatewayError('Choose a supported OpenAI voice model.');
+      const alias = openAiVoiceAlias(model);
+      if (alias) {
+        const audio = asRecord(asRecord(session)?.audio);
+        session = { ...session, audio: { ...audio, output: { ...asRecord(audio?.output), voice: alias.voice } } };
+      }
       async function post(path: string, body: object) {
         const response = await request(root && new URL(path, root).href, { kind: 'realtime', provider: 'openai' }, {
           method: 'POST', headers: { accept: 'application/json', 'content-type': 'application/json' }, body: JSON.stringify(body), signal,
@@ -618,7 +631,8 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
         const result = await post('v1/live/sessions', { session: { ...session, model, store: false }, transport: { type: 'webrtc', sdp } });
         if (result?.transport?.type === 'webrtc' && typeof result.transport.sdp === 'string' && result.transport.sdp.trim()) return result.transport.sdp;
       } else if (ttl === undefined) {
-        const result = await post(`api/realtime/session/openai/${encodeURIComponent(model.slice(7))}`, { sdp, sessionConfig: { providerOptions: { openai: session } } });
+        const path = model.split('/').map(encodeURIComponent).join('/');
+        const result = await post(`api/realtime/session/${path}`, { sdp, sessionConfig: { providerOptions: { openai: session } } });
         if (typeof result?.sdp === 'string' && result.sdp.trim()) return result.sdp;
       } else {
         if (!Number.isInteger(ttl) || ttl < 1 || ttl > 7200) throw new GatewayError('Invalid OpenAI client-secret lifetime.');

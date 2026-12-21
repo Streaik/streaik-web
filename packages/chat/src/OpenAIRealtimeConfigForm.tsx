@@ -1,5 +1,6 @@
 import { Switch } from '@streaik/themes';
 import { useId } from 'react';
+import { openAiVoiceAlias } from '@streaik/gateway';
 import type { ChatModel } from '@streaik/gateway';
 import { useAppTranslation } from './i18n';
 import { defaultRealtimeTranscription, defaultRealtimeVad } from './realtimeSettings';
@@ -12,13 +13,14 @@ type Live = NonNullable<RealtimeSettings['live']>;
 type Vad = NonNullable<Realtime['vad']>;
 export type LiveClientAgent = { id: string; name: string };
 
-export function OpenAIRealtimeConfigForm({ value, onChange, models, agents, protocol }: {
+export function OpenAIRealtimeConfigForm({ value, onChange, model, models, agents, protocol }: {
   value: RealtimeSettings; onChange: (settings: RealtimeSettings) => void; models: readonly ChatModel[];
-  agents: readonly LiveClientAgent[]; protocol: 'live' | 'realtime';
+  model?: string; agents: readonly LiveClientAgent[]; protocol: 'live' | 'realtime';
 }) {
   const { t } = useAppTranslation();
   const id = useId();
   const live = value.live ?? {}, realtime = value.realtime ?? {};
+  const fixedVoice = model && openAiVoiceAlias(model);
   const vad = realtime.vad === undefined ? defaultRealtimeVad : realtime.vad;
   const transcription: Realtime['transcription'] = realtime.transcription === undefined ? defaultRealtimeTranscription : realtime.transcription;
   const r = (update: Partial<Realtime>) => onChange({ ...value, realtime: { ...realtime, ...update } });
@@ -46,8 +48,8 @@ export function OpenAIRealtimeConfigForm({ value, onChange, models, agents, prot
     {protocol === 'live' && <section className="chat-tool-card" aria-labelledby={`${id}-live`}>
       <h3 id={`${id}-live`}>GPT Live</h3>
       {text('Instructions', live.instructions, instructions => l({ instructions }), true)}
-      {select('Voice', live.voice, voices, voice => l({ voice }))}
-      {text('Custom voice ID', live.customVoice, customVoice => l({ customVoice }))}
+      {!fixedVoice && select('Voice', live.voice, voices, voice => l({ voice }))}
+      {!fixedVoice && text('Custom voice ID', live.customVoice, customVoice => l({ customVoice }))}
       {select('Delegation', live.mode ?? 'responses', ['responses', 'client'], mode => l({ mode }), { responses: 'Responses', client: 'Client' })}
       {number('Acknowledgement delay (ms)', live.acknowledgement, acknowledgement => l({ acknowledgement }), 0)}
       {live.mode === 'client' ? <>
@@ -75,7 +77,7 @@ export function OpenAIRealtimeConfigForm({ value, onChange, models, agents, prot
       <section className="chat-tool-card" aria-labelledby={`${id}-realtime`}>
         <h3 id={`${id}-realtime`}>GPT Realtime</h3>
         {text('Instructions', realtime.instructions, instructions => r({ instructions }), true)}
-        {select('Voice', realtime.voice, voices, voice => r({ voice }))}
+        {!fixedVoice && select('Voice', realtime.voice, voices, voice => r({ voice }))}
         {number('Speed', realtime.speed, speed => r({ speed }), 0.25, 4, 0.05)}
         {select('Output modality', realtime.output ?? 'audio', ['audio', 'text'], output => r({ output }))}
         {select('Reasoning effort', realtime.reasoning === null ? 'off' : realtime.reasoning, ['off', 'minimal', 'low', 'medium', 'high'],

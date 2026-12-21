@@ -8140,6 +8140,7 @@ const speechSockets = [
   { id: 'cartesia/tts/sonic-3.6/fixture-voice', url: 'wss://api.cartesia.ai/tts/websocket?cartesia_version=2026-08-14', token: 'cartesia-fixture' },
   { id: 'mistral/voxtral-mini-tts-3-0', url: 'wss://api.mistral.ai/v1/audio/speech/realtime?model=voxtral-mini-tts-3-0', token: 'rt_fixture' },
   { id: 'openai/gpt-realtime', url: 'wss://api.openai.com/v1/realtime?model=gpt-realtime', token: 'ek_fixture' },
+  { id: 'openai/gpt-realtime-2.1-mini/cedar', url: 'wss://api.openai.com/v1/realtime?model=gpt-realtime-2.1-mini', token: 'ek_fixture' },
   { id: 'smallestai/lightning_v3.1/fixture-voice', url: 'wss://api.smallest.ai/waves/v1/tts/live', token: 'wat_fixture' },
 ];
 
@@ -8163,7 +8164,7 @@ async function prepareRealtimeSpeech(page: Page, id: string, tags = ['realtime']
   }, id);
   const openAI = id.startsWith('openai/');
   await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [
-    { id: model }, ...(openAI ? [{ id, type: 'audio', tags: ['realtime'] }] : []),
+    { id: model }, ...(openAI ? [{ id, type: 'audio', tags }] : []),
     { id, name: 'Realtime Speech Fixture', type: 'speech', tags },
     { id: openaiSpeech, type: 'speech' },
   ] } }));
@@ -8214,7 +8215,8 @@ test('realtime-only speech cards obtain a gateway credential and play the defaul
 
 for (const { id, url, token } of speechSockets) {
   const provider = id.split('/')[0];
-  test(`Direct WebSocket speech streams ${provider} on Send and Read aloud`, async ({ page }) => {
+  const alias = provider === 'openai' && id.endsWith('/cedar');
+  test(`Direct WebSocket speech streams ${alias ? 'openai Cedar alias' : provider} on Send and Read aloud`, async ({ page }) => {
     let http = 0, tokens = 0, closed = 0, canceled = 0;
     let complete: (() => void) | undefined;
     const inputs: string[] = [];
@@ -8225,7 +8227,7 @@ for (const { id, url, token } of speechSockets) {
         expect(await route.request().headerValue('x-openai-key')).toBe(fakeKey);
         expect(route.request().postDataJSON()).toMatchObject({ session: { type: 'realtime', model: id,
           output_modalities: ['audio'], tools: [], tool_choice: 'none', audio: { input: { turn_detection: null },
-            output: { format: { type: 'audio/pcm', rate: 24000 } } } }, expires_after: { anchor: 'created_at', seconds: 60 } });
+            output: { format: { type: 'audio/pcm', rate: 24000 }, voice: alias ? 'cedar' : 'marin' } } }, expires_after: { anchor: 'created_at', seconds: 60 } });
         return route.fulfill({ json: { value: token, expires_at: Math.floor(Date.now() / 1000) + 60 } });
       }
       expect(route.request().postDataJSON()).toEqual(provider === 'palabraai' ? { sessionConfig: { providerOptions: {
@@ -8276,6 +8278,7 @@ for (const { id, url, token } of speechSockets) {
         } else if (provider === 'openai') {
           if (event.type === 'session.update') {
             expect(event.session.model).toBeUndefined();
+            expect(event.session.audio.output.voice).toBe(alias ? 'cedar' : 'marin');
             send({ type: 'session.updated', session: event.session });
           } else {
             expect(event).toMatchObject({ type: 'response.create', response: { conversation: 'none', tools: [], tool_choice: 'none' } });
@@ -8313,7 +8316,7 @@ for (const { id, url, token } of speechSockets) {
       if (provider === 'mistral') send({ type: 'session.created' });
     });
 
-    await prepareRealtimeSpeech(page, id);
+    await prepareRealtimeSpeech(page, id, alias ? ['realtime', 'voice'] : ['realtime']);
     await openRoute(page, 'Direct');
     await expect(page.getByRole('menuitemradio', { name: 'WebSocket', exact: true })).toHaveAttribute('aria-checked', 'true');
     await page.keyboard.press('Escape');
