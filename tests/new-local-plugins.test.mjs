@@ -50,7 +50,7 @@ test('Google Multi Speaker synthesizes a saved transcript with scalar voice sele
   assert.equal(calls.length, 1);
 });
 
-test('new local plugins are independent and capability-gated, with object arguments only for Structure schemas', () => {
+test('new local plugins are independent and capability-gated, with non-scalar arguments only for Structure schemas and the Memory view range', () => {
   assert.deepEqual(active([]), []);
   for (const id of plugins) {
     const expected = localPlugins.find(plugin => plugin.id === id).tools.map(tool => tool.definition.name);
@@ -65,9 +65,16 @@ test('new local plugins are independent and capability-gated, with object argume
   assert.deepEqual(active(plugins, unavailable), []);
   for (const plugin of localPlugins) for (const { definition: { name, inputSchema } } of plugin.tools) {
     assert.equal(inputSchema.additionalProperties, false);
+    const isMemoryView = name === 'local_memory_view';
+    if (isMemoryView) {
+      const { description, ...range } = inputSchema.properties.view_range ?? {};
+      assert.deepEqual(range, { type: 'array', minItems: 2, maxItems: 2, items: { type: 'integer' } });
+      assert.ok(!inputSchema.required?.includes('view_range'), 'Memory view range must be optional');
+    }
     for (const [key, property] of Object.entries(inputSchema.properties)) {
+      if (isMemoryView && key === 'view_range') continue;
       if (key === 'schema' && (name === 'local_structure_create' || name === 'local_structure_validate')) assert.equal(property.type, 'object');
-      else assert.match(property.type, /^(string|integer|number|boolean)$/);
+      else assert.match(property.type, /^(string|integer|number|boolean)$/, `${name}.${key} must be a scalar`);
     }
   }
 });
