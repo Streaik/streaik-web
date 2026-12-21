@@ -1,5 +1,5 @@
 {
-  "sourceManifestSha256": "01e826b5e86ca25b7c6cfcce22dbdb4f587d8953d210764c4ba94cfd7adff3dc",
+  "sourceManifestSha256": "d15ff4022bb85cc56d5750bd767024666d8597ce11ce6df662edad3a0b9d3402",
   "providers": [
     {
       "id": "openai",
@@ -18655,6 +18655,54 @@
               "medium",
               "high"
             ]
+          }
+        }
+      }
+    },
+    {
+      "id": "forms/menavoice/speech.json",
+      "provider": "menavoice",
+      "type": "speech",
+      "routes": [
+        "/api/chat",
+        "/api/speech",
+        "/v1/audio/speech"
+      ],
+      "priority": 0,
+      "schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "title": "MenaVoice speech settings",
+        "type": "object",
+        "properties": {
+          "dialectId": {
+            "title": "Dialect",
+            "type": "string"
+          },
+          "segments": {
+            "title": "Dialogue",
+            "type": "array",
+            "maxItems": 40,
+            "items": {
+              "type": "object",
+              "required": [
+                "text"
+              ],
+              "properties": {
+                "text": {
+                  "title": "Text",
+                  "type": "string",
+                  "maxLength": 5000
+                },
+                "voiceId": {
+                  "title": "Voice",
+                  "type": "string"
+                },
+                "dialectId": {
+                  "title": "Dialect",
+                  "type": "string"
+                }
+              }
+            }
           }
         }
       }
