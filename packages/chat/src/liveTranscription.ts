@@ -1,4 +1,4 @@
-import { GatewayError, googleLiveTranscriptionSetup, liveTranscriptionProvider, openAITranscriptionSocket } from '@streaik/gateway';
+import { GatewayError, connectAddisScribe, googleLiveTranscriptionSetup, liveTranscriptionProvider, openAITranscriptionSocket } from '@streaik/gateway';
 import type { Gateway, Transcript, TranscriptSegment } from '@streaik/gateway';
 import { assemblyAITranscript, deepgramTranscript } from './binaryTranscription';
 import { chatTranscriptionTurns, commitOnSilence } from './chatTranscriptionTurns';
@@ -76,7 +76,9 @@ export async function runMicrophone(gateway: Gateway, model: string, options: Pa
         for (const track of stream.getAudioTracks()) track.enabled = !muted;
       }) };
     if (credential.provider === 'openai' || credential.provider === 'together') throw new GatewayError('Unexpected microphone session provider.');
-    if (credential.provider === 'breadtts') {
+    if (credential.provider === 'addisai') {
+      await runAddisScribe(stream, credential, events);
+    } else if (credential.provider === 'breadtts') {
       const language = typeof options === 'string' ? options : options?.language;
       await runBreadTranscription(stream, credential, language, events, guardedTurns, capturePcm);
     } else if (credential.provider === 'google') {
@@ -151,6 +153,69 @@ export async function capturePcm(stream: MediaStream, rate: number, signal: Abor
   } finally { setup.removeEventListener('abort', close); }
 }
 
+async function runAddisScribe(stream: MediaStream, credential: Extract<Awaited<ReturnType<Gateway['liveTranscriptionCredential']>>, { provider: 'addisai' }>, events: Capture) {
+  const { session, speakers } = credential;
+  const { signal, stop, update } = events;
+  const snapshot = (data: EventData, committed: Transcript['segments'] = []): Transcript => {
+    const segments = Array.isArray(data.segments) ? data.segments.flatMap(value => {
+      const { text, start, end, speaker } = record(value);
+      return typeof text === 'string' && typeof start === 'number' && typeof end === 'number' ?
+        [{ text, startSecond: start, endSecond: end, ...(typeof speaker === 'number' && { speaker: String(speaker) }) }] : [];
+    }) : committed;
+    return { text: typeof data.text === 'string' ? data.text : segments.map(segment => segment.text).join(' '), segments,
+      language: session.language, ...(typeof data.seconds === 'number' && { durationInSeconds: data.seconds }),
+      ...(record(data.usage).settled === true && { providerMetadata: { addisai: { request_id: session.requestId, response: data, usage: data.usage } } }) };
+  };
+  if (speakers) {
+    // SDK 0.15 rejects the documented transcript.segment preview event.
+    const committed: Transcript['segments'] = [];
+    return nativeSocket(stream, events, {
+      name: 'Addis Scribe', url: session.websocketUrl, waitsForReady: true,
+      open: send => send({ type: 'session.authenticate', token: session.token }), audio: (bytes, send) => send(bytes),
+      end: send => { send({ type: 'audio.finish' }); return false; },
+      receive(event) {
+        if (event.type === 'session.created' && event.sample_rate === 16000 && event.format === 'pcm_s16le') return 'ready';
+        if (event.type === 'transcript.segment') committed.push(...snapshot(event).segments);
+        if (event.type === 'transcript.partial' || event.type === 'transcript.segment')
+          update(snapshot({}, committed), typeof event.uncommitted === 'string' ? event.uncommitted : '');
+        if (event.type === 'transcript.completed' && record(record(event.data).usage).settled === true) {
+          update(snapshot(record(event.data), committed), ''); return 'done';
+        }
+        if (event.type === 'error') throw new Error('Addis Scribe error');
+      },
+    });
+  }
+  const wire = await connectAddisScribe(session, signal);
+  let capture: Awaited<ReturnType<typeof capturePcm>> | undefined;
+  const failure = new AbortController();
+  const active = AbortSignal.any([signal, failure.signal]);
+  const consume = async () => {
+    for await (const event of wire) {
+      if (event.type === 'transcript.partial') update(snapshot({}), event.text);
+      if (event.type === 'transcript.completed') update(snapshot(record(event.data)), '');
+    }
+  };
+  const done = consume();
+  void done.catch(error => failure.abort(error));
+  try {
+    if (wire.completion) return await done;
+    capture = await capturePcm(stream, 16000, active, AbortSignal.any([active, AbortSignal.timeout(15_000)]), bytes => {
+      try { wire.sendAudio(new Uint8Array(bytes)); } catch (error) { failure.abort(error); }
+    });
+    events.ready();
+    await Promise.race([done, untilStop(stop, active)]);
+    if (!wire.completion) {
+      await capture.flush();
+      capture.close();
+      wire.finish();
+      await Promise.race([done, wait(new EventTarget(), 'timeout', AbortSignal.any([active, AbortSignal.timeout(20_000)]))]);
+    }
+  } catch (error) {
+    if (signal.aborted) throw error;
+    throw new GatewayError(`Addis Scribe did not confirm completion. Recover with request ID ${session.requestId}.`);
+  } finally { capture?.close(); wire.close(); }
+}
+
 async function nativeSocket(stream: MediaStream, events: Stop, protocol: NativeTranscriptionProtocol) {
   const failure = new AbortController();
   const signal = AbortSignal.any([events.signal, failure.signal]);
@@ -169,7 +234,7 @@ async function nativeSocket(stream: MediaStream, events: Stop, protocol: NativeT
     if (socket.readyState !== WebSocket.OPEN || socket.bufferedAmount > 128_000) { fail(); return; }
     try { socket.send(data instanceof ArrayBuffer || typeof data === 'string' ? data : JSON.stringify(data)); } catch { fail(); }
   }
-  function finish() { finished = true; changes.dispatchEvent(new Event('finished')); }
+  function finish() { finished = true; changes.dispatchEvent(new Event('finished')); changes.dispatchEvent(new Event('ready')); }
   function message(event: MessageEvent) {
     if (signal.aborted || finished) return;
     try {
@@ -192,7 +257,8 @@ async function nativeSocket(stream: MediaStream, events: Stop, protocol: NativeT
   try {
     await wait(socket, 'open', startup, () => socket.readyState === WebSocket.OPEN);
     protocol.open?.(send);
-    await wait(changes, 'ready', startup, () => ready);
+    await wait(changes, 'ready', startup, () => ready || finished);
+    if (finished) return;
     capture = await capturePcm(stream, nativeTranscriptionSampleRate, signal, startup, bytes => {
       try { protocol.audio(bytes, send); } catch { fail(); }
     });

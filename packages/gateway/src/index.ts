@@ -33,6 +33,8 @@ import { isSpeechEndpoint, readSpeech, speechRequestBody } from './speech.ts';
 import type { GatewaySpeechEndpoint, SpeechChunk, SpeechRequest } from './speech.ts';
 import { isRealtimeOnlySpeechModel, realtimeSpeechProvider, streamRealtimeSpeech } from './realtimeSpeech.ts';
 import type { SpeechPcm } from './realtimeSpeech.ts';
+import { addisRequestId } from './addis.ts';
+export { connectAddisScribe } from './addis.ts';
 import { googleLiveTranscriptionSetup, isTranscriptionEndpoint, liveTranscriptionProvider, openAITranscriptionSession, readLiveTranscriptionCredential, readNativeTranscript, readTranscript, readTranscriptStream, speechmaticsRegion, transcriptionBody } from './transcriptions.ts';
 import type { GatewayTranscriptionEndpoint, LiveTranscriptionOptions, TranscriptionOptions } from './transcriptions.ts';
 export { deepgramTranscriptionSwitches, deepLTargetLanguage, gatewayTranscriptionEndpoints, googleLiveTranscriptionSetup, isLiveTranscriptionModel, isTranscriptionEndpoint, liveTranscriptionProvider, openAITranscriptionFormats, openAITranscriptionSocket, supportsFileTranscription, transcriptionFileAccept, transcriptionMediaType, transcriptionUploadLimit, usesTranscriptionWebSocket } from './transcriptions.ts';
@@ -557,7 +559,15 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
           credentialSignal.throwIfAborted();
           throw new GatewayError('The gateway returned an unreadable speech credential.');
         }
-      }, signal, onPcm); } catch (error) {
+      }, signal, onPcm, provider === 'addisai' ? async (clip, requestId, recoverySignal) => {
+        const replay: SpeechRequest = { model: speech.model, text: speech.text, outputFormat: 'mp3',
+          providerOptions: { addisai: { clip_id: clip, client_request_id: requestId } } };
+        const response = await request(new URL('api/speech', root).href, { kind: 'speech', provider }, {
+          method: 'POST', headers: { accept: 'application/json', 'content-type': 'application/json' },
+          body: JSON.stringify(speechRequestBody('/api/speech', replay, provider)), cache: 'no-store', signal: recoverySignal,
+        });
+        return readSpeech('/api/speech', response, replay, recoverySignal);
+      } : undefined); } catch (error) {
         if (billableSpeechAttempt && error instanceof Error) Object.assign(error, { billableSpeechAttempt: true });
         throw error;
       }
@@ -709,9 +719,11 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
       const { language, google, speechmatics, chatTurns, native } = typeof options === 'string' ? { language: options } : options ?? {};
       const provider = liveTranscriptionProvider(model);
       if (!provider) throw new GatewayError('Choose a compatible microphone transcription model.');
+      const addis = provider === 'addisai' ? { ...native, request_id: addisRequestId(native?.request_id) } : undefined;
       const path = provider === 'openai' || provider === 'together' ? 'v1/realtime/client_secrets' : `api/realtime/token/${model.split('/').map(encodeURIComponent).join('/')}`;
       const body = provider === 'openai' ? { session: openAITranscriptionSession(model, language, native) }
         : provider === 'together' ? { session: { model } }
+        : addis ? { sessionConfig: { providerOptions: { addisai: addis } } }
         : provider === 'google' ? { sessionConfig: { providerOptions: { google: {
           uses: 1, bidiGenerateContentSetup: { ...native, ...googleLiveTranscriptionSetup(model, google ?? language) },
         } } } }
@@ -734,7 +746,7 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
         signal.throwIfAborted();
         throw new GatewayError('The gateway returned an unreadable microphone session credential.');
       }
-      return readLiveTranscriptionCredential(model, payload, language, speechmatics?.region);
+      return readLiveTranscriptionCredential(model, payload, language, speechmatics?.region, addis);
     },
     decideChoiceResult,
     async decideSearch(endpoint: GatewayDecisionEndpoint, model: string, input: string, predicates: readonly string[], signal: AbortSignal) {

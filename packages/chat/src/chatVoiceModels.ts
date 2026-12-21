@@ -26,9 +26,9 @@ export function chatVoiceTranscription(catalog: readonly CatalogModel[], capture
   agent: AgentDefinition | undefined, fallback?: AgentDefinition) {
   const primary = agent?.transcription;
   const configured = [...(isModel(primary) ? [primary] : []), ...agentModels(fallback)];
-  // Voxtral supplies a session-final transcript, not automatic chat turns.
+  // Session-final transcription is not automatic chat turn detection.
   return configured.find(model => (model.type == null || model.type === 'transcription') &&
-    !['mistral', 'speechmatics', 'smallestai'].includes(liveTranscriptionProvider(model.id) ?? '') &&
+    !['mistral', 'speechmatics', 'smallestai', 'addisai'].includes(liveTranscriptionProvider(model.id) ?? '') &&
     !model.id.startsWith('cartesia/transcription/realtime/manual/') &&
     catalog.some(item => item.id === model.id && canTranscribeLive(item, capture)));
 }

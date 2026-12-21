@@ -1,4 +1,6 @@
 import { GatewayError, expectEventStream } from './index.ts';
+import { addisScribeModel, addisScribeSocket, addisTicket } from './addis.ts';
+import type { ScribeLanguage, ScribeSession } from 'addisai';
 
 export const gatewayTranscriptionEndpoints = ['/api/transcriptions', '/v1/audio/transcriptions', '/api/transcriptions/stream'] as const;
 export type GatewayTranscriptionEndpoint = typeof gatewayTranscriptionEndpoints[number];
@@ -9,7 +11,7 @@ import { mediaResponseDetails } from './mediaResponse.ts';
 
 export type TranscriptSegment = { text: string; startSecond: number; endSecond: number; speaker?: string };
 export type Transcript = { text: string; segments: TranscriptSegment[]; durationInSeconds?: number; language?: string;
-  providerMetadata?: { gateway?: { cost: number }; google?: Record<string, unknown> };
+  providerMetadata?: { gateway?: { cost: number }; google?: Record<string, unknown>; addisai?: Record<string, unknown> };
   transcriptionResponse?: Record<string, unknown>;
   sourceResponses?: { offset: number; end: number; result: Record<string, unknown> }[];
   /** Provider-reported session counters observed in the browser, not gateway billing. */
@@ -25,6 +27,7 @@ export type BinaryNativeTranscriptionCredential = { provider: 'speechmatics' | '
 export type BreadTranscriptionCredential = { provider: 'breadtts'; url: string; secret: string };
 export type TogetherTranscriptionCredential = { provider: 'together'; model: string; secret: string };
 export type LiveTranscriptionCredential = { provider: 'openai'; secret: string }
+  | { provider: 'addisai'; session: ScribeSession; speakers: boolean }
   | { provider: 'gladia' | 'google' | 'assemblyai'; url: string }
   | { provider: 'deepgram'; url: string; secret: string }
   | NativeSocketTranscriptionCredential | BinaryNativeTranscriptionCredential | TogetherTranscriptionCredential | BreadTranscriptionCredential;
@@ -70,6 +73,7 @@ export function isLiveTranscriptionModel(model: string) {
 }
 
 export function liveTranscriptionProvider(model: string) {
+  if (addisScribeModel.test(model)) return 'addisai';
   if (model === openAIDualTranscription || openAITranscriptionSocket(model) || openAILegacyLive.test(model)) return 'openai';
   if (togetherLive.has(model)) return 'together';
   if (model === 'gladia/solaria-1' || model === 'gladia/solaria-3') return 'gladia';
@@ -170,6 +174,8 @@ function fileOptions(route: GatewayTranscriptionEndpoint, model: string, setting
     if (batch && options.diarization === undefined && settings.diarization) options.diarization = true;
   } else if (provider === 'fishaudio') {
     if (options.diarize === undefined && settings.diarization) options.diarize = true;
+  } else if (provider === 'addisai') {
+    if (route !== '/api/transcriptions/stream' && options.speakers === undefined && settings.diarization) options.speakers = true;
   } else if (provider === 'voicemaker') {
     if (options.diarization === undefined && settings.diarization) options.diarization = true;
   } else if (provider === 'breadtts') {
@@ -240,16 +246,19 @@ export function readTranscript(payload: unknown, native = false, model?: string)
   // Vercel segments are contract-locked. Speakers come only from native output or provider metadata.
   const metadata = object(providerMetadata);
   const google = object(metadata.google);
+  const addisai = object(metadata.addisai);
+  const scribe = object(object(addisai.response).data);
   const offset = (value: unknown) => typeof value === 'string' && /^\d+(?:\.\d+)?s$/.test(value) ? Number(value.slice(0, -1)) : NaN;
   const words = Array.isArray(google.annotations) ? google.annotations.flatMap(annotation => {
     const word = object(annotation), startSecond = offset(word.start_offset), endSecond = offset(word.end_offset);
     if (word.type !== 'word_info' || typeof word.text !== 'string' || !Number.isFinite(startSecond) || !Number.isFinite(endSecond) || endSecond < startSecond) return [];
     return [{ text: word.text, startSecond, endSecond, ...(typeof word.speaker === 'string' && { speaker: word.speaker }) }];
   }) : [];
-  const providerSegments = native ? [] : words.length ? words : segments(object(metadata.gladia).utterances ?? object(metadata.openai).segments, true);
+  const providerSegments = scribe.segments ? segments(scribe.segments, true)
+    : native ? [] : words.length ? words : segments(object(metadata.gladia).utterances ?? object(metadata.openai).segments, true);
   const cost = object(metadata.gateway).cost ?? (native ? wire.cost : undefined);
   const saved = { ...(typeof cost === 'number' && Number.isFinite(cost) && cost >= 0 && { gateway: { cost } }),
-    ...(Array.isArray(google.annotations) && { google }) };
+    ...(Array.isArray(google.annotations) && { google }), ...(Object.keys(addisai).length && { addisai }) };
   const result: Transcript = { text, segments: providerSegments.length ? providerSegments : segments(raw, native),
     durationInSeconds: typeof duration === 'number' ? duration : undefined, language: typeof language === 'string' ? language : undefined,
     ...(Object.keys(saved).length && { providerMetadata: saved }) };
@@ -327,8 +336,13 @@ export function speechmaticsRegion(region?: string) {
   return selected;
 }
 
-export function readLiveTranscriptionCredential(model: string, payload: unknown, language?: string, region?: string): LiveTranscriptionCredential {
+export function readLiveTranscriptionCredential(model: string, payload: unknown, language?: string, region?: string,
+  addis?: TranscriptionConfig): LiveTranscriptionCredential {
   const provider = liveTranscriptionProvider(model);
+  if (provider === 'addisai' && typeof addis?.request_id === 'string') return { provider, speakers: addis.speakers === true,
+    session: { ...addisTicket(payload, addisScribeSocket), requestId: addis.request_id, maxAudioSeconds: 900,
+      backend: addis.backend === 'standard' ? 'standard' : 'turbo', chunk: addis.chunk === '1120ms' ? '1120ms' : '320ms',
+      language: addisScribeModel.exec(model)?.[1] as ScribeLanguage } };
   const { value, url, token, expires_at, expiresAt = expires_at } = object(payload);
   if (typeof expiresAt === 'number' && expiresAt * 1000 <= Date.now()) throw new GatewayError('The microphone session credential expired. Start again.');
   if (provider === 'openai' && typeof value === 'string' && value.trim()) return { provider, secret: value };

@@ -37,7 +37,7 @@ export function createChatVoiceOutput(gateway: Gateway, target: ChatVoiceSpeech,
           if (realtimeOnly || model.provider === 'smallestai') direct.outputSampleRate = rate;
           const result = await gateway.generateRealtimeSpeech(direct, signal, pcm?.append);
           if (await pcm?.finish()) return;
-          if (realtimeOnly) clip = result.audio;
+          if (realtimeOnly || model.provider === 'addisai') clip = result.audio;
         } catch (error) {
           signal.throwIfAborted();
           if (started || realtimeOnly || error instanceof Error && 'billableSpeechAttempt' in error) throw error;

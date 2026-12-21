@@ -31,7 +31,7 @@ export function synthesizeSpeech(gateway: Gateway, route: SpeechRoute, model: Ca
   }
   if (route !== 'websocket') return gateway.generateSpeech(route, request, signal, callbacks?.audio);
   if (!supportsRealtimeSpeech(model)) throw new GatewayError('This speech model does not support Direct WebSocket. Choose a Gateway route or a compatible model.');
-  if (!callbacks?.automatic || !['evomlabs', 'zeligate'].includes(model.provider))
+  if (!callbacks?.automatic || !['evomlabs', 'zeligate', 'addisai'].includes(model.provider))
     return gateway.generateRealtimeSpeech(request, signal, callbacks?.pcm);
   return (async () => {
     let receivedAudio = false;

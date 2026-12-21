@@ -3,6 +3,7 @@ import type { CatalogModel } from './index.ts';
 import { wavHeader } from './speech.ts';
 import type { SpeechRequest, SpeechResponse } from './speech.ts';
 import { StreamingWave } from './streamingWave.ts';
+import { addisVoiceModel, streamAddisSpeech } from './addis.ts';
 import { encode as pack, decode as unpack } from '@msgpack/msgpack';
 
 const cartesiaVersion = '2026-08-14';
@@ -21,6 +22,7 @@ export function realtimeSpeechProvider(id: string) {
   if (id === 'deepgram/aura-2-asteria-en') return 'deepgram';
   if (cartesiaModel.test(id)) return 'cartesia';
   if (smallestModel.test(id)) return 'smallestai';
+  if (addisVoiceModel.test(id)) return 'addisai';
   if (id === 'voicemaker/tts') return 'voicemaker';
   if (id === 'evomlabs/loly-3.5') return 'evomlabs';
   if (id === 'zeligate/zeli-turbo') return 'zeligate';
@@ -508,7 +510,8 @@ function protocolFor(request: SpeechRequest, output: SpeechPcm): Protocol {
 }
 
 export async function streamRealtimeSpeech(request: SpeechRequest, credential: (signal: AbortSignal, session?: object, tokenOptions?: object) => Promise<unknown>,
-  signal: AbortSignal, onPcm?: SpeechPcm): Promise<SpeechResponse> {
+  signal: AbortSignal, onPcm?: SpeechPcm, recoverAddisClip?: Parameters<typeof streamAddisSpeech>[4]): Promise<SpeechResponse> {
+  if (addisVoiceModel.test(request.model)) return streamAddisSpeech(request, credential, signal, onPcm, recoverAddisClip);
   const chunks: Uint8Array<ArrayBuffer>[] = [];
   let bytes = 0, sampleRate = 0;
   const protocol = protocolFor(request, (pcm, rate) => {
