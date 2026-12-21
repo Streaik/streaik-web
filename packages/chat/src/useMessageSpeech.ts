@@ -3,7 +3,7 @@ import type { CatalogModel, Gateway } from '@streaik/gateway';
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { pcmSpeechPlayback } from './speechPlayback';
 import { readSpeechPreferences } from './speechPreferences';
-import type { SpeechRoute } from './speechPreferences';
+import type { SpeechPreferences, SpeechRoute } from './speechPreferences';
 import { synthesizeSpeech } from './speechSynthesis';
 
 export type MessageSpeechState = { id: string } & (
@@ -38,7 +38,7 @@ export function useSpeechPlayback(gateway: Gateway | undefined, scope?: string, 
     return stop;
   }, [gateway, scope, reset, stop]);
 
-  const toggle = useCallback(async (id: string, model: CatalogModel, route: SpeechRoute, text: string) => {
+  const toggle = useCallback(async (id: string, model: CatalogModel, route: SpeechRoute, text: string, settings?: SpeechPreferences) => {
     if (!gateway || !text) return;
     const previous = current.current;
     const retry = previous?.id === id && previous.blocked ? previous : undefined;
@@ -64,7 +64,7 @@ export function useSpeechPlayback(gateway: Gateway | undefined, scope?: string, 
       }) : undefined;
       run.release = live?.close;
       try {
-        ({ audio: clip } = await synthesizeSpeech(gateway, route, model, text, readSpeechPreferences(scope), run.controller.signal,
+        ({ audio: clip } = await synthesizeSpeech(gateway, route, model, text, settings ?? readSpeechPreferences(scope), run.controller.signal,
           { pcm: live?.append }));
       } catch (cause) {
         finish(cause instanceof GatewayError ? cause.message : 'Could not generate speech.');

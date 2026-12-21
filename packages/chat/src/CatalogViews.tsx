@@ -17,6 +17,7 @@ import { FavoriteButton } from './FavoriteButton';
 import { modelFavoriteKey } from './favorites';
 import { browserNumberFormat, useAppTranslation } from './i18n';
 import { defaultSpeechPreview } from './speechPreview';
+import { defaultSpeechPreferences } from './speechPreferences';
 import { useCatalogSearch } from './useCatalogSearch';
 import { useSpeechPlayback } from './useMessageSpeech';
 
@@ -105,7 +106,9 @@ function ModelCard({ model, actions, preview }: {
     {model.description && <p className="catalog-description">{model.description}</p>}
     <div className="catalog-badges">
       <span className="catalog-type-badge"><ChatIcon name={icon} />{t(label)}</span>
-      {model.tags.map(tag => <span key={tag} data-realtime={tag === 'realtime' || undefined}>{tag === 'realtime' ? t('Realtime') : tag}</span>)}
+      {model.tags.map(tag => tag === 'voice'
+        ? <span key={tag} className="catalog-type-badge"><ChatIcon name="audio" />{t('Voice')}</span>
+        : <span key={tag} data-realtime={tag === 'realtime' || undefined}>{tag === 'realtime' ? t('Realtime') : tag}</span>)}
       {model.contextWindow ? <TokenBadge icon="contextWindow" count={model.contextWindow}
         label={t('Context window: {{count, number}} tokens', { count: model.contextWindow })} /> : null}
       {model.maxTokens ? <TokenBadge icon="outputLimit" count={model.maxTokens}
@@ -173,10 +176,11 @@ export function ModelsView({ models, status, refresh, supportsDirect, favorites,
             render={model => {
               const key = modelFavoriteKey(model);
               const phase = speech.state?.id === key ? speech.state.phase : undefined;
-              const preview = isSpeechCatalogModel(model) ? {
+              const preview = isSpeechCatalogModel(model) && model.tags.includes('voice') ? {
                 active: phase === 'playing' || phase === 'generating', busy: phase === 'generating',
+                // Let the catalog ID select the voice; synthesis preferences apply to the Speech workspace.
                 play: speechGateway && (() => void speech.toggle(key, model, isRealtimeOnlySpeechModel(model.id) ? 'websocket' : '/api/speech',
-                  speechPreviewText?.trim() || t(defaultSpeechPreview))),
+                  speechPreviewText?.trim() || t(defaultSpeechPreview), defaultSpeechPreferences)),
               } : undefined;
               return <ModelCard key={key} model={model} actions={{ directChat: supportsDirect?.(model),
                 favoriteKey: key, favorite: favorites.has(key), onToggleFavorite }} preview={preview} />;

@@ -8024,13 +8024,16 @@ test('Show Voice Models hides only tagged options, falls back, and leaves the mo
 });
 
 test('model cards play and stop one speech preview without saving a clip', async ({ page }) => {
-  const first = { id: 'openai/fixture-speech', type: 'speech', name: 'First Preview Fixture', tags: ['voice'] };
-  const next = { id: 'openai/second-speech', type: 'speech', name: 'Second Preview Fixture', tags: [] };
+  const first = { id: 'mistral/voxtral-mini-tts-3-0/en_paul_neutral', type: 'speech', name: 'First Preview Fixture', tags: ['voice'] };
+  const next = { id: 'astica/fixture-voice', type: 'speech', name: 'Second Preview Fixture', tags: ['voice'] };
+  const base = { id: 'mistral/voxtral-mini-tts-3-0', type: 'speech', name: 'Base Preview Fixture', tags: ['realtime'] };
   const chatOnly = { id: 'openai/preview-language', type: 'language', name: 'Language Preview Fixture', tags: ['voice'] };
   const custom = 'Read this.\nThen read this.';
   const requests: { model: string; text: string }[] = [];
   let reject = false;
   await page.addInitScript(() => {
+    const scope = JSON.stringify([new URL('/gateway/api/chat', location.href).href, 'byok']);
+    localStorage.setItem(`streaik.speech.settings.v1:${scope}`, JSON.stringify({ general: { voice: 'another-voice', outputFormat: 'pcm' } }));
     let active: HTMLMediaElement | undefined;
     HTMLMediaElement.prototype.play = async function (this: HTMLMediaElement) {
       const { dataset } = document.documentElement;
@@ -8052,7 +8055,7 @@ test('model cards play and stop one speech preview without saving a clip', async
     if (reject) return route.fulfill({ status: 400, json: { error: { message: 'Fixture preview rejected.' } } });
     await route.fulfill({ json: { audio: { base64: speechWav().toString('base64'), format: 'wav', mediaType: 'audio/wav' } } });
   });
-  await prepareSpeech(page, [first, next, chatOnly]);
+  await prepareSpeech(page, [first, next, base, chatOnly]);
   const settings = await showSettings(page, 'Speech');
   await settings.getByRole('switch', { name: 'Show Voice Models', exact: true }).uncheck();
   await settings.getByRole('textbox', { name: 'Preview', exact: true }).fill(custom);
@@ -8061,11 +8064,15 @@ test('model cards play and stop one speech preview without saving a clip', async
   await showSettings(page, 'Speech');
   await expect(settings.getByRole('textbox', { name: 'Preview', exact: true })).toHaveValue(custom);
   await addKey(page);
+  await addKey(page, 'Mistral', 'test-mistral-key');
+  await addKey(page, 'Astica', 'test-astica-key');
   await closeSettings(page);
   await openCatalog(page, 'Models');
-  await expect(page.getByRole('heading', { name: chatOnly.name, exact: true })).toBeVisible();
   const action = (kind: 'Play' | 'Stop', name: string) => page.getByRole('button', { name: `${kind} preview of ${name}`, exact: true });
-  await expect(action('Play', chatOnly.name)).toHaveCount(0);
+  for (const model of [base, chatOnly]) {
+    await expect(page.getByRole('heading', { name: model.name, exact: true })).toBeVisible();
+    await expect(action('Play', model.name)).toHaveCount(0);
+  }
   const firstPlay = action('Play', first.name);
   await expect(firstPlay).toHaveText('');
   await firstPlay.click();
@@ -8073,14 +8080,14 @@ test('model cards play and stop one speech preview without saving a clip', async
   await firstPlay.click();
   await expect(page.locator('html')).toHaveAttribute('data-preview-starts', '1');
   await expect(action('Stop', first.name)).toBeVisible();
-  expect(requests).toMatchObject([{ model: first.id, text: custom }]);
+  expect(requests).toEqual([{ model: first.id, text: custom }]);
 
   await action('Play', next.name).click();
   await expect(firstPlay).toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('data-preview-starts', '2');
   await page.evaluate(() => document.dispatchEvent(new Event('finish-preview')));
   await expect(action('Play', next.name)).toBeVisible();
-  expect(requests[1]).toMatchObject({ model: next.id, text: custom });
+  expect(requests[1]).toEqual({ model: next.id, text: custom });
 
   reject = true;
   await firstPlay.click();
@@ -8092,6 +8099,15 @@ test('model cards play and stop one speech preview without saving a clip', async
   await expect(firstPlay).toBeVisible();
   await page.getByRole('button', { name: 'Speech', exact: true }).click();
   await expect(page.getByRole('region', { name: 'My speech' }).getByRole('link', { name: 'Download' })).toHaveCount(0);
+
+  await openCatalog(page, 'Models');
+  const card = page.locator('.catalog-card').filter({ hasText: first.name });
+  await expect(card.getByText('Voice', { exact: true }).locator('svg')).toBeVisible();
+  await showSettings(page, 'General');
+  await selectOptionByName(page, settings.getByRole('combobox', { name: 'Language', exact: true }), 'Nederlands');
+  await page.getByRole('dialog', { name: 'Instellingen', exact: true }).getByRole('button', { name: 'Sluiten', exact: true }).click();
+  await expect(card.getByText('Stem', { exact: true }).locator('svg')).toBeVisible();
+  await expect(card.getByText('Spraak', { exact: true })).toBeVisible();
 });
 
 function speechWav() {
@@ -8127,7 +8143,7 @@ const speechSockets = [
   { id: 'smallestai/lightning_v3.1/fixture-voice', url: 'wss://api.smallest.ai/waves/v1/tts/live', token: 'wat_fixture' },
 ];
 
-async function prepareRealtimeSpeech(page: Page, id: string) {
+async function prepareRealtimeSpeech(page: Page, id: string, tags = ['realtime']) {
   await page.addInitScript(id => {
     const scope = JSON.stringify([new URL('/gateway/api/chat', location.href).href, 'byok']);
     const key = `streaik.agents.v1:${scope}`;
@@ -8148,7 +8164,7 @@ async function prepareRealtimeSpeech(page: Page, id: string) {
   const openAI = id.startsWith('openai/');
   await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [
     { id: model }, ...(openAI ? [{ id, type: 'audio', tags: ['realtime'] }] : []),
-    { id, name: 'Realtime Speech Fixture', type: 'speech', tags: ['realtime'] },
+    { id, name: 'Realtime Speech Fixture', type: 'speech', tags },
     { id: openaiSpeech, type: 'speech' },
   ] } }));
   await page.route('**/gateway/v1/skills?*', route => route.fulfill({ json: { data: [], has_more: false } }));
@@ -8186,7 +8202,7 @@ test('realtime-only speech cards obtain a gateway credential and play the defaul
       } }));
     });
   });
-  await prepareRealtimeSpeech(page, id);
+  await prepareRealtimeSpeech(page, id, ['realtime', 'voice']);
   await openCatalog(page, 'Models');
   const play = page.getByRole('button', { name: 'Play preview of Realtime Speech Fixture', exact: true });
   await play.click();
@@ -10024,11 +10040,15 @@ test('Google settings and composer tool badges persist native values and clear i
   const urlBadge = badges.getByRole('button', { name: 'Remove Google Url context', exact: true });
   const searchBadge = badges.getByRole('button', { name: 'Remove Google search', exact: true });
   const googleFavicon = /^https:\/\/t0\.gstatic\.com\/faviconV2\?.*&url=https%3A%2F%2Fai\.google\.dev%2F&size=128$/;
-  const searchMark = badges.getByRole('listitem').filter({ has: page.getByRole('button', { name: 'Remove Google search', exact: true }) }).locator('.catalog-mark');
+  const toolItem = (name: string) => badges.getByRole('listitem').filter({ has: page.getByRole('button', { name, exact: true }) });
+  const searchItem = toolItem('Remove Google search');
+  const searchMark = searchItem.locator('.catalog-mark');
   await expect(searchBadge).toBeVisible();
+  await expect(searchItem.locator('.chat-attachment-name')).toHaveText('Search');
   await expect(searchMark.locator('img')).toHaveAttribute('src', googleFavicon);
   await expect.poll(() => searchMark.locator('img').evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
   await expect(urlBadge).toBeVisible();
+  await expect(toolItem('Remove Google Url context').locator('.chat-attachment-name')).toHaveText('Url context');
   expect(await send(2)).toEqual({ google: { generation_config: { thinking_level: 'low' }, service_tier: 'priority', response_format: [
     { type: 'text', mime_type: 'application/json', schema: { type: 'object' } }, { type: 'image', delivery: 'inline', image_size: '2K' },
     { type: 'video', delivery: 'inline', resolution: '1080p' }, { type: 'audio', delivery: 'inline', mime_type: 'audio/mp3', bit_rate: 64000 },
@@ -10047,6 +10067,7 @@ test('Google settings and composer tool badges persist native values and clear i
   await page.getByRole('menuitemradio', { name: '/api/chat', exact: true }).click();
   await expect(urlBadge).toBeVisible();
   await expect(searchMark.locator('svg')).toBeVisible();
+  await expect(searchItem.locator('.chat-attachment-name')).toHaveText('Search');
   await urlBadge.click();
   await expect(urlBadge).toHaveCount(0);
   await expect(page).toHaveURL(/\/c\/[0-9a-f-]{36}$/);
