@@ -5771,23 +5771,7 @@
         "privacyPolicy": "https://api.eagmgroup.com/legal-policies#privacy-policy",
         "termsOfService": "https://api.eagmgroup.com/legal-policies"
       }
-    },
-    {
-      "id": "setapp",
-      "name": "Setapp",
-      "description": "Setapp is a large collection of powerful Mac apps available by subscription.",
-      "category": "gateway_router",
-      "country": "CY",
-      "regions": [
-        "World"
-      ],
-      "urls": {
-        "homepage": "https://setapp.com",
-        "docs": "https://docs.setapp.com/docs/ai-gateway",
-        "privacyPolicy": "https://setapp.com/privacy-policy",
-        "termsOfService": "https://setapp.com/terms-of-use"
-      }
-    },
+    },    
     {
       "id": "verbatik",
       "name": "Verbatik",
@@ -5871,24 +5855,7 @@
         "privacyPolicy": "https://app.brainiall.com/en/privacy",
         "pricing": "https://app.brainiall.com/pricing"
       }
-    },
-    {
-      "id": "surfercloud",
-      "name": "SurferCloud",
-      "description": "SurferCloud provides scalable, secure, and reliable cloud computing services globally to accelerate digitalization empowered by comprehensive cloud products and solutions.",
-      "category": "inference_compute",
-      "country": "SG",
-      "regions": [
-        "World"
-      ],
-      "urls": {
-        "homepage": "https://www.surfercloud.com",
-        "docs": "https://www.surfercloud.com/en/docs",
-        "pricing": "https://www.surfercloud.com/en/docs/modelverse/price",
-        "console": "https://console.surfercloud.com",
-        "privacyPolicy": "https://www.surfercloud.com/en/docs/modelverse/private"
-      }
-    },
+    },  
     {
       "id": "openlimits",
       "name": "OpenLimits",
