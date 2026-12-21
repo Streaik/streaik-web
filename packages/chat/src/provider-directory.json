@@ -1,5 +1,5 @@
 {
-  "sourceManifestSha256": "decac4d01929dc3b7898cc9d0dc0334f1208f9cad850445348318bd1fd6b5950",
+  "sourceManifestSha256": "0111ec8f047e325468af0e6249c182acab2a1b953dc19726a1f610f161603dff",
   "providers": [
     {
       "id": "openai",
@@ -499,13 +499,8 @@
       ],
       "urls": {
         "homepage": "https://juicefactory.ai",
+        "pricing": "https://juicefactory.ai/#pricing",
         "docs": "https://juicefactory.ai/en/tech"
-      },
-      "apiBaseUrl": "https://api.juicefactory.ai",
-      "endpoints": {
-        "language": [
-          "/v1/chat/completions"
-        ]
       }
     },
     {
@@ -3761,8 +3756,7 @@
       "urls": {
         "homepage": "https://emby.ai",
         "docs": "https://api.emby.ai",
-        "pricing": "https://api.emby.ai/#pricing",
-        "privacyPolicy": "https://api.emby.ai/#"
+        "pricing": "https://api.emby.ai/#pricing"
       }
     },
     {
@@ -7930,23 +7924,6 @@
       }
     },
     {
-      "id": "lovo",
-      "name": "LOVO",
-      "description": "Award-winning AI Voice Generator and text to speech software with 500+ voices in 100 languages. Realistic AI Voices with Online Video Editor. Clone your own voice.",
-      "category": "media_voice",
-      "country": "US",
-      "regions": [
-        "World"
-      ],
-      "urls": {
-        "homepage": "https://lovo.ai",
-        "console": "https://genny.lovo.ai",
-        "docs": "https://docs.genny.lovo.ai",
-        "termsOfService": "https://lovo.ai/tos",
-        "privacyPolicy": "https://lovo.ai/privacy"
-      }
-    },
-    {
       "id": "laozhang",
       "name": "LaoZhang",
       "description": "Standard OpenAI/Gemini/Claude models API integration for enterprise system integration, business automation and internal tool development. High availability, pay-as-you-go, long-term stable service.",
@@ -10117,14 +10094,10 @@
       ],
       "urls": {
         "homepage": "https://blade.sh",
-        "docs": "https://blade.sh/docs/api-reference/"
-      },
-      "apiBaseUrl": "https://api.models.blade.sh/v1",
-      "endpoints": {
-        "language": [
-          "/v1/chat/completions",
-          "/v1/responses"
-        ]
+        "termsOfService": "https://blade.sh/legal",
+        "pricing": "https://blade.sh/models/pricing",
+        "privacyPolicy": "https://blade.sh/legal/privacy",
+        "docs": "https://blade.sh/docs/api-reference"
       }
     },
     {
@@ -13591,6 +13564,51 @@
         "pricing": "https://mobilerun.ai/pricing",
         "privacyPolicy": "https://mobilerun.ai/privacy",
         "termsOfService": "https://mobilerun.ai/terms"
+      }
+    },
+    {
+      "id": "xinference",
+      "name": "Xinference",
+      "description": "OpenAI-compatible model API for frontier open models with published per-token pricing and Australian sovereign hosting.",
+      "category": "gateway_router",
+      "country": "SG",
+      "regions": [
+        "Oceania"
+      ],
+      "urls": {
+        "homepage": "https://xinference.co",
+        "docs": "https://cloud.xinference.co/en/model-api-docs",
+        "console": "https://cloud.xinference.co/en/login",
+        "pricing": "https://xinference.co/pricing",
+        "privacyPolicy": "https://xinference.co/privacy-policy",
+        "termsOfService": "https://xinference.co/terms-of-service"
+      }
+    },
+    {
+      "id": "deprocess",
+      "name": "DeProcess",
+      "description": "OpenAI-compatible AI network for transcription, embeddings, chat, and batch jobs across data centers, GPU providers, and idle computers.",
+      "category": "inference_compute",
+      "country": "US",
+      "regions": [
+        "World"
+      ],
+      "urls": {
+        "homepage": "https://deprocess.ai/",
+        "docs": "https://deprocess.ai/docs",
+        "pricing": "https://deprocess.ai/docs#pricing"
+      },
+      "apiBaseUrl": "https://api.deprocess.ai",
+      "endpoints": {
+        "language": [
+          "/v1/chat/completions"
+        ],
+        "transcription": [
+          "/v1/audio/transcriptions"
+        ],
+        "embedding": [
+          "/v1/embeddings"
+        ]
       }
     }
   ],
