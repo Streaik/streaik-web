@@ -1,5 +1,5 @@
 {
-  "sourceManifestSha256": "51861b1c2be8ed41e1ecc1ee7439bb324016333d426d2346489182a6d1e3b710",
+  "sourceManifestSha256": "decac4d01929dc3b7898cc9d0dc0334f1208f9cad850445348318bd1fd6b5950",
   "providers": [
     {
       "id": "openai",
@@ -401,8 +401,12 @@
       "name": "Nabrah",
       "description": "Arabic-first speech synthesis and transcription API.",
       "category": "media_voice",
+      "country": "SA",
       "urls": {
         "homepage": "https://www.nabrah.ai",
+        "privacyPolicy": "https://www.nabrah.ai/en/privacy-policy",
+        "termsOfService": "https://www.nabrah.ai/en/terms-of-service",
+        "pricing": "https://www.nabrah.ai/pricing",
         "docs": "https://www.nabrah.ai/en/docs/api-reference"
       }
     },
@@ -1149,6 +1153,8 @@
         "homepage": "https://mycoai.dev",
         "docs": "https://mycoai.dev/en/guides",
         "pricing": "https://mycoai.dev/en/pricing",
+        "privacyPolicy": "https://mycoai.dev/en/legal/privacy",
+        "termsOfService": "https://mycoai.dev/en/legal/terms",
         "console": "https://mycoai.dev/en/dashboard"
       }
     },
@@ -6480,22 +6486,6 @@
       }
     },
     {
-      "id": "nexusify",
-      "name": "Nexusify",
-      "description": "Nexus provides a unified, professional interface for the world's most powerful AI models. Streamline access to text and image generation through a single integration.",
-      "category": "media_voice",
-      "country": "AR",
-      "regions": [
-        "World"
-      ],
-      "urls": {
-        "homepage": "https://nexusify.co",
-        "docs": "https://docs.nexusify.co",
-        "privacyPolicy": "https://privacy.nexusify.co",
-        "termsOfService": "https://terms.nexusify.co"
-      }
-    },
-    {
       "id": "napster",
       "name": "Napster",
       "description": "Napster provides a multimodal AI agent platform for building and deploying intelligent agents with real-time video avatars, natural voice conversations, telephony, persistent memory, knowledge bases, and MCP tool integrations. Supports WebRTC, WebSocket, SIP, and bring-your-own-model deployments.",
@@ -7917,6 +7907,7 @@
       "urls": {
         "homepage": "https://vapi.ai",
         "docs": "https://docs.vapi.ai",
+        "pricing": "https://vapi.ai/pricing",
         "privacyPolicy": "https://vapi.ai/privacy",
         "termsOfService": "https://vapi.ai/terms-of-service"
       }
@@ -9564,9 +9555,14 @@
       "name": "SunoAPI",
       "description": "Generate professional, watermark-free music with fast streaming output and affordable pricing—your perfect choice for seamless music API integration.",
       "category": "media_voice",
+      "regions": [
+        "World"
+      ],
       "urls": {
         "homepage": "https://sunoapi.org",
-        "docs": "https://docs.sunoapi.org"
+        "docs": "https://docs.sunoapi.org",
+        "termsOfService": "https://sunoapi.org/terms-of-use",
+        "privacyPolicy": "https://sunoapi.org/privacy-policy"
       }
     },
     {
@@ -12724,12 +12720,18 @@
     },
     {
       "id": "speakai",
-      "name": "Speak AI",
+      "name": "SpeakAI",
       "description": "Speak AI provides audio and video transcription, AI chat over your media library, and live transcription over Socket.IO with short-lived browser tokens.",
       "category": "media_voice",
+      "regions": [
+        "Americas"
+      ],
       "urls": {
         "homepage": "https://www.speakai.co",
         "docs": "https://docs.speakai.co",
+        "pricing": "https://speakai.co/pricing",
+        "termsOfService": "https://speakai.co/terms-of-service",
+        "privacyPolicy": "https://speakai.co/privacy-policy",
         "console": "https://app.speakai.co/developers/apikeys"
       }
     },
@@ -13593,6 +13595,152 @@
     }
   ],
   "forms": [
+    {
+      "id": "forms/quiverai/image/model/svg_generate.json",
+      "provider": "quiverai",
+      "type": "image",
+      "routes": [
+        "/api/images",
+        "/v1/images/generations",
+        "/v1/images/edits"
+      ],
+      "models": [
+        "quiverai/svg_generate"
+      ],
+      "modelPrefixes": [
+        "quiverai/svg_generate/"
+      ],
+      "priority": 3,
+      "schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "title": "QuiverAI generation settings",
+        "type": "object",
+        "properties": {
+          "reasoning_effort": {
+            "title": "Reasoning effort",
+            "enum": [
+              "low",
+              "medium",
+              "high",
+              "xhigh"
+            ]
+          },
+          "instructions": {
+            "title": "Style instructions",
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "id": "forms/quiverai/image/model/svg_vectorize.json",
+      "provider": "quiverai",
+      "type": "image",
+      "routes": [
+        "/api/images",
+        "/v1/images/generations",
+        "/v1/images/edits"
+      ],
+      "models": [
+        "quiverai/svg_vectorize"
+      ],
+      "modelPrefixes": [
+        "quiverai/svg_vectorize/"
+      ],
+      "priority": 3,
+      "schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "title": "QuiverAI vectorization settings",
+        "type": "object",
+        "properties": {
+          "reasoning_effort": {
+            "title": "Reasoning effort",
+            "enum": [
+              "low",
+              "medium",
+              "high",
+              "xhigh"
+            ]
+          },
+          "auto_crop": {
+            "title": "Auto crop",
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    {
+      "id": "forms/quiverai/image/model/svg_edit.json",
+      "provider": "quiverai",
+      "type": "image",
+      "routes": [
+        "/api/images",
+        "/v1/images/generations",
+        "/v1/images/edits"
+      ],
+      "models": [
+        "quiverai/svg_edit"
+      ],
+      "modelPrefixes": [
+        "quiverai/svg_edit/"
+      ],
+      "priority": 3,
+      "schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "title": "QuiverAI edit settings",
+        "type": "object",
+        "properties": {
+          "reasoning_effort": {
+            "title": "Reasoning effort",
+            "enum": [
+              "low",
+              "medium",
+              "high",
+              "xhigh"
+            ]
+          },
+          "max_review_steps": {
+            "title": "Max review steps",
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 5
+          }
+        }
+      }
+    },
+    {
+      "id": "forms/quiverai/image/model/svg_animate.json",
+      "provider": "quiverai",
+      "type": "image",
+      "routes": [
+        "/api/images",
+        "/v1/images/generations",
+        "/v1/images/edits"
+      ],
+      "models": [
+        "quiverai/svg_animate"
+      ],
+      "modelPrefixes": [
+        "quiverai/svg_animate/"
+      ],
+      "priority": 3,
+      "schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "title": "QuiverAI animation settings",
+        "type": "object",
+        "properties": {
+          "reasoning_effort": {
+            "title": "Reasoning effort",
+            "enum": [
+              "low",
+              "medium",
+              "high",
+              "xhigh"
+            ]
+          }
+        }
+      }
+    },
     {
       "id": "forms/aderra/image.json",
       "provider": "aderra",
