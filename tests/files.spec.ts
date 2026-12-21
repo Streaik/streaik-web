@@ -56,7 +56,12 @@ test('Files accepts uploads and drops, downloads original bytes, and reuses file
     { name: 'uploaded.txt', mimeType: 'text/plain', buffer: Buffer.from('Text for speech') },
     { name: 'seed.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') },
   ]);
-  await expect(card(page, 'uploaded.txt').getByText('Uploaded file', { exact: true })).toBeVisible();
+  const uploadedBadge = card(page, 'uploaded.txt').locator('header .catalog-type-badge');
+  await expect(uploadedBadge).toHaveText('Input');
+  await expect(uploadedBadge.locator('svg[aria-hidden="true"]')).toBeVisible();
+  for (const name of ['All', 'Input', 'Output', 'Memory']) {
+    await expect(tabs.getByRole('tab', { name, exact: true }).locator('svg[aria-hidden="true"]')).toBeVisible();
+  }
   await expect(search).toBeVisible();
   await expect(page.getByText('Add files or drop them here. Files stay in this browser.', { exact: true })).toHaveCount(0);
   await tabs.getByRole('tab', { name: 'Input', exact: true }).click();
@@ -189,7 +194,7 @@ test('Files shows scoped chat attachments and MCP resources and follows chat del
   });
   await page.reload();
   const tabs = page.getByRole('tablist', { name: 'File sources', exact: true });
-  await expect(tabs.getByRole('tab')).toHaveText(['All', 'Input', 'Output']);
+  await expect(tabs.getByRole('tab')).toHaveText(['All', 'Input', 'Output', 'Memory']);
   const allTab = tabs.getByRole('tab', { name: 'All', exact: true });
   await expect(allTab).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByRole('tabpanel', { name: 'All', exact: true }).getByRole('article')).toHaveCount(4);
@@ -251,7 +256,7 @@ test('Files shows scoped chat attachments and MCP resources and follows chat del
   await history.getByRole('button', { name: 'More actions for Files chat' }).click();
   await page.getByRole('menuitem', { name: 'Delete', exact: true }).click();
   await expect(card(page, 'result.md')).toHaveCount(0);
-  await expect(tabs).toHaveCount(0);
+  await expect(tabs.getByRole('tab')).toHaveText(['All', 'Memory']);
   await expect(search).toHaveCount(0);
   await expect(page.getByText('No files yet.', { exact: true })).toHaveCount(0);
   const adding = page.waitForEvent('filechooser');

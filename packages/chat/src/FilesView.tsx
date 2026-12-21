@@ -9,7 +9,7 @@ import type { LibraryFile } from './fileLibrary';
 import { useAppTranslation } from './i18n';
 import { listMemory, memoryChange } from './memoryStore';
 
-const fileTabs = [['all', 'All'], ['input', 'Input'], ['output', 'Output'], ['memory', 'Memory']] as const;
+const fileTabs = [['all', 'All', 'grid'], ['input', 'Input', 'input'], ['output', 'Output', 'output'], ['memory', 'Memory', 'brain']] as const;
 type FileTab = typeof fileTabs[number][0];
 
 function downloadBlob(blob: Blob, name: string) {
@@ -28,16 +28,15 @@ function FileCard({ file }: { file: LibraryFile }) {
   const external = 'url' in file && !!file.origin && (file.reference || file.origin !== window.location.origin);
   const label = t(external ? 'Open file: {{filename}}' : 'Download {{filename}}', { filename: file.name });
   const previewLabel = t('Preview {{filename}}', { filename: file.name });
+  const source = file.source === 'output' ? 'output' : 'input';
   return <article className="catalog-card" aria-label={file.name}>
     <header className="catalog-card-title">
       <span className="catalog-mark"><ChatIcon name="attachment" /></span>
       <div className="file-card-heading">
         <h2>{file.name}</h2>
         <div className="catalog-badges">
-          {file.source === 'upload' ? <span>{t('Uploaded file')}</span> : <>
-            <span className="catalog-type-badge"><ChatIcon name={file.source} />{t(file.source === 'input' ? 'Input' : 'Output')}</span>
-            <span>{conversationTitle(file.conversation, t('Conversation'))}</span>
-          </>}
+          <span className="catalog-type-badge"><ChatIcon name={source} />{t(source === 'input' ? 'Input' : 'Output')}</span>
+          {file.source !== 'upload' && <span>{conversationTitle(file.conversation, t('Conversation'))}</span>}
         </div>
       </div>
     </header>
@@ -148,7 +147,9 @@ export function FilesView({ toolbar, historyIssue, scope }: { toolbar: HTMLDivEl
       {[library?.issue, historyIssue, issue].filter(Boolean).map(message => <p key={message} className="chat-error" role="alert">{t(message!)}</p>)}
       {(hasFiles || !!scope) && <>
         <TabList className="catalog-tabs" label={t('File sources')} moreLabel={t('More tabs')} value={tab} onValueChange={setTab}
-          items={fileTabs.filter(([key]) => key === 'memory' ? !!scope : key === 'all' || hasFiles).map(([key, label]) => ({ value: key, id: `${resultsId}-${key}`, panelId: resultsId, label: t(label) }))} />
+          items={fileTabs.filter(([key]) => key === 'memory' ? !!scope : key === 'all' || hasFiles).map(([key, label, icon]) => ({
+            value: key, id: `${resultsId}-${key}`, panelId: resultsId, label: t(label), icon: <ChatIcon name={icon} />,
+          }))} />
         <section id={resultsId} role="tabpanel" aria-labelledby={`${resultsId}-${tab}`} tabIndex={0}>
           {tab === 'memory' ? memoryIssue ? <p className="chat-error" role="alert">{t('Could not read local memory.')}</p>
             : !visibleMemory ? <p role="status">{t('Loading files…')}</p>

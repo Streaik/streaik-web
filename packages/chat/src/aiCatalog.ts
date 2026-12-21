@@ -14,10 +14,10 @@ export const providerName = (id: string) => providerMetadata.get(id)?.name ?? id
 export const providerCategories = new Map<string, { label: string; icon: IconName }>([
   ['model_provider', { label: 'Model builder', icon: 'brain' }],
   ['gateway_router', { label: 'Gateway', icon: 'route' }],
-  ['inference_compute', { label: 'Inference & compute', icon: 'local' }],
-  ['media_voice', { label: 'Media & voice', icon: 'mic' }],
-  ['search_data', { label: 'Search & data', icon: 'search' }],
-  ['app_tools', { label: 'Apps & tools', icon: 'tool' }],
+  ['inference_compute', { label: 'Compute', icon: 'local' }],
+  ['media_voice', { label: 'Media', icon: 'mic' }],
+  ['search_data', { label: 'Search', icon: 'search' }],
+  ['app_tools', { label: 'Tools', icon: 'tool' }],
 ]);
 
 const countries = new Intl.DisplayNames('en', { type: 'region' });

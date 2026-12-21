@@ -181,7 +181,7 @@ function ProviderBadges({ provider }: { provider: CatalogProvider }) {
   const category = providerCategories.get(provider.category ?? '');
   if (!category && !provider.regions?.length) return null;
   return <div className="catalog-badges">
-    {category && <span className="catalog-type-badge"><ChatIcon name={category.icon} />{t(category.label)}</span>}
+    {category && <span className="catalog-type-badge"><ChatIcon name={category.icon} />{t(category.label, { context: 'providerCategory' })}</span>}
     {provider.regions?.map(area => <Tooltip key={area} content={t('AI region')}><span>{t(area)}</span></Tooltip>)}
   </div>;
 }
@@ -257,11 +257,13 @@ export function ProvidersView({ models, status }: { models: readonly CatalogMode
     if (group) group.push(provider);
     else byCategory.set(category, [provider]);
   }
-  const countedLabel = (label: string, count: number) => `${t(label)} (${number.format(count)})`;
+  const countedLabel = (label: string, count: number) => `${label} (${number.format(count)})`;
   const tabs = [
-    { value: 'all', label: countedLabel('All', matching.length) },
-    { value: 'available', label: countedLabel('Enabled', enabled.length) },
-    ...Array.from(providerCategories, ([value, { label, icon }]) => ({ value, icon, label: countedLabel(label, byCategory.get(value)?.length ?? 0) })),
+    { value: 'all', label: countedLabel(t('All'), matching.length) },
+    { value: 'available', label: countedLabel(t('Enabled'), enabled.length) },
+    ...Array.from(providerCategories, ([value, { label, icon }]) => ({
+      value, icon, label: countedLabel(t(label, { context: 'providerCategory' }), byCategory.get(value)?.length ?? 0),
+    })),
   ];
   const visible = tab === 'all' ? matching : tab === 'available' ? enabled : byCategory.get(tab) ?? [];
   const message = (tab === 'available' && status) || (searchMessage && t(searchMessage));

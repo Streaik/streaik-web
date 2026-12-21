@@ -10956,8 +10956,8 @@ test('provider category tabs count the filtered directory and share icons with b
   await page.goto('/providers');
   const tabs = page.getByRole('tablist', { name: 'Provider availability' });
   const categories = [
-    ['model_provider', 'Model builder'], ['gateway_router', 'Gateway'], ['inference_compute', 'Inference & compute'],
-    ['media_voice', 'Media & voice'], ['search_data', 'Search & data'], ['app_tools', 'Apps & tools'],
+    ['model_provider', 'Model builder'], ['gateway_router', 'Gateway'], ['inference_compute', 'Compute'],
+    ['media_voice', 'Media'], ['search_data', 'Search'], ['app_tools', 'Tools'],
   ];
   const allTabs = tabs.getByRole('tab');
   const count = (value: number) => value.toLocaleString('en-US');
@@ -10990,8 +10990,8 @@ test('provider category tabs count the filtered directory and share icons with b
   await expect(allTabs).toHaveText(expectedTabs([]));
   await expect(tabs.getByRole('tab', { name: 'Model builder (0)', exact: true })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByRole('tabpanel', { name: 'Model builder (0)', exact: true }).getByRole('status')).toHaveText('No providers match these filters.');
-  await tabs.getByRole('tab', { name: 'Search & data (0)', exact: true }).click();
-  await expect(page.getByRole('tabpanel', { name: 'Search & data (0)', exact: true })).toBeVisible();
+  await tabs.getByRole('tab', { name: 'Search (0)', exact: true }).click();
+  await expect(page.getByRole('tabpanel', { name: 'Search (0)', exact: true })).toBeVisible();
 });
 
 test('localized provider categories are reachable through Fluent overflow on a narrow screen', async ({ page }) => {
@@ -11005,13 +11005,13 @@ test('localized provider categories are reachable through Fluent overflow on a n
   await expect(page.getByRole('main').locator('.catalog-type-badge')).toHaveText('Modelontwikkelaar');
   const overflow = page.getByRole('button', { name: 'Meer tabbladen', exact: true });
   await overflow.click();
-  const apps = page.getByRole('menuitem', { name: 'Apps en tools (0)', exact: true });
-  await expect(apps.locator('svg')).toBeVisible();
-  await apps.click();
+  const tools = page.getByRole('menuitem', { name: 'Tools (0)', exact: true });
+  await expect(tools.locator('svg')).toBeVisible();
+  await tools.click();
   const tabs = page.getByRole('tablist', { name: 'Beschikbaarheid van providers' });
-  const selected = tabs.getByRole('tab', { name: 'Apps en tools (0)', exact: true });
+  const selected = tabs.getByRole('tab', { name: 'Tools (0)', exact: true });
   await expect(selected).toBeFocused();
-  await expect(page.getByRole('tabpanel', { name: 'Apps en tools (0)', exact: true })).toBeVisible();
+  await expect(page.getByRole('tabpanel', { name: 'Tools (0)', exact: true })).toBeVisible();
   expect(await page.getByRole('main').evaluate(main => main.scrollWidth <= main.clientWidth)).toBe(true);
 });
 

@@ -56,6 +56,7 @@ test('localizes the Configuration tab and its Method choices in chat settings', 
   await settings.getByRole('tab', { name: /^Tools(?: \(\d+\))?$/ }).click();
   await settings.getByRole('tab', { name: 'Lokaal', exact: true }).click();
   await expect(settings.getByRole('switch', { name: 'Bestanden', exact: true })).toHaveCount(1);
+  await expect(settings.getByRole('switch', { name: 'Geheugen', exact: true })).toBeVisible();
   await expect(settings.getByRole('switch', { name: 'Bestanden', exact: true })).not.toBeChecked();
   await settings.getByRole('switch', { name: 'Chatgeschiedenis', exact: true }).check();
   await settings.getByRole('tab', { name: 'Configuratie', exact: true }).click();
@@ -65,6 +66,27 @@ test('localizes the Configuration tab and its Method choices in chat settings', 
   await config.getByRole('button', { name: 'Methode voor Alle tools', exact: true }).click();
   await expect(config.getByRole('option')).toHaveText(['Direct', 'Code']);
   await expect(config.getByRole('searchbox')).toHaveCount(0);
+});
+
+test('localizes the Memory file tab and its empty state', async ({ page }) => {
+  await page.goto('/files');
+  await page.getByRole('tab', { name: 'Geheugen', exact: true }).click();
+  await expect(page.getByRole('tabpanel', { name: 'Geheugen', exact: true }).getByRole('status')).toHaveText('Nog geen geheugenbestanden.');
+});
+
+test('uses the Spanish provider category and Memory labels', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('streaik.language', 'es');
+    localStorage.setItem('streaik.theme', 'html');
+  });
+  await page.goto('/providers');
+  await page.getByRole('searchbox', { name: 'Buscar proveedores', exact: true }).fill('Brave');
+  await page.getByRole('tab', { name: /^Búsqueda \(/ }).click();
+  const brave = page.getByRole('tabpanel', { name: /^Búsqueda \(/ }).getByRole('article')
+    .filter({ has: page.getByRole('heading', { name: 'Brave', exact: true }) });
+  await expect(brave.locator('.catalog-type-badge')).toHaveText('Búsqueda');
+  await page.goto('/files');
+  await expect(page.getByRole('tab', { name: 'Memoria', exact: true })).toBeVisible();
 });
 
 test('localizes the Agent Model Context Method and wraps the access controls only when needed', async ({ page }) => {

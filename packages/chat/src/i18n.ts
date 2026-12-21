@@ -11,6 +11,7 @@ export const languages = { en: 'English', nl: 'Nederlands', es: 'Español' } as 
 const englishOverrides: Record<string, string> = {
   Decision_card: 'Decision',
   Decisions_settings: 'Decisions',
+  Search_providerCategory: 'Search',
   '{{count, number}} MCP tools enabled_one': '{{count, number}} MCP tool enabled',
   '{{count, number}} providers_one': '{{count, number}} provider',
   '{{count, number}} skills_one': '{{count, number}} skill',
