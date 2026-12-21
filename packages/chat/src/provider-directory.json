@@ -1,5 +1,5 @@
 {
-  "sourceManifestSha256": "5adf2cfb1191f909bb36c8d42bb70f76ba3766cab3064f799b656562b163caef",
+  "sourceManifestSha256": "23e263be5d71827e711c5a0d02ccb89f05c863221f91ec105ad65ceeb201d10e",
   "providers": [
     {
       "id": "openai",
@@ -13885,6 +13885,83 @@
         "pricing": "https://pennyocr.com/ocr-api-pricing/",
         "privacyPolicy": "https://pennyocr.com/privacy/",
         "termsOfService": "https://pennyocr.com/terms/"
+      }
+    },
+    {
+      "id": "pdfluent",
+      "name": "PDFluent",
+      "description": "Hosted PDF extraction and document operations API for converting, merging, splitting, OCR, form fill, redaction, and structured Markdown/JSON output.",
+      "category": "app_tools",
+      "country": "NL",
+      "regions": [
+        "Europe",
+        "Americas"
+      ],
+      "urls": {
+        "homepage": "https://pdfluent.com",
+        "docs": "https://pdfluent.com/docs/api/",
+        "console": "https://console.pdfluent.com/",
+        "pricing": "https://pdfluent.com/pricing/",
+        "privacyPolicy": "https://pdfluent.com/privacy/",
+        "termsOfService": "https://pdfluent.com/legal/hosted-terms/"
+      }
+    },
+    {
+      "id": "naive",
+      "name": "Naive",
+      "description": "Autonomous company infrastructure for AI agents, including tool gateway access, hosted agent teams, and business templates.",
+      "category": "app_tools",
+      "country": "US",
+      "urls": {
+        "homepage": "https://usenaive.ai",
+        "docs": "https://usenaive.ai/docs",
+        "console": "https://developers.usenaive.ai",
+        "pricing": "https://usenaive.ai/pricing",
+        "privacyPolicy": "https://usenaive.ai/privacy",
+        "termsOfService": "https://usenaive.ai/terms"
+      }
+    },
+    {
+      "id": "veralens",
+      "name": "Veralens",
+      "description": "Asynchronous document extraction API that returns schema-checked JSON, Markdown, or plaintext from images, PDFs, and office files.",
+      "category": "app_tools",
+      "urls": {
+        "homepage": "https://veralens.ai",
+        "docs": "https://veralens.ai/docs",
+        "console": "https://veralens.ai/p/jobs",
+        "pricing": "https://veralens.ai/docs/pricing",
+        "privacyPolicy": "https://veralens.ai/privacy",
+        "termsOfService": "https://veralens.ai/terms"
+      }
+    },
+    {
+      "id": "clichefactory",
+      "name": "ClicheFactory",
+      "description": "Schema-validated document extraction API for PDFs, scans, Office files, and emails.",
+      "category": "app_tools",
+      "country": "SI",
+      "urls": {
+        "homepage": "https://clichefactory.com/",
+        "docs": "https://clichefactory.com/developer/api/",
+        "pricing": "https://clichefactory.com/developer/pricing/",
+        "privacyPolicy": "https://clichefactory.com/legal/privacy/",
+        "termsOfService": "https://clichefactory.com/legal/tos/"
+      }
+    },
+    {
+      "id": "simular",
+      "name": "Simular",
+      "description": "Simular builds autonomous computer agents. Its Sai API lets developers send plain-language tasks to run on cloud or connected personal computers.",
+      "category": "app_tools",
+      "country": "US",
+      "urls": {
+        "homepage": "https://www.simular.ai",
+        "docs": "https://platform.simular.ai/documentation",
+        "console": "https://platform.simular.ai",
+        "pricing": "https://platform.simular.ai/pricing",
+        "privacyPolicy": "https://www.simular.ai/privacy-policy",
+        "termsOfService": "https://www.simular.ai/terms-of-use"
       }
     }
   ],
