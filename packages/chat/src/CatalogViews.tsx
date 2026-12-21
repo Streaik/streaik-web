@@ -1,6 +1,7 @@
 import { Button, TabList, Tooltip } from '@streaik/themes';
 import type { IconName } from '@streaik/themes';
-import type { CatalogModel } from '@streaik/gateway';
+import { isRealtimeOnlySpeechModel, isSpeechCatalogModel } from '@streaik/gateway';
+import type { CatalogModel, Gateway } from '@streaik/gateway';
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
@@ -15,7 +16,9 @@ import type { DialogTab } from './DialogTabs';
 import { FavoriteButton } from './FavoriteButton';
 import { modelFavoriteKey } from './favorites';
 import { browserNumberFormat, useAppTranslation } from './i18n';
+import { defaultSpeechPreview } from './speechPreview';
 import { useCatalogSearch } from './useCatalogSearch';
+import { useSpeechPlayback } from './useMessageSpeech';
 
 const pageSize = 48;
 const number = browserNumberFormat();
@@ -83,14 +86,16 @@ function TokenBadge({ icon, count, label }: { icon: IconName; count: number; lab
   </span></Tooltip>;
 }
 
-function ModelCard({ model, actions }: {
+function ModelCard({ model, actions, preview }: {
   model: CatalogModel; actions?: { directChat?: boolean; favoriteKey: string; favorite: boolean; onToggleFavorite: (key: string) => void };
+  preview?: { active: boolean; busy: boolean; play?: () => void };
 }) {
   const { t } = useAppTranslation();
   const provider = providerName(model.provider);
   const [label, icon] = types.get(modelType(model)) ?? otherType;
   const href = actions && actions.directChat !== false ? modelLaunchHref(model, actions.directChat) : undefined;
   const useLabel = t('Use {{model}}', { model: model.name });
+  const previewLabel = t(preview?.active ? 'Stop preview of {{model}}' : 'Play preview of {{model}}', { model: model.name });
   return <article className="catalog-card">
     <header className="catalog-card-title">
       <CatalogMark provider={model.provider} name={provider} />
@@ -110,16 +115,24 @@ function ModelCard({ model, actions }: {
       {href && <Tooltip content={useLabel} visualOnly>
         <Link className="chat-row-button" to={href} aria-label={useLabel}><ChatIcon name="language" /></Link>
       </Tooltip>}
+      {preview && <Tooltip content={previewLabel} visualOnly>
+        <Button className="chat-row-button" type="button" variant="subtle" aria-label={previewLabel}
+          aria-busy={preview.busy || undefined} disabled={!preview.play} onClick={preview.play}>
+          <ChatIcon name={preview.active ? 'stop' : 'play'} />
+        </Button>
+      </Tooltip>}
       <FavoriteButton item={{ key: actions.favoriteKey, name: model.name }} pressed={actions.favorite} onToggle={actions.onToggleFavorite} />
     </footer>}
   </article>;
 }
 
-export function ModelsView({ models, status, refresh, supportsDirect, favorites, onToggleFavorite }: {
+export function ModelsView({ models, status, refresh, supportsDirect, favorites, onToggleFavorite, speechGateway, scope, speechPreviewText }: {
   models?: CatalogModel[]; status?: string; refresh?: () => void; supportsDirect?: (model: CatalogModel) => boolean;
   favorites: ReadonlySet<string>; onToggleFavorite: (key: string) => void;
+  speechGateway?: Gateway; scope?: string; speechPreviewText?: string;
 }) {
   const { t } = useAppTranslation();
+  const speech = useSpeechPlayback(speechGateway, scope, 'Could not play this speech preview.');
   const [search, setSearch] = useState('');
   const [provider, setProvider] = useState('');
   const [tab, setTab] = useState('all');
@@ -138,6 +151,7 @@ export function ModelsView({ models, status, refresh, supportsDirect, favorites,
   return <div className="catalog-content">
     <header className="catalog-overview-header"><h1>{t('Models')}</h1></header>
     {status && <p className="catalog-empty" role="status">{status}</p>}
+    {speech.state?.phase === 'error' && <p className="chat-attachment-notice" role="alert">{t(speech.state.message)}</p>}
     <div className="catalog-filters">
       <Search label={t('Search models')} value={search} change={setSearch} />
       <Filter label={t('Provider')} all={t('All providers')} value={selectedProvider} options={options} display={providerName} change={setProvider} />
@@ -158,8 +172,14 @@ export function ModelsView({ models, status, refresh, supportsDirect, favorites,
           <CardGrid key={JSON.stringify([selected, search.trim(), selectedProvider])} items={groups.get(selected) ?? []}
             render={model => {
               const key = modelFavoriteKey(model);
+              const phase = speech.state?.id === key ? speech.state.phase : undefined;
+              const preview = isSpeechCatalogModel(model) ? {
+                active: phase === 'playing' || phase === 'generating', busy: phase === 'generating',
+                play: speechGateway && (() => void speech.toggle(key, model, isRealtimeOnlySpeechModel(model.id) ? 'websocket' : '/api/speech',
+                  speechPreviewText?.trim() || t(defaultSpeechPreview))),
+              } : undefined;
               return <ModelCard key={key} model={model} actions={{ directChat: supportsDirect?.(model),
-                favoriteKey: key, favorite: favorites.has(key), onToggleFavorite }} />;
+                favoriteKey: key, favorite: favorites.has(key), onToggleFavorite }} preview={preview} />;
             }}
             empty={t(models.length ? 'No models match these filters.' : 'The gateway did not return any models.')} />}
       </section>

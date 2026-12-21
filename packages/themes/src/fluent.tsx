@@ -4,7 +4,7 @@ import {
   Braces24Regular, BrainCircuit24Regular, BranchFork24Regular, Chat24Regular, Checkmark24Regular, ChevronDown24Regular, ChevronRight24Regular, Code24Regular, Color24Regular, Compose24Regular, Connector24Regular, Copy24Regular,
   Cube24Regular, DataBarVertical24Regular, Delete24Regular, Dismiss24Regular, Document24Regular, DocumentText24Regular, Edit24Regular, Globe24Regular, GridDots24Regular, ImageMultiple24Regular,
   Info24Regular, Key24Regular, Link24Regular, LockClosed24Regular, LockOpen24Regular, Mic24Regular, MicOff24Regular, Money24Regular, MoreHorizontal24Regular, MoreVertical24Regular, PanelLeft24Regular, Person24Regular,
-  Pin24Regular, PinOff24Regular, PlugConnected24Regular, Pulse24Regular, Search24Regular, Settings24Regular, Shapes24Regular, Shield24Regular, ShieldCheckmark24Regular,
+  Pin24Regular, PinOff24Regular, Play24Regular, PlugConnected24Regular, Pulse24Regular, Search24Regular, Settings24Regular, Shapes24Regular, Shield24Regular, ShieldCheckmark24Regular,
   PuzzlePiece24Regular, SignOut24Regular, Speaker224Regular, Stop24Regular, Tag24Regular, TextSortAscending24Regular, TextWordCount24Regular, Timer24Regular, Toolbox24Regular, TopSpeed24Regular, Video24Regular, WindowConsoleRegular,
   Cloud24Regular, Desktop24Regular, Eye24Regular, Options24Regular, RadioButton24Regular, Star24Regular,
 } from '@fluentui/react-icons';
@@ -134,6 +134,7 @@ export const fluent: ThemeAdapter = {
     cost: Money24Regular,
     timer: Timer24Regular,
     speed: TopSpeed24Regular,
+    play: Play24Regular,
     stop: Stop24Regular,
     send: ArrowUp24Regular,
     search: Search24Regular,

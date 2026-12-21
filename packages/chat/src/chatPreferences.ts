@@ -75,6 +75,7 @@ export type ChatPreferences = {
   decisionExecution: 'client' | 'hosted';
   routeDecision: boolean;
   showVoiceModels: boolean;
+  speechPreviewText?: string;
   toolOutput: ToolOutputPreferences;
   mcp: McpPreferences;
   transcriptionSplit: TranscriptionSplitPreferences;
@@ -169,6 +170,7 @@ export function normalizeChatPreferences(value: StoredPreferences | null | undef
     decisionExecution: value?.decisionExecution === 'hosted' ? 'hosted' : defaultChatPreferences.decisionExecution,
     routeDecision: value?.routeDecision === true,
     showVoiceModels: booleanPreference(value?.showVoiceModels, defaultChatPreferences.showVoiceModels),
+    ...(typeof value?.speechPreviewText === 'string' && value.speechPreviewText.trim() && { speechPreviewText: value.speechPreviewText }),
     toolOutput,
     transcriptionSplit: normalizeTranscriptionSplit(value?.transcriptionSplit),
     providerSettings: persistentProviderChatSettings(value?.providerSettings),

@@ -7962,7 +7962,7 @@ test('Show Voice Models hides only tagged options, falls back, and leaves the mo
   const settings = await showSettings(page, 'Speech');
   const panel = settings.getByRole('tabpanel', { name: 'Speech', exact: true });
   const toggle = panel.getByRole('switch', { name: 'Show Voice Models', exact: true });
-  await expect(panel).toHaveText('Show Voice Models');
+  await expect(panel.getByRole('textbox', { name: 'Preview', exact: true })).toHaveValue('Hello, this is what my voice sounds like. How can I help you today?');
   await expect(toggle).toBeChecked();
   await closeSettings(page);
 
@@ -8014,11 +8014,84 @@ test('Show Voice Models hides only tagged options, falls back, and leaves the mo
   const dutch = page.getByRole('dialog', { name: 'Instellingen', exact: true });
   await dutch.getByRole('tab', { name: 'Spraak', exact: true }).click();
   await expect(dutch.getByRole('switch', { name: 'Stemmodellen tonen', exact: true })).not.toBeChecked();
+  await expect(dutch.getByRole('textbox', { name: 'Voorbeeld', exact: true })).toHaveValue('Hallo, zo klinkt mijn stem. Hoe kan ik je vandaag helpen?');
   await dutch.getByRole('tab', { name: 'Algemeen', exact: true }).click();
   await selectOptionByName(page, dutch.getByRole('combobox', { name: 'Taal', exact: true }), 'Español');
   const spanish = page.getByRole('dialog', { name: 'Configuración', exact: true });
   await spanish.getByRole('tab', { name: 'Voz', exact: true }).click();
   await expect(spanish.getByRole('switch', { name: 'Mostrar modelos de voz', exact: true })).not.toBeChecked();
+  await expect(spanish.getByRole('textbox', { name: 'Muestra', exact: true })).toHaveValue('Hola, así suena mi voz. ¿En qué puedo ayudarte hoy?');
+});
+
+test('model cards play and stop one speech preview without saving a clip', async ({ page }) => {
+  const first = { id: 'openai/fixture-speech', type: 'speech', name: 'First Preview Fixture', tags: ['voice'] };
+  const next = { id: 'openai/second-speech', type: 'speech', name: 'Second Preview Fixture', tags: [] };
+  const chatOnly = { id: 'openai/preview-language', type: 'language', name: 'Language Preview Fixture', tags: ['voice'] };
+  const custom = 'Read this.\nThen read this.';
+  const requests: { model: string; text: string }[] = [];
+  let reject = false;
+  await page.addInitScript(() => {
+    let active: HTMLMediaElement | undefined;
+    HTMLMediaElement.prototype.play = async function (this: HTMLMediaElement) {
+      const { dataset } = document.documentElement;
+      if (!dataset.fixtureBlocked) {
+        dataset.fixtureBlocked = 'true';
+        throw new DOMException('Gesture required', 'NotAllowedError');
+      }
+      if (active) throw new Error('Overlapping speech previews');
+      active = this;
+      dataset.previewStarts = String(Number(dataset.previewStarts ?? 0) + 1);
+    };
+    HTMLMediaElement.prototype.pause = function (this: HTMLMediaElement) {
+      if (active === this) active = undefined;
+    };
+    document.addEventListener('finish-preview', () => active?.dispatchEvent(new Event('ended')));
+  });
+  await page.route('**/gateway/api/speech', async route => {
+    requests.push(route.request().postDataJSON());
+    if (reject) return route.fulfill({ status: 400, json: { error: { message: 'Fixture preview rejected.' } } });
+    await route.fulfill({ json: { audio: { base64: speechWav().toString('base64'), format: 'wav', mediaType: 'audio/wav' } } });
+  });
+  await prepareSpeech(page, [first, next, chatOnly]);
+  const settings = await showSettings(page, 'Speech');
+  await settings.getByRole('switch', { name: 'Show Voice Models', exact: true }).uncheck();
+  await settings.getByRole('textbox', { name: 'Preview', exact: true }).fill(custom);
+  await closeSettings(page);
+  await page.reload();
+  await showSettings(page, 'Speech');
+  await expect(settings.getByRole('textbox', { name: 'Preview', exact: true })).toHaveValue(custom);
+  await addKey(page);
+  await closeSettings(page);
+  await openCatalog(page, 'Models');
+  await expect(page.getByRole('heading', { name: chatOnly.name, exact: true })).toBeVisible();
+  const action = (kind: 'Play' | 'Stop', name: string) => page.getByRole('button', { name: `${kind} preview of ${name}`, exact: true });
+  await expect(action('Play', chatOnly.name)).toHaveCount(0);
+  const firstPlay = action('Play', first.name);
+  await expect(firstPlay).toHaveText('');
+  await firstPlay.click();
+  await expect(page.locator('html')).toHaveAttribute('data-fixture-blocked', 'true');
+  await firstPlay.click();
+  await expect(page.locator('html')).toHaveAttribute('data-preview-starts', '1');
+  await expect(action('Stop', first.name)).toBeVisible();
+  expect(requests).toMatchObject([{ model: first.id, text: custom }]);
+
+  await action('Play', next.name).click();
+  await expect(firstPlay).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('data-preview-starts', '2');
+  await page.evaluate(() => document.dispatchEvent(new Event('finish-preview')));
+  await expect(action('Play', next.name)).toBeVisible();
+  expect(requests[1]).toMatchObject({ model: next.id, text: custom });
+
+  reject = true;
+  await firstPlay.click();
+  await expect(page.getByRole('alert')).toContainText('Fixture preview rejected.');
+  reject = false;
+  await firstPlay.click();
+  await expect(page.locator('html')).toHaveAttribute('data-preview-starts', '3');
+  await action('Stop', first.name).click();
+  await expect(firstPlay).toBeVisible();
+  await page.getByRole('button', { name: 'Speech', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'My speech' }).getByRole('link', { name: 'Download' })).toHaveCount(0);
 });
 
 function speechWav() {
@@ -8089,6 +8162,39 @@ async function prepareRealtimeSpeech(page: Page, id: string) {
   await expect(page).toHaveURL(/\/speech$/);
   await expect(modelPicker(page)).toHaveText('Realtime Speech Fixture');
 }
+
+test('realtime-only speech cards obtain a gateway credential and play the default sample', async ({ page }) => {
+  const { id, url, token } = speechSockets[0];
+  let http = 0;
+  const text: string[] = [];
+  await page.route('**/gateway/api/speech', route => { http++; return route.abort(); });
+  await page.route(`**/gateway/api/realtime/token/${id}`, route => {
+    expect(route.request().postDataJSON()).toEqual({ sessionConfig: { providerOptions: {
+      palabraai: { connection_type: 'ws', expires_in_seconds: 90, single_use: true },
+    } } });
+    return route.fulfill({ json: { url, token, expiresAt: Math.floor(Date.now() / 1000) + 60 } });
+  });
+  await page.routeWebSocket(`${url}*`, socket => {
+    expect(new URL(socket.url()).searchParams.get('token')).toBe(token);
+    socket.onMessage(payload => {
+      const event = JSON.parse(String(payload));
+      if (event.type === 'init') socket.send(JSON.stringify({ message_type: 'init_response' }));
+      if (event.type !== 'text') return;
+      text.push(event.text);
+      socket.send(JSON.stringify({ message_type: 'audio_chunk', data: {
+        generation_id: event.generation_id, audio: speechWav().subarray(44).toString('base64'), last_chunk: true,
+      } }));
+    });
+  });
+  await prepareRealtimeSpeech(page, id);
+  await openCatalog(page, 'Models');
+  const play = page.getByRole('button', { name: 'Play preview of Realtime Speech Fixture', exact: true });
+  await play.click();
+  await expect(page.locator('html')).toHaveAttribute('data-pcm-starts', '1');
+  await expect(play).toBeVisible();
+  expect(text).toEqual(['Hello, this is what my voice sounds like. How can I help you today?']);
+  expect(http).toBe(0);
+});
 
 for (const { id, url, token } of speechSockets) {
   const provider = id.split('/')[0];

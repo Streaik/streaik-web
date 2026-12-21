@@ -1,4 +1,4 @@
-import { Button, ColorModeSettings, DropdownSelect, Switch, TabList, ThemeSettings, Tooltip } from '@streaik/themes';
+import { Button, ColorModeSettings, DropdownSelect, Switch, TabList, Textarea, ThemeSettings, Tooltip } from '@streaik/themes';
 import type { IconName } from '@streaik/themes';
 import { useId, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
@@ -15,6 +15,7 @@ import type { McpPreferences } from './mcpPreferences';
 import type { ChatPreferences, ToolOutputPreferences } from './chatPreferences';
 import type { ResolvedRouteOption, RouteKind } from './routePreferences';
 import { languages, useAppTranslation } from './i18n';
+import { defaultSpeechPreview } from './speechPreview';
 import { transcriptionSplitLimits } from './transcriptionSplitPreferences';
 import type { TranscriptionSplitPreferences } from './transcriptionSplitPreferences';
 
@@ -197,7 +198,15 @@ export function SettingsDialog({ dialog, selected, onSelect, apiKeySettings, acc
     <TranscriptionSplitSettings value={preferences.transcriptionSplit} onChange={transcriptionSplit => onPreferences({ ...preferences, transcriptionSplit })} />,
   });
   tabs.push({ id: 'speech', label: t('Speech'), icon: 'audio', content:
-    <div className="chat-tool-switches">{preference('showVoiceModels', 'Show Voice Models')}</div>,
+    <div className="speech-preview-settings">
+      <div className="chat-tool-switches">{preference('showVoiceModels', 'Show Voice Models')}</div>
+      <label htmlFor={`${id}-speech-preview`}>{t('Preview', { context: 'speech' })}</label>
+      <Textarea id={`${id}-speech-preview`} rows={3} value={preferences.speechPreviewText ?? t(defaultSpeechPreview)}
+        onChange={event => onPreferences({ ...preferences, speechPreviewText: event.currentTarget.value })}
+        onBlur={event => {
+          if (!event.currentTarget.value.trim()) onPreferences({ ...preferences, speechPreviewText: undefined });
+        }} />
+    </div>,
   });
   tabs.push({ id: 'decisions', label: t('Decisions', { context: 'settings' }), icon: 'models', content:
     <>

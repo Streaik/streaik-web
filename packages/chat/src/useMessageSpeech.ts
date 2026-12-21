@@ -13,6 +13,13 @@ export type ToggleMessageSpeech = (id: string, text: string) => Promise<void>;
 type SpeechRun = { id: string; controller: AbortController; audio?: HTMLAudioElement; release?: () => void; blocked?: boolean };
 
 export function useMessageSpeech(gateway: Gateway, model: CatalogModel | undefined, route: SpeechRoute, scope?: string) {
+  const { state, toggle, reset } = useSpeechPlayback(gateway, scope);
+  useLayoutEffect(reset, [model?.id, route, reset]);
+  const readAloud = useCallback<ToggleMessageSpeech>((id, text) => model ? toggle(id, model, route, text) : Promise.resolve(), [model, route, toggle]);
+  return { state, toggle: model ? readAloud : undefined };
+}
+
+export function useSpeechPlayback(gateway: Gateway | undefined, scope?: string, playbackError = 'Could not play this message.') {
   const [state, setState] = useState<MessageSpeechState>();
   const current = useRef<SpeechRun>(undefined);
   const stop = useCallback(() => {
@@ -22,13 +29,17 @@ export function useMessageSpeech(gateway: Gateway, model: CatalogModel | undefin
     run?.release?.();
   }, []);
 
-  useLayoutEffect(() => {
+  const reset = useCallback(() => {
+    stop();
     setState(undefined);
+  }, [stop]);
+  useLayoutEffect(() => {
+    reset();
     return stop;
-  }, [gateway, model?.id, route, scope, stop]);
+  }, [gateway, scope, reset, stop]);
 
-  const toggle = useCallback<ToggleMessageSpeech>(async (id, text) => {
-    if (!model || !text) return;
+  const toggle = useCallback(async (id: string, model: CatalogModel, route: SpeechRoute, text: string) => {
+    if (!gateway || !text) return;
     const previous = current.current;
     const retry = previous?.id === id && previous.blocked ? previous : undefined;
     if (!retry) {
@@ -60,13 +71,13 @@ export function useMessageSpeech(gateway: Gateway, model: CatalogModel | undefin
         return;
       }
       try { if (await live?.finish()) { finish(); return; } }
-      catch { finish('Could not play this message.'); return; }
+      catch { finish(playbackError); return; }
       if (current.current !== run) return;
-      if (!clip.type.startsWith('audio/')) { finish('Could not play this message.'); return; }
+      if (!clip.type.startsWith('audio/')) { finish(playbackError); return; }
       const audio = new Audio();
       const url = URL.createObjectURL(clip);
       const ended = () => finish();
-      const failed = () => finish('Could not play this message.');
+      const failed = () => finish(playbackError);
       run.audio = audio;
       run.release = () => {
         audio.removeEventListener('ended', ended);
@@ -89,9 +100,9 @@ export function useMessageSpeech(gateway: Gateway, model: CatalogModel | undefin
         // A second, explicit click can play the already generated clip under autoplay restrictions.
         run.blocked = true;
         setState({ id, phase: 'blocked' });
-      } else finish('Could not play this message.');
+      } else finish(playbackError);
     }
-  }, [gateway, model, route, scope, stop]);
+  }, [gateway, scope, playbackError, stop]);
 
-  return { state, toggle: model ? toggle : undefined };
+  return { state, toggle, reset };
 }

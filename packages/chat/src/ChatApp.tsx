@@ -3299,6 +3299,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
            hideAccessNotice={!!vaultUnlock} />
           : view === 'models' ? <ModelsView models={result?.error ? undefined : result?.catalog}
           favorites={modelFavorites} onToggleFavorite={toggleModelFavorite}
+           speechGateway={mediaReady ? gateway : undefined} scope={scope} speechPreviewText={preferences.speechPreviewText}
            status={!connection.ready ? notReadyMessage : !result ? t('Loading models…') : result.error}
            supportsDirect={route.mode === 'direct' ? model => !!direct?.supports(model.provider, route.endpoint) : undefined}
            refresh={connection.ready && result ? reload : undefined} /> : view === 'skills'
