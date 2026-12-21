@@ -83,24 +83,50 @@ function DeepgramFields({ model, options, set }: FileFieldsProps) {
   </>;
 }
 
-function GladiaFields({ options, set }: FileFieldsProps) {
+type OptionList = Extract<TranscriptionConfig[string], readonly unknown[]>;
+
+function GladiaList({ label, value, onChange }: { label: string; value: OptionList; onChange: (value?: OptionList) => void }) {
+  const { t } = useAppTranslation();
+  const [entry, setEntry] = useState('');
+  const add = () => {
+    const text = entry.trim();
+    if (text && !value.includes(text)) onChange([...value, text]);
+    setEntry('');
+  };
+  return <div>
+    <label><span>{t(label)}</span><input value={entry} onChange={event => setEntry(event.currentTarget.value)} onKeyDown={event => {
+      if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); add(); }
+    }} /></label>
+    <Button type="button" variant="subtle" disabled={!entry.trim()} onClick={add}>{t('Add')}</Button>
+    <div className="chat-tool-switches">{value.map((item, index) => <Button key={index} type="button" variant="subtle"
+      aria-label={`${t('Remove')} ${typeof item === 'string' ? item : JSON.stringify(item)}`}
+      onClick={() => onChange(value.length > 1 ? value.filter((_, i) => i !== index) : undefined)}>
+      {typeof item === 'string' ? item : JSON.stringify(item)} ×</Button>)}</div>
+  </div>;
+}
+
+function GladiaLanguage({ options, set }: Pick<FileFieldsProps, 'options' | 'set'>) {
   const f = useFields();
   const language = configObject(options.language_config);
+  return <>
+    <GladiaList label="Languages" value={listValue(language.languages)} onChange={languages => set('language_config', { ...language, languages })} />
+    {f.toggle('Code switching', language.code_switching, code_switching => set('language_config', { ...language, code_switching }))}
+  </>;
+}
+
+function GladiaFields({ options, set }: FileFieldsProps) {
+  const f = useFields();
   const vocabulary = configObject(options.custom_vocabulary_config);
   return <>
-    <ListField label="Languages" value={listValue(language.languages)} onChange={languages => set('language_config', { ...language, languages })} />
+    <GladiaLanguage options={options} set={set} />
     <div className="chat-tool-switches">
-      {f.toggle('Code switching', language.code_switching, code_switching => set('language_config', { ...language, code_switching }))}
-      {f.toggle('Identify speakers', options.diarization, value => set('diarization', value))}
+      {f.toggle('Speakers', options.diarization, value => set('diarization', value))}
       {f.toggle('Custom vocabulary', options.custom_vocabulary, value => set('custom_vocabulary', value))}
-      {f.toggle('Detect entities', options.detect_entities, value => set('detect_entities', value))}
-      {f.toggle('Sentiment analysis', options.sentiment_analysis, value => set('sentiment_analysis', value))}
-      {f.toggle('Summarization', options.summarization, value => set('summarization', value))}
     </div>
-    {options.custom_vocabulary === true && <ListField label="Vocabulary" value={listValue(vocabulary.vocabulary)}
+    {options.custom_vocabulary === true && <GladiaList label="Vocabulary" value={Array.isArray(vocabulary.vocabulary) ? vocabulary.vocabulary : []}
       onChange={terms => {
         const { vocabulary: _previous, ...other } = vocabulary;
-        set('custom_vocabulary_config', terms?.length ? { ...other, vocabulary: terms } : Object.keys(other).length ? other : undefined);
+        set('custom_vocabulary_config', terms ? { ...other, vocabulary: terms } : Object.keys(other).length ? other : undefined);
       }} />}
   </>;
 }
@@ -241,6 +267,10 @@ export function TranscriptionSettingsDialog({ initial, onSave, onClose, route, f
               <ListField label="Custom vocabulary" value={listValue(googleLive.customVocabulary)} onChange={customVocabulary => updateGoogle({ customVocabulary })} />
               {f.choice('Transcription mode', googleLive.mode, ['VERBATIM', 'SMART'], mode => updateGoogle({ mode: mode === 'SMART' || mode === 'VERBATIM' ? mode : undefined }), 'VERBATIM')}
               {googleLive.mode === 'SMART' && f.text('Source text', googleLive.sourceText, sourceText => updateGoogle({ sourceText }), 65536)}
+            </> : liveForm.id === 'forms/gladia/transcription/tag/realtime.json' ? <>
+              <GladiaLanguage options={liveDraft} set={(name, option) => updateLive({ ...liveDraft, [name]: option })} />
+              {liveForm.schema.properties?.profile && <ProviderSchemaEditor schema={{ properties: { profile: liveForm.schema.properties.profile } }}
+                value={liveDraft} onChange={updateLive} />}
             </> : <ProviderSchemaEditor key={liveForm.id} schema={liveForm.schema} value={liveDraft} onChange={updateLive} />}
           </div></section>}
         </div>;

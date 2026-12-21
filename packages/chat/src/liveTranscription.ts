@@ -102,7 +102,7 @@ export async function runMicrophone(gateway: Gateway, model: string, options: Pa
     } else if (credential.provider === 'speechmatics' || credential.provider === 'smallestai' || credential.provider === 'cartesia') {
       const language = typeof options === 'string' ? options : options?.language;
       await nativeSocket(stream, events, binaryNativeTranscription(credential, model, language, events.update, guardedTurns, native));
-    } else await gladia(stream, credential.url, events, model === 'gladia/solaria-3');
+    } else await gladia(stream, credential.url, events);
   } finally { signal.removeEventListener('abort', release); release(); }
 }
 
@@ -796,7 +796,7 @@ async function google(stream: MediaStream, url: string, setup: ReturnType<typeof
   }
 }
 
-async function gladia(stream: MediaStream, url: string, events: Capture, connect: boolean) {
+async function gladia(stream: MediaStream, url: string, events: Capture) {
   const failure = new AbortController();
   const signal = AbortSignal.any([events.signal, failure.signal]);
   const startup = AbortSignal.any([signal, AbortSignal.timeout(25_000)]);
@@ -804,23 +804,19 @@ async function gladia(stream: MediaStream, url: string, events: Capture, connect
   let ws: WebSocket;
   try { ws = new WebSocket(url); } catch { throw new GatewayError('Gladia could not open the microphone session.'); }
   let capture: Awaited<ReturnType<typeof capturePcm>> | undefined;
-  let stopping = false, finished = false, ready = !connect;
+  let stopping = false, finished = false, ready = false;
   const changes = new EventTarget();
   const confirmed: TranscriptSegment[] = [];
   const finalized = new Set<string | number>();
   const close = () => { ws.close(); };
   const finish = () => { finished = true; changes.dispatchEvent(new Event('finished')); };
-  const closed = (event: CloseEvent) => {
-    if (finished) return;
-    if (stopping && !connect && event.code === 1000) finish();
-    else fail();
-  };
+  const closed = () => { if (!finished) fail(); };
   const message = (event: MessageEvent) => {
     if (signal.aborted || finished) return;
     const part = readEvent(event.data);
     if (part.type === 'error') { fail(); return; }
     if (part.type === 'start_recording') { ready = true; changes.dispatchEvent(new Event('ready')); return; }
-    if (part.type === 'end_session' || (!connect && part.type === 'post_final_transcript')) {
+    if (part.type === 'end_session') {
       if (stopping) finish(); else fail();
       return;
     }

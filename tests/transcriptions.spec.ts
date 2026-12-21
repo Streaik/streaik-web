@@ -55,7 +55,6 @@ async function appSettings(page: Page, tab: string) {
 
 async function openTranscriptions(page: Page, provider = 'OpenAI', models: FixtureModel[] = [
   { id: batchModel, type: 'transcription', tags: [] }, { id: liveModel, type: 'transcription', tags: ['realtime'] },
-  { id: 'gladia/solaria-1', type: 'transcription', tags: ['realtime'] },
 ]) {
   await connectFixture(page, provider, models);
   await page.getByRole('button', { name: 'Transcriptions', exact: true }).click();
@@ -1241,40 +1240,85 @@ for (const model of [liveModel, composerModel]) test(`${model} microphone uses o
   expect(secretRequests).toBe(model === liveModel ? 3 : 2);
 });
 
-for (const model of ['solaria-1', 'solaria-3']) test(`Gladia ${model} consumes the signed URL, streams PCM and drains on stop`, async ({ page }) => {
+test('Gladia Connect keeps file and realtime settings separate and drains Solaria 3 on stop', { tag: '@provider-forms' }, async ({ page }) => {
   await mockAudio(page);
-  const connect = model === 'solaria-3';
-  const url = `wss://${connect ? 'eu.api' : 'api'}.gladia.io/v2/live?token=fixture-ephemeral`;
-  await page.route(`**/gateway/api/realtime/token/gladia/${model}`, async route => {
+  const model = 'gladia/solaria-3';
+  const batch = 'gladia/solaria-1';
+  const url = 'wss://eu.api.gladia.io/v2/live?token=fixture-ephemeral&hint=kept';
+  await page.route('**/gateway/api/transcriptions', async route => {
     expect(await route.request().headerValue('x-gladia-key')).toBe('fixture-provider-key');
-    expect(route.request().postDataJSON()).toMatchObject({ sessionConfig: { providerOptions: { gladia: { sample_rate: 16000, channels: 1, bit_depth: 16,
+    expect(route.request().postDataJSON()).toMatchObject({ model, providerOptions: { gladia: {
+      language_config: { languages: ['fr'], code_switching: true }, diarization: true, custom_vocabulary: true,
+      custom_vocabulary_config: { vocabulary: ['Streaik'] },
+    } } });
+    expect(route.request().postDataJSON().providerOptions.gladia.profile).toBeUndefined();
+    await route.fulfill({ json: { text: 'Gladia file result', segments: [] } });
+  });
+  await page.route(`**/gateway/api/realtime/token/${model}`, async route => {
+    expect(await route.request().headerValue('x-gladia-key')).toBe('fixture-provider-key');
+    const body = route.request().postDataJSON();
+    expect(body).toMatchObject({ sessionConfig: { providerOptions: { gladia: { encoding: 'wav/pcm', sample_rate: 16000, channels: 1, bit_depth: 16,
+      profile: 'precise', language_config: { languages: ['en', 'nl'], code_switching: true },
       messages_config: { receive_partial_transcripts: true, receive_lifecycle_events: true } } } } });
+    expect(body.sessionConfig.providerOptions.gladia.custom_vocabulary).toBeUndefined();
     await route.fulfill({ json: { url, token: 'fixture-session', expiresAt: Math.floor(Date.now() / 1000) + 60 } });
   });
   let voicedFrames = 0, silentFrames = 0, closeSocket: (() => void) | undefined;
+  let releaseReady: (() => void) | undefined, releaseEnd: (() => void) | undefined;
   await page.routeWebSocket(url, socket => {
     closeSocket = () => socket.close({ code: 1011 });
-    if (connect) socket.send(JSON.stringify({ type: 'start_recording' }));
+    const ready = () => socket.send(JSON.stringify({ type: 'start_recording' }));
+    if (releaseReady) ready(); else releaseReady = ready;
     let previewSent = false;
     socket.onMessage(body => {
       if (typeof body !== 'string') {
         if (body.some(byte => byte !== 0)) voicedFrames++;
         else silentFrames++;
-        if (!previewSent) socket.send(JSON.stringify({ type: 'transcript', data: { is_final: false, utterance: { text: 'Gladia draft' } } }));
+        if (!previewSent) for (const text of ['Gladia draft', 'Revised Gladia draft']) {
+          socket.send(JSON.stringify({ type: 'transcript', data: { id: 'final-1', is_final: false, utterance: { text } } }));
+        }
         previewSent = true;
       } else if (JSON.parse(body).type === 'stop_recording') {
         socket.send(JSON.stringify({ type: 'stop_recording' }));
-        const final = JSON.stringify({ type: 'transcript', data: { id: 'final-1', is_final: true, utterance: { text: 'Gladia final', start: 0, end: 1, speaker: 0 } } });
-        socket.send(final);
-        socket.send(final);
-        socket.send(JSON.stringify({ type: connect ? 'end_session' : 'post_final_transcript' }));
+        socket.send(JSON.stringify({ type: 'post_final_transcript' }));
+        releaseEnd = () => {
+          const final = JSON.stringify({ type: 'transcript', data: { id: 'final-1', is_final: true, utterance: { text: 'Gladia final', start: 0, end: 1, speaker: 0 } } });
+          socket.send(final);
+          socket.send(final);
+          socket.send(JSON.stringify({ type: 'end_session' }));
+        };
       }
     });
   });
-  await openTranscriptions(page, 'Gladia', [{ id: `gladia/${model}`, type: 'transcription', tags: ['realtime'] }]);
-  await chooseModel(page, `gladia/${model}`);
+  await openTranscriptions(page, 'Gladia', [{ id: batch, type: 'transcription' }, { id: model, type: 'transcription', tags: ['realtime'] }]);
+  await chooseModel(page, batch);
+  await expect(start(page)).toBeDisabled();
+  await chooseModel(page, model);
+  const dialog = await transcriptionSettings(page);
+  const fileForm = dialog.locator('section').filter({ has: page.getByRole('heading', { name: 'File transcription', exact: true }) });
+  const liveForm = dialog.locator('section').filter({ has: page.getByRole('heading', { name: 'Real-time', exact: true }) });
+  const enter = async (control: Locator, text: string) => { await control.fill(text); await control.press('Enter'); };
+  await enter(fileForm.getByLabel('Languages', { exact: true }), 'fr');
+  await fileForm.getByRole('switch', { name: 'Code switching' }).check();
+  await fileForm.getByRole('switch', { name: 'Speakers' }).check();
+  await fileForm.getByRole('switch', { name: 'Custom vocabulary' }).check();
+  await enter(fileForm.getByLabel('Vocabulary', { exact: true }), 'Streaik');
+  await expect(fileForm.getByText('Detect entities')).toHaveCount(0);
+  for (const language of ['en', 'nl']) await enter(liveForm.getByLabel('Languages', { exact: true }), language);
+  await liveForm.getByRole('switch', { name: 'Code switching' }).check();
+  await liveForm.getByRole('combobox', { name: 'Profile' }).click();
+  await page.getByRole('option', { name: 'Precise', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+  const composer = transcriptionComposer(page);
+  await composer.locator('input[type=file]').setInputFiles(file);
+  await composer.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(page.getByText('Gladia file result', { exact: true })).toBeVisible();
   await start(page).click();
-  await expect(preview(page)).toContainText('Gladia draft');
+  await expect.poll(() => !!releaseReady).toBe(true);
+  await expect(cancelLive(page)).toBeVisible();
+  expect(voicedFrames + silentFrames).toBe(0);
+  releaseReady?.();
+  await expect(preview(page)).toHaveText(/Revised Gladia draft/);
   await expect.poll(() => voicedFrames).toBeGreaterThan(0);
   const silenceBeforeMute = silentFrames;
   await mute(page).click();
@@ -1284,10 +1328,15 @@ for (const model of ['solaria-1', 'solaria-3']) test(`Gladia ${model} consumes t
   await expect.poll(() => voicedFrames).toBeGreaterThan(voiceBeforeUnmute);
   await mute(page).click();
   await stop(page).click();
+  await expect.poll(() => !!releaseEnd).toBe(true);
+  await expect(preview(page)).toContainText('Revised Gladia draft');
+  releaseEnd?.();
   await expect(preview(page)).toContainText('Gladia final');
   await expect(page.locator('html')).toHaveAttribute('data-track', 'stopped');
   await page.getByRole('tab', { name: 'Finished', exact: true }).click();
-  await expect(page.getByRole('article').filter({ hasText: 'Gladia final' })).toHaveCount(1);
+  const saved = page.getByRole('tabpanel', { name: 'Finished' }).getByRole('article').filter({ hasText: 'Gladia final' });
+  await expect(saved).toHaveCount(1);
+  await expect(saved.getByText('Gladia final', { exact: true })).toBeVisible();
   await start(page).click();
   await expect(mute(page)).toBeEnabled();
   await expect.poll(() => microphoneTracks(page)).toEqual([true]);

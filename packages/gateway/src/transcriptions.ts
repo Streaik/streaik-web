@@ -76,7 +76,7 @@ export function liveTranscriptionProvider(model: string) {
   if (addisScribeModel.test(model)) return 'addisai';
   if (model === openAIDualTranscription || openAITranscriptionSocket(model) || openAILegacyLive.test(model)) return 'openai';
   if (togetherLive.has(model)) return 'together';
-  if (model === 'gladia/solaria-1' || model === 'gladia/solaria-3') return 'gladia';
+  if (model === 'gladia/solaria-3') return 'gladia';
   if (googleLiveTranscription(model)) return 'google';
   if (model === 'deepgram/nova-3' || model === 'deepgram/nova-2') return 'deepgram';
   if (assemblyAIFixedModels.has(model)) return 'assemblyai';
@@ -406,8 +406,9 @@ export function readLiveTranscriptionCredential(model: string, payload: unknown,
       Number.isSafeInteger(expiresAt) && expiresAt <= Date.now() / 1000 + 65) {
     let target: URL | undefined;
     try { target = new URL(url); } catch { /* Use the generic error below. */ }
-    if (target?.protocol === 'wss:' && !target.username && !target.password && !target.port && !target.hash &&
-      target.hostname.endsWith('.gladia.io') && target.searchParams.getAll('token').length === 1 && target.searchParams.get('token'))
+    if (target?.protocol === 'wss:' && !target.username && !target.password && !target.port && !url.includes('#') &&
+      (target.hostname === 'eu.api.gladia.io' || target.hostname === 'us.api.gladia.io') &&
+      target.searchParams.getAll('token').length === 1 && target.searchParams.get('token')?.trim())
       return { provider, url };
   }
   if ((provider === 'elevenlabs' || provider === 'soniox' || provider === 'mistral') &&

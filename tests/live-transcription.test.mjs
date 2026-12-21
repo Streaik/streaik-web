@@ -53,8 +53,13 @@ test('Gladia credential is the short-lived provider-issued URL, never the sessio
   const url = 'wss://eu.api.gladia.io/v2/live?token=short-lived';
   const expiresAt = Math.floor(Date.now() / 1000) + 60;
   assert.equal(usesTranscriptionWebSocket(model), true);
+  assert.equal(usesTranscriptionWebSocket('gladia/solaria-1'), false);
+  assert.throws(() => readLiveTranscriptionCredential('gladia/solaria-1', { url, token: 'session-id', expiresAt }));
   assert.deepEqual(readLiveTranscriptionCredential(model, { url, token: 'session-id', expiresAt }), { provider: 'gladia', url });
-  for (const unsafe of ['wss://eu.api.gladia.io.example/v2/live?token=t', url + '&token=second', url.replace('token=', 'id=')])
+  const us = 'wss://us.api.gladia.io/v2/live?token=short%2blived&hint=raw';
+  assert.deepEqual(readLiveTranscriptionCredential(model, { url: us, token: 'session-id', expiresAt }), { provider: 'gladia', url: us });
+  for (const unsafe of ['wss://api.gladia.io/v2/live?token=legacy', 'wss://eu.api.gladia.io.example/v2/live?token=t',
+    url + '&%74oken=second', url.replace('token=', 'id='), url.replace('short-lived', '%20')])
     assert.throws(() => readLiveTranscriptionCredential(model, { url: unsafe, token: 'session-id', expiresAt }));
   assert.throws(() => readLiveTranscriptionCredential(model, { url, expiresAt: 1 }), /credential expired/);
 });

@@ -745,7 +745,7 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
             ...(language && language !== 'auto' ? { language_config: { languages: [language] } } : {}), ...native,
             encoding: 'wav/pcm', sample_rate: 16000, channels: 1, bit_depth: 16,
             messages_config: { receive_partial_transcripts: true, receive_final_transcripts: true, receive_lifecycle_events: true },
-            ...(chatTurns && model === 'gladia/solaria-3' ? { end_of_turn: true, finals: 'end_of_turn' } : {}),
+            ...(chatTurns ? { end_of_turn: true, finals: 'end_of_turn' } : {}),
           } } } } : provider === 'soniox' ? { sessionConfig: { providerOptions: { soniox: { expires_in_seconds: 60 } } } }
             : provider === 'mistral' ? { sessionConfig: { providerOptions: { mistral: { ttl_seconds: 60 } } } }
               : provider === 'palabraai' ? { sessionConfig: { providerOptions: { palabraai: palabraBrowserSession } } }

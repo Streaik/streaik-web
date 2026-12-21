@@ -116,8 +116,8 @@ test('gateway chat accepts Google agents and Fireworks chat without admitting tr
     { id: 'google/agents/trip-planner', type: 'language', tags: ['agent'] },
     { id: 'fireworks/accounts/team/models/chat', type: 'language' },
     { id: 'fireworks/accounts/fireworks/models/rune', type: 'decision' },
-    { id: 'gladia/solaria-1', type: 'transcription', tags: ['realtime'] },
-    { id: 'gladia/solaria-3', type: 'transcription' },
+    { id: 'gladia/solaria-1', type: 'transcription' },
+    { id: 'gladia/solaria-3', type: 'transcription', tags: ['realtime'] },
   ];
   assert.deepEqual(readChatModels({ data }).map(({ id }) => id),
     ['fireworks/accounts/team/models/chat', 'google/agents/trip-planner']);

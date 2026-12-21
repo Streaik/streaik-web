@@ -1,5 +1,5 @@
 {
-  "sourceManifestSha256": "4a34a8458a234c89aeb01383ece82df1ba3118fce6a4929edff9363c14f6066c",
+  "sourceManifestSha256": "276acd004f7c0004939ddc73ee20ba2d05ee2526348304435a49deff65e0bea3",
   "providers": [
     {
       "id": "openai",
@@ -392,16 +392,17 @@
       "category": "model_provider",
       "country": "FR",
       "regions": [
-        "Europe"
+        "Europe",
+        "Americas"
       ],
       "urls": {
         "homepage": "https://www.gladia.io",
-        "docs": "https://docs.gladia.io",
+        "docs": "https://eu.docs.gladia.io",
         "pricing": "https://www.gladia.io/pricing",
         "console": "https://app.gladia.io"
       },
       "headers": {
-        "Region": "eu, us, or classic"
+        "Region": "eu or us"
       }
     },
     {
@@ -10141,6 +10142,23 @@
       }
     },
     {
+      "id": "commandagi",
+      "name": "CommandAGI",
+      "description": "Platform for agentic operations across software, data, and physical systems, with hosted MCP and a unified HTTP API.",
+      "category": "app_tools",
+      "country": "US",
+      "regions": [
+        "World"
+      ],
+      "urls": {
+        "homepage": "https://commandagi.com",
+        "docs": "https://commandagi.com/docs",
+        "pricing": "https://commandagi.com/pricing",
+        "privacyPolicy": "https://commandagi.com/legal/privacy",
+        "termsOfService": "https://commandagi.com/legal/terms"
+      }
+    },
+    {
       "id": "commandcode",
       "name": "CommandCode",
       "description": "The first AI coding agent that learns your coding taste. Powered by taste-1, a meta neuro-symbolic model. A modern alternative to Claude Code, Cursor, OpenCode, and Copilot.",
@@ -14021,6 +14039,124 @@
         "privacyPolicy": "https://www.easyagentforyou.com/privacy",
         "termsOfService": "https://www.easyagentforyou.com/terms"
       }
+    },
+    {
+      "id": "audome",
+      "name": "Audome",
+      "description": "OpenAI-compatible gateway for language, image, voice, music, sound effects, transcription, video, and Audome-first models on a prepaid credit balance.",
+      "category": "gateway_router",
+      "country": "BH",
+      "urls": {
+        "homepage": "https://audome.io/developers",
+        "docs": "https://audome.io/developers/docs",
+        "console": "https://audome.io/developers/console",
+        "pricing": "https://audome.io/developers#pricing",
+        "privacyPolicy": "https://audome.io/privacy",
+        "termsOfService": "https://audome.io/terms"
+      }
+    },
+    {
+      "id": "omnidimension",
+      "name": "OmniDimension",
+      "description": "Build, test, deploy, and monitor conversational AI voice agents with no-code tools and APIs.",
+      "category": "media_voice",
+      "country": "US",
+      "regions": [
+        "Americas"
+      ],
+      "urls": {
+        "homepage": "https://omnidim.io",
+        "docs": "https://docs.omnidim.io/docs",
+        "console": "https://omnidim.io/api-management",
+        "pricing": "https://omnidim.io/pricing",
+        "privacyPolicy": "https://omnidim.io/privacy-policy",
+        "termsOfService": "https://omnidim.io/terms-of-use"
+      }
+    },
+    {
+      "id": "vidmanai",
+      "name": "VidmanAI",
+      "description": "Sovereign AI platform operated in India with an OpenAI-compatible API for model routing, multimodal inference, and enterprise deployments.",
+      "category": "gateway_router",
+      "country": "IN",
+      "regions": [
+        "Asia"
+      ],
+      "urls": {
+        "homepage": "https://vidman.ai",
+        "docs": "https://docs.vidman.ai",
+        "pricing": "https://vidman.ai/pricing-calculator/",
+        "console": "https://platform.vidman.ai",
+        "privacyPolicy": "https://vidman.ai/privacy/",
+        "termsOfService": "https://vidman.ai/terms/"
+      }
+    },
+    {
+      "id": "incord",
+      "name": "Incord",
+      "description": "OpenAI-compatible cloud routing API (Manthan) with hosted memory, agent, and multimodal services.",
+      "category": "gateway_router",
+      "country": "AU",
+      "regions": [
+        "World"
+      ],
+      "urls": {
+        "homepage": "https://incord.ai",
+        "docs": "https://incord.ai/api",
+        "pricing": "https://incord.ai/pricing",
+        "privacyPolicy": "https://incord.ai/privacy",
+        "termsOfService": "https://incord.ai/terms",
+        "console": "https://incord.ai/dashboard"
+      },
+      "apiBaseUrl": "https://api.incord.ai",
+      "endpoints": {
+        "language": [
+          "/v1/cloud/chat/completions"
+        ],
+        "embedding": [
+          "/v1/cloud/embeddings"
+        ],
+        "reranking": [
+          "/v1/cloud/rerank"
+        ],
+        "speech": [
+          "/v1/cloud/audio/speech"
+        ],
+        "transcription": [
+          "/v1/cloud/audio/transcriptions"
+        ],
+        "video": [
+          "/v1/cloud/video/generate"
+        ]
+      }
+    },
+    {
+      "id": "dowse",
+      "name": "Dowse",
+      "description": "Search and AI-answer API with web search, page extraction, crawling, and MCP access through one key.",
+      "category": "search_data",
+      "regions": [
+        "Americas"
+      ],
+      "urls": {
+        "homepage": "https://dowse.dev",
+        "docs": "https://dowse.dev/docs",
+        "console": "https://dowse.dev/dashboard",
+        "pricing": "https://dowse.dev/pricing",
+        "privacyPolicy": "https://dowse.dev/privacy",
+        "termsOfService": "https://dowse.dev/terms"
+      }
+    },
+    {
+      "id": "scispace",
+      "name": "SciSpace",
+      "description": "AI research platform for literature search, scientific analysis, and task-based follow-up workflows.",
+      "category": "app_tools",
+      "country": "US",
+      "urls": {
+        "homepage": "https://scispace.com",
+        "pricing": "https://scispace.com/pricing"
+      }
     }
   ],
   "forms": [
@@ -15493,6 +15629,7 @@
         "type": "object",
         "properties": {
           "language_config": {
+            "title": "Language",
             "type": "object",
             "properties": {
               "languages": {
@@ -15509,7 +15646,7 @@
             }
           },
           "diarization": {
-            "title": "Identify speakers",
+            "title": "Speakers",
             "type": "boolean"
           },
           "custom_vocabulary": {
@@ -15527,18 +15664,6 @@
                 }
               }
             }
-          },
-          "detect_entities": {
-            "title": "Detect entities",
-            "type": "boolean"
-          },
-          "sentiment_analysis": {
-            "title": "Sentiment analysis",
-            "type": "boolean"
-          },
-          "summarization": {
-            "title": "Summarization",
-            "type": "boolean"
           }
         }
       }
@@ -15558,17 +15683,43 @@
         "type": "object",
         "properties": {
           "language_config": {
+            "title": "Language",
             "type": "object",
             "properties": {
               "languages": {
-                "title": "Language",
+                "title": "Languages",
                 "type": "array",
-                "maxItems": 1,
                 "items": {
                   "type": "string"
                 }
+              },
+              "code_switching": {
+                "title": "Code switching",
+                "type": "boolean"
               }
             }
+          },
+          "profile": {
+            "title": "Profile",
+            "type": "string",
+            "oneOf": [
+              {
+                "const": "fast",
+                "title": "Fast"
+              },
+              {
+                "const": "medium",
+                "title": "Medium"
+              },
+              {
+                "const": "balanced",
+                "title": "Balanced"
+              },
+              {
+                "const": "precise",
+                "title": "Precise"
+              }
+            ]
           }
         }
       }
