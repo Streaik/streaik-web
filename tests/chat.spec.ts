@@ -11613,6 +11613,34 @@ test('BYOK opens API keys directly from the icon-only header action when a key i
   await checkHeaderAction(false);
 });
 
+test('BYOK endpoint fields are required, persisted with the key, and sent on discovery', async ({ page }) => {
+  const calls: [string | null, string | null][] = [];
+  await page.route('**/gateway/v1/models', async route => {
+    calls.push([await route.request().headerValue('x-cloudflare-key'), await route.request().headerValue('x-cloudflare-accountid')]);
+    await route.fulfill({ json: { data: [] } });
+  });
+  await page.goto('/');
+  const dialog = await showSettings(page);
+  await dialog.getByRole('tab', { name: 'API keys', exact: true }).click();
+  const panel = dialog.getByRole('tabpanel', { name: 'API keys', exact: true });
+  await panel.getByRole('button', { name: 'Add API key', exact: true }).click();
+  await selectKeyProvider(panel, 'Cloudflare');
+  const account = panel.getByLabel('Account ID', { exact: true });
+  const key = panel.getByLabel('API key', { exact: true });
+  await expect(account).toHaveAttribute('required', '');
+  await key.fill('fixture-token');
+  await panel.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(account).toBeVisible();
+  expect(calls).toEqual([]);
+  const accountId = '0123456789abcdef0123456789abcdef';
+  await account.fill(accountId);
+  await panel.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect.poll(() => calls.at(-1)).toEqual(['fixture-token', accountId]);
+  await panel.getByRole('button', { name: 'Replace Cloudflare key', exact: true }).click();
+  await expect(account).toHaveValue(accountId);
+  await expect(panel.getByLabel('Cloudflare API key', { exact: true })).toHaveValue('');
+});
+
 test('API keys lists only configured providers and opens one empty editor at a time', async ({ page }) => {
   const requests: (string | null)[] = [];
   await page.route('**/gateway/v1/models', async (route) => {
@@ -11629,7 +11657,7 @@ test('API keys lists only configured providers and opens one empty editor at a t
   const openAiOption = panel.getByRole('option', { name: 'OpenAI', exact: true });
   const input = panel.getByLabel('API key', { exact: true });
   await tab.click();
-  const header = panel.locator('header').filter({ has: page.getByRole('heading', { name: 'API keys', exact: true }) });
+  const header = panel.locator('header').filter({ has: page.getByRole('heading', { name: 'Provider API keys', exact: true }) });
   await expect(header.getByRole('button', { name: 'Add API key', exact: true })).toHaveText('');
   await expect(add.locator('svg')).toBeVisible();
   await expect(list).toHaveCount(0);

@@ -1,5 +1,5 @@
 {
-  "sourceManifestSha256": "0111ec8f047e325468af0e6249c182acab2a1b953dc19726a1f610f161603dff",
+  "sourceManifestSha256": "011f7cde67e60fef7a44483796b2181c3d71db467a5c9c2cecd07886bccf7450",
   "providers": [
     {
       "id": "openai",
@@ -379,6 +379,9 @@
         "docs": "https://docs.gladia.io",
         "pricing": "https://www.gladia.io/pricing",
         "console": "https://app.gladia.io"
+      },
+      "headers": {
+        "Region": "eu, us, or classic"
       }
     },
     {
@@ -609,6 +612,9 @@
         "homepage": "https://agenticworkforce.me",
         "docs": "https://developer.agenticworkforce.me",
         "console": "https://console.agenticworkforce.me"
+      },
+      "headers": {
+        "TenantId": "AgenticWorkforceME tenant ID"
       }
     },
     {
@@ -3513,6 +3519,7 @@
         "homepage": "https://lyceum.technology",
         "docs": "https://docs.lyceum.technology",
         "pricing": "https://lyceum.technology/resources/pricing",
+        "console": "https://dashboard.lyceum.technology",
         "privacyPolicy": "https://lyceum.technology/legal/privacy",
         "termsOfService": "https://lyceum.technology/legal/terms"
       }
@@ -6246,6 +6253,9 @@
         "pricing": "https://gradium.ai/pricing",
         "privacyPolicy": "https://gradium.ai/privacy",
         "termsOfService": "https://gradium.ai/terms-of-service"
+      },
+      "headers": {
+        "Region": "eu, us, or global"
       }
     },
     {
@@ -8353,6 +8363,9 @@
         "privacyPolicy": "https://docs.byteplus.com/en/legal/docs/privacy-policy",
         "termsOfService": "https://docs.byteplus.com/en/legal/docs/terms-of-service",
         "console": "https://console.byteplus.com"
+      },
+      "headers": {
+        "Region": "ap-southeast or eu-west"
       }
     },
     {
@@ -8987,6 +9000,9 @@
         "termsOfService": "https://www.requesty.ai/terms",
         "console": "https://app.requesty.ai"
       },
+      "headers": {
+        "Region": "eu or global"
+      },
       "apiBaseUrl": "https://router.eu.requesty.ai",
       "endpoints": {
         "language": [
@@ -9085,6 +9101,9 @@
         "privacyPolicy": "https://www.speechmatics.com/legal/privacy-policy",
         "termsOfService": "https://www.speechmatics.com/legal/terms-of-service",
         "console": "https://portal.speechmatics.com"
+      },
+      "headers": {
+        "Region": "eu1, eu2, us1, us2, or au1"
       }
     },
     {
@@ -9525,6 +9544,9 @@
         "docs": "https://aws.amazon.com/documentation-overview/bedrock",
         "privacyPolicy": "https://aws.amazon.com/privacy/",
         "termsOfService": "https://aws.amazon.com/service-terms"
+      },
+      "headers": {
+        "Region": "AWS region, e.g. us-east-1"
       }
     },
     {
@@ -10152,6 +10174,9 @@
         "docs": "https://www.databricks.com/databricks-documentation",
         "termsOfService": "https://www.databricks.com/legal/terms-of-use",
         "privacyPolicy": "https://www.databricks.com/legal/privacynotice"
+      },
+      "headers": {
+        "Workspace": "Workspace hostname label without .cloud.databricks.com"
       }
     },
     {
@@ -10467,6 +10492,9 @@
         "pricing": "https://www.assemblyai.com/pricing",
         "privacyPolicy": "https://www.assemblyai.com/legal/privacy-policy",
         "termsOfService": "https://www.assemblyai.com/legal/terms-of-service"
+      },
+      "headers": {
+        "Region": "us or eu"
       }
     },
     {
@@ -11478,6 +11506,9 @@
         "docs": "https://help.aliyun.com/en/model-studio/base-url",
         "privacyPolicy": "https://www.alibabacloud.com/help/en/legal/latest/alibaba-cloud-international-website-privacy-policy",
         "termsOfService": "https://www.alibabacloud.com/help/en/legal/latest/alibaba-cloud-international-website-product-terms-of-service-v-3-8-0"
+      },
+      "headers": {
+        "Region": "ap-southeast-1, cn-beijing, or cn-hongkong"
       }
     },
     {
@@ -12165,6 +12196,9 @@
       "urls": {
         "homepage": "https://dust.tt",
         "docs": "https://docs.dust.tt/"
+      },
+      "headers": {
+        "WorkspaceId": "Dust workspace ID"
       }
     },
     {
@@ -12249,11 +12283,19 @@
     {
       "id": "cloudflare",
       "name": "Cloudflare",
-      "description": "Run serverless AI models on Cloudflare's global network.",
+      "description": "Run machine learning models, powered by serverless GPUs, on Cloudflare's global network.",
       "category": "inference_compute",
+      "country": "US",
       "urls": {
         "homepage": "https://www.cloudflare.com",
-        "docs": "https://developers.cloudflare.com/workers-ai/"
+        "docs": "https://developers.cloudflare.com/workers-ai/",
+        "termsOfService": "https://www.cloudflare.com/terms/",
+        "privacyPolicy": "https://www.cloudflare.com/privacypolicy/",
+        "pricing": "https://developers.cloudflare.com/workers-ai/platform/pricing/",
+        "console": "https://dash.cloudflare.com/"
+      },
+      "headers": {
+        "AccountId": "Enter your Cloudflare account ID"
       }
     },
     {
@@ -13048,6 +13090,9 @@
         "termsOfService": "https://flex.ai/terms-of-service",
         "console": "https://platform.flex.ai/dashboard"
       },
+      "headers": {
+        "Region": "us or eu"
+      },
       "apiBaseUrl": "https://api.flex.ai",
       "endpoints": {
         "language": [
@@ -13312,6 +13357,9 @@
         "console": "https://app.mihu.ai",
         "privacyPolicy": "https://mihu.ai/privacy",
         "termsOfService": "https://mihu.ai/terms"
+      },
+      "headers": {
+        "Region": "eu or tr"
       }
     },
     {
@@ -13609,6 +13657,20 @@
         "embedding": [
           "/v1/embeddings"
         ]
+      }
+    },
+    {
+      "id": "watsonx",
+      "name": "watsonx",
+      "description": "IBM watsonx™ provides multiple integrated experiences to focus on the core workflows for building custom generative AI solutions.",
+      "category": "inference_compute",
+      "country": "US",
+      "urls": {
+        "homepage": "https://www.ibm.com/watsonx",
+        "docs": "https://cloud.ibm.com/apidocs/watsonx-ai"
+      },
+      "headers": {
+        "Region": "us-south, eu-de, eu-gb, jp-tok, au-syd, or ca-tor"
       }
     }
   ],

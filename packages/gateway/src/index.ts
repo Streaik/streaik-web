@@ -342,7 +342,8 @@ export async function expectEventStream(response: Response) {
 import { managedAgentProvider, managedAgentRequestOptions } from './managedAgentHistory.ts';
 export { managedAgentProvider, managedSessionReference, scopeManagedHistory } from './managedAgentHistory.ts';
 
-export function createGateway(baseUrl: URL | undefined, credentials: Credentials, fetcher: typeof fetch = globalThis.fetch) {
+export function createGateway(baseUrl: URL | undefined, credentials: Credentials, fetcher: typeof fetch = globalThis.fetch,
+  providerFields: (provider: string) => readonly string[] = () => []) {
   // Copy the deployment-supplied URL; never take the destination from UI inputs,
   // returned model data, redirects, or SDK-provided URLs.
   const root = baseUrl?.href;
@@ -356,33 +357,43 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
     if (!destination) throw new GatewayError('No gateway is configured. Choose Route → Direct to chat with a provider.');
     init.signal?.throwIfAborted();
     const selected = new Headers(await credentials(auth));
+    function mergeProvider(provider: string, source: Headers) {
+      const prefix = `X-${provider}-`;
+      const key = source.get(prefix + 'Key');
+      if (key === null || selected.has(prefix + 'Key')) return;
+      selected.set(prefix + 'Key', key);
+      for (const field of providerFields(provider)) {
+        const name = prefix + field;
+        const value = source.get(name);
+        if (value !== null) selected.set(name, value);
+      }
+    }
     for (const provider of candidateProviders) {
       const name = `X-${provider}-Key`;
       if (selected.has(name) || auth.kind === 'decision' && auth.provider === provider) continue;
       init.signal?.throwIfAborted();
       // The request's bearer belongs to the selector. Only forward each candidate's named key.
-      const key = new Headers(await credentials({ kind: 'chat', provider })).get(name);
-      if (key !== null) selected.set(name, key);
+      mergeProvider(provider, new Headers(await credentials({ kind: 'chat', provider })));
     }
     // Add only the scoped skill key. A skill credential must never replace inference authorization.
     for (const provider of skillProviders) {
       const name = `X-${provider}-Key`;
       if (selected.has(name)) continue;
       init.signal?.throwIfAborted();
-      const key = new Headers(await credentials({ kind: 'skill', provider })).get(name);
-      if (key !== null) selected.set(name, key);
+      mergeProvider(provider, new Headers(await credentials({ kind: 'skill', provider })));
     }
     for (const provider of searchProviders) {
       const name = `X-${provider}-Key`;
       if (selected.has(name) || (auth.kind === 'chat' || auth.kind === 'decision') && auth.provider === provider) continue;
       init.signal?.throwIfAborted();
-      const key = new Headers(await credentials({ kind: 'decision', provider })).get(name);
-      if (key !== null) selected.set(name, key);
+      mergeProvider(provider, new Headers(await credentials({ kind: 'decision', provider })));
     }
     if (discoverSkills) {
       init.signal?.throwIfAborted();
-      new Headers(await credentials({ kind: 'models', resource: 'skills' })).forEach((key, name) => {
-        if (/^x-[a-z0-9_-]+-key$/u.test(name) && !selected.has(name)) selected.set(name, key);
+      const source = new Headers(await credentials({ kind: 'models', resource: 'skills' }));
+      source.forEach((_key, name) => {
+        const provider = /^x-([a-z0-9_-]+)-key$/u.exec(name)?.[1];
+        if (provider) mergeProvider(provider, source);
       });
     }
     if (protocolHeaders) new Headers(protocolHeaders).forEach((value, name) => {

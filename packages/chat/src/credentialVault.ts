@@ -17,7 +17,8 @@ const associatedData = (scope: string, revision: number) => encoder.encode(
   `streaik/${revision === 1 ? 'provider-keys' : 'credential-vault'}/${revision}\n${scope}`);
 
 export type ProviderKeys = Partial<Record<string, string>>;
-export type VaultData = { providers: ProviderKeys; mcp: Record<string, StoredMcpCredentials> };
+export type ProviderSettings = Partial<Record<string, Record<string, string>>>;
+export type VaultData = { providers: ProviderKeys; providerSettings?: ProviderSettings; mcp: Record<string, StoredMcpCredentials> };
 export type VaultEncrypter = (data: VaultData) => Promise<string>;
 
 export function validProviderId(id: string) {
@@ -30,6 +31,11 @@ export function activeKeyProviderId(id: string) {
 
 export function validProviderKey(value: string) {
   return value.length <= 4096 && /^[!-~]+$/.test(value);
+}
+
+export function validProviderSettings(value: Record<string, unknown>): value is Record<string, string> {
+  return Object.entries(value).every(([name, setting]) => /^[A-Za-z][A-Za-z0-9]{0,63}$/.test(name) &&
+    typeof setting === 'string' && setting.trim() === setting && /^[ -~]{1,256}$/.test(setting) && !setting.includes(','));
 }
 
 async function derive(passphrase: string, salt: Bytes): Promise<Cipher> {
@@ -82,7 +88,16 @@ export async function unlockVault(raw: string, passphrase: string, scope: string
     if (!id.startsWith('[') || id.length > 16384 || !credentials) throw new Error('Invalid vault.');
     return [id, credentials] as const;
   });
+  const savedSettings = record.version !== 1 ? decoded.providerSettings : undefined;
+  if (savedSettings !== undefined && !isObject(savedSettings)) throw new Error('Invalid vault.');
+  const providerSettings = Object.fromEntries(entries.flatMap(([id]) => {
+    const value = savedSettings && Object.hasOwn(savedSettings, id) ? savedSettings[id] : undefined;
+    if (value === undefined) return [];
+    if (!isObject(value) || !validProviderSettings(value)) throw new Error('Invalid vault.');
+    return [[id, value]];
+  }));
   // Ignore retired entries without reassigning credentials or rewriting the vault on unlock.
-  return { data: { providers: Object.fromEntries(entries), mcp: Object.fromEntries(servers) },
+  return { data: { providers: Object.fromEntries(entries), mcp: Object.fromEntries(servers),
+      ...(Object.keys(providerSettings).length > 0 && { providerSettings }) },
     encrypt: encryptWith(cipher, scope) };
 }

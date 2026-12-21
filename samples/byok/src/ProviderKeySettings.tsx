@@ -2,18 +2,20 @@ import { Button, Icon, Select, Tooltip } from '@streaik/themes';
 import { providerDirectory, useAppTranslation } from '@streaik/chat';
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { catalogKeyProviders, directKeyProviderIds } from './providerKeys.ts';
+import { catalogKeyProviders, directKeyProviderIds, providerFields } from './providerKeys.ts';
+import type { ProviderSettings } from '@streaik/chat/credential-vault';
 
 const names = catalogKeyProviders(providerDirectory.providers);
 const catalogProviderIds = [...names.keys()];
 const providerName = (id: string) => names.get(id) ?? id;
 type KeyEditor = { mode: 'add'; id?: string } | { mode: 'replace'; id: string };
 
-export function ProviderKeySettings({ gatewayConfigured, configured, busy, onChangeKey }: {
+export function ProviderKeySettings({ gatewayConfigured, configured, settings, busy, onChangeKey }: {
   gatewayConfigured: boolean;
   configured: readonly string[];
+  settings: ProviderSettings;
   busy: boolean;
-  onChangeKey: (id: string, value?: string) => Promise<boolean>;
+  onChangeKey: (id: string, value?: string, settings?: Record<string, string>) => Promise<boolean>;
 }) {
   const id = useId();
   const { t, i18n } = useAppTranslation();
@@ -27,6 +29,7 @@ export function ProviderKeySettings({ gatewayConfigured, configured, busy, onCha
     .sort((a, b) => alphabetical.compare(a.label, b.label) || alphabetical.compare(a.value, b.value));
   const available = sorted((gatewayConfigured ? catalogProviderIds : directKeyProviderIds).filter(provider => !configured.includes(provider)));
   const selectedId = editor?.id;
+  const fields = gatewayConfigured && selectedId ? Object.entries(providerFields(selectedId)) : [];
   const addLabel = t('Add API key');
 
   useLayoutEffect(() => {
@@ -47,9 +50,11 @@ export function ProviderKeySettings({ gatewayConfigured, configured, busy, onCha
     event.preventDefault();
     if (!selectedId) return;
     const form = event.currentTarget;
-    const value = String(new FormData(form).get('key') ?? '').trim();
-    form.reset();
-    void onChangeKey(selectedId, value).then((saved) => { if (saved) setEditor(undefined); });
+    const data = new FormData(form);
+    const value = String(data.get('key') ?? '').trim();
+    const supplied = Object.fromEntries(fields.map(([name]) => [name, String(data.get(name) ?? '').trim()]));
+    if (keyInput.current) keyInput.current.value = '';
+    void onChangeKey(selectedId, value, supplied).then((saved) => { if (saved) setEditor(undefined); });
   }
 
   return <section className="byok-key-group" aria-labelledby={`${id}-title`}>
@@ -92,6 +97,11 @@ export function ProviderKeySettings({ gatewayConfigured, configured, busy, onCha
           <label htmlFor={`${id}-key`}>{editor.mode === 'replace' ? t('{{provider}} API key', { provider: providerName(selectedId) }) : t('API key')}</label>
           <input ref={keyInput} className="ui-input" id={`${id}-key`} name="key" type="password" autoComplete="off"
             maxLength={4096} required disabled={busy} />
+          {fields.map(([name, hint]) => <div className="byok-key-form" key={name}>
+            <label htmlFor={`${id}-${name}`}>{name.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/\bId\b/g, 'ID')}</label>
+            <input id={`${id}-${name}`} name={name} className="ui-input" placeholder={hint || undefined}
+              defaultValue={settings[selectedId]?.[name]} autoComplete="off" maxLength={256} required disabled={busy} />
+          </div>)}
           <div className="byok-actions">
             <Button type="submit" variant="primary" disabled={busy}>{t('Save')}</Button>
             <Button disabled={busy} onClick={() => setEditor(undefined)}>{t('Cancel')}</Button>

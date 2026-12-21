@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useReducer } from 'react';
-import { activeKeyProviderId, createVault, unlockVault, validProviderKey } from './credentialVault';
-import type { ProviderKeys, VaultData, VaultEncrypter } from './credentialVault';
+import { activeKeyProviderId, createVault, unlockVault, validProviderKey, validProviderSettings } from './credentialVault';
+import type { ProviderKeys, ProviderSettings, VaultData, VaultEncrypter } from './credentialVault';
 import type { StoredMcpCredentials } from './mcpConfiguration';
 
 export const vaultUnlockFailure = 'Could not unlock the vault. Check your password.';
@@ -68,6 +68,7 @@ export function useCredentialVault(scope: string | undefined, storageKey: string
       get notice() { return notice; },
       get providerRevision() { return providerRevision; },
       providerKeys: (): ProviderKeys => active ? data.providers : {},
+      providerSettings: (): ProviderSettings => active ? data.providerSettings ?? {} : {},
       getMcp: (binding: string) => active && session.state === 'unlocked' && Object.hasOwn(data.mcp, binding) ? data.mcp[binding] : undefined,
       changeMcp(binding: string, value?: StoredMcpCredentials, commit?: () => void) {
         if (session.state !== 'unlocked') return Promise.resolve(false);
@@ -78,16 +79,23 @@ export function useCredentialVault(scope: string | undefined, storageKey: string
           return persist({ ...data, mcp }, current, commit);
         }, 'Could not update the encrypted vault. MCP credentials were not changed.');
       },
-      changeProvider(id: string, value?: string) {
+      changeProvider(id: string, value?: string, settings?: Record<string, string>) {
         if (session.state === 'locked' || !activeKeyProviderId(id)) return Promise.resolve(false);
         if (value !== undefined && !validProviderKey(value)) {
           notice = 'Enter a nonempty provider key without spaces.'; render(); return Promise.resolve(false);
         }
+        if (settings && !validProviderSettings(settings)) {
+          notice = 'Enter a value for each required provider field without commas.'; render(); return Promise.resolve(false);
+        }
         return run(async current => {
           const providers = { ...data.providers };
+          const providerSettings = { ...data.providerSettings };
           if (value === undefined) delete providers[id];
           else Object.defineProperty(providers, id, { value, enumerable: true, configurable: true });
-          const next = { ...data, providers };
+          if (value === undefined) delete providerSettings[id];
+          else if (settings && Object.keys(settings).length)
+            Object.defineProperty(providerSettings, id, { value: { ...settings }, enumerable: true, configurable: true });
+          const next = { ...data, providers, providerSettings };
           if (session.state === 'unlocked' && !await persist(next, current)) return false;
           data = next; providerRevision++;
           notice = value === undefined ? 'Provider key removed.' : 'Provider key saved.';

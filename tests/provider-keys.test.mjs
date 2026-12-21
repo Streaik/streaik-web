@@ -47,6 +47,32 @@ test('BYOK sends the canonical credentials and never sends retired keys', () => 
   assert.deepEqual([...agentProviderHeaders(keys, ['spacexsi/grok-4.7', 'xai/grok-4', 'spacexai/grok-4'])], [['x-spacexsi-key', 'fixture-spacexsi']]);
 });
 
+test('BYOK sends only catalog-declared settings with their eligible provider key', () => {
+  const keys = { cloudflare: 'fixture-cloudflare', byteplus: 'fixture-byteplus', speechmatics: 'legacy-key' };
+  const settings = { cloudflare: { AccountId: '0123456789abcdef0123456789abcdef', Unknown: 'never-send' },
+    byteplus: { Region: 'eu-west' }, gradium: { Region: 'us' } };
+  assert.deepEqual(Object.fromEntries(providerHeaders(keys, { kind: 'models' }, false, settings)), {
+    'x-cloudflare-key': keys.cloudflare, 'x-cloudflare-accountid': settings.cloudflare.AccountId,
+    'x-byteplus-key': keys.byteplus, 'x-byteplus-region': 'eu-west',
+  });
+  assert.deepEqual(Object.fromEntries(providerHeaders(keys, { kind: 'chat', provider: 'cloudflare' }, false, settings)), {
+    'x-cloudflare-key': keys.cloudflare, 'x-cloudflare-accountid': settings.cloudflare.AccountId,
+  });
+  assert.deepEqual(Object.fromEntries(agentProviderHeaders(keys, ['byteplus/test', 'speechmatics/test'], settings)), {
+    'x-byteplus-key': keys.byteplus, 'x-byteplus-region': 'eu-west',
+  });
+});
+
+test('provider settings round trip in the existing credential vault; older key-only vaults still load', async () => {
+  const password = 'test-only-passphrase';
+  const scope = 'byok-settings-test';
+  const encrypt = await createVault(password, scope);
+  const legacy = { providers: { cloudflare: 'fixture-key' }, mcp: {} };
+  assert.deepEqual((await unlockVault(await encrypt(legacy), password, scope)).data, legacy);
+  const current = { ...legacy, providerSettings: { cloudflare: { AccountId: '0123456789abcdef0123456789abcdef' } } };
+  assert.deepEqual((await unlockVault(await encrypt(current), password, scope)).data, current);
+});
+
 test('the encrypted vault keeps active and additional provider IDs, even beyond the old 14 KB limit', async () => {
   const keys = { spacexsi: 'fixture-spacexsi', mistral: 'fixture-mistral', openai: 'fixture-openai',
     ...Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`fixture-${i}`, 'a'.repeat(4096)])),

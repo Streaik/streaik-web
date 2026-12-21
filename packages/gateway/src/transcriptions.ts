@@ -54,7 +54,7 @@ const openAIDualTranscription = 'openai/gpt-transcribe';
 const googleLiveSocket = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained';
 const deepgramLiveSocket = 'wss://api.deepgram.com/v1/listen';
 const breadSocket = 'wss://api.breadtts.com/v1/audio/transcriptions/stream';
-const assemblyAILiveSocket = 'wss://streaming.assemblyai.com/v3/ws';
+const assemblyAILiveSockets = ['wss://streaming.assemblyai.com/v3/ws', 'wss://streaming.eu.assemblyai.com/v3/ws'];
 const assemblyAIFixedModels = new Set(['assemblyai/assemblyai-stt-3-7-realtime', 'assemblyai/assemblyai-stt-3-7-realtime-agent', 'assemblyai/universal-3-6-pro']);
 const deepLModel = /^deepl\/voice-realtime(?:\/translate-to\/([a-z]{2,3}(?:-[a-z0-9]{2,8})*))?$/i;
 const togetherBatch = new Set(['together/openai/whisper-large-v3', 'together/nvidia/parakeet-tdt-0.6b-v3']);
@@ -375,8 +375,8 @@ export function readLiveTranscriptionCredential(model: string, payload: unknown,
         return { provider, url: target.href, secret: token };
       }
     }
-    if (provider === 'assemblyai' && /^\S{1,4096}$/.test(token)) {
-      const target = new URL(assemblyAILiveSocket);
+    if (provider === 'assemblyai' && /^\S{1,4096}$/.test(token)) for (const socket of assemblyAILiveSockets) {
+      const target = new URL(socket);
       target.searchParams.set('sample_rate', '16000');
       target.searchParams.set('speech_model', native);
       if (url === target.href) {

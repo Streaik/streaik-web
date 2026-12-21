@@ -37,7 +37,7 @@ const providers = verified('providers/index.json').map(({ id, file }) => {
     throw new Error(`Invalid catalog entry: ${id}`);
   }
   ids.add(id);
-  const { name, description, category, providerCountry, inferenceRegions, urls, apiBaseUrl, chatEndpoints, endpoints } = verified(`providers/${file}`);
+  const { name, description, category, providerCountry, inferenceRegions, urls, apiBaseUrl, chatEndpoints, endpoints, headers } = verified(`providers/${file}`);
   const language = endpoints?.language ?? chatEndpoints;
   const grouped = endpoints?.language === undefined && chatEndpoints !== undefined ? { ...endpoints, language } : endpoints;
   let base;
@@ -48,7 +48,7 @@ const providers = verified('providers/index.json').map(({ id, file }) => {
     base = api.href.replace(/\/+$/, '');
   }
   const pricing = base && language?.some(endpoint => browserChatEndpoints.has(endpoint)) ? tokenPricing(id) : undefined;
-  return { id, name, description, category, country: providerCountry, regions: inferenceRegions, urls,
+  return { id, name, description, category, country: providerCountry, regions: inferenceRegions, urls, headers,
     apiBaseUrl: base, endpoints: grouped, tokenPricing: pricing };
 });
 const forms = formTools.registeredForms(verified('form-registrations.json'), [...files.keys()].filter(file => file.startsWith('forms/')), verified);

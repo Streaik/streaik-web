@@ -38,6 +38,8 @@ async function saveFixtureKey(page: Page, provider: string) {
   await dialog.getByRole('button', { name: 'Add API key' }).click();
   await selectKeyProvider(dialog, provider);
   await dialog.getByLabel('API key', { exact: true }).fill('fixture-provider-key');
+  const region = ({ AssemblyAI: 'us', Gladia: 'eu', Speechmatics: 'eu1' } as Record<string, string>)[provider];
+  if (region) await dialog.getByLabel('Region', { exact: true }).fill(region);
   await dialog.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(dialog.getByRole('status')).toHaveText('Provider key saved.');
   await dialog.getByRole('button', { name: 'Close', exact: true }).click();
@@ -694,6 +696,7 @@ test('AssemblyAI waits for Begin, accepts formatted turns through Termination, a
   await mockAudio(page);
   await page.route(`**/gateway/api/realtime/token/${assemblyAIModel}`, async route => {
     expect(await route.request().headerValue('x-assemblyai-key')).toBe('fixture-provider-key');
+    expect(await route.request().headerValue('x-assemblyai-region')).toBe('us');
     await route.fulfill({ json: { url: assemblyAISocket, token: 'temporary-assemblyai-token', expiresAt: Math.floor(Date.now() / 1000) + 60 } });
   });
   let socket: WebSocketRoute | undefined, frames = 0, ended = false, closed = false;

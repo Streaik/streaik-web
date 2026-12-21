@@ -6,7 +6,7 @@ import { appAgents } from '../../shared/appAgents';
 import { byokRegistryRemote } from '../../shared/mcpConfig';
 import type { McpConfig } from '../../shared/mcpConfig';
 import { ProviderKeySettings } from './ProviderKeySettings';
-import { agentKeyProviderIds, agentProviderHeaders, directKeyProviderIds, providerHeaders } from './providerKeys.ts';
+import { agentKeyProviderIds, agentProviderHeaders, directKeyProviderIds, providerFieldNames, providerHeaders } from './providerKeys.ts';
 
 export function ByokApp({ appName, base, agentBase, mcpConfig, enableKeylessEcho = false }: {
   appName: string; base?: URL; agentBase?: URL; mcpConfig?: McpConfig; enableKeylessEcho?: boolean;
@@ -14,17 +14,18 @@ export function ByokApp({ appName, base, agentBase, mcpConfig, enableKeylessEcho
   const scope = base?.href ?? 'direct';
   const vault = useCredentialVault(scope, `streaik.byok.vault:${scope}`);
   const [gateway] = useState(() => createGateway(base, request => {
-    const headers = providerHeaders(vault.providerKeys(), request, enableKeylessEcho);
+    const headers = providerHeaders(vault.providerKeys(), request, enableKeylessEcho, vault.providerSettings());
     if ((request.kind === 'chat' || request.kind === 'image' || request.kind === 'video' || request.kind === 'transcription' || request.kind === 'speech' || request.kind === 'realtime') && request.provider !== 'echo' && ![...headers].length)
-      throw new GatewayError('Set or unlock the provider key for this model.');
+      throw new GatewayError(request.provider && vault.providerKeys()[request.provider] && providerFieldNames(request.provider).length
+        ? 'Complete this provider’s required fields in Settings → API keys.' : 'Set or unlock the provider key for this model.');
     return headers;
-  }));
+  }, undefined, providerFieldNames));
   // A catalog entry is not a grant to send keys directly to another origin.
   const [direct] = useState(() => createDirectChat(providerDirectory.providers, provider =>
     directKeyProviderIds.includes(provider) ? vault.providerKeys()[provider] : undefined));
   const [agentBackend] = useState(() => agentBase && createAgentBackend(agentBase, request => {
     if (request.kind === 'catalog') return {};
-    const headers = agentProviderHeaders(vault.providerKeys(), request.modelIds);
+    const headers = agentProviderHeaders(vault.providerKeys(), request.modelIds, vault.providerSettings());
     if (![...headers].length) throw new GatewayError('Set or unlock a provider key for this agent’s models.');
     return headers;
   }));
@@ -40,10 +41,11 @@ export function ByokApp({ appName, base, agentBase, mcpConfig, enableKeylessEcho
     skillUploadProviderIds: locked ? [] : [...configured].sort(),
     ready, modelRevision: vault.providerRevision, mcp, direct, mcpSession: true,
     agentBackend: locked ? undefined : agentBackend, agentBackendUrl: agentBackend?.baseUrl,
-    agentProviderIds: locked ? [] : agentKeyProviderIds(vault.providerKeys()),
+    agentProviderIds: locked ? [] : agentKeyProviderIds(vault.providerKeys(), vault.providerSettings()),
     providerKeyRequired: !locked && !ready,
     credentialVault: vault, promptVaultOnLoad: true,
     account: { name: 'BYOK' },
-    apiKeySettings: <ProviderKeySettings gatewayConfigured={!!base} configured={configured} busy={vault.busy} onChangeKey={vault.changeProvider} />,
+    apiKeySettings: <ProviderKeySettings gatewayConfigured={!!(base || agentBase)} configured={configured}
+      settings={vault.providerSettings()} busy={vault.busy} onChangeKey={vault.changeProvider} />,
   }} />;
 }
