@@ -2289,6 +2289,18 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
 
   function stopTurn() {
     if (worldRun.current) { void worldRun.current.stop(); return; }
+    if (!turn?.hosted && turn?.route.mode === 'gateway' && turn.model === 'scispace/agent' && (status === 'submitted' || status === 'streaming')) {
+      if (cancelPending) return;
+      if (queue.length) setQueuePaused(true);
+      const target = activeSteeringTarget(true);
+      if (!target) { setQueueNotice('Wait for SciSpace to start the task before stopping it.'); return; }
+      setCancelPending(true);
+      void gateway.steerManagedAgent(target.endpoint, target.model, target.reference, crypto.randomUUID(), undefined, AbortSignal.timeout(20_000))
+        .then(confirmed => { if (!confirmed) setQueueNotice('SciSpace did not confirm cancellation.'); })
+        .catch(() => setQueueNotice('The agent may still be running.'))
+        .finally(() => setCancelPending(false));
+      return;
+    }
     if (!voiceRun.current && !chatVoiceRun.current) {
       if (queue.length) setQueuePaused(true);
       const target = retryWait === undefined && (status === 'streaming' || toolParts.length > 0) ? activeSteeringTarget() : undefined;
@@ -2650,13 +2662,14 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     return sendMessage({ id, role: 'user', parts, metadata: { timestamp: new Date().toISOString() } }, { body: beginTurn(modelId) });
   }
 
-  function activeSteeringTarget() {
-    if (!turn || turn.hosted || turn.route.mode !== 'gateway' || !turn.catalog.some(model => model.id === turn.model && model.tags.includes('steering'))) return;
+  function activeSteeringTarget(cancelOnly = false) {
+    if (!turn || turn.hosted || turn.route.mode !== 'gateway' || !(cancelOnly && turn.model === 'scispace/agent') &&
+        !turn.catalog.some(model => model.id === turn.model && model.tags.includes('steering'))) return;
     const provider = managedAgentProvider(turn.model);
     if (!provider) return;
     // Kimi emits a receipt on every accepted turn. A historical receipt can
     // refer to an older run while the current request is still opening.
-    const history = provider === 'moonshot' ? latestMessages.current.slice(-1) : latestMessages.current;
+    const history = provider === 'moonshot' || provider === 'scispace' ? latestMessages.current.slice(-1) : latestMessages.current;
     const reference = managedSessionReference(history, turn.model, provider);
     if (reference) return { reference, endpoint: turn.route.endpoint, model: turn.model };
   }

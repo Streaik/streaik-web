@@ -100,6 +100,7 @@ const scopedChatExtensions: Readonly<Record<string, {
   ditfa: { direct: '/v1/chat/completions' },
   mansa: {},
   speko: {},
+  scispace: {},
 };
 
 export function supportsScopedChatOptions(provider: string, direct?: NativeChatEndpoint) {

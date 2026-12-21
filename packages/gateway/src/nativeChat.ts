@@ -24,7 +24,7 @@ import { isOpenAIMultiAgent, openAIResponsesCapture, prepareOpenAIResponsesHisto
 import { anthropicToolSearchCapture, prepareAnthropicToolSearchHistory } from './anthropicToolSearchHistory.ts';
 import { normalizeDirectAnthropicCallers, prepareAnthropicProgramHistory } from './anthropicProgramHistory.ts';
 import { asyncDialect, captureNativeAsync, configureNativeAsync, nativeAsyncKey, prepareNativeAsyncReplay } from './nativeAsyncTools.ts';
-import { managedAgentOptions, managedAgentProvider, managedAgentRequestOptions, managedSessionReference, nativeManagedAgentRelay, scopeManagedHistory } from './managedAgentHistory.ts';
+import { managedAgentOptions, managedAgentProvider, managedAgentRequestOptions, managedSessionReference, nativeManagedAgentRelay, sciSpaceNativeHistory, scopeManagedHistory } from './managedAgentHistory.ts';
 import { copilotContinuation, copilotCreationTool, copilotModel, readCopilotCreation, withoutCopilotActivities } from './copilotHistory.ts';
 import { lyriaChatModel, sendLyriaNative } from './lyriaChat.ts';
 
@@ -321,9 +321,10 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
           if (options?.session_reference != null && sessionReference && options.session_reference !== sessionReference)
             throw new GatewayError('Conflicting managed-agent session references.');
           if (options || sessionReference) {
-            const session = { ...options, ...(sessionReference && { session_reference: sessionReference }) };
+            const session = { ...options, ...(managedProvider !== 'scispace' && sessionReference && { session_reference: sessionReference }) };
             body = JSON.stringify({ ...JSON.parse(body), ...managedAgentRequestOptions(managedProvider, session) });
           }
+          if (managedProvider === 'scispace') body = sciSpaceNativeHistory(body, messages, endpoint);
         }
         if (!beta && !anthropic && !hostedActivity && !agentOutput && !managed) return target.fetch(input, body === init.body ? init : { ...init, body });
         const outgoing = new Headers(init.headers);
@@ -377,7 +378,7 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
       // completed in an internal round and would otherwise reject a valid final text reply.
       const requiredByGateway = toolChoice === 'required' && target.gateway && (skills.length > 0 || mcp.length > 0);
       const result = streamText({
-        model: adapter, messages: await convertToModelMessages(nativeAttachmentMessages(withoutHostedActivity(
+        model: adapter, messages: managedProvider === 'scispace' ? [{ role: 'user', content: '' }] : await convertToModelMessages(nativeAttachmentMessages(withoutHostedActivity(
           reasoningHistory(anthropicHistory.messages, endpoint, replayReasoning ? historyModel : undefined, googleResponses)), endpoint), { tools, ignoreIncompleteToolCalls: true }),
         instructions, tools, toolChoice: !requiredByGateway && (Object.keys(tools).length || nativeTools.length || target.gateway && skills.length || mcp.length)
           ? chatToolChoice(toolChoice) : undefined,
