@@ -22,6 +22,20 @@ test('the bundled directory resolves the catalog selection fixtures', () => {
     assert.equal(resolveProviderForm(context)?.id ?? null, schema, JSON.stringify(context));
 });
 
+test('GPT Audio preferences emit only the selected native output settings', () => {
+  const model = 'openai/gpt-audio-1.5';
+  assert.equal(chatProviderRequest(undefined, model), undefined);
+  const audio = { voice: { id: 'voice_fixture' }, format: 'pcm16' };
+  const saved = { openai: { modalities: ['text', 'audio'], audio, reasoning: { effort: 'low' } } };
+  assert.deepEqual(chatProviderRequest(saved, model).providerMetadata.openai, { modalities: ['text', 'audio'], audio });
+  const text = { openai: { ...saved.openai, modalities: ['text'] } };
+  assert.deepEqual(chatProviderRequest(text, model).providerMetadata.openai, { modalities: ['text'] });
+  const other = chatProviderRequest(saved, 'openai/gpt-6.2').providerMetadata.openai;
+  assert.equal(other.audio, undefined);
+  assert.equal(other.modalities, undefined);
+  assert.deepEqual(other.reasoning, saved.openai.reasoning);
+});
+
 test('all registered file transcription routes forward opaque edited values but not envelope fields', async () => {
   const file = new File(['audio'], 'voice.wav', { type: 'audio/wav' });
   const future = { values: [0, false, null] };

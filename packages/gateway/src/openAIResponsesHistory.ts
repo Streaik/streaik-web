@@ -644,6 +644,8 @@ export function prepareOpenAIResponsesHistory(messages: ChatMessage[], model: st
           } else if (!replayTypes.has(String(native.type)) && !videoItem(native) && !search.has(native) &&
             !((hostedShell(native) || native.type === 'shell_call_output') && shellCalls.has(native.call_id)) &&
             !(interpreter && programInterpreter(native)) &&
+            !(useContainerReferences && model === 'openai/gpt-audio-1.5' && id?.startsWith('mcp_openai_audio_') &&
+              native.type === 'mcp_call' && native.server_label === 'openai' && native.name === 'audio_generation') &&
             !((native.type === 'mcp_call' || native.type === 'mcp_list_tools') && nativeHosted(native) && serverLabels.has(native.server_label))) continue;
           if (useContainerReferences && interpreter && programInterpreter(native)) {
             const reference = containers?.find(entry => entry.container_id === native.container_id)?.reference;

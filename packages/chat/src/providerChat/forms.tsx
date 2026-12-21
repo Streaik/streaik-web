@@ -4,6 +4,7 @@ import type { ProviderFormProps } from './fields';
 import { CerebrasChatConfigForm } from './cerebras/CerebrasChatConfigForm';
 import { TogetherChatConfigForm } from './together/TogetherChatConfigForm';
 import { OpenAIChatConfigForm } from './openai/OpenAIChatConfigForm';
+import { OpenAIAudioChatForm } from './openai/OpenAIAudioChatForm';
 import { AnthropicChatConfigForm } from './anthropic/AnthropicChatConfigForm';
 import { GoogleChatConfigForm } from './google/GoogleChatConfigForm';
 import type { ShellSkillCatalog } from './openai/ShellSkillPicker';
@@ -13,6 +14,7 @@ import { ProviderSchemaEditor } from '../ProviderSchemaEditor';
 
 const overrides: Partial<Record<string, ComponentType<ProviderFormProps & { shellSkills?: ShellSkillCatalog }>>> = {
   'forms/openai/language.json': OpenAIChatConfigForm,
+  'forms/openai/language/model/gpt-audio-1.5.json': OpenAIAudioChatForm,
   'forms/aderra/language.json': AderraChatForm,
   'forms/ditfa/language.json': DitfaChatForm,
   'forms/speko/language.json': SpekoChatForm,

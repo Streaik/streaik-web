@@ -346,6 +346,11 @@ export function filterLocalToolReplay(messages: ChatMessage[], definitions: read
     const parts = message.parts.flatMap((part): ChatMessage['parts'] => {
       const name = toolPartName(part);
       if (!name || !('toolCallId' in part)) return [part];
+      if (part.providerExecuted && name === 'audio_generation' && part.toolCallId.startsWith('mcp_openai_audio_')) {
+        if (model === 'openai/gpt-audio-1.5' && part.state === 'output-available' && (apiChat || nativeMcp)) return [part];
+        changed = true;
+        return [];
+      }
       if (part.toolMetadata?.streaikAgentNative !== undefined) {
         changed = true;
         return [];

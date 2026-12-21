@@ -549,6 +549,20 @@ test('a failed program followed by a direct call replays in order without attach
   assert.deepEqual(body.input, [program, failure, fallback, result]);
 });
 
+test('GPT Audio Responses replay retains the provider receipt without requiring an MCP server', () => {
+  const model = 'openai/gpt-audio-1.5';
+  const receipt = { type: 'mcp_call', id: 'mcp_openai_audio_fixture', server_label: 'openai', name: 'audio_generation',
+    arguments: '{}', status: 'completed', output: { content: [], _meta: { openai: { audio: { id: 'audio_1', expires_at: 4102444800 } } } } };
+  const prepared = prepareOpenAIResponsesHistory([{ role: 'assistant', id: 'assistant', parts: [
+    { type: 'dynamic-tool', toolName: receipt.name, toolCallId: receipt.id, providerExecuted: true, state: 'output-available',
+      input: {}, output: receipt, callProviderMetadata: { openai: { responsesHosted: true, responsesReplay: { model, items: [receipt] } } } },
+  ] }], model, true, false, undefined, true);
+  const marker = prepared.messages[0].parts[0].text;
+  const body = JSON.parse(prepared.body(JSON.stringify({ input: [{ role: 'assistant', content: marker }, { role: 'user', content: 'again' }] })));
+  assert.deepEqual(body.input[0], receipt);
+  assert.equal(body.input[1].role, 'user');
+});
+
 test('native hosted search and MCP replay from the same saved UI history on Responses and API chat', async () => {
   const model = 'openai/gpt-6.1-terra';
   const connector = { type: 'mcp', server_label: 'countries', server_url: 'https://countries.example.test/mcp', defer_loading: true,

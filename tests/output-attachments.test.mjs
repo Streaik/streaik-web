@@ -7,6 +7,18 @@ const file = (mediaType, url, filename) => ({ type: 'file', mediaType, url, file
 const tool = (output, fields) => ({ type: 'dynamic-tool', toolCallId: 'tool-1', state: 'output-available', output, ...fields });
 const image = { type: 'image', mimeType: 'image/png', data: 'cG5n' };
 
+test('provider-executed audio receipts use the shared audio attachment projection', () => {
+  const output = { content: [{ type: 'audio', mimeType: 'audio/wav', data: 'UklGRg==' }],
+    _meta: { openai: { audio: { id: 'audio_1', expires_at: 4102444800 } } } };
+  const receipt = { type: 'mcp_call', name: 'audio_generation', server_label: 'openai', output };
+  for (const result of [output, receipt]) {
+    const messages = [assistant('audio', tool(result, { providerExecuted: true, toolName: 'audio_generation' }))];
+    const [file] = outputAttachmentsByReply(messages).get('audio');
+    assert.equal(file.url, 'data:audio/wav;base64,UklGRg==');
+    assert.equal(file.preview, 'audio');
+    assert.equal(output._meta.openai.audio.expires_at, 4102444800);
+  }
+});
 test('collects streamed and MCP files across assistant steps, without changing the source messages', () => {
   const pdf = { type: 'resource', resource: { uri: 'artifact://files/quarterly%20report.pdf', mimeType: 'Application/PDF', blob: 'JVBERg==' } };
   const video = { type: 'resource', resource: { uri: 'video://files/clip.webm', mimeType: 'video/webm', blob: 'Y2xpcA==' } };
