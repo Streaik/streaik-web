@@ -1,5 +1,5 @@
 {
-  "sourceManifestSha256": "276acd004f7c0004939ddc73ee20ba2d05ee2526348304435a49deff65e0bea3",
+  "sourceManifestSha256": "595e5e9f0230aeae5ab2b9d6dd66cd86ca2649e9fc19ceec665a54c61c243231",
   "providers": [
     {
       "id": "openai",
@@ -196,6 +196,30 @@
         ]
       },
       "tokenPricing": {
+        "anthropic/claude-fable-5-2": {
+          "input": 0.000008,
+          "output": 0.00004,
+          "cacheRead": 2e-7,
+          "cacheWrite": 0.00001
+        },
+        "anthropic/claude-mythos-5-2": {
+          "input": 0.000008,
+          "output": 0.00004,
+          "cacheRead": 2e-7,
+          "cacheWrite": 0.00001
+        },
+        "anthropic/claude-opus-5-6": {
+          "input": 0.000004,
+          "output": 0.00002,
+          "cacheRead": 2e-7,
+          "cacheWrite": 0.000005
+        },
+        "anthropic/claude-sonnet-5-6": {
+          "input": 0.000002,
+          "output": 0.00001,
+          "cacheRead": 1e-7,
+          "cacheWrite": 0.0000025
+        },
         "anthropic/claude-mythos-5-1": {
           "input": 0.00001,
           "output": 0.00005,
@@ -251,10 +275,6 @@
           "cacheWrite": 0.00000375
         },
         "anthropic/claude-opus-4-6": {
-          "input": 0.000005,
-          "output": 0.000025
-        },
-        "anthropic/claude-opus-4-5-20251101": {
           "input": 0.000005,
           "output": 0.000025
         },
@@ -14150,12 +14170,14 @@
     {
       "id": "scispace",
       "name": "SciSpace",
-      "description": "AI research platform for literature search, scientific analysis, and task-based follow-up workflows.",
+      "description": "Research agent for literature reviews, cited answers, and research artifacts, with support for follow-up tasks.",
       "category": "app_tools",
       "country": "US",
       "urls": {
         "homepage": "https://scispace.com",
-        "pricing": "https://scispace.com/pricing"
+        "docs": "https://platform.scispace.com/docs",
+        "pricing": "https://platform.scispace.com/docs/pricing",
+        "console": "https://platform.scispace.com/dashboard"
       }
     }
   ],
@@ -14202,6 +14224,180 @@
                 "const": "auto"
               }
             ]
+          }
+        }
+      }
+    },
+    {
+      "id": "forms/dowse/language/model/extract.json",
+      "provider": "dowse",
+      "type": "language",
+      "routes": [
+        "/api/chat",
+        "/v1/chat/completions",
+        "/v1/messages",
+        "/v1/responses"
+      ],
+      "models": [
+        "dowse/extract"
+      ],
+      "priority": 3,
+      "schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "title": "Dowse Extract settings",
+        "type": "object",
+        "properties": {
+          "extract_depth": {
+            "type": "string",
+            "title": "Depth",
+            "enum": [
+              "basic",
+              "advanced"
+            ]
+          },
+          "query": {
+            "type": "string",
+            "title": "Find passages"
+          },
+          "main_content": {
+            "type": "boolean",
+            "title": "Main content only"
+          },
+          "format": {
+            "type": "string",
+            "title": "Format",
+            "enum": [
+              "markdown",
+              "text"
+            ]
+          },
+          "max_chars": {
+            "type": "integer",
+            "title": "Character limit",
+            "maximum": 1000000
+          }
+        }
+      }
+    },
+    {
+      "id": "forms/dowse/language/model/parse.json",
+      "provider": "dowse",
+      "type": "language",
+      "routes": [
+        "/api/chat",
+        "/v1/chat/completions",
+        "/v1/messages",
+        "/v1/responses"
+      ],
+      "models": [
+        "dowse/parse"
+      ],
+      "priority": 3,
+      "schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "title": "Dowse Parse settings",
+        "type": "object",
+        "properties": {
+          "format": {
+            "type": "string",
+            "title": "Format",
+            "enum": [
+              "markdown",
+              "text"
+            ]
+          },
+          "max_chars": {
+            "type": "integer",
+            "title": "Character limit",
+            "maximum": 50000
+          }
+        }
+      }
+    },
+    {
+      "id": "forms/dowse/language/model/visibility.json",
+      "provider": "dowse",
+      "type": "language",
+      "routes": [
+        "/api/chat",
+        "/v1/chat/completions",
+        "/v1/messages",
+        "/v1/responses"
+      ],
+      "models": [
+        "dowse/visibility"
+      ],
+      "modelPrefixes": [
+        "dowse/visibility/"
+      ],
+      "priority": 3,
+      "schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "title": "Dowse Visibility settings",
+        "type": "object",
+        "properties": {
+          "country": {
+            "type": "string",
+            "title": "Country code",
+            "pattern": "^[A-Za-z]{2}$"
+          }
+        }
+      }
+    },
+    {
+      "id": "forms/dowse/language/model/research.json",
+      "provider": "dowse",
+      "type": "language",
+      "routes": [
+        "/api/chat",
+        "/v1/chat/completions",
+        "/v1/messages",
+        "/v1/responses"
+      ],
+      "models": [
+        "dowse/research"
+      ],
+      "modelPrefixes": [
+        "dowse/research/"
+      ],
+      "priority": 3,
+      "schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "title": "Dowse Research settings",
+        "type": "object",
+        "properties": {
+          "output": {
+            "type": "string",
+            "title": "Output",
+            "enum": [
+              "answer",
+              "report"
+            ],
+            "description": "Deep always returns a report."
+          },
+          "urls": {
+            "type": "array",
+            "title": "Starting URLs",
+            "maxItems": 10,
+            "items": {
+              "type": "string"
+            }
+          },
+          "include_domains": {
+            "type": "array",
+            "title": "Include domains",
+            "maxItems": 20,
+            "items": {
+              "type": "string"
+            }
+          },
+          "exclude_domains": {
+            "type": "array",
+            "title": "Exclude domains",
+            "maxItems": 20,
+            "items": {
+              "type": "string"
+            }
           }
         }
       }
@@ -14640,7 +14836,8 @@
                 "enum": [
                   "summarized",
                   "omitted",
-                  "updates"
+                  "updates",
+                  "titles"
                 ]
               },
               "block_binding": {
