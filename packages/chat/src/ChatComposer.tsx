@@ -15,7 +15,7 @@ import type { ComposerDictation } from './composerDictation';
 import { ComposerAttachmentMenu } from './ComposerAttachmentMenu';
 import { ComposerUsage } from './ComposerUsage';
 import { useAppTranslation } from './i18n';
-import { hasMcpPickerResources, McpComposerPicker } from './McpComposerPicker';
+import { hasMcpPickerResources, McpComposerPicker, useMcpComposerCatalog } from './McpComposerPicker';
 import type { ConnectedMcpServer } from './mcpChatContext';
 import type { McpOutput, McpServer } from './mcp';
 import type { McpServerRecord } from './mcpConfiguration';
@@ -61,21 +61,25 @@ type ComposerProps = { busy: boolean; canSend: boolean; dictation?: ComposerDict
 const chatPolicyFor = (props: ComposerProps) => props.image || props.video || props.speech ? undefined : props.attachmentPreferences;
 class InvalidChatAttachments extends Error {}
 
-function ComposerContextMenu({ label, icon, choices, openPicker, disabled, deferDialog, container }: {
-  label: string; icon?: 'mcp' | 'docs'; choices: ComposerShortcuts; openPicker?: () => void; disabled: boolean;
+function ComposerContextMenu({ label, icon, choices, openPicker, disabled, deferDialog, container, leading, onOpenChange }: {
+  label: string; icon?: 'mcp' | 'docs' | 'plugins'; choices: ComposerShortcuts; openPicker?: () => void; disabled: boolean;
+  leading?: ReactNode;
+  onOpenChange?: (open: boolean) => void;
   deferDialog: (open: () => void) => void; container: HTMLDivElement | null;
 }) {
   const { t } = useAppTranslation();
   const open = openPicker && (() => deferDialog(openPicker));
   const mark = icon && <ChatIcon name={icon} />;
-  if (!choices.available.length) return open ? <Menu.Item className="chat-menu-item" aria-haspopup="dialog"
+  if (!leading && !choices.available.length) return open ? <Menu.Item className="chat-menu-item" aria-haspopup="dialog"
     disabled={disabled || choices.disabled} onSelect={open}>{mark}{label}</Menu.Item> : null;
-  return <Menu.Sub>
+  return <Menu.Sub onOpenChange={onOpenChange}>
     <Menu.SubTrigger className="chat-menu-item" disabled={disabled || choices.disabled}>{mark}{label}
       <span className="chat-menu-arrow" aria-hidden="true">›</span>
     </Menu.SubTrigger>
     <Menu.Portal container={container}>
       <Menu.SubContent className="chat-menu chat-model-context-menu" sideOffset={4} collisionPadding={8} hideWhenDetached>
+        {leading}
+        {leading && (choices.available.length > 0 || open) && <Menu.Separator className="chat-menu-separator" />}
         {choices.available.map(({ id, title, artwork, enable }) => <Menu.Item key={id} className="chat-menu-item"
           textValue={title} onSelect={enable}>{artwork}{title}</Menu.Item>)}
         {open && <Menu.Item className="chat-menu-item" aria-haspopup="dialog" onSelect={open}><ChatIcon name="more" />{t('More…')}</Menu.Item>}
@@ -129,6 +133,8 @@ export function ChatComposer(props: ComposerProps) {
   const [localAttachments, setLocalAttachments] = useState<DraftAttachment[]>([]);
   const [mcpResources, setMcpResources] = useState<DraftMcpResource[]>([]);
   const [mcpPicker, setMcpPicker] = useState<'prompts' | 'resources'>();
+  const [mcpMenuOpen, setMcpMenuOpen] = useState(false);
+  const pickerServers = useMcpComposerCatalog(mcp?.servers, mcp?.connect, mcpMenuOpen);
   const resourceAttached = (item: DraftMcpResource, context?: ComposerMcp) => context?.servers.some(({ record }) => record === item.record) === true;
   const resources = mcpResources.filter(item => resourceAttached(item, mcp));
   if (mcp && resources.length !== mcpResources.length) setMcpResources(resources);
@@ -406,15 +412,16 @@ export function ChatComposer(props: ComposerProps) {
               setLinkInput(''); setLinkType(''); setLinkError(false);
               dialog.current?.showModal();
             })}><ChatIcon name="link" />{t('Link')}</Menu.Item>}
-            {mcp?.servers.some(({ discovery }) => discovery.hasPrompts) && <Menu.Item className="chat-menu-item" aria-haspopup="dialog"
-              disabled={mcp.disabled || preparing || dictating} onSelect={() => deferDialog(() => setMcpPicker('prompts'))}><ChatIcon name="compose" />{t('Prompts')}</Menu.Item>}
-            {mcp && hasMcpPickerResources(mcp.servers) && <Menu.Item className="chat-menu-item" aria-haspopup="dialog"
-              disabled={mcp.disabled || preparing} onSelect={() => deferDialog(() => setMcpPicker('resources'))}><ChatIcon name="docs" />{t('Resources')}</Menu.Item>}
             {mcp && <ComposerContextMenu label={t('Model Context')} icon="mcp" choices={mcp} openPicker={mcp.open}
-              disabled={preparing} deferDialog={deferDialog} container={props.menuContainer} />}
+              disabled={preparing} deferDialog={deferDialog} container={props.menuContainer} onOpenChange={setMcpMenuOpen} leading={<>
+                <Menu.Item className="chat-menu-item" aria-haspopup="dialog" disabled={dictating || !mcp.servers.some(({ discovery }) => discovery.prompts.length > 0)}
+                  onSelect={() => deferDialog(() => setMcpPicker('prompts'))}><ChatIcon name="compose" />{t('Prompts')}</Menu.Item>
+                <Menu.Item className="chat-menu-item" aria-haspopup="dialog" disabled={!hasMcpPickerResources(pickerServers)}
+                  onSelect={() => deferDialog(() => setMcpPicker('resources'))}><ChatIcon name="docs" />{t('Resources')}</Menu.Item>
+              </>} />}
             {skills && <ComposerContextMenu label={t('Skills')} icon="docs" choices={skills} openPicker={skills.open}
               disabled={preparing} deferDialog={deferDialog} container={props.menuContainer} />}
-            {plugins && <ComposerContextMenu label={t('Plugins')} choices={plugins}
+            {plugins && <ComposerContextMenu label={t('Plugins')} icon="plugins" choices={plugins}
               disabled={preparing} deferDialog={deferDialog} container={props.menuContainer} />}
           </>}
         </ComposerAttachmentMenu>}
@@ -476,7 +483,7 @@ export function ChatComposer(props: ComposerProps) {
       </div>
     </form>
     {browseFiles && filePicker && <FilePicker accepts={acceptsFile} onPick={files => { void addFiles(files); }} close={() => setFilePicker(false)} />}
-    {mcp && mcpPicker && <McpComposerPicker mode={mcpPicker} servers={mcp.servers} canSend={canSend && !dictating && !draftIssue} connect={mcp.connect}
+    {mcp && mcpPicker && <McpComposerPicker mode={mcpPicker} servers={pickerServers} canSend={canSend && !dictating && !draftIssue} connect={mcp.connect}
       formElicitation={mcp.formElicitation} onPrompt={sendText} onResource={attachResource} close={() => setMcpPicker(undefined)} />}
     {!speech && <dialog ref={dialog} className="chat-settings chat-link-dialog" aria-labelledby={`${id}-link-title`}>
       <form onSubmit={addLink}>

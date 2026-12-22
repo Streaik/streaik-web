@@ -2,18 +2,18 @@ import { useState } from 'react';
 import { Card, Choice, FieldGrid, Integer, ListField, Text, Toggle } from '../fields';
 import type { OptionsEditor, ProviderFormProps } from '../fields';
 import type { NativeOptions } from '../settings';
-import { anthropicBetas, anthropicChatHeaders, anthropicDefaults } from './options';
+import { anthropicBetas, anthropicChatHeaders, anthropicDefaults, anthropicSelectedBetas } from './options';
 import { array, CacheFields, edit, JsonField, object, OptionalCard, section } from './fields';
 import { AnthropicToolCards } from './tools';
 import { AnthropicContextManagement } from './ContextManagement';
 
 const betaOptions = [
-  'mcp-client-2025-11-20', 'interleaved-thinking-2025-05-14', anthropicBetas.contextManagement,
+  anthropicBetas.mcpClient, 'interleaved-thinking-2025-05-14', anthropicBetas.contextManagement,
   'model-context-window-exceeded-2025-08-26', 'fast-mode-2026-02-01', 'mid-conversation-tool-changes-2026-07-01',
   'managed-agents-2026-04-01', 'task-budgets-2026-03-13', 'server-side-fallback-2026-07-01', anthropicBetas.advisor,
   'cache-diagnosis-2026-04-07', 'thinking-display-updates-2026-08-18', 'mid-conversation-system-clear-at-2026-08-21',
   'mid-conversation-output-config-2026-07-01', 'thinking-binding-controls-2026-08-01', anthropicBetas.compaction,
-  'inline-tools-2026-09-15',
+  'inline-tools-2026-09-15', anthropicBetas.thinkingTitles,
 ].sort();
 
 const thinkingChoices = { adaptive: 'Adaptive', enabled: 'Enabled', disabled: 'Disabled', between_tools: 'Between tools' };
@@ -34,7 +34,7 @@ function Thinking(editor: OptionsEditor) {
     }} />
     <FieldGrid>
       {type !== 'disabled' && <Choice label="Thinking display" value={thinking.value.display}
-        choices={{ summarized: 'Summarized', omitted: 'Omitted', updates: 'Updates' }} onChange={edit(thinking, 'display')} />}
+        choices={{ summarized: 'Summarized', omitted: 'Omitted', updates: 'Updates', titles: 'Titles' }} onChange={edit(thinking, 'display')} />}
       {(type === 'enabled' || type === 'adaptive') && <Choice label="Thinking block prefix mismatch" value={binding.value.prefix_mismatch_behavior}
         choices={{ error: 'Error', drop_block: 'Drop block' }} onChange={edit(binding, 'prefix_mismatch_behavior')} />}
       {type === 'enabled' && <Integer label="Thinking budget" min={1024} value={thinking.value.budget_tokens}
@@ -106,7 +106,7 @@ const splitBetas = (value: unknown) => typeof value === 'string' ? value.split('
 
 function Headers(editor: OptionsEditor) {
   const { value } = editor;
-  const selected = splitBetas(value['anthropic-beta']);
+  const selected = anthropicSelectedBetas(value['anthropic-beta']);
   const required = splitBetas(anthropicChatHeaders({}, value)['anthropic-beta']);
   const managed = new Set([...betaOptions, ...required]);
   const toggleBeta = (beta: string, enabled: boolean) => {

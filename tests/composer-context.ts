@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 
 export async function openComposerContext(page: Page, name: 'Skills' | 'Model Context') {
   await page.getByRole('button', { name: 'Add to message', exact: true }).click();
@@ -13,7 +13,7 @@ export async function openComposerContext(page: Page, name: 'Skills' | 'Model Co
 export async function openComposerPlugin(page: Page, name: string, addLabel = 'Add to message') {
   await page.getByRole('button', { name: addLabel, exact: true }).click();
   const menu = page.getByRole('menuitem', { name: 'Plugins', exact: true });
-  await menu.waitFor();
+  await expect(menu.locator('svg')).toHaveCount(1);
   await menu.press('ArrowRight');
   return page.getByRole('menuitem', { name, exact: true });
 }

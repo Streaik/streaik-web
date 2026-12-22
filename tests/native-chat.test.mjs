@@ -1367,10 +1367,13 @@ for (const direct of [false, true]) {
     assert.deepEqual(request, { headers: { 'anthropic-version': '2026-10-21' }, providerMetadata: { anthropic: { max_tokens: 128000 } } });
     const nativeTool = { type: 'web_fetch_20260318', name: 'web_fetch', response_inclusion: 'excluded', future_tool_setting: null };
     const future = { flags: [null, false, 0], shape: {} };
-    const agent = withAgentProviderOptions({ id: model }, { 'anthropic-version': '2023-06-01', 'anthropic-beta': 'custom-beta',
-      max_tokens: 512, tools: [nativeTool], budget: future });
-    assert.deepEqual(agent.providerHeaders, { 'anthropic-version': '2023-06-01', 'anthropic-beta': 'custom-beta' });
-    assert.deepEqual(agent.providerMetadata, { max_tokens: 512, tools: [nativeTool], budget: future });
+    const thinking = { type: 'adaptive', display: 'titles' };
+    const savedBeta = 'custom-beta,mcp-client-2025-11-20,mcp-client-2026-09-15';
+    const agent = withAgentProviderOptions({ id: model }, { 'anthropic-version': '2023-06-01',
+      'anthropic-beta': savedBeta, max_tokens: 512, tools: [nativeTool], budget: future, thinking });
+    const beta = 'custom-beta,mcp-client-2026-11-21,thinking-display-titles-2026-12-01';
+    assert.deepEqual(agent.providerHeaders, { 'anthropic-version': '2023-06-01', 'anthropic-beta': savedBeta });
+    assert.deepEqual(agent.providerMetadata, { max_tokens: 512, tools: [nativeTool], budget: future, thinking });
     const edited = agentProviderRequest(agent);
     const requests = [];
     const fetcher = async (_url, init) => {
@@ -1387,7 +1390,8 @@ for (const direct of [false, true]) {
     assert.equal(requests[0].version, '2026-10-21');
     assert.equal(requests[0].body.max_tokens, 128000);
     assert.equal(requests[1].version, '2023-06-01');
-    assert.equal(requests[1].beta, 'custom-beta');
+    assert.equal(requests[1].beta, beta);
+    assert.deepEqual(requests[1].body.thinking, thinking);
     assert.equal(requests[1].body.max_tokens, 512);
     assert.deepEqual(requests[1].body.tools, [nativeTool]);
     assert.deepEqual(requests[1].body.budget, future);

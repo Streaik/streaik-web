@@ -26,8 +26,35 @@ type Props = {
 };
 
 export function hasMcpPickerResources(servers: readonly ConnectedMcpServer[]) {
-  return servers.some(({ discovery }) => discovery.resourcesDeferred || discovery.resources.some(forUser) ||
+  return servers.some(({ discovery }) => discovery.resources.some(forUser) ||
     discovery.resourceTemplates.some(item => forUser(item) && mcpTemplateSlots(item.uriTemplate) !== undefined));
+}
+
+export function useMcpComposerCatalog(servers: readonly ConnectedMcpServer[] | undefined, connect: Props['connect'] | undefined, open: boolean) {
+  const [catalogs, setCatalogs] = useState(new Map<McpServerRecord, Awaited<ReturnType<typeof listMcpResources>>>());
+  const current = useRef({ servers, connect, catalogs });
+  useLayoutEffect(() => { current.current = { servers, connect, catalogs }; });
+  const key = JSON.stringify(servers?.map(({ record, discovery }) => [record.id, record.endpoint, !!discovery.resourcesDeferred]) ?? []);
+  useEffect(() => {
+    const snapshot = current.current;
+    const controller = new AbortController();
+    const deferred = snapshot.servers?.filter(({ discovery }) => discovery.resourcesDeferred) ?? [];
+    const records = new Set(deferred.map(({ record }) => record));
+    setCatalogs(previous => [...previous.keys()].some(record => !records.has(record))
+      ? new Map([...previous].filter(([record]) => records.has(record))) : previous);
+    if (open) for (const { record } of deferred) {
+      if (snapshot.catalogs.has(record)) continue;
+      const server = snapshot.connect?.(record);
+      if (server) void listMcpResources(server, controller.signal).then(catalog => {
+        if (!controller.signal.aborted) setCatalogs(previous => new Map(previous).set(record, catalog));
+      }, () => { /* An unavailable catalog does not enable its menu action. */ });
+    }
+    return () => controller.abort();
+  }, [key, open]);
+  return (servers ?? []).map(entry => {
+    const catalog = entry.discovery.resourcesDeferred ? catalogs.get(entry.record) : undefined;
+    return catalog ? { ...entry, discovery: { ...entry.discovery, ...catalog } } : entry;
+  });
 }
 
 function pickerItems(mode: Mode, servers: readonly ConnectedMcpServer[]): Item[] {
@@ -62,26 +89,8 @@ export function McpComposerPicker(props: Props) {
   const search = useRef<HTMLInputElement>(null);
   const request = useRef<AbortController | null>(null);
   const latest = useRef(props);
-  const [manualCatalogs, setManualCatalogs] = useState(new Map<McpServerRecord, Awaited<ReturnType<typeof listMcpResources>>>());
-  const [listing, setListing] = useState(false);
-  const deferredKey = JSON.stringify(servers.filter(({ discovery }) => discovery.resourcesDeferred).map(({ record }) => [record.id, record.endpoint]));
   const supportsCompletions = servers.find(({ record }) => record === selected?.record)?.discovery.hasCompletions;
   useLayoutEffect(() => { latest.current = props; });
-  useEffect(() => {
-    if (mode !== 'resources' || deferredKey === '[]') { setListing(false); return; }
-    const controller = new AbortController();
-    const current = latest.current;
-    setListing(true);
-    void Promise.allSettled(current.servers.filter(({ discovery }) => discovery.resourcesDeferred).map(async ({ record }) => {
-      const server = current.connect(record);
-      return [record, server ? await listMcpResources(server, controller.signal) : { resources: [], resourceTemplates: [] }] as const;
-    })).then(results => {
-      if (controller.signal.aborted) return;
-      setManualCatalogs(new Map(results.flatMap(result => result.status === 'fulfilled' ? [result.value] : [])));
-      setListing(false);
-    });
-    return () => controller.abort();
-  }, [deferredKey, mode]);
   useLayoutEffect(() => {
     dialog.current?.showModal();
     return () => { request.current?.abort(); };
@@ -136,10 +145,7 @@ export function McpComposerPicker(props: Props) {
     }
   }
 
-  const items = pickerItems(mode, servers.map(entry => {
-    const catalog = entry.discovery.resourcesDeferred ? manualCatalogs.get(entry.record) : undefined;
-    return catalog ? { ...entry, discovery: { ...entry.discovery, ...catalog } } : entry;
-  }));
+  const items = pickerItems(mode, servers);
   const keyword = query.trim().toLocaleLowerCase();
   const matches = items.filter(item => [item.label, item.record.title, item.description].some(value => value?.toLocaleLowerCase().includes(keyword)));
   return <dialog ref={dialog} className="chat-settings chat-tools-dialog mcp-composer-picker" aria-labelledby={`${id}-title`} onClose={close}
@@ -179,7 +185,7 @@ export function McpComposerPicker(props: Props) {
           setSelected(item); setError(''); if (!item.fields.length) void apply(item, {});
         }}><strong>{item.label}</strong><small>{item.record.title}</small>
           {item.description && <span>{item.description.slice(0, 500)}</span>}</button>
-      </li>)}</ul> : listing ? <p role="status">{t('Loading from MCP…')}</p> : <p>{t(mode === 'prompts' ? 'No prompts found.' : 'No resources found.')}</p>}
+      </li>)}</ul> : <p>{t(mode === 'prompts' ? 'No prompts found.' : 'No resources found.')}</p>}
     </div>}
   </dialog>;
 }

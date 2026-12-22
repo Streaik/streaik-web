@@ -9,7 +9,14 @@ export const anthropicBetas = {
   contextManagement: 'context-management-2025-06-27',
   compaction: 'compact-2026-09-04',
   advisor: 'advisor-tool-2026-03-01',
+  mcpClient: 'mcp-client-2026-11-21',
+  thinkingTitles: 'thinking-display-titles-2026-12-01',
 } as const;
+
+export function anthropicSelectedBetas(value: unknown): string[] {
+  return typeof value === 'string' ? [...new Set(value.split(',').map(item => item.trim()).filter(Boolean).map(beta =>
+    beta === 'mcp-client-2025-11-20' || beta === 'mcp-client-2026-09-15' ? anthropicBetas.mcpClient : beta))] : [];
+}
 
 export const anthropicHeaderNames = ['anthropic-version', 'anthropic-beta'] as const;
 
@@ -28,11 +35,13 @@ export function anthropicChatOptions(saved: NativeOptions): NativeOptions {
 export function anthropicChatHeaders(saved: NativeOptions, body: NativeOptions): Record<string, string> {
   const headers = savedAnthropicHeaders(saved);
   const version = headers['anthropic-version'] ?? anthropicDefaults['anthropic-version'];
-  const betas = new Set(headers['anthropic-beta']?.split(',').map(item => item.trim()).filter(Boolean));
+  const betas = new Set(anthropicSelectedBetas(headers['anthropic-beta']));
   const context = body.context_management as NativeOptions | undefined;
   const compaction = body.compaction as NativeOptions | undefined;
   if (Array.isArray(context?.edits) && context.edits.length) betas.add(anthropicBetas.contextManagement);
   if (compaction?.type === 'summarize') betas.add(anthropicBetas.compaction);
+  const thinking = body.thinking as NativeOptions | undefined;
+  if (thinking?.display === 'titles' && thinking.type !== 'disabled' && body.stream !== false) betas.add(anthropicBetas.thinkingTitles);
   if (Array.isArray(body.tools) && body.tools.some(tool => (tool as NativeOptions | null)?.name === 'advisor')) betas.add(anthropicBetas.advisor);
   return { 'anthropic-version': version, ...(betas.size && { 'anthropic-beta': [...betas].join(',') }) };
 }

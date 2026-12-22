@@ -2682,7 +2682,8 @@ test('composer Skills opens directly, searches, and offers only favorites that c
   const mcp = page.getByRole('menuitem', { name: 'Model Context', exact: true });
   await add.click();
   await expect(mcp).toHaveAttribute('aria-haspopup', 'dialog');
-  await mcp.click();
+  await mcp.press('ArrowRight');
+  await page.getByRole('menuitem', { name: 'More…', exact: true }).click();
   await page.getByRole('dialog', { name: 'Model Context', exact: true }).getByRole('button', { name: 'Close', exact: true }).click();
   await add.click();
   await expect(skills).toHaveAttribute('aria-haspopup', 'dialog');
@@ -5049,8 +5050,9 @@ test('Entra users can rotate and clear grouped MCP credentials after reload, wit
   await page.getByRole('button', { name: 'Add to message', exact: true }).click();
   const directContext = page.getByRole('menuitem', { name: 'Model Context', exact: true });
   await expect(page.getByRole('menuitem', { name: title, exact: true })).toHaveCount(0);
-  await expect(directContext).toHaveAttribute('aria-haspopup', 'dialog');
-  await directContext.click();
+  await expect(directContext).toHaveAttribute('aria-haspopup', 'menu');
+  await directContext.press('ArrowRight');
+  await page.getByRole('menuitem', { name: 'More…', exact: true }).click();
   await expect(page.getByRole('dialog', { name: 'Model Context', exact: true })).toBeVisible();
 });
 
@@ -6436,11 +6438,21 @@ for (const approved of [true, false]) test(`MCP composer discovers resources and
   };
   await setReadResources(false);
   const openMenu = () => page.getByRole('button', { name: 'Add to message', exact: true }).click();
+  const openMcpMenu = async () => {
+    await openMenu();
+    await page.getByRole('menuitem', { name: 'Model Context', exact: true }).press('ArrowRight');
+  };
   const openContext = async () => {
     return openComposerContext(page, 'Model Context');
   };
   await openMenu();
   await expect(page.getByRole('menuitem', { name: 'Prompts', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('menuitem', { name: 'Resources', exact: true })).toHaveCount(0);
+  await page.getByRole('menuitem', { name: 'Model Context', exact: true }).press('ArrowRight');
+  await expect(page.getByRole('menuitem', { name: 'Prompts', exact: true })).toBeDisabled();
+  await expect(page.getByRole('menuitem', { name: 'Resources', exact: true })).toBeDisabled();
+  await expect(page.getByRole('separator')).toBeVisible();
+  await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
   await enableVault(page);
   const context = await openContext();
@@ -6477,7 +6489,7 @@ for (const approved of [true, false]) test(`MCP composer discovers resources and
   await expect(mcpPane.getByText('Project template', { exact: true })).toHaveCount(0);
   await inspector.getByRole('button', { name: 'Close', exact: true }).click();
 
-  await openMenu();
+  await openMcpMenu();
   await page.getByRole('menuitem', { name: 'Resources', exact: true }).click();
   const resources = page.getByRole('dialog', { name: 'Resources', exact: true });
   await expect(resources.getByRole('button', { name: /Shared guide/ })).toBeVisible();
@@ -6497,7 +6509,7 @@ for (const approved of [true, false]) test(`MCP composer discovers resources and
   await expect(serverJson.getByRole('treeitem', { name: /^resourceTemplates\b/ })).toBeVisible();
   await inspector.getByRole('button', { name: 'Close', exact: true }).click();
 
-  await openMenu();
+  await openMcpMenu();
   await page.getByRole('menuitem', { name: 'Prompts', exact: true }).click();
   const prompts = page.getByRole('dialog', { name: 'Prompts', exact: true });
   await prompts.getByRole('button', { name: /Topic prompt/ }).click();
@@ -6526,15 +6538,15 @@ for (const approved of [true, false]) test(`MCP composer discovers resources and
   await composer.press('Enter');
   await expect(page.getByText('Completed without new resource access.', { exact: true })).toBeVisible();
   expect(reads).toEqual(approved ? ['fixture://project/road%20map', assistantUri] : ['fixture://project/road%20map']);
-  await openMenu();
+  await openMcpMenu();
   await page.getByRole('menuitem', { name: 'Resources', exact: true }).click();
   await expect(resources.getByRole('button', { name: /User guide/ })).toBeVisible();
   await resources.getByRole('button', { name: 'Close', exact: true }).click();
   await badges.getByRole('button', { name: `Remove ${serverName}` }).click();
   await expect(badges).toHaveCount(0);
-  await openMenu();
-  await expect(page.getByRole('menuitem', { name: 'Prompts', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('menuitem', { name: 'Resources', exact: true })).toHaveCount(0);
+  await openMcpMenu();
+  await expect(page.getByRole('menuitem', { name: 'Prompts', exact: true })).toBeDisabled();
+  await expect(page.getByRole('menuitem', { name: 'Resources', exact: true })).toBeDisabled();
 });
 
 test('MCP argument completions are optional, contextual, and debounced for prompts and templates', async ({ page }) => {
@@ -6585,11 +6597,8 @@ test('MCP argument completions are optional, contextual, and debounced for promp
   await chooseChatModel(page);
   const openMenuItem = async (name: string) => {
     await page.getByRole('button', { name: 'Add to message', exact: true }).click();
-    const item = page.getByRole('menuitem', { name, exact: true });
-    if (await item.getAttribute('aria-haspopup') === 'menu') {
-      await item.press('ArrowRight');
-      await page.getByRole('menuitem', { name: 'More…', exact: true }).click();
-    } else await item.click();
+    await page.getByRole('menuitem', { name: 'Model Context', exact: true }).press('ArrowRight');
+    await page.getByRole('menuitem', { name: name === 'Model Context' ? 'More…' : name, exact: true }).click();
     return page.getByRole('dialog', { name, exact: true });
   };
   const context = await openMenuItem('Model Context');
@@ -6600,8 +6609,8 @@ test('MCP argument completions are optional, contextual, and debounced for promp
   await editor.getByLabel('URL', { exact: true }).fill(new URL('/mcp-suggestions-fixture', page.url()).href);
   await editor.getByRole('button', { name: 'Save', exact: true }).click();
   await context.getByRole('switch', { name: serverName }).check();
-  await expect(context.getByText('Connected', { exact: true })).toBeVisible();
   await context.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(page.getByRole('list', { name: 'Active chat context' }).getByText(serverName, { exact: true })).toBeVisible();
   expect(calls).toEqual([]);
 
   const resources = await openMenuItem('Resources');
