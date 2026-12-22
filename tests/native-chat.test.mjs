@@ -782,6 +782,76 @@ for (const failed of [false, true]) test(`Anthropic Messages resumes deferred sa
   assert.equal(next.container, undefined);
 });
 
+test('Anthropic Messages resumes the Word skill with its saved container options after client tools', async () => {
+  const model = 'anthropic/claude-sonnet';
+  const skills = [{ type: 'anthropic', skill_id: 'docx', version: 'latest' }];
+  const options = { skills, future_field: { value: [null, false, 0] } };
+  const container = { id: 'container_word', expires_at: '2099-01-01T00:00:00Z' };
+  const code = { name: 'code_execution', type: 'code_execution_20250825' };
+  const clock = { type: 'tool_use', id: 'toolu_clock', name: 'get_current_date_time', input: {} };
+  const lookup = { type: 'tool_use', id: 'toolu_lookup', name: 'lookup', input: { user: 'fixture' } };
+  const editor = { type: 'server_tool_use', id: 'srvtoolu_editor', name: 'text_editor_code_execution',
+    input: { command: 'view', path: '/skills/docx/SKILL.md' } };
+  const editorResult = { type: 'text_editor_code_execution_tool_result', tool_use_id: editor.id,
+    content: { type: 'text_editor_code_execution_view_result', content: 'Word skill instructions', file_type: 'text', num_lines: 1, start_line: 1, total_lines: 1 } };
+  const request = (configured = options) => ({ model, tools: [clock, lookup].map(({ name }) => ({ name, inputSchema: { type: 'object' } })),
+    providerMetadata: { anthropic: { max_tokens: 64, tools: [code], container: configured } } });
+  const transport = fetcher => createGateway(root, () => ({ 'X-Anthropic-Key': keys.anthropic }), fetcher).chatTransport(messagesApi);
+  const posted = [];
+  const reply = (id, stop_reason, content, sandbox) => sse([
+    { type: 'message_start', message: { id, model, role: 'assistant', type: 'message', content: [], usage: { input_tokens: 8, output_tokens: 0 } } },
+    ...content.flatMap((block, index) => [{ type: 'content_block_start', index, content_block: block.input ? { ...block, input: {} } : block },
+      ...(block.input ? [{ type: 'content_block_delta', index, delta: { type: 'input_json_delta', partial_json: JSON.stringify(block.input) } }] : []),
+      { type: 'content_block_stop', index }]),
+    { type: 'message_delta', delta: { stop_reason, ...(sandbox && { container: sandbox }) }, usage: { output_tokens: 5 } }, { type: 'message_stop' },
+  ]);
+  const save = async (result, previous, body = request()) => {
+    const stream = await transport(async (_url, init) => { posted.push(JSON.parse(init.body)); return result; }).sendMessages({
+      chatId: 'word-skill', messages: previous ? [messages[0], previous] : [messages[0]], body, trigger: 'submit-message',
+    });
+    return JSON.parse(JSON.stringify((await Array.fromAsync(readUIMessageStream({ stream, message: previous, terminateOnError: true }))).at(-1)));
+  };
+  const markDone = (message, call, output) => Object.assign(message.parts.find(part => part.toolCallId === call.id), { state: 'output-available', output });
+
+  const first = await save(reply('msg_clock', 'tool_use', [clock]));
+  markDone(first, clock, 'Monday');
+  const paused = await save(reply('msg_word', 'tool_use', [lookup, editor], container), first);
+  markDone(paused, lookup, 'Fixture user');
+  const saved = JSON.parse(JSON.stringify(paused));
+  const completed = await save(reply('msg_done', 'end_turn', [editorResult], container), saved);
+  assert.deepEqual(posted.slice(0, 2).map(body => body.container), [options, options]);
+  assert.deepEqual(posted[2].container, { ...options, id: container.id });
+  assert.deepEqual(posted[2].tools, posted[0].tools);
+  assert.deepEqual(posted[2].messages.slice(1).map(message => message.content), [
+    [clock], [{ type: 'tool_result', tool_use_id: clock.id, content: 'Monday' }],
+    [lookup, editor], [{ type: 'tool_result', tool_use_id: lookup.id, content: 'Fixture user' }],
+  ]);
+  assert.deepEqual(completed.parts.find(part => part.resultProviderMetadata?.anthropic?.nativeBlock?.tool_use_id === editor.id)
+    ?.resultProviderMetadata.anthropic.nativeBlock, editorResult);
+  const next = await send(transport(async (_url, init) => {
+    posted.push(JSON.parse(init.body));
+    return response(messagesApi, model);
+  }), model, { body: request(), messages: [messages[0], completed, messages[2]] });
+  assert.deepEqual(next.filter(part => part.type === 'error'), []);
+  assert.deepEqual(posted[3].container, options);
+  assert.deepEqual(posted[3].messages[5].content, [editorResult]);
+  assert.deepEqual(options, { skills, future_field: { value: [null, false, 0] } });
+
+  for (const [configured, expected] of [[null, container.id], [container.id, container.id], [{ ...options, id: container.id }, { ...options, id: container.id }]]) {
+    await save(reply('msg_done', 'end_turn', [editorResult], container), JSON.parse(JSON.stringify(paused)), request(configured));
+    assert.deepEqual(posted.at(-1).container, expected);
+  }
+  const reject = transport(async () => { assert.fail('Invalid continuation must not reach Anthropic'); });
+  for (const configured of ['container_other', { ...options, id: 'container_other' }, { ...options, id: 42 }, []]) {
+    const frames = await send(reject, model, { body: request(configured), messages: [messages[0], paused] });
+    assert.equal(frames.find(part => part.type === 'error')?.errorText, 'The Anthropic container does not match the paused sandbox.');
+  }
+  const missing = JSON.parse(JSON.stringify(paused));
+  delete missing.parts.find(part => part.providerMetadata?.anthropic?.nativeMessagesStep).providerMetadata.anthropic.nativeMessagesStep.container;
+  const frames = await send(reject, model, { body: request(), messages: [messages[0], missing] });
+  assert.equal(frames.find(part => part.type === 'error')?.errorText, 'The paused Anthropic sandbox is missing its container ID.');
+});
+
 for (const endpoint of nativeChatEndpoints) test(`Copilot projects grounding sources and replays its continuation over ${endpoint}`, async () => {
   const model = 'copilot/copilot';
   const url = 'https://contoso.sharepoint.com/plan.docx';

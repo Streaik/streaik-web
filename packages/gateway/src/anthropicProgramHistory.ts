@@ -153,7 +153,9 @@ export function prepareAnthropicProgramHistory(messages: ChatMessage[], model: s
               const container = snapshot.container?.id;
               const paused = program ? 'program' : 'sandbox';
               if (typeof container !== 'string' || !container) throw new GatewayError(`The paused Anthropic ${paused} is missing its container ID.`);
-              if (request.container != null && request.container !== container) throw new GatewayError(`The Anthropic container does not match the paused ${paused}.`);
+              const configured = Array.isArray(request.container) ? undefined : asRecord(request.container);
+              const requestedId = configured ? configured.id : request.container;
+              if (requestedId != null && requestedId !== container) throw new GatewayError(`The Anthropic container does not match the paused ${paused}.`);
               const tools = Array.isArray(request.tools) ? request.tools.map(asRecord) as (Block | undefined)[] : [];
               if (!tools.some(program ? codeTool : sandboxTool) || asRecord(request.tool_choice)?.type === 'none' || pending.some(entry =>
                 !tools.some(tool => tool?.name === entry.name && (entry.name !== 'memory' || tool?.type === 'memory_20250818')
@@ -161,7 +163,8 @@ export function prepareAnthropicProgramHistory(messages: ChatMessage[], model: s
                     && tool.allowed_callers.some(caller => alias(caller) || programVersion(caller))))))
                 throw new GatewayError(program ? 'Resend the same code execution and function tools to continue the Anthropic program.'
                   : 'Resend the same code execution and client tools to continue the Anthropic sandbox.');
-              request.container = container;
+              // The saved form can configure skills without pinning a container ID.
+              request.container = configured ? { ...configured, id: container } : container;
             }
           }
         }
