@@ -555,7 +555,8 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
       let billableSpeechAttempt = false;
       try { return await streamRealtimeSpeech(speech, async (credentialSignal, session, tokenOptions) => {
         const endpoint = session ? 'v1/realtime/client_secrets' : `api/realtime/token/${path}`;
-        billableSpeechAttempt = provider === 'evomlabs'; // Evom Labs charges when minting, not when playback starts.
+        // Avoid retrying providers that may charge before the client receives any audio.
+        billableSpeechAttempt = provider === 'evomlabs' || provider === 'hasabai';
         const response = await request(new URL(endpoint, root).href, { kind: 'realtime', provider }, {
           method: 'POST', headers: { accept: 'application/json', 'content-type': 'application/json' },
           body: session ? JSON.stringify({ session, expires_after: { anchor: 'created_at', seconds: 60 } })

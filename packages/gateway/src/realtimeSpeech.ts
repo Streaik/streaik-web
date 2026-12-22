@@ -9,6 +9,8 @@ import { encode as pack, decode as unpack } from '@msgpack/msgpack';
 const cartesiaVersion = '2026-08-14';
 const cartesiaModel = /^cartesia\/tts\/(sonic-3\.6)\/([\w-]+)$/;
 const smallestModel = /^smallestai\/(lightning_v3\.1(?:_pro)?)(?:\/([\w.-]{1,256}))?$/;
+const hasabModel = /^hasabai\/tts(?:\/[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)?)?$/;
+const hasabSocket = 'wss://api.hasab.ai/ws/stream';
 const tokenPart = /^[!#$%&'*+.^_`|~\w-]+$/;
 const frameLimit = 2 * 1024 * 1024;
 const audioLimit = 25 * 1024 * 1024;
@@ -23,6 +25,7 @@ export function realtimeSpeechProvider(id: string) {
   if (cartesiaModel.test(id)) return 'cartesia';
   if (smallestModel.test(id)) return 'smallestai';
   if (addisVoiceModel.test(id)) return 'addisai';
+  if (hasabModel.test(id)) return 'hasabai';
   if (id === 'voicemaker/tts') return 'voicemaker';
   if (id === 'evomlabs/loly-3.5') return 'evomlabs';
   if (id === 'zeligate/zeli-turbo') return 'zeligate';
@@ -177,6 +180,37 @@ function protocolFor(request: SpeechRequest, output: SpeechPcm): Protocol {
   if (provider === 'openai') {
     checkOptions(['instructions', 'audio']);
     return openAIProtocol(localModel, request, output);
+  }
+
+  if (provider === 'hasabai') {
+    checkOptions(['language', 'speaker_name', 'sample_rate']);
+    if ([...text].length > 5000) throw invalidSetting('Text over 5,000 characters');
+    if (speed !== undefined) throw invalidSetting('Speed');
+    const [, modelLanguage, modelSpeaker] = localModel.split('/');
+    const locale = modelLanguage ?? options.language ?? language;
+    const speaker = modelSpeaker ?? options.speaker_name ?? voice;
+    const requestedRate = options.sample_rate ?? request.outputSampleRate;
+    if (typeof locale !== 'string' || !locale.trim()) throw invalidSetting('Language');
+    if (typeof speaker !== 'string' || !speaker.trim()) throw invalidSetting('The selected speaker');
+    if (requestedRate !== undefined && !Number.isInteger(requestedRate)) throw invalidSetting('The selected sample rate');
+    let sampleRate = 0, chunks = 0;
+    return { url: new URL(hasabSocket), tokenOptions: { text, language: locale, speaker_name: speaker, sample_rate: requestedRate },
+      connect(ticket, url) {
+        url.searchParams.set('ticket', ticket);
+        return new WebSocket(url);
+      },
+      start() { /* Opening the one-time socket starts synthesis. */ },
+      binary(bytes) {
+        if (!sampleRate || !bytes.length || bytes.length % 2) throw new Error('Invalid Hasab audio frame');
+        chunks++;
+        output(bytes, sampleRate);
+      },
+      event(event) {
+        if (event.type === 'start' && !sampleRate && event.channels === 1 && event.bit_depth === 16 &&
+            (event.sample_rate === 8000 || event.sample_rate === 16000 || event.sample_rate === 22500)) sampleRate = event.sample_rate;
+        else if (event.type === 'end' && sampleRate && chunks && event.chunks_sent === chunks) return true;
+        else throw new Error('Invalid Hasab synthesis event');
+      } };
   }
 
   if (provider === 'evomlabs') {
@@ -536,6 +570,7 @@ export async function streamRealtimeSpeech(request: SpeechRequest, credential: (
       (request.model.startsWith('mistral/') && (!token.startsWith('rt_') || !tokenPart.test(token))) ||
       (request.model.startsWith('deepgram/') && !tokenPart.test(token)) ||
       (request.model.startsWith('smallestai/') && !/^wat_[\w.-]+$/.test(token)) ||
+      (provider === 'hasabai' && (!/^[!-~]+$/.test(token) || !Number.isSafeInteger(expiry) || (expiry as number) > Date.now() / 1000 + 60)) ||
       (provider === 'evomlabs' && (!/^[\w.~\-]+$/.test(token) || /_(?:sk|ak)_live_/i.test(token) || !Number.isSafeInteger(expiry) || (expiry as number) > Date.now() / 1000 + 65)) ||
       (provider === 'zeligate' && (!/^zsk_temp_[\w.-]+$/.test(token) || !Number.isSafeInteger(expiry) || (expiry as number) > Date.now() / 1000 + 305)) ||
       (request.model === 'voicemaker/tts' && (!/^vmst_[\w.-]+$/.test(token) || !Number.isSafeInteger(expiry) || (expiry as number) > Date.now() / 1000 + 305)) ||
