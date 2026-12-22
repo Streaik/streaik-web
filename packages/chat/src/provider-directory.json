@@ -1,5 +1,5 @@
 {
-  "sourceManifestSha256": "595e5e9f0230aeae5ab2b9d6dd66cd86ca2649e9fc19ceec665a54c61c243231",
+  "sourceManifestSha256": "82f63f3b2cc6da946c8815dba53dc20f205ad73f35ceb3fce6cf13597c7a6872",
   "providers": [
     {
       "id": "openai",
@@ -11687,6 +11687,23 @@
       }
     },
     {
+      "id": "telenow",
+      "name": "Telenow",
+      "description": "Build and run AI voice and chat agents for phone, web, and WhatsApp with telephony, campaigns, and analytics in one platform.",
+      "category": "media_voice",
+      "country": "IN",
+      "regions": [
+        "Asia"
+      ],
+      "urls": {
+        "homepage": "https://telenow.ai",
+        "docs": "https://telenow.ai/docs",
+        "pricing": "https://telenow.ai/pricing",
+        "privacyPolicy": "https://telenow.ai/privacy/",
+        "termsOfService": "https://telenow.ai/terms/"
+      }
+    },
+    {
       "id": "stabilityai",
       "name": "StabilityAI",
       "description": "Multimodal media generation and editing tools designed for the best in the business. No creative challenge too big, no timeline too tight. Get to production with Stability AI, your enterprise-ready creative partner.",
@@ -14178,6 +14195,44 @@
         "docs": "https://platform.scispace.com/docs",
         "pricing": "https://platform.scispace.com/docs/pricing",
         "console": "https://platform.scispace.com/dashboard"
+      }
+    },
+    {
+      "id": "whissle",
+      "name": "Whissle",
+      "description": "Many streams in. Synchronous Intelligence out. Build and run AI voice agents with integrated speech, language, and operations workflows.",
+      "category": "media_voice",
+      "urls": {
+        "homepage": "https://www.whissle.ai",
+        "docs": "https://www.whissle.ai/docs",
+        "pricing": "https://www.whissle.ai/pricing",
+        "privacyPolicy": "https://www.whissle.ai/privacy",
+        "termsOfService": "https://www.whissle.ai/terms"
+      }
+    },
+    {
+      "id": "llm4agents",
+      "name": "LLM4Agents",
+      "description": "OpenAI-compatible gateway for multi-model inference with integrated MCP tools for scraping, search, images, and agent operations.",
+      "category": "gateway_router",
+      "urls": {
+        "homepage": "https://llm4agents.com",
+        "docs": "https://api.llm4agents.com/docs"
+      }
+    },
+    {
+      "id": "nimblesite",
+      "name": "Nimblesite",
+      "description": "Prepaid Agents as a Service platform for building stateful HTTP agents with built-in memory, tool execution, multi-tenancy, and managed sandboxes.",
+      "category": "app_tools",
+      "country": "AU",
+      "urls": {
+        "homepage": "https://www.nimblesite.ai",
+        "docs": "https://www.nimblesite.ai/docs/",
+        "console": "https://app.nimblesite.ai",
+        "pricing": "https://www.nimblesite.ai/pricing/",
+        "privacyPolicy": "https://www.nimblesite.ai/privacy/",
+        "termsOfService": "https://www.nimblesite.co/terms/"
       }
     }
   ],
