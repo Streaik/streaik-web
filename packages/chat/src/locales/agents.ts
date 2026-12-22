@@ -20,6 +20,7 @@ export const agentMessages = {
   'File': ['Bestand', 'Archivo'],
   'Upload {{name}} to Central?': ['{{name}} centraal uploaden?', '¿Subir {{name}} al catálogo central?'],
   'Delete {{name}} from Central?': ['{{name}} centraal verwijderen?', '¿Eliminar {{name}} del catálogo central?'],
+  'Upload {{name}} to Central? This replaces any shared agent with the same name.': ['{{name}} centraal uploaden? Dit vervangt een bestaande gedeelde agent met dezelfde naam.', '¿Subir {{name}} al catálogo central? Esto reemplaza cualquier agente compartido con el mismo nombre.'],
   'An agent with this name already exists.': ['Er bestaat al een agent met deze naam.', 'Ya existe un agente con este nombre.'],
   'The central agent changed. Try again.': ['De centrale agent is gewijzigd. Probeer het opnieuw.', 'El agente central ha cambiado. Inténtalo de nuevo.'],
   'Invalid agent definition.': ['Ongeldige agentdefinitie.', 'Definición de agente no válida.'],

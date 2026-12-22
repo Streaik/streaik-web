@@ -125,10 +125,11 @@ const historyTools = [
         return text.length ? [{ id, role, parts: text }] : [];
       }) };
   }),
-  define('local_conversations_delete_conversation', 'Delete a local conversation by ID.', {
+  define('local_conversations_delete_conversation', 'Delete a local conversation other than the active conversation by ID.', {
     conversationId: string('Id of the conversation'),
-  }, ['conversationId'], async ({ conversationId }, { history, deleteConversation }) => {
-    if (!deleteConversation) throw new Error('Local chat history deletion is not available.');
+  }, ['conversationId'], async ({ conversationId }, { history, activeConversationId, deleteConversation }) => {
+    if (conversationId === activeConversationId) throw new Error('The active conversation cannot be deleted by a tool.');
+    if (!deleteConversation || !activeConversationId) throw new Error('Local chat history deletion is not available.');
     if (!history.some(item => item.id === conversationId)) throw new Error('Conversation not found.');
     await deleteConversation(conversationId as string);
     return { deletedId: conversationId, status: 'deleted' };

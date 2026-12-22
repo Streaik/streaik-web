@@ -113,15 +113,18 @@ test('Chat History tool matches indexed transcript parts and get excludes all no
   assert.equal((await call('get_conversation', { conversationId: 'a different profile' })).isError, true);
 });
 
-test('Chat History delete is limited to the current profile and reports write failures', async () => {
+test('Chat History delete protects the active conversation, stays in profile, and reports write failures', async () => {
   const tool = tools.find(tool => tool.definition.name === 'local_conversations_delete_conversation');
-  const history = [{ id: 'mine', messages: [] }, { id: 'blocked', messages: [] }];
+  const history = ['active', 'mine', 'blocked'].map(id => ({ id, messages: [] }));
   const deleted = [];
-  const call = conversationId => runLocalTool(tool, { conversationId }, { catalog: [], history, async deleteConversation(id) {
+  const call = conversationId => runLocalTool(tool, { conversationId }, { catalog: [], history, activeConversationId: 'active', async deleteConversation(id) {
     if (id === 'blocked') throw new Error('Storage refused the delete.');
     deleted.push(id);
     history.splice(history.findIndex(item => item.id === id), 1);
   } });
+  const active = await call('active');
+  assert.equal(active.isError, true);
+  assert.match(active.content[0].text, /active conversation cannot be deleted/);
   assert.equal((await call('other-profile')).isError, true);
   assert.equal((await call(undefined)).isError, true);
   assert.deepEqual((await call('mine')).structuredContent, { deletedId: 'mine', status: 'deleted' });

@@ -82,6 +82,28 @@ test('shared agent management starts the deadline after delegated authentication
   assert.equal(draft.model.providerHeaders['X-Api-Key'], 'private-key');
 });
 
+test('Central upload replaces only after a conflict and keeps the managed name without publishing local auth', async () => {
+  const collection = new URL('api/agents', base).href;
+  const draft = { ...definition, name: 'review/team', tools: [{ type: 'mcp', server_label: 'docs', authorization: 'local-only' }] };
+  const item = `${collection}/review%2Fteam`;
+  const requests = [];
+  let status = 409;
+  const backend = createAgentBackend(base, () => ({}), async (url, init) => {
+    requests.push([url, init.method ?? 'GET', init.body && JSON.parse(init.body)]);
+    if (url === collection) return new Response(null, { status });
+    if (!init.method) return Response.json({ name: 'Review/Team', obsolete: true });
+    return Response.json({ name: 'Review/Team' });
+  });
+  const shared = { ...draft, tools: [{ type: 'mcp', server_label: 'docs' }] };
+  await backend.uploadAgent(draft);
+  assert.deepEqual(requests.splice(0), [[collection, 'POST', shared], [item, 'GET', undefined],
+    [item, 'POST', { ...shared, name: 'Review/Team' }]]);
+
+  status = 403;
+  await assert.rejects(backend.uploadAgent(draft), { httpStatus: 403 });
+  assert.deepEqual(requests, [[collection, 'POST', shared]]);
+});
+
 test('agent routes default to Gateway, then hosted API Chat, then available Direct', () => {
   assert.deepEqual(resolveAgentChatRoute(undefined, true, true, ['/v1/messages']), { mode: 'gateway', endpoint: '/api/chat' });
   assert.deepEqual(resolveAgentChatRoute(undefined, false, true, ['/v1/messages']), { mode: 'gateway', endpoint: '/api/chat' });

@@ -560,7 +560,7 @@ test('agent cards upload, replace from Local or JSON, and delete only shared age
   let finishFirstList!: () => void;
   const firstList = new Promise<void>(resolve => { finishFirstList = resolve; });
   let lists = 0;
-  const stored = new Map<string, { name: string; description?: string; instructions?: string }>([
+  const stored = new Map<string, { name: string; description?: string; instructions?: string; obsolete?: boolean }>([
     [name, { name, description: 'Original description.' }],
   ]);
   await page.route('**/test-agents/v1/models', route => route.fulfill({ json: { data: [
@@ -580,6 +580,14 @@ test('agent cards upload, replace from Local or JSON, and delete only shared age
     expect(definition.name).toBe(local);
     stored.set(local, definition);
     return route.fulfill({ status: 201, json: definition });
+  });
+  await page.route(`${collection}/Local%20Draft`, route => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: stored.get(local) });
+    expect(route.request().method()).toBe('POST');
+    const definition = route.request().postDataJSON();
+    expect(definition.name).toBe(local);
+    stored.set(local, definition);
+    return route.fulfill({ json: definition });
   });
   await page.route(`${collection}/Shared%2FReview%2520agent`, route => {
     if (route.request().method() === 'DELETE') {
@@ -623,10 +631,12 @@ test('agent cards upload, replace from Local or JSON, and delete only shared age
   await submit(upload, 'Upload');
   await expect(upload).toBeHidden();
   await expect(card(local)).toContainText('Local agent');
+  stored.set(local, { name: local, description: 'Old Central description.', obsolete: true });
   const duplicate = await action(local, 'Upload');
   await submit(duplicate, 'Upload');
-  await expect(duplicate.getByRole('alert')).toHaveText('An agent with this name already exists.');
-  await submit(duplicate, 'Cancel');
+  await expect(duplicate).toBeHidden();
+  expect(stored.get(local)).toMatchObject({ description: 'From a local agent.', instructions: 'Local instructions.' });
+  expect(stored.get(local)).not.toHaveProperty('obsolete');
 
   await tab('Central').click();
   await expect(card(local)).toContainText('Central agent');

@@ -22,6 +22,7 @@ export type PluginContext = {
   catalog: readonly CatalogModel[]; history: readonly Conversation[];
   signal?: AbortSignal;
   searchConversationText?: SearchConversationText;
+  activeConversationId?: string;
   deleteConversation?: (id: string) => Promise<void>;
   searchSkills?: (query: string, limit: number) => Promise<Record<string, unknown>>;
   skillEditor?: SkillEditorStore;

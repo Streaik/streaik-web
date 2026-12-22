@@ -1952,6 +1952,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
         const runtime = connection.agentExecution;
         output = await runLocalTool(tool, part.input, { catalog: turn.catalog, signal: controller.signal,
             history: tool.plugin.requiresHistory ? readHistory?.() ?? [] : [],
+            activeConversationId: conversation.id,
             saveStructure: pluginReady && pluginId === structurePluginId && structures.ready && !structures.failed ? structures.save : undefined,
             agentEditor: pluginReady && pluginId === agentEditorPluginId ? agents?.local : undefined,
             agentRuntime: pluginReady && pluginId === agentRuntimePluginId && runtime && agents ? {

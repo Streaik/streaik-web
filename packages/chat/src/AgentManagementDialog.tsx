@@ -39,7 +39,7 @@ export function AgentManagementDialog({ action, management, local, onClose }: {
     setError('');
     try {
       const { backend } = management;
-      if (action.kind === 'upload') await backend.createAgent(action.definition, request.signal);
+      if (action.kind === 'upload') await backend.uploadAgent(action.definition, request.signal);
       else if (action.kind === 'delete-central') await backend.deleteAgent(name, request.signal);
       else {
         let definition: object | undefined = source;
@@ -60,7 +60,7 @@ export function AgentManagementDialog({ action, management, local, onClose }: {
     } catch (failure) {
       if (!request.signal.aborted) {
         const status = failure instanceof GatewayError ? failure.httpStatus : undefined;
-        setError(status === 409 ? kind === 'upload' ? 'An agent with this name already exists.' : 'The central agent changed. Try again.'
+        setError(status === 409 ? 'The central agent changed. Try again.'
           : status === 400 ? 'Invalid agent definition.' : status === 404 && kind !== 'upload' ? 'The central agent is no longer available.'
           : status === 404 || status === 405 || status === 501 ? 'Agent management is unavailable.'
           : status === 408 || status === 504 || (failure instanceof DOMException && failure.name === 'TimeoutError') ? 'The agent backend timed out. Try again.'
@@ -73,7 +73,7 @@ export function AgentManagementDialog({ action, management, local, onClose }: {
   }
 
   return <AgentDialog title={t(kind === 'upload' ? 'Upload agent' : update ? 'Update agent' : 'Delete agent')} pending={busy} onClose={onClose}>{close => <>
-    <p>{update ? name : t(kind === 'upload' ? 'Upload {{name}} to Central?' : 'Delete {{name}} from Central?', { name })}</p>
+    <p>{update ? name : t(kind === 'upload' ? 'Upload {{name}} to Central? This replaces any shared agent with the same name.' : 'Delete {{name}} from Central?', { name })}</p>
     {update && <div className="agent-actions agent-update-source">
       {!!local.length && <select className="ui-input agent-input" aria-label={t('Local agent')} value={selected} disabled={busy || !enabled}
         onChange={event => { setSelected(event.currentTarget.value); setFile(undefined); setError(''); }}>

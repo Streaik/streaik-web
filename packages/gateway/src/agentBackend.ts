@@ -108,6 +108,18 @@ export function createAgentBackend(base: URL, credentials: AgentBackendCredentia
     async createAgent(definition: { name: string } & Record<string, unknown>, signal?: AbortSignal) {
       await write(managementUrl, 'POST', definition, signal);
     },
+    async uploadAgent(definition: { name: string } & Record<string, unknown>, signal?: AbortSignal) {
+      try {
+        await write(managementUrl, 'POST', definition, signal);
+      } catch (error) {
+        if (!(error instanceof GatewayError) || error.httpStatus !== 409) throw error;
+        // Resolve by the API's case-insensitive identity, not a possibly stale client catalog.
+        const url = managedItem(definition.name);
+        const existing = asRecord(await (await agentRequest(url, signal)).json());
+        if (!validAgentName(existing?.name)) throw new GatewayError('The agent backend returned an invalid agent definition.');
+        await write(url, 'POST', { ...definition, name: existing.name }, signal);
+      }
+    },
     async updateAgent(name: string, definition: object, signal?: AbortSignal) {
       await write(managedItem(name), 'POST', { ...definition, name }, signal);
     },

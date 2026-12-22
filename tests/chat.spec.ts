@@ -126,7 +126,7 @@ async function enableLocalPlugins(page: Page, ...names: string[]) {
   await settings.getByRole('button', { name: 'Close', exact: true }).click();
 }
 
-test('local plugin parity: approved Chat History deletion survives reload and can close its own chat', async ({ page }) => {
+test('Chat History deletes another chat with approval but cannot delete its own chat', async ({ page }) => {
   await mockModels(page);
   const name = 'local_conversations_delete_conversation';
   let round = 0;
@@ -141,11 +141,14 @@ test('local plugin parity: approved Chat History deletion survives reload and ca
     else if (round === 2 || round === 4) await route.fulfill(pluginResponse(round, {
       name, input: { conversationId: id(round === 2 ? oldPath : currentPath) },
     }));
-    else {
-      expect(round).toBe(3);
+    else if (round === 3) {
       expect(JSON.stringify(body.messages)).toContain('plugin-signature-2');
       expect(JSON.stringify(body.messages)).toContain(JSON.stringify({ deletedId: id(oldPath), status: 'deleted' }));
       await route.fulfill(pluginResponse(round, undefined, 'Conversation removed.'));
+    } else {
+      expect(round).toBe(5);
+      expect(JSON.stringify(body.messages)).toContain('The active conversation cannot be deleted by a tool.');
+      await route.fulfill(pluginResponse(round, undefined, 'Conversation kept.'));
     }
   });
 
@@ -177,7 +180,8 @@ test('local plugin parity: approved Chat History deletion survives reload and ca
   await expect(approve).toBeVisible();
   expect(round).toBe(4);
   await approve.click();
-  await expect.poll(path).toBe('/');
+  await expect(page.getByText('Conversation kept.', { exact: true })).toBeVisible();
+  expect(path()).toBe(currentPath);
   const storedIds = () => page.evaluate(() => new Promise<string[]>((resolve, reject) => {
     const request = indexedDB.open('streaik-conversations', 1);
     request.onerror = () => reject(request.error);
@@ -188,11 +192,11 @@ test('local plugin parity: approved Chat History deletion survives reload and ca
       read.onerror = () => { db.close(); reject(read.error); };
     };
   }));
-  await expect.poll(storedIds).toEqual([]);
+  await expect.poll(storedIds).toEqual([id(currentPath)]);
   await page.reload();
-  await expect(page.getByRole('heading', { name: 'Welcome', exact: true })).toBeVisible();
-  expect(await storedIds()).toEqual([]);
-  expect(round).toBe(4);
+  await expect(page.getByText('Conversation kept.', { exact: true })).toBeVisible();
+  expect(await storedIds()).toEqual([id(currentPath)]);
+  expect(round).toBe(5);
 });
 
 test('Files uses standard tool approval and only mutates the current profile’s uploads', async ({ page }) => {
