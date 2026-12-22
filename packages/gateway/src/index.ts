@@ -8,6 +8,7 @@ import { readGatewayError, sanitizeChatErrors } from './errorDetails.ts';
 import { nativeChatTransport } from './nativeChat.ts';
 import { apiChatResponsesHistory } from './openAIResponsesHistory.ts';
 export { isOpenAICompaction, openAIProgramContinuation } from './openAIResponsesHistory.ts';
+export { anthropicSandboxContinuation } from './anthropicProgramHistory.ts';
 import { hostedActivityHeader } from './hostedActivity.ts';
 import { mcpContextHeader } from './mcpContextStream.ts';
 import { apiChatModelSelectionTool, modelSelection, modelSelectionProviders, qualifiedModelProvider, readApiChatModelSelection } from './hostedModelSelection.ts';

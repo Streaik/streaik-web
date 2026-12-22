@@ -733,6 +733,55 @@ test('Anthropic Messages resumes a saved program with its container and a single
   assert.deepEqual(chunks.filter(part => part.type === 'error'), []);
 });
 
+for (const failed of [false, true]) test(`Anthropic Messages resumes deferred sandbox calls after ${failed ? 'failed' : 'successful'} native memory`, async () => {
+  const model = 'anthropic/claude-sonnet';
+  const tools = [{ name: 'code_execution', type: 'code_execution_20250825' }, { name: 'memory', type: 'memory_20250818' }];
+  const body = { model, providerMetadata: { anthropic: { tools, max_tokens: 64 } } };
+  const container = { id: 'container_document', expires_at: '2099-01-01T00:00:00Z' };
+  const memory = { type: 'tool_use', name: 'memory', id: 'toolu_memory', input: { command: 'create', path: '/memories/report.txt', file_text: 'Fixture' } };
+  const bash = { type: 'server_tool_use', name: 'bash_code_execution', id: 'srvtoolu_bash', input: { command: 'python /tmp/report.py' } };
+  const editor = { type: 'server_tool_use', name: 'text_editor_code_execution', id: 'srvtoolu_editor', input: { command: 'view', path: '/tmp/report.py' } };
+  const editorResult = { type: 'text_editor_code_execution_tool_result', tool_use_id: editor.id,
+    content: { type: 'text_editor_code_execution_tool_result_error', error_code: 'file_not_found' } };
+  const bashResult = { type: 'bash_code_execution_tool_result', tool_use_id: bash.id,
+    content: { type: 'bash_code_execution_result', stdout: 'report.docx', stderr: '', return_code: 0,
+      content: [{ type: 'bash_code_execution_output', file_id: 'file_document' }] } };
+  const first = [editor, editorResult, memory, bash];
+  const reply = (id, stop_reason, content) => sse([
+    { type: 'message_start', message: { id, model, role: 'assistant', type: 'message', content: [], usage: { input_tokens: 8, output_tokens: 0 } } },
+    ...content.flatMap((block, index) => [{ type: 'content_block_start', index, content_block: block.input ? { ...block, input: {} } : block },
+      ...(block.input ? [{ type: 'content_block_delta', index, delta: { type: 'input_json_delta', partial_json: JSON.stringify(block.input) } }] : []),
+      { type: 'content_block_stop', index }]),
+    { type: 'message_delta', delta: { stop_reason, container }, usage: { output_tokens: 5 } }, { type: 'message_stop' },
+  ]);
+  const transport = fetcher => createGateway(root, () => ({ 'X-Anthropic-Key': keys.anthropic }), fetcher).chatTransport(messagesApi);
+  const stream = await transport(async () => reply('msg_mixed', 'tool_use', first)).sendMessages({ chatId: 'mixed-memory', messages: [messages[0]], body, trigger: 'submit-message' });
+  const saved = JSON.parse(JSON.stringify((await Array.fromAsync(readUIMessageStream({ stream, terminateOnError: true }))).at(-1)));
+  const answer = failed ? 'File /memories/report.txt already exists' : 'File created successfully';
+  const memoryPart = saved.parts.find(part => part.toolCallId === memory.id);
+  Object.assign(memoryPart, failed ? { state: 'output-error', errorText: answer } : { state: 'output-available', output: answer });
+  // An old UI or an interrupted stream may mark a pending card as failed. It is not a provider result.
+  Object.assign(saved.parts.find(part => part.toolCallId === bash.id), { state: 'output-error', errorText: 'Interrupted' });
+  let resumed;
+  const continued = await transport(async (_url, init) => {
+    resumed = JSON.parse(init.body);
+    return reply('msg_bash', 'end_turn', [bashResult]);
+  }).sendMessages({ chatId: 'mixed-memory', messages: [messages[0], saved], body, trigger: 'submit-message' });
+  const completed = JSON.parse(JSON.stringify((await Array.fromAsync(readUIMessageStream({ stream: continued, message: saved, terminateOnError: true }))).at(-1)));
+  assert.deepEqual(resumed.messages[1].content, first);
+  assert.equal(resumed.container, container.id);
+  assert.deepEqual(resumed.tools, tools);
+  assert.deepEqual(resumed.messages[2].content, [{ type: 'tool_result', tool_use_id: memory.id, content: answer, ...(failed ? { is_error: true } : {}) }]);
+  assert.deepEqual(completed.parts.find(part => part.resultProviderMetadata?.anthropic?.nativeBlock?.tool_use_id === bash.id)
+    .resultProviderMetadata.anthropic.nativeBlock, bashResult);
+  let next;
+  const frames = await send(transport(async (_url, init) => { next = JSON.parse(init.body); return response(messagesApi, model); }), model,
+    { body, messages: [messages[0], completed, messages[2]] });
+  assert.deepEqual(frames.filter(frame => frame.type === 'error'), []);
+  assert.deepEqual(next.messages[3].content, [bashResult]);
+  assert.equal(next.container, undefined);
+});
+
 for (const endpoint of nativeChatEndpoints) test(`Copilot projects grounding sources and replays its continuation over ${endpoint}`, async () => {
   const model = 'copilot/copilot';
   const url = 'https://contoso.sharepoint.com/plan.docx';

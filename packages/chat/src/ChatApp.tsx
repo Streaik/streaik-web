@@ -1,5 +1,5 @@
 import { useChat } from '@ai-sdk/react';
-import { clientVideoCall, openAIProgramContinuation, videoReadMode } from '@streaik/gateway';
+import { anthropicSandboxContinuation, clientVideoCall, openAIProgramContinuation, videoReadMode } from '@streaik/gateway';
 import { GatewayError, gatewayChatEndpoints, isSpeechCatalogModel, nativeChatEndpoints, realtimeProtocolForModel, pickChatCatalogModels,
   managedAgentProvider, managedSessionReference, scopeManagedHistory, supportsScopedChatOptions } from '@streaik/gateway';
 import type { AgentBackend, ChatRoute, DirectChat, GatewayChatEndpoint, HostedAgentSelection, HostedMcpTool } from '@streaik/gateway';
@@ -1797,7 +1797,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
         // ordinary results. Provider approvals and managed-session results have
         // their own frontier and must be submitted separately.
         const queued = queue[0];
-        if (queued && !programPending && !queuePaused && !chatVoiceRun.current && !turn.hosted && !turn.hostedMcp.length &&
+        if (queued && !programPending && !anthropicSandboxContinuation(step, turn.model) && !queuePaused && !chatVoiceRun.current && !turn.hosted && !turn.hostedMcp.length &&
             !managedAgentProvider(turn.model) && !last?.metadata?.responsesMcp &&
             toolParts.every(({ part }) => !part.providerExecuted && !isProviderInputCall(part))) {
           sendQueued(queued, body);

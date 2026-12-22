@@ -113,7 +113,8 @@ export function anthropicToolSearchCapture(model: string, previous: ChatMessage[
                   active.set(index, blocks.get(index)!);
                   if ((isSearch(block) || codeCall(block)) && typeof block.id === 'string' && typeof block.name === 'string' && !started.has(block.id)) {
                     started.add(block.id);
-                    push({ type: 'tool-input-start', toolName: block.name, toolCallId: block.id, dynamic: true, providerExecuted: true });
+                    push({ type: 'tool-input-start', toolName: codeCall(block) ? 'code_execution' : block.name,
+                      toolCallId: block.id, dynamic: true, providerExecuted: true });
                   }
                   return;
                 }
@@ -141,7 +142,9 @@ export function anthropicToolSearchCapture(model: string, previous: ChatMessage[
                   if ((isSearch(block) || codeCall(block)) && typeof block.id === 'string' && typeof block.name === 'string' && !calls.has(block.id)) {
                     calls.add(block.id);
                     if (codeCall(block)) parents.add(block.id);
-                    push({ type: 'tool-input-available', toolName: block.name, toolCallId: block.id, input: block.input ?? {},
+                    // Keep the existing code-execution card name and distinguish subtools in its input.
+                    const input = codeCall(block) && block.name !== 'code_execution' ? { type: block.name, ...asRecord(block.input) } : block.input ?? {};
+                    push({ type: 'tool-input-available', toolName: codeCall(block) ? 'code_execution' : block.name, toolCallId: block.id, input,
                       dynamic: true, providerExecuted: true, providerMetadata: metadata(model, block) });
                   } else if ((isResult(block) && calls.has(String(block.tool_use_id)) || codeResult(block))
                     && typeof block.tool_use_id === 'string' && !results.has(block.tool_use_id)) {
@@ -149,7 +152,8 @@ export function anthropicToolSearchCapture(model: string, previous: ChatMessage[
                     const toolCallId = calls.has(block.tool_use_id) ? block.tool_use_id : `${String(id)}/${index}`;
                     if (!calls.has(block.tool_use_id)) push({ type: 'tool-input-available', toolCallId, toolName: 'code_execution',
                       input: {}, dynamic: true, providerExecuted: true });
-                    push({ type: 'tool-output-available', toolCallId, output: block,
+                    push({ type: 'tool-output-available', toolCallId,
+                      output: codeResult(block) && block.type !== 'code_execution_tool_result' ? block.content : block,
                       dynamic: true, providerExecuted: true, providerMetadata: metadata(model, block) });
                   }
                 }
