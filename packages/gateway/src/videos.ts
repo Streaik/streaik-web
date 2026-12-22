@@ -11,7 +11,8 @@ export type VideoRequest = VideoOptions & { model: string; prompt: string; image
   inputReferences?: readonly VideoFileInput[]; frameImages?: readonly { frameType: VideoFrameType; image: VideoFileInput }[];
   providerOptions?: VideoProviderOptions };
 export type VideoAsset = { type: 'url'; url: string } | { type: 'file'; blob: Blob };
-export type VideoStatus = { status: 'pending' } | { status: 'completed'; videos: VideoAsset[] } | { status: 'error'; error: string };
+export type VideoStatus = { status: 'pending'; waitingForAction?: boolean; pollAfterMs?: number }
+  | { status: 'completed'; videos: VideoAsset[] } | { status: 'error'; error: string };
 
 function videoInput(input: VideoFileInput): VideoFileInput {
   if (input.type !== 'url') return input;
@@ -81,7 +82,15 @@ function readAsset(value: unknown): VideoAsset | undefined {
 export function readVideoStatus(payload: unknown): VideoStatus {
   const result = record(payload);
   switch (result?.status) {
-    case 'pending': return { status: 'pending' };
+    case 'pending': {
+      const task = record(record(result.providerMetadata)?.zebracat);
+      const seconds = task?.poll_after_s;
+      const pollAfterMs = typeof seconds === 'number' && Number.isFinite(seconds) && seconds >= 0
+        ? Math.max(1000, Math.min(600_000, seconds * 1000)) : undefined;
+      if (task?.phase === 'needs_input' || task?.phase === 'plan_ready' && pollAfterMs === undefined)
+        return { status: 'pending', waitingForAction: true };
+      return pollAfterMs === undefined ? { status: 'pending' } : { status: 'pending', pollAfterMs };
+    }
     case 'error': return { status: 'error', error: typeof result.error === 'string' && result.error.trim() || 'Video generation failed.' };
     case 'completed': {
       const videos = (Array.isArray(result.videos) ? result.videos : []).map(readAsset).filter(video => video !== undefined);

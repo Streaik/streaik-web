@@ -82,3 +82,16 @@ test('provider failure, missing media, and an expired reference are distinguisha
   assert.deepEqual(await gateway.getVideoStatus(operation), { status: 'error', error: 'The gateway returned no playable video.' });
   await assert.rejects(gateway.getVideoStatus(operation), error => error instanceof GatewayError && error.httpStatus === 404);
 });
+
+test('Zebracat video stays pending while distinguishing a pause from a polling hint', async () => {
+  const phases = [{ phase: 'needs_input', poll_after_s: null }, { phase: 'plan_ready', poll_after_s: null },
+    { phase: 'plan_ready', poll_after_s: 2.5 }, { phase: 'rendering', poll_after_s: 5 }];
+  const gateway = createGateway(new URL('https://gateway.example/'), () => ({}), async () => Response.json({
+    status: 'pending', providerMetadata: { zebracat: phases.shift() },
+  }));
+  const operation = 'zebracat/operation';
+  assert.deepEqual(await gateway.getVideoStatus(operation), { status: 'pending', waitingForAction: true });
+  assert.deepEqual(await gateway.getVideoStatus(operation), { status: 'pending', waitingForAction: true });
+  assert.deepEqual(await gateway.getVideoStatus(operation), { status: 'pending', pollAfterMs: 2500 });
+  assert.deepEqual(await gateway.getVideoStatus(operation), { status: 'pending', pollAfterMs: 5000 });
+});

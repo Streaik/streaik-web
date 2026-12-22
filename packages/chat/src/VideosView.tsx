@@ -29,6 +29,8 @@ function PendingVideo({ gateway, job, ready, finish }: {
 }) {
   const { t } = useAppTranslation();
   const [notice, setNotice] = useState('');
+  const [waitingForAction, setWaitingForAction] = useState(false);
+  const [checkCount, setCheckCount] = useState(0);
 
   useEffect(() => {
     if (!ready) return;
@@ -51,16 +53,24 @@ function PendingVideo({ gateway, job, ready, finish }: {
         await finish({ id, model, prompt, startedAt, ...result });
         return;
       }
+      if (result?.waitingForAction) {
+        setWaitingForAction(true);
+        return;
+      }
       // Wait until the previous request has settled before scheduling another.
-      timer = setTimeout(() => { void poll(); }, pollIntervalMs);
+      timer = setTimeout(() => { void poll(); }, result?.pollAfterMs ?? pollIntervalMs);
     }
     void poll();
     return () => { controller.abort(); clearTimeout(timer); };
-  }, [gateway, job, ready, finish]);
+  }, [gateway, job, ready, finish, checkCount]);
 
   return <>
-    <div className="video-preview image-shimmer" aria-hidden="true" />
-    <p role="status">{t(!ready ? 'Waiting for the gateway…' : notice || 'Generating video…')}</p>
+    {!waitingForAction && <div className="video-preview image-shimmer" aria-hidden="true" />}
+    <p role="status">{t(!ready ? 'Waiting for the gateway…' : waitingForAction ? 'Continue the job in, then check its status.' : notice || 'Generating video…')}</p>
+    {waitingForAction && <button type="button" disabled={!ready} onClick={() => {
+      setWaitingForAction(false);
+      setCheckCount(count => count + 1);
+    }}>{t('Check status')}</button>}
   </>;
 }
 
