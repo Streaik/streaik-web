@@ -49,9 +49,35 @@ const definitions = [
   }],
   ['chat', 'Chat', {
     name: 'ChatAgent', description: 'Chat.',
+    // tools: [{ type: "date_time" }],
     models: [{ id: 'openai/gpt-6-luna' },
-    { id: 'openai/gpt-6.1-terra' },
-    { id: 'openai/gpt-6.2-sol' }],
+    {
+      id: 'openai/gpt-6-luna',
+      /* providerMetadata: {
+         prompt_cache_options: {
+           mode: "implicit",
+           ttl: "30m"
+         }
+       }*/
+    },
+    {
+      id: 'openai/gpt-6.1-terra',
+      /*   providerMetadata: {
+           prompt_cache_options: {
+             mode: "implicit",
+             ttl: "30m"
+           }
+         }*/
+    },
+    {
+      id: 'openai/gpt-6.2-sol',
+      /*    providerMetadata: {
+            prompt_cache_options: {
+              mode: "implicit",
+              ttl: "30m"
+            }
+          }*/
+    }],
     instructions: 'Chat',
     transcription: {
       id: "openai/gpt-live-transcribe"
