@@ -247,6 +247,7 @@ export function readTranscript(payload: unknown, native = false, model?: string)
   const metadata = object(providerMetadata);
   const google = object(metadata.google);
   const addisai = object(metadata.addisai);
+  const whissle = native && model?.startsWith('whissle/') ? wire : object(metadata.whissle);
   const scribe = object(object(addisai.response).data);
   const offset = (value: unknown) => typeof value === 'string' && /^\d+(?:\.\d+)?s$/.test(value) ? Number(value.slice(0, -1)) : NaN;
   const words = Array.isArray(google.annotations) ? google.annotations.flatMap(annotation => {
@@ -254,13 +255,16 @@ export function readTranscript(payload: unknown, native = false, model?: string)
     if (word.type !== 'word_info' || typeof word.text !== 'string' || !Number.isFinite(startSecond) || !Number.isFinite(endSecond) || endSecond < startSecond) return [];
     return [{ text: word.text, startSecond, endSecond, ...(typeof word.speaker === 'string' && { speaker: word.speaker }) }];
   }) : [];
-  const providerSegments = scribe.segments ? segments(scribe.segments, true)
+  const providerSegments = whissle.segments ? segments(whissle.segments, whissle.diarized === true)
+    : scribe.segments ? segments(scribe.segments, true)
     : native ? [] : words.length ? words : segments(object(metadata.gladia).utterances ?? object(metadata.openai).segments, true);
   const cost = object(metadata.gateway).cost ?? (native ? wire.cost : undefined);
   const saved = { ...(typeof cost === 'number' && Number.isFinite(cost) && cost >= 0 && { gateway: { cost } }),
-    ...(Array.isArray(google.annotations) && { google }), ...(Object.keys(addisai).length && { addisai }) };
-  const result: Transcript = { text, segments: providerSegments.length ? providerSegments : segments(raw, native),
-    durationInSeconds: typeof duration === 'number' ? duration : undefined, language: typeof language === 'string' ? language : undefined,
+    ...(Array.isArray(google.annotations) && { google }), ...(Object.keys(addisai).length && { addisai }),
+    ...(!native && Object.keys(whissle).length && { whissle }) };
+  const seconds = duration ?? whissle.duration_seconds;
+  const result: Transcript = { text, segments: providerSegments.length ? providerSegments : segments(raw, native && (whissle !== wire || whissle.diarized === true)),
+    durationInSeconds: typeof seconds === 'number' ? seconds : undefined, language: typeof language === 'string' ? language : undefined,
     ...(Object.keys(saved).length && { providerMetadata: saved }) };
   return { ...result, transcriptionResponse: native
     ? transcriptionResult(result, model, new Date().toISOString(), payload)

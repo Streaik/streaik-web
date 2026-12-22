@@ -1,7 +1,9 @@
 import { GatewayError } from './index.ts';
 
-export type ProviderVoice = 'opperai' | 'fishaudio' | 'palabraai' | 'cartesia' | 'smallestai';
+const whissleBase = 'https://aws-gateway-backend.whissle.ai/bot';
+export type ProviderVoice = 'opperai' | 'fishaudio' | 'palabraai' | 'cartesia' | 'smallestai' | 'whissle';
 export const providerVoiceForModel = (id: string): ProviderVoice | undefined => {
+  if (/^whissle\/agents\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)) return 'whissle';
   if (/^fishaudio\/agents\/[\w.-]{1,256}$/.test(id)) return 'fishaudio';
   if (/^opperai\/[\w.-]+\/[\w./:-]+$/.test(id) && id.length <= 512) return 'opperai';
   if (id === 'palabraai/s2s') return 'palabraai';
@@ -11,7 +13,8 @@ export const providerVoiceForModel = (id: string): ProviderVoice | undefined => 
 
 type FishJoin = { transport: 'livekit'; session_id: string; token: string; livekit_url: string; expires_at: string; max_duration_seconds: number };
 export type ProviderVoiceCredential = { provider: 'opperai'; url: string; protocols: string[] }
-  | { provider: 'palabraai' | 'cartesia' | 'smallestai'; url: string } | { provider: 'fishaudio'; session: FishJoin };
+  | { provider: 'palabraai' | 'cartesia' | 'smallestai'; url: string } | { provider: 'fishaudio'; session: FishJoin }
+  | { provider: 'whissle'; url: string; token: string };
 const object = (value: unknown) => value && typeof value === 'object' ? value as Record<string, unknown> : {};
 
 export function readProviderVoiceCredential(provider: ProviderVoice, payload: unknown, model?: string): ProviderVoiceCredential {
@@ -26,6 +29,10 @@ export function readProviderVoiceCredential(provider: ProviderVoice, payload: un
     return { provider, url: 'wss://api.opper.ai/v3/realtime', protocols: [`opper-ticket.${value}`] };
   }
   if (typeof url !== 'string') throw invalid();
+  if (provider === 'whissle') {
+    if (url !== whissleBase || !model || providerVoiceForModel(model) !== provider || !/^[!-~]{1,4096}$/.test(value) || /^w[sp]k_/i.test(value)) throw invalid();
+    return { provider, url, token: value };
+  }
   if (provider === 'cartesia' || provider === 'smallestai') {
     if (!model || providerVoiceForModel(model) !== provider || !/^[!-~]{1,4096}$/.test(value)) throw invalid();
     if (provider === 'cartesia') {

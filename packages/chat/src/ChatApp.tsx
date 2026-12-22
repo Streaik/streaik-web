@@ -2963,6 +2963,9 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
           const filteredPart = filtered.parts[0];
           return 'output' in filteredPart ? filteredPart.output : output;
         });
+      } else if (voiceProtocol === 'whissle') {
+        const { startWhissleVoice } = await import('./whissleVoice');
+        voice = await startWhissleVoice(gateway, modelId, run.controller.signal, events, text => { if (current()) setVoicePreview(text); });
       } else if (voiceProtocol === 'cartesia' || voiceProtocol === 'smallestai') {
         const { startAgentVoiceSocket } = await import('./agentVoiceSocket');
         const available = new Set(nativeTurn.tools.map(tool => tool.definition.name));
