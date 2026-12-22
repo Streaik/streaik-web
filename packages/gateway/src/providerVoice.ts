@@ -1,8 +1,10 @@
 import { GatewayError } from './index.ts';
 
 const whissleBase = 'https://aws-gateway-backend.whissle.ai/bot';
-export type ProviderVoice = 'opperai' | 'fishaudio' | 'palabraai' | 'cartesia' | 'smallestai' | 'whissle';
+const telenowSocket = 'wss://api.telenow.ai/ws/web-agent';
+export type ProviderVoice = 'opperai' | 'fishaudio' | 'palabraai' | 'cartesia' | 'smallestai' | 'whissle' | 'telenow';
 export const providerVoiceForModel = (id: string): ProviderVoice | undefined => {
+  if (/^telenow\/agents\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id)) return 'telenow';
   if (/^whissle\/agents\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)) return 'whissle';
   if (/^fishaudio\/agents\/[\w.-]{1,256}$/.test(id)) return 'fishaudio';
   if (/^opperai\/[\w.-]+\/[\w./:-]+$/.test(id) && id.length <= 512) return 'opperai';
@@ -14,12 +16,19 @@ export const providerVoiceForModel = (id: string): ProviderVoice | undefined => 
 type FishJoin = { transport: 'livekit'; session_id: string; token: string; livekit_url: string; expires_at: string; max_duration_seconds: number };
 export type ProviderVoiceCredential = { provider: 'opperai'; url: string; protocols: string[] }
   | { provider: 'palabraai' | 'cartesia' | 'smallestai'; url: string } | { provider: 'fishaudio'; session: FishJoin }
-  | { provider: 'whissle'; url: string; token: string };
+  | { provider: 'whissle'; url: string; token: string }
+  | { provider: 'telenow'; url: string; sessionId: string; joinBy: number };
 const object = (value: unknown) => value && typeof value === 'object' ? value as Record<string, unknown> : {};
 
 export function readProviderVoiceCredential(provider: ProviderVoice, payload: unknown, model?: string): ProviderVoiceCredential {
-  const { value, expires_at, url, providerMetadata } = object(payload);
+  const { value, expires_at, url, providerMetadata, token: sessionId, expiresAt: joinBy } = object(payload);
   const invalid = () => new GatewayError('The gateway returned an invalid or expired voice credential.');
+  if (provider === 'telenow') {
+    if (url !== telenowSocket || !model || providerVoiceForModel(model) !== provider || typeof sessionId !== 'string' ||
+        !/^[!-~]{1,256}$/.test(sessionId) || /^vai_live_/i.test(sessionId) || typeof joinBy !== 'number' ||
+        !Number.isSafeInteger(joinBy) || joinBy <= Date.now() / 1000) throw invalid();
+    return { provider, url, sessionId, joinBy };
+  }
   if (typeof value !== 'string' || !/^\S{1,8192}$/.test(value) || typeof expires_at !== 'number' ||
       !Number.isSafeInteger(expires_at) || expires_at <= Date.now() / 1000) throw invalid();
 

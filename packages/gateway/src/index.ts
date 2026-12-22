@@ -722,9 +722,11 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
     async providerVoiceCredential(model: string, options: object, signal: AbortSignal) {
       const provider = providerVoiceForModel(model);
       if (!root || !provider) throw new GatewayError('Choose a compatible gateway voice model.');
-      const response = await request(new URL('v1/realtime/client_secrets', root).href, { kind: 'realtime', provider }, {
+      const path = provider === 'telenow' ? `api/realtime/token/${model}` : 'v1/realtime/client_secrets';
+      const providerOptions = { [provider]: provider === 'palabraai' ? palabraBrowserSession : options };
+      const response = await request(new URL(path, root).href, { kind: 'realtime', provider }, {
         method: 'POST', headers: { accept: 'application/json', 'content-type': 'application/json' }, cache: 'no-store', signal,
-        body: JSON.stringify({ session: { model }, providerOptions: { [provider]: provider === 'palabraai' ? palabraBrowserSession : options } }),
+        body: JSON.stringify(provider === 'telenow' ? { sessionConfig: { providerOptions } } : { session: { model }, providerOptions }),
       });
       const result: unknown = await response.json().catch(() => undefined);
       signal.throwIfAborted();

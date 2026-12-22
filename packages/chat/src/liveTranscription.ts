@@ -106,7 +106,7 @@ export async function runMicrophone(gateway: Gateway, model: string, options: Pa
   } finally { signal.removeEventListener('abort', release); release(); }
 }
 
-export async function capturePcm(stream: MediaStream, rate: number, signal: AbortSignal, setup: AbortSignal, write: (bytes: ArrayBuffer) => void) {
+export async function capturePcm(stream: MediaStream, rate: number, signal: AbortSignal, setup: AbortSignal, write: (bytes: ArrayBuffer) => void, frameSamples?: number) {
   const audio = new AudioContext({ sampleRate: rate });
   const ready = new EventTarget();
   let source: MediaStreamAudioSourceNode | undefined;
@@ -126,7 +126,8 @@ export async function capturePcm(stream: MediaStream, rate: number, signal: Abor
     await audio.audioWorklet.addModule(new URL('./microphonePcm.worklet.js', import.meta.url));
     setup.throwIfAborted();
     source = audio.createMediaStreamSource(stream);
-    pcm = new AudioWorkletNode(audio, 'streaik-microphone-pcm', { channelCount: 1, channelCountMode: 'explicit' });
+    pcm = new AudioWorkletNode(audio, 'streaik-microphone-pcm', { channelCount: 1, channelCountMode: 'explicit',
+      ...(frameSamples === undefined ? {} : { processorOptions: { frameSamples } }) });
     mute = audio.createGain();
     mute.gain.value = 0;
     source.connect(pcm).connect(mute).connect(audio.destination);

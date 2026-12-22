@@ -4,11 +4,11 @@ export function stopTracks(stream: MediaStream) {
   for (const track of stream.getTracks()) track.stop();
 }
 
-export async function getMicrophone(signal: AbortSignal) {
+export async function getMicrophone(signal: AbortSignal, audio: MediaTrackConstraints = { channelCount: 1 }) {
   if (!navigator.mediaDevices?.getUserMedia) throw new GatewayError('Microphone access requires a secure browser context.');
   signal.throwIfAborted();
   let stream: MediaStream;
-  try { stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1 } }); }
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio }); }
   catch (error) {
     if (error instanceof DOMException && error.name === 'NotAllowedError') throw new GatewayError('Allow microphone access to start transcription.');
     throw new GatewayError('Could not access a microphone.');
