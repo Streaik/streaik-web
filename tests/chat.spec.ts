@@ -2730,7 +2730,18 @@ test('composer Skills opens directly, searches, and offers only favorites that c
   await expect(card.getByRole('switch')).toBeChecked();
 });
 
+// Some assertions describe the complete tool set of a specific workflow, without the app's clock.
+async function withoutDefaultClock(page: Page) {
+  await page.addInitScript(() => {
+    const scope = JSON.stringify([new URL('/gateway/api/chat', location.href).href, 'byok']);
+    const key = `streaik-chat-preferences:${scope}`;
+    const saved = JSON.parse(localStorage.getItem(key) ?? '{}');
+    if (!saved.dateTime) localStorage.setItem(key, JSON.stringify({ ...saved, dateTime: { enabled: false, execution: 'client' } }));
+  });
+}
+
 test('local Skills tabs persist versions and chat progressively discloses approved instructions and resources', async ({ page }) => {
+  await withoutDefaultClock(page);
   const marker = 'Prefer a concise five-line digest.';
   const resource = 'List the team’s three accomplishments.';
   const description = 'Write a short digest from the user’s notes.';
@@ -3186,6 +3197,7 @@ test('chat settings list and remember remote skills without downloading until th
 });
 
 test('chat Skills Execution switches between browser and hosted and is hidden on Direct', async ({ page }) => {
+  await withoutDefaultClock(page);
   const skill = { id: 'openai/skill_digest', name: 'digest', description: 'Prepare a daily digest.' };
   await mockModels(page);
   await page.route('**/gateway/v1/skills?*', route => route.fulfill({ json: { data: [skill], has_more: false } }));
@@ -4718,6 +4730,7 @@ for (const endpoint of ['/api/chat', '/v1/messages'] as const) {
 }
 
 test('Provider Model Context sends authenticated MCP upstream without browser discovery', async ({ page }) => {
+  await withoutDefaultClock(page);
   await mockModels(page);
   let browserCalls = 0;
   await page.route('**/mcp-provider-only-fixture', route => {
@@ -4807,6 +4820,7 @@ async function enableVault(page: Page, password = 'mcp-vault-fixture-password') 
 }
 
 test('Hosted Model Context forwards manual API headers without browser discovery', async ({ page }) => {
+  await withoutDefaultClock(page);
   await mockModels(page);
   let browserCalls = 0;
   await page.route('**/mcp-gateway-only-fixture', route => {
@@ -5211,7 +5225,8 @@ for (const path of ['/v1/messages', '/v1/chat/completions'] as const) test(`Chat
     const body = route.request().postDataJSON();
     const wrap = (name: string, value: object) => path === '/v1/messages' ? { name, input_schema: { type: 'object', [name]: value } }
       : { type: 'function', function: { name, parameters: { type: 'object', [name]: value } } };
-    expect(body.tools).toEqual([
+    expect(body.tools.filter((tool: { name?: string; function?: { name?: string } }) =>
+      (tool.name ?? tool.function?.name) !== 'get_current_date_time')).toEqual([
       wrap('mcp', { server_label: 'Native fixture', server_url: url, require_approval: 'never', capabilities: { elicitation: { form: {} } } }),
       wrap('resource_search', {}),
       wrap('resource_read', {}),
@@ -5268,6 +5283,7 @@ for (const path of ['/v1/messages', '/v1/chat/completions'] as const) test(`Chat
 });
 
 test('chat Model Context opts into Gateway-hosted MCP and preserves per-route approvals', async ({ page }) => {
+  await withoutDefaultClock(page);
   const selector = 'openai/search-override';
   await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [
     { id: model, type: 'language' }, { id: selector, name: 'Decision override', type: 'decision' },
@@ -6050,6 +6066,7 @@ test('global Chat preferences persist and control badges and context independent
 });
 
 test('MCP Tool output preferences filter approved requests and replay without changing the reviewed result', async ({ page }) => {
+  await withoutDefaultClock(page);
   await mockModels(page);
   const pixel = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLttAAAAABJRU5ErkJggg==';
   const result = {
@@ -6161,6 +6178,7 @@ test('MCP Tool output preferences filter approved requests and replay without ch
 });
 
 test('Model Context settings localize, persist and leave URL and extensions off', async ({ page }) => {
+  await withoutDefaultClock(page);
   await page.goto('/');
   const settings = await showSettings(page, 'Model Context');
   const area = settings.getByRole('tabpanel', { name: /^Model Context(?: \(\d+\))?$/ });
@@ -6940,6 +6958,7 @@ for (const precedingGroup of [false, true]) test(`Trailing activity moves above 
 });
 
 test('Gateway chat shares context, keeps composer reasoning through approval, and replays approved results once', async ({ page }) => {
+  await withoutDefaultClock(page);
   await page.clock.setFixedTime(new Date('2026-12-01T12:00:00.000Z'));
   await mockModels(page);
   const referenceId = 'openai/skill_reference_fixture';

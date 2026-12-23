@@ -1,6 +1,7 @@
 import type { AgentDefinition, AgentsConfig } from '@streaik/chat';
 
 const model = { id: 'openai/gpt-6-luna' };
+const chatProviderMetadata = { prompt_cache_options: { mode: 'implicit', ttl: '30m' } };
 const definitions = [
   ['welcome-message', 'Welcome message', {
     name: 'WelcomeMessageAgent', description: 'Creates short welcome messages.', model,
@@ -49,35 +50,12 @@ const definitions = [
   }],
   ['chat', 'Chat', {
     name: 'ChatAgent', description: 'Chat.',
-    // tools: [{ type: "date_time" }],
-    models: [{ id: 'openai/gpt-6-luna' },
-    {
-      id: 'openai/gpt-6-luna',
-      /* providerMetadata: {
-         prompt_cache_options: {
-           mode: "implicit",
-           ttl: "30m"
-         }
-       }*/
-    },
-    {
-      id: 'openai/gpt-6.1-terra',
-      /*   providerMetadata: {
-           prompt_cache_options: {
-             mode: "implicit",
-             ttl: "30m"
-           }
-         }*/
-    },
-    {
-      id: 'openai/gpt-6.2-sol',
-      /*    providerMetadata: {
-            prompt_cache_options: {
-              mode: "implicit",
-              ttl: "30m"
-            }
-          }*/
-    }],
+    tools: [{ type: 'date_time', execution: 'client' }],
+    models: [
+      { ...model, providerMetadata: chatProviderMetadata },
+      { id: 'openai/gpt-6.1-terra', providerMetadata: chatProviderMetadata },
+      { id: 'openai/gpt-6.2-sol', providerMetadata: chatProviderMetadata },
+    ],
     instructions: 'Chat',
     transcription: {
       id: "openai/gpt-live-transcribe"

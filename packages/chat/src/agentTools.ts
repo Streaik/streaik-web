@@ -1,9 +1,9 @@
 import { isObject } from './agentDefinition.ts';
 import type { JsonObject, JsonValue } from './agentDefinition.ts';
 import { mcpEndpoint } from './mcpConfiguration.ts';
-import { toolOptions } from './toolConfiguration.ts';
+import { hostedApprovalValue, toolOptions } from './toolConfiguration.ts';
 import type { ToolOptions } from './toolConfiguration.ts';
-import type { ResourceReadSettings } from './chatPreferences.ts';
+import type { ChatSearchSettings, ChatToolExecutionSettings, ResourceReadSettings } from './chatPreferences.ts';
 
 export const agentSearchTools = { tool_search: 'Tool search', resource_search: 'Resource search', skill_discovery: 'Skill Discovery' } as const;
 export const agentBuiltInTools = { date_time: 'Date time', resource_read: 'Read resources', ...agentSearchTools } as const;
@@ -38,13 +38,40 @@ export function enableAgentBuiltInTool(tools: JsonValue | undefined, type: keyof
   return list.some(tool => match(tool, { type })) ? list : [...list, { type }];
 }
 
-export function agentDateTimeTool(tools: JsonValue | undefined) {
-  return agentToolList(tools).map(object).find(tool => tool?.type === 'date_time');
+export function agentBuiltInTool(tools: JsonValue | undefined, type: keyof typeof agentBuiltInTools) {
+  return agentToolList(tools).map(object).find(tool => tool?.type === type);
+}
+
+export const agentDateTimeTool = (tools: JsonValue | undefined) => agentBuiltInTool(tools, 'date_time');
+
+export function agentToolExecution(tool?: JsonObject): ChatToolExecutionSettings | undefined {
+  if (!tool || tool.execution !== 'server' && Array.isArray(tool.allowed_callers) && !tool.allowed_callers.includes('direct')) return;
+  const approval = hostedApprovalValue(tool.require_approval);
+  return { enabled: true, execution: tool.execution === 'server' ? 'hosted' : 'client', ...(approval && { require_approval: approval }) };
+}
+
+export function agentSearchToolSettings(tool?: JsonObject): ChatSearchSettings | undefined {
+  const execution = agentToolExecution(tool);
+  if (!execution) return;
+  return { ...execution, ...(typeof tool?.model === 'string' && { model: tool.model }),
+    ...(object(tool?.allowed_tools)?.read_only === true && { allowed_tools: { read_only: true } }) };
 }
 
 export function agentResourceRead(tools: JsonValue | undefined): ResourceReadSettings | undefined {
-  const tool = agentToolList(tools).map(object).find(tool => tool?.type === 'resource_read');
+  const tool = agentBuiltInTool(tools, 'resource_read');
   if (tool && !Object.hasOwn(tool, 'enabled')) return { enabled: true, execution: tool.execution === 'server' ? 'hosted' : 'client' };
+}
+
+export function agentChatToolDefaults(tools?: JsonValue) {
+  return {
+    dateTime: agentToolExecution(agentBuiltInTool(tools, 'date_time')),
+    resourceRead: agentResourceRead(tools),
+    search: {
+      toolSearch: agentSearchToolSettings(agentBuiltInTool(tools, 'tool_search')),
+      resourceSearch: agentSearchToolSettings(agentBuiltInTool(tools, 'resource_search')),
+      skillDiscovery: agentSearchToolSettings(agentBuiltInTool(tools, 'skill_discovery')),
+    },
+  };
 }
 
 export function agentMcpServers(value?: JsonValue) {

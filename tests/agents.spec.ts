@@ -728,6 +728,48 @@ function finishText(route: Route, text: string, messageId = 'agent-reply') {
     body: chunks.map(chunk => `data: ${JSON.stringify(chunk)}\n\n`).join('') + 'data: [DONE]\n\n' });
 }
 
+test('ordinary chat inherits app-agent defaults and keeps explicit settings off after reload', async ({ page }) => {
+  await mockTextAgentModels(page);
+  const requests: { model: string; tools?: { name: string }[]; providerMetadata?: { openai?: Record<string, unknown> } }[] = [];
+  await page.route('**/gateway/api/chat', route => {
+    const body = route.request().postDataJSON();
+    const input = body.messages.at(-1);
+    const turn = /^Defaults check (\d+)$/.exec(input?.parts?.[0]?.text ?? '')?.[1];
+    if (input?.id !== 'streaik-app-agent-input' && turn) {
+      requests[Number(turn) - 1] = body;
+      return finishText(route, `Defaults reply ${turn}`, `defaults-${turn}`);
+    }
+    return finishText(route, 'Welcome and title');
+  });
+  await page.goto('/');
+  await enableOpenAI(page);
+  const badge = page.getByRole('button', { name: 'Remove Date time', exact: true });
+  const send = async (turn: number) => {
+    await page.getByRole('textbox', { name: 'Message', exact: true }).fill(`Defaults check ${turn}`);
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
+    await expect(page.getByText(`Defaults reply ${turn}`, { exact: true })).toBeVisible();
+  };
+  await expect(badge).toBeVisible();
+  await send(1);
+  expect(requests[0]).toMatchObject({ model: textAgentModel, providerMetadata: { openai: { prompt_cache_options: { mode: 'implicit', ttl: '30m' } } } });
+  expect(requests[0].tools).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'get_current_date_time' })]));
+
+  await badge.click();
+  await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
+  await dialog.getByRole('tab', { name: 'OpenAI', exact: true }).click();
+  const caching = dialog.getByRole('switch', { name: 'Prompt caching', exact: true });
+  await expect(caching).toBeChecked();
+  await caching.uncheck();
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.reload();
+  await enableOpenAI(page);
+  await expect(badge).toHaveCount(0);
+  await send(2);
+  expect(requests[1].tools?.some(({ name }) => name === 'get_current_date_time')).toBeFalsy();
+  expect(requests[1].providerMetadata?.openai?.prompt_cache_options).toBeUndefined();
+});
+
 test('welcome app agent shows a skeleton and falls back to Welcome on failure or when disabled', async ({ page }) => {
   await mockTextAgentModels(page);
   const welcomeText = 'Welcome to Streak! Ready to chat?';
@@ -1177,8 +1219,10 @@ test('Agents share provider forms and use the selected model’s saved native se
   await expect.poll(() => requests.find(request => request.textAgent && !request.welcome)).toMatchObject({
     model: alternate, metadata: native, beta: 'responses_multi_agent=v1',
   });
-  // Regular chat keeps its default include without inheriting the agent's model options.
-  expect(requests.find(request => !request.textAgent)?.metadata).toEqual({ openai: { include: ['reasoning.encrypted_content'] } });
+  // Regular chat uses the assigned Chat agent's defaults, not the auxiliary text agent's model options.
+  expect(requests.find(request => !request.textAgent)?.metadata).toEqual({ openai: {
+    include: ['reasoning.encrypted_content'], prompt_cache_options: { mode: 'implicit', ttl: '30m' },
+  } });
 
   await page.reload();
   await agents(page).click();

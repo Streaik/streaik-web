@@ -66,7 +66,7 @@ for (const theme of themes) {
     const openChatSettings = () => page.getByRole('button', { name: 'Chat settings', exact: true }).click();
     const openTab = (name: string) => chatSettings.getByRole('tab', { name, exact: true }).click();
     await openChatSettings();
-    await openTab('Tools');
+    await openTab('Tools (1)');
     if (theme === 'bootstrap') {
       await openTab('Choice');
       const toolChoice = chatSettings.getByRole('radiogroup', { name: 'Tool choice', exact: true });
@@ -121,7 +121,7 @@ for (const theme of themes) {
     await chatSettings.getByRole('button', { name: /^(Close|Save)$/ }).click();
 
     await openChatSettings();
-    await openTab('Tools (1)');
+    await openTab('Tools (2)');
     await openTab('Local (1)');
     await expect(ai).toBeChecked();
     await openTab('OpenAI');

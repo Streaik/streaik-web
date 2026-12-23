@@ -117,8 +117,10 @@ function ChatToolExecutionCard({ title, value = defaultChatSearch, models, onCha
   </ChatToolCard>;
 }
 
-export function ChatSettingsDialog({ dialog, value, onChange, saveConfiguration, hostedSkillsSupported, hostedPluginsSupported, browserToolsSupported, localToolsSupported, localPluginCapabilities, hasHistory, locked, localSkills, remoteSkills, providerModels, providerRoute, decisionModels, searchAvailable, toolRows, hostedConfigTools, hostedPluginMcpKeys, namespaceSupported, toolOptionsSupported, toolUsageSupported, voice: voiceContext, modelContext, workflow, activeCounts, structures }: {
+export function ChatSettingsDialog({ dialog, value, onChange, toolDefaults, providerDefaults, saveConfiguration, hostedSkillsSupported, hostedPluginsSupported, browserToolsSupported, localToolsSupported, localPluginCapabilities, hasHistory, locked, localSkills, remoteSkills, providerModels, providerRoute, decisionModels, searchAvailable, toolRows, hostedConfigTools, hostedPluginMcpKeys, namespaceSupported, toolOptionsSupported, toolUsageSupported, voice: voiceContext, modelContext, workflow, activeCounts, structures }: {
   dialog: DialogRef; value: ChatPreferences; onChange: (preferences: ChatPreferences) => void;
+  toolDefaults?: Pick<ChatPreferences, 'dateTime' | 'resourceRead' | 'search'>;
+  providerDefaults?: ProviderChatSettings;
   structures?: readonly Structure[];
   saveConfiguration?: ChatConfigurationSaveCardProps;
   hostedSkillsSupported: boolean; hostedPluginsSupported: boolean;
@@ -177,8 +179,11 @@ export function ChatSettingsDialog({ dialog, value, onChange, saveConfiguration,
   const localToolPlugins = localPlugins.filter(plugin => !hasDedicatedToolSetting(plugin.id) &&
     localPluginAvailability(plugin.id, localPluginCapabilities) !== 'hidden');
   const localCount = localToolPlugins.filter(plugin => value.plugins.includes(plugin.id)).length;
-  const hostedCount = Number(!!value.dateTime?.enabled) + Number(!!value.wait?.enabled) +
-    chatSearchKinds.filter(kind => searchAvailable[kind] && value.search[kind]?.enabled).length;
+  const dateTime = value.dateTime ?? toolDefaults?.dateTime;
+  const resourceRead = value.resourceRead ?? toolDefaults?.resourceRead;
+  const search = { ...toolDefaults?.search, ...value.search };
+  const hostedCount = Number(!!dateTime?.enabled) + Number(!!value.wait?.enabled) +
+    chatSearchKinds.filter(kind => searchAvailable[kind] && search[kind]?.enabled).length;
   const tabs: DialogTab<ChatSettingsTab>[] = [['general', t('General')]];
   const counted = (label: string, count: number) => count > 0 ? `${label} (${count.toLocaleString()})` : label;
   if (hasModelContext) tabs.push(['model-context', counted(t('Model Context'), activeCounts.modelContext)]);
@@ -260,15 +265,15 @@ export function ChatSettingsDialog({ dialog, value, onChange, saveConfiguration,
         </div>} />
       <div id={`${id}-tools-hosted-panel`} role="tabpanel" aria-labelledby={`${id}-tools-hosted-tab`} hidden={toolSection !== 'hosted'}>
         <div className="chat-tool-list">
-          <ChatToolExecutionCard title={t('Date time')} value={value.dateTime} locked={locked} approval
+          <ChatToolExecutionCard title={t('Date time')} value={dateTime} locked={locked} approval
             onChange={dateTime => onChange({ ...value, dateTime })} />
           <ChatToolExecutionCard title={t('Wait')} value={value.wait} locked={locked}
             onChange={wait => onChange({ ...value, wait })} />
           {chatSearchKinds.map(kind => <Fragment key={kind}>
-            {kind === 'resourceSearch' && <ChatToolExecutionCard title={t('Read resources')} value={value.resourceRead} locked={locked}
+            {kind === 'resourceSearch' && <ChatToolExecutionCard title={t('Read resources')} value={resourceRead} locked={locked}
               onChange={resourceRead => onChange({ ...value, resourceRead })} />}
             <ChatToolExecutionCard title={t(agentSearchTools[{ toolSearch: 'tool_search', resourceSearch: 'resource_search', skillDiscovery: 'skill_discovery' }[kind] as keyof typeof agentSearchTools])}
-            value={value.search[kind]} models={decisionModels} locked={locked} available={searchAvailable[kind]}
+            value={search[kind]} models={decisionModels} locked={locked} available={searchAvailable[kind]}
             approval={kind !== 'toolSearch'} readOnly={kind === 'skillDiscovery'}
             onChange={settings => onChange({ ...value, search: { ...value.search, [kind]: settings } })} />
            </Fragment>)}
@@ -332,7 +337,7 @@ export function ChatSettingsDialog({ dialog, value, onChange, saveConfiguration,
     {[...providers].map(([provider, models]) => <div key={provider} id={`${id}-${provider}-panel`}
       role="tabpanel" aria-labelledby={`${id}-${provider}-tab`} hidden={tab !== provider}>
       {tab === provider && <fieldset className="chat-provider-fields" disabled={locked} aria-label={chatProviderLabel(provider) ?? providerName(provider)}>
-        <ProviderChatForm key={resetKey} provider={provider} route={providerRoute} value={providerSettings[provider] ?? {}} models={models}
+        <ProviderChatForm key={resetKey} provider={provider} route={providerRoute} value={providerSettings[provider] ?? providerDefaults?.[provider] ?? {}} models={models}
           shellSkills={{ local: localSkills, remote: remoteSkills, remoteSkillOff, onBusyChange: setShellSkillBusy }}
           onChange={next => {
             if (dialog.current?.open) setDraft(current => ({ ...(current ?? value.providerSettings), [provider]: next }));

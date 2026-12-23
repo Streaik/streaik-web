@@ -5,7 +5,7 @@ import { defaultMcpPreferences, mcpTimeoutRange } from './mcpPreferences.ts';
 import type { McpPreferences } from './mcpPreferences.ts';
 import { persistentProviderChatSettings } from './providerChat/settings.ts';
 import type { ProviderChatSettings } from './providerChat/settings.ts';
-import { normalizeToolConfiguration } from './toolConfiguration.ts';
+import { hostedApprovalValue, normalizeToolConfiguration } from './toolConfiguration.ts';
 import type { ToolConfiguration } from './toolConfiguration.ts';
 import { normalizeToolPolicy } from './chatToolPolicy.ts';
 import type { ChatToolPolicy } from './chatToolPolicy.ts';
@@ -34,7 +34,6 @@ export type SkillExecution = ChatExecution;
 export const chatSearchPlugins = { toolSearch: localToolSearchPluginId, resourceSearch: localResourceSearchPluginId, skillDiscovery: skillSearchPluginId } as const;
 export const chatSearchKinds = ['toolSearch', 'resourceSearch', 'skillDiscovery'] as const;
 export type ChatSearchKind = (typeof chatSearchKinds)[number];
-export const hostedApprovalValue = (value: unknown) => value === 'always' || value === 'never' ? value : undefined;
 export type ChatToolExecutionSettings = { enabled: boolean; execution: 'client' | 'hosted'; require_approval?: 'always' | 'never' };
 export type ResourceReadSettings = Pick<ChatToolExecutionSettings, 'enabled' | 'execution'>;
 export const allowsResourceRead = (settings: ResourceReadSettings | undefined, execution: 'client' | 'hosted') =>

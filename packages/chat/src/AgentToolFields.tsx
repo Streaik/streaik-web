@@ -6,7 +6,7 @@ import { agentBuiltInTools, agentMcpAllows, agentMcpServers, agentMcpToolNames, 
 import type { AgentToolIdentity } from './agentTools';
 import { AgentExecutionField, AgentSelectField, AgentSwitch } from './AgentToolControls';
 import { useAppTranslation, useSelectSearch } from './i18n';
-import { hostedApprovalValue } from './chatPreferences';
+import { hostedApprovalValue } from './toolConfiguration';
 import { McpApprovalField } from './McpToolControls';
 import { ToolConfigurationEditor } from './ToolConfigurationEditor';
 import type { ToolConfigurationRow } from './ToolConfigurationEditor';

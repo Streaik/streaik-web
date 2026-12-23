@@ -58,7 +58,8 @@ export function normalizeProviderChatSettings(value: unknown): ProviderChatSetti
     const options = nativeObject(config);
     if (!options) continue;
     const native = id === 'openai' ? normalizeOpenAIOptions(options) : options;
-    if (Object.keys(native).length) settings.push([id, native]);
+    // An empty document is an explicit override, not a missing provider preference.
+    settings.push([id, native]);
   }
   return Object.fromEntries(settings);
 }

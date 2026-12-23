@@ -1,6 +1,6 @@
 import type { AgentDefinition, AgentModel, JsonObject } from './agentDefinition.ts';
 import { chatProviderForModel, chatProviderRequest, chatProviders, nativeObject } from './providerChat/settings.ts';
-import type { ChatProviderId, NativeOptions, NativeValue } from './providerChat/settings.ts';
+import type { ChatProviderId, NativeOptions, NativeValue, ProviderChatSettings } from './providerChat/settings.ts';
 import { savedAnthropicHeaders } from './providerChat/anthropic/options.ts';
 import { googleResponseFormats, withGoogleResponseFormats } from './providerChat/google/options.ts';
 import { shellSkillKey } from './providerChat/openai/shellSkills.ts';
@@ -205,6 +205,20 @@ export function agentChatProviderSettings(model?: AgentModel) {
   const provider = chatProviderForModel(model.id);
   const options = agentProviderOptions(model);
   return provider && options ? { [provider]: options } : undefined;
+}
+
+/** A provider document is atomic. An empty saved document explicitly clears the default. */
+export function appAgentProviderDefaults(models: readonly AgentModel[], candidates: readonly string[]): ProviderChatSettings {
+  const provider = candidates[0] && chatProviderForModel(candidates[0]);
+  if (!provider || candidates.some(id => chatProviderForModel(id) !== provider)) return {};
+  const options = candidates.map(id => agentProviderOptionsForId(models, id));
+  const first = options[0];
+  return first && options.every(option => equalOption(first, option)) ? { [provider]: first } : {};
+}
+
+function agentProviderOptionsForId(models: readonly AgentModel[], id: string) {
+  const model = models.find(model => model.id === id && (model.type == null || model.type === 'language'));
+  return model && agentProviderOptions(model);
 }
 
 export function agentProviderRequest(model: AgentModel) {
