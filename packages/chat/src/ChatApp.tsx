@@ -2973,6 +2973,9 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
       } else if (voiceProtocol === 'telenow') {
         const { startTelenowVoice } = await import('./telenowVoice');
         voice = await startTelenowVoice(gateway, modelId, run.controller.signal, events, text => { if (current()) setVoicePreview(text); });
+      } else if (voiceProtocol === 'hamsa') {
+        const { startHamsaVoice } = await import('./hamsaVoice');
+        voice = await startHamsaVoice(gateway, modelId, run.controller.signal, events, text => { if (current()) setVoicePreview(text); });
       } else if (voiceProtocol === 'whissle') {
         const { startWhissleVoice } = await import('./whissleVoice');
         voice = await startWhissleVoice(gateway, modelId, run.controller.signal, events, text => { if (current()) setVoicePreview(text); });
@@ -3211,7 +3214,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
             menuContainer={menuContainer} active={view === 'chat' && !locationIssue}
             world={worldProtocol || worldPhase ? { phase: worldPhase, ready: worldReady && (!routesLocked || worldPhase === 'active'),
               submit: submitWorld, stop: stopTurn } : undefined}
-            voice={voiceRun.current || (voiceProtocol && !chatVoiceRun.current) ? { phase: voicePhase, preview: voiceProtocol === 'soniox' ? voicePreview : undefined, start: () => { void startVoice(); }, stop: stopTurn,
+            voice={voiceRun.current || (voiceProtocol && !chatVoiceRun.current) ? { phase: voicePhase, preview: voiceProtocol === 'soniox' || voiceProtocol === 'hamsa' ? voicePreview : undefined, start: () => { void startVoice(); }, stop: stopTurn,
               manualTurn: () => voiceRun.current?.session?.manualTurn(), sendText: voiceRun.current?.session?.sendText,
               muted: voiceMuted, microphoneAvailable: voiceRun.current?.session?.setMicrophone ? microphone && capture.socket : undefined,
               video: selected[0]?.tags.includes('video') ? voiceRun.current?.session?.sendVideo : undefined,

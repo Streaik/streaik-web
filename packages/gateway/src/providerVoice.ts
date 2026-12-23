@@ -2,8 +2,10 @@ import { GatewayError } from './index.ts';
 
 const whissleBase = 'https://aws-gateway-backend.whissle.ai/bot';
 const telenowSocket = 'wss://api.telenow.ai/ws/web-agent';
-export type ProviderVoice = 'opperai' | 'fishaudio' | 'palabraai' | 'cartesia' | 'smallestai' | 'whissle' | 'telenow';
+const hamsaOrigin = 'https://api.tryhamsa.com';
+export type ProviderVoice = 'opperai' | 'fishaudio' | 'palabraai' | 'cartesia' | 'smallestai' | 'whissle' | 'telenow' | 'hamsa';
 export const providerVoiceForModel = (id: string): ProviderVoice | undefined => {
+  if (/^hamsa\/agents\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id)) return 'hamsa';
   if (/^telenow\/agents\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id)) return 'telenow';
   if (/^whissle\/agents\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)) return 'whissle';
   if (/^fishaudio\/agents\/[\w.-]{1,256}$/.test(id)) return 'fishaudio';
@@ -17,13 +19,21 @@ type FishJoin = { transport: 'livekit'; session_id: string; token: string; livek
 export type ProviderVoiceCredential = { provider: 'opperai'; url: string; protocols: string[] }
   | { provider: 'palabraai' | 'cartesia' | 'smallestai'; url: string } | { provider: 'fishaudio'; session: FishJoin }
   | { provider: 'whissle'; url: string; token: string }
-  | { provider: 'telenow'; url: string; sessionId: string; joinBy: number };
+  | { provider: 'telenow'; url: string; sessionId: string; joinBy: number }
+  | { provider: 'hamsa'; token: string };
 const object = (value: unknown) => value && typeof value === 'object' ? value as Record<string, unknown> : {};
 
 export function readProviderVoiceCredential(provider: ProviderVoice, payload: unknown, model?: string): ProviderVoiceCredential {
-  const { value, expires_at, url, providerMetadata, token: sessionId, expiresAt: joinBy } = object(payload);
+  const { value, expires_at, url, providerMetadata, token, expiresAt: joinBy } = object(payload);
   const invalid = () => new GatewayError('The gateway returned an invalid or expired voice credential.');
+  if (provider === 'hamsa') {
+    if (url !== hamsaOrigin || !model || providerVoiceForModel(model) !== provider || typeof token !== 'string' ||
+        !/^ct_[!-~]{1,4093}$/.test(token) || typeof joinBy !== 'number' || !Number.isSafeInteger(joinBy) ||
+        joinBy <= Date.now() / 1000) throw invalid();
+    return { provider, token };
+  }
   if (provider === 'telenow') {
+    const sessionId = token;
     if (url !== telenowSocket || !model || providerVoiceForModel(model) !== provider || typeof sessionId !== 'string' ||
         !/^[!-~]{1,256}$/.test(sessionId) || /^vai_live_/i.test(sessionId) || typeof joinBy !== 'number' ||
         !Number.isSafeInteger(joinBy) || joinBy <= Date.now() / 1000) throw invalid();
@@ -66,10 +76,10 @@ export function readProviderVoiceCredential(provider: ProviderVoice, payload: un
     return { provider, url: target.href };
   }
   const native = object(object(providerMetadata).fishaudio);
-  const { transport, session_id, token, livekit_url, expires_at: expiry, max_duration_seconds } = native;
+  const { transport, session_id, token: fishToken, livekit_url, expires_at: expiry, max_duration_seconds } = native;
   if (!target.hostname.endsWith('.livekit.cloud') && !target.hostname.endsWith('.fish.audio') && !target.hostname.endsWith('.fishaudio.com')) throw invalid();
-  if (transport !== 'livekit' || token !== value || livekit_url !== url || typeof session_id !== 'string' || !session_id || session_id.length > 256 ||
+  if (transport !== 'livekit' || fishToken !== value || livekit_url !== url || typeof session_id !== 'string' || !session_id || session_id.length > 256 ||
       typeof expiry !== 'string' || !Number.isFinite(Date.parse(expiry)) || Math.floor(Date.parse(expiry) / 1000) !== expires_at ||
       typeof max_duration_seconds !== 'number' || !Number.isSafeInteger(max_duration_seconds) || max_duration_seconds <= 0) throw invalid();
-  return { provider, session: { transport, session_id, token, livekit_url, expires_at: expiry, max_duration_seconds } };
+  return { provider, session: { transport, session_id, token: fishToken, livekit_url, expires_at: expiry, max_duration_seconds } };
 }

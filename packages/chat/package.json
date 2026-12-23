@@ -11,6 +11,7 @@
   "dependencies": {
     "@ai-sdk/react": "^4.0.183",
     "@fishaudio/agent-client": "^1.2.0",
+    "@hamsa-ai/voice-agents-sdk": "0.7.0",
     "@modelcontextprotocol/client": "^2.4.0",
     "@modelcontextprotocol/core": "^2.5.0",
     "@molotochok/msg-viewer": "^1.0.3",
