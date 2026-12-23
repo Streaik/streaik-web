@@ -8,7 +8,7 @@ import { OpenAIAudioChatForm } from './openai/OpenAIAudioChatForm';
 import { AnthropicChatConfigForm } from './anthropic/AnthropicChatConfigForm';
 import { GoogleChatConfigForm } from './google/GoogleChatConfigForm';
 import type { ShellSkillCatalog } from './openai/ShellSkillPicker';
-import { AderraChatForm, DitfaChatForm, SpekoChatForm } from './RouterChatForms';
+import { AderraChatForm, DitfaChatForm, SpekoChatForm, ThauraChatForm } from './RouterChatForms';
 import { commonProviderForm } from '../providerForms';
 import { ProviderSchemaEditor } from '../ProviderSchemaEditor';
 
@@ -18,6 +18,7 @@ const overrides: Partial<Record<string, ComponentType<ProviderFormProps & { shel
   'forms/aderra/language.json': AderraChatForm,
   'forms/ditfa/language.json': DitfaChatForm,
   'forms/speko/language.json': SpekoChatForm,
+  'forms/thaura/language.json': ThauraChatForm,
   'forms/cerebras/language.json': CerebrasChatConfigForm,
   'forms/together/language.json': TogetherChatConfigForm,
   'forms/anthropic/language.json': AnthropicChatConfigForm,

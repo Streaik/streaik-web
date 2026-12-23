@@ -89,11 +89,3 @@ export async function prepareVideoAttachments(messages: ChatMessage[], mode: Mod
   }));
   return { messages: prepared, replacements };
 }
-
-export function withVideoAttachments(value: RequestInit['body'], replacements: ReadonlyMap<string, Item>) {
-  if (!replacements.size || typeof value !== 'string') return value;
-  const body = JSON.parse(value);
-  if (!Array.isArray(body.input)) return value;
-  return JSON.stringify({ ...body, input: body.input.map((item: Item) => item.role === 'user' && Array.isArray(item.content) ?
-    { ...item, content: item.content.map((part: Item) => part.type === 'input_text' && typeof part.text === 'string' ? replacements.get(part.text) ?? part : part) } : item) });
-}

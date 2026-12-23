@@ -101,6 +101,7 @@ const scopedChatExtensions: Readonly<Record<string, {
   mansa: {},
   speko: {},
   scispace: {},
+  thaura: {},
 };
 
 export function supportsScopedChatOptions(provider: string, direct?: NativeChatEndpoint) {

@@ -3,6 +3,12 @@ import type { OptionsEditor } from './fields';
 import { nativeObject } from './settings';
 import type { NativeValue } from './settings';
 
+export function ThauraChatForm({ value, onChange }: OptionsEditor) {
+  const search = nativeObject(value.web_search_options);
+  return <Card title="Web search" toggle={{ checked: !!search,
+    onChange: enabled => onChange(setOption(value, 'web_search_options', enabled ? search ?? {} : undefined)) }} />;
+}
+
 export function DitfaChatForm({ value, onChange }: OptionsEditor) {
   return <Card title="Billing"><FieldGrid>
     <Choice label="Paid fallback" value={value.allow_paid} choices={{ true: 'Allow', false: 'Disallow' }}

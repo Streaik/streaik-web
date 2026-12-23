@@ -130,6 +130,20 @@ test('Mansa web tool choices stay native and scoped on both gateway chat routes'
   }
 });
 
+test('Thaura web search settings are available on Chat Completions-backed routes', () => {
+  const model = 'thaura/thaura';
+  const context = { provider: 'thaura', type: 'language', model };
+  for (const route of ['/api/chat', '/v1/chat/completions', '/v1/responses']) {
+    assert.equal(resolveProviderForm({ ...context, route })?.id, 'forms/thaura/language.json');
+  }
+  assert.equal(resolveProviderForm({ ...context, route: '/v1/messages' }), undefined);
+
+  assert.equal(chatProviderRequest({ thaura: {} }, model), undefined);
+  const { providerMetadata } = chatProviderRequest({ thaura: { seed: 2, web_search_options: {} } }, model);
+  const request = withScopedChatOptions({ body: JSON.stringify({ model }) }, 'thaura', providerMetadata);
+  assert.deepEqual(JSON.parse(request.body), { model, thaura: { seed: 2, web_search_options: {} } });
+});
+
 test('real-time options retain untouched native fields without replacing session controls', () => {
   const settings = normalizeRealtimeSettings({ realtime: {
     model: 'not-the-selected-model', tools: [{ type: 'function', name: 'not-a-client-tool' }], future: [0, false, null],

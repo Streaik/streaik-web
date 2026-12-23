@@ -819,7 +819,9 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
           if ((endpoint === '/v1/responses' || endpoint === '/v1/messages') && headers.get(hostedActivityHeader) === '1') protocol.set(hostedActivityHeader, '1');
           if (headers.get(mcpContextHeader) === '1') protocol.set(mcpContextHeader, '1');
           const auth: CredentialRequest = selection ? { kind: 'decision', provider: qualifiedModelProvider(selection.model)! } : { kind: 'chat', provider };
-          const outgoing = selection || !init ? init : withScopedChatOptions(init, provider, metadata);
+          // Thaura's saved language form configures its Chat Completions-backed routes only.
+          const outgoing = selection || !init || provider === 'thaura' && endpoint === '/v1/messages'
+            ? init : withScopedChatOptions(init, provider, metadata);
           return expectEventStream(await request(url, auth, outgoing, protocol, hostedSkillProviders(skills), hostedSearchProviders(hostedMcp),
             selection && modelSelectionProviders(selection), hostedMcp.some(tool => tool.type === 'skill_discovery'), selection ? undefined : retry(model)));
         } };

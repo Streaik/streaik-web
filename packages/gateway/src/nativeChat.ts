@@ -272,6 +272,10 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
       const anthropicMessages = anthropic && endpoint === '/v1/messages' && !managed;
       const anthropicProgram = prepareAnthropicProgramHistory(nativeHistory.messages, anthropicMessages ? model : undefined);
       const anthropicHistory = prepareAnthropicToolSearchHistory(anthropicProgram.messages, anthropicMessages ? model : undefined);
+      const attachmentReplacements = new Map(video.replacements);
+      const uiHistory = withoutHostedActivity(reasoningHistory(anthropicHistory.messages, endpoint, replayReasoning ? historyModel : undefined, googleResponses));
+      const preparedHistory = managedProvider === 'scispace' ? [] : target.gateway && historyModel?.startsWith('thaura/')
+        ? prepareThauraAttachments(uiHistory, endpoint, attachmentReplacements) : nativeAttachmentMessages(uiHistory, endpoint);
       const anthropicOutput = anthropicMessages ? anthropicToolSearchCapture(model, nativeHistory.messages) : undefined;
       const definitionsList = Array.isArray(definitions) ? definitions : [];
       const anthropicSearch = anthropic && endpoint === '/v1/messages' &&
@@ -304,7 +308,7 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
         body = withNativeHostedPlugins(body, endpoint, plugins, toolChoice);
         body = withNativeHostedMcp(body, endpoint, mcp, toolChoice);
         body = nativeHistory.body(body);
-        body = withVideoAttachments(body, video.replacements);
+        body = withNativeAttachments(body, endpoint, attachmentReplacements);
         body = anthropicHistory.body(body);
         body = anthropicProgram.body(body);
         if (anthropicMessages && !target.gateway) body = normalizeDirectAnthropicCallers(body);
@@ -378,8 +382,7 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
       // completed in an internal round and would otherwise reject a valid final text reply.
       const requiredByGateway = toolChoice === 'required' && target.gateway && (skills.length > 0 || mcp.length > 0);
       const result = streamText({
-        model: adapter, messages: managedProvider === 'scispace' ? [{ role: 'user', content: '' }] : await convertToModelMessages(nativeAttachmentMessages(withoutHostedActivity(
-          reasoningHistory(anthropicHistory.messages, endpoint, replayReasoning ? historyModel : undefined, googleResponses)), endpoint), { tools, ignoreIncompleteToolCalls: true }),
+        model: adapter, messages: managedProvider === 'scispace' ? [{ role: 'user', content: '' }] : await convertToModelMessages(preparedHistory, { tools, ignoreIncompleteToolCalls: true }),
         instructions, tools, toolChoice: !requiredByGateway && (Object.keys(tools).length || nativeTools.length || target.gateway && skills.length || mcp.length)
           ? chatToolChoice(toolChoice) : undefined,
         ...(typeof anthropicLimit === 'number' && { maxOutputTokens: anthropicLimit }),
@@ -463,5 +466,6 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
     async reconnectToStream() { return null; },
   };
 }
-import { prepareVideoAttachments, videoReadMode, withVideoAttachments } from './videoRead.ts';
+import { prepareVideoAttachments, videoReadMode } from './videoRead.ts';
+import { prepareThauraAttachments, withNativeAttachments } from './nativeAttachments.ts';
 import { mergeCompatibleChatOptions } from './nativeToolOptions.ts';
