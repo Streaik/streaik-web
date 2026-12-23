@@ -1,6 +1,6 @@
 import { GatewayError, expectEventStream } from './index.ts';
 import { addisScribeModel, addisScribeSocket, addisTicket } from './addis.ts';
-import type { ScribeLanguage, ScribeSession } from 'addisai';
+import type { AddisScribeLanguage, AddisScribeSession } from './addis.ts';
 
 export const gatewayTranscriptionEndpoints = ['/api/transcriptions', '/v1/audio/transcriptions', '/api/transcriptions/stream'] as const;
 export type GatewayTranscriptionEndpoint = typeof gatewayTranscriptionEndpoints[number];
@@ -29,7 +29,7 @@ export type BreadTranscriptionCredential = { provider: 'breadtts'; url: string; 
 export type TogetherTranscriptionCredential = { provider: 'together'; model: string; secret: string };
 export type LiveTranscriptionCredential = { provider: 'openai'; secret: string }
   | { provider: 'morph'; secret: string; url: string }
-  | { provider: 'addisai'; session: ScribeSession; speakers: boolean }
+  | { provider: 'addisai'; session: AddisScribeSession; speakers: boolean }
   | { provider: 'gladia' | 'google' | 'assemblyai'; url: string }
   | { provider: 'deepgram'; url: string; secret: string }
   | NativeSocketTranscriptionCredential | BinaryNativeTranscriptionCredential | TogetherTranscriptionCredential | BreadTranscriptionCredential;
@@ -363,7 +363,7 @@ export function readLiveTranscriptionCredential(model: string, payload: unknown,
   if (provider === 'addisai' && typeof addis?.request_id === 'string') return { provider, speakers: addis.speakers === true,
     session: { ...addisTicket(payload, addisScribeSocket), requestId: addis.request_id, maxAudioSeconds: 900,
       backend: addis.backend === 'standard' ? 'standard' : 'turbo', chunk: addis.chunk === '1120ms' ? '1120ms' : '320ms',
-      language: addisScribeModel.exec(model)?.[1] as ScribeLanguage } };
+      language: addisScribeModel.exec(model)?.[1] as AddisScribeLanguage } };
   const { value, url, token, expires_at, expiresAt = expires_at } = object(payload);
   if (typeof expiresAt === 'number' && expiresAt * 1000 <= Date.now()) throw new GatewayError('The microphone session credential expired. Start again.');
   if (provider === 'openai' && typeof value === 'string' && value.trim()) return { provider, secret: value };

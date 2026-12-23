@@ -192,7 +192,7 @@ async function runAddisScribe(stream: MediaStream, credential: Extract<Awaited<R
   const active = AbortSignal.any([signal, failure.signal]);
   const consume = async () => {
     for await (const event of wire) {
-      if (event.type === 'transcript.partial') update(snapshot({}), event.text);
+      if (event.type === 'transcript.partial' && typeof event.text === 'string') update(snapshot({}), event.text);
       if (event.type === 'transcript.completed') update(snapshot(record(event.data)), '');
     }
   };
