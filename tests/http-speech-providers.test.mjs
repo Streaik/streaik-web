@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { readSpeech, restoreSpeechAudio, speechRequestBody } from '../packages/gateway/src/speech.ts';
+import { completeSpeechResult, readSpeech, restoreSpeechAudio, speechRequestBody } from '../packages/gateway/src/speech.ts';
 import { transcriptionBody } from '../packages/gateway/src/transcriptions.ts';
 import { normalizeSpeechPreferences, speechOptionsForModel } from '../packages/chat/src/speechPreferences.ts';
 
@@ -63,4 +63,56 @@ test('encoded provider speech plays and replays through the existing audio contr
     assert.equal(clip.type, 'audio/mpeg');
     assert.deepEqual(Array.from(new Uint8Array(await clip.arrayBuffer())), [1, 2, 3, 4]);
   }
+});
+
+test('OpenSpeech uses the generic Gateway payload and plays the returned native format', async () => {
+  const model = 'openspeech/kokoro-82m/bf_emma';
+  const request = { model, text: 'Hello', outputFormat: 'mp3', providerOptions: { openspeech: { catalogVersion: '2026-09-20.1' } } };
+  const body = speechRequestBody('/api/speech', request, 'openspeech');
+  assert.equal(body.model, model);
+  assert.equal(body.voice, undefined);
+  assert.deepEqual(body.providerOptions, request.providerOptions);
+  const fixture = { audio: { base64: 'AQIDBA==', format: 'wav', mediaType: 'audio/wav' } };
+  const clip = await readSpeech('/api/speech', Response.json(fixture), request);
+  assert.equal(clip.format, 'wav');
+  assert.equal(clip.audio.type, 'audio/wav');
+  assert.deepEqual(clip.speechResponse, fixture);
+});
+
+test('Voicely native PCM generates playback WAV while retaining original samples for replay', async () => {
+  const model = 'voicely/voicely-tts-narration-v1/vly_f02';
+  const request = { model, text: 'Hello', providerOptions: { voicely: { language_code: 'vly-lang:swedish', output_format: 'pcm_16000', webhook: false } } };
+  assert.deepEqual(speechRequestBody('/api/speech/stream', request, 'voicely').providerOptions, request.providerOptions);
+  const native = speechRequestBody('/v1/audio/speech', request, 'voicely');
+  assert.equal(native.output_format, 'pcm_16000');
+  assert.equal(native.language_code, 'vly-lang:swedish');
+  assert.equal(native.webhook, false);
+
+  const chunks = [];
+  const result = await readSpeech('/v1/audio/speech', new Response(new Uint8Array([1, 2, 3, 4]), {
+    headers: { 'content-type': 'audio/pcm; rate=16000' },
+  }), request, undefined, (bytes, type, rate) => chunks.push([Array.from(bytes), type, rate]));
+  const archived = await completeSpeechResult(result);
+  assert.deepEqual(chunks, [[[1, 2, 3, 4], 'audio/pcm', 16000]]);
+  assert.deepEqual(archived.audio, { base64: 'AQIDBA==', mediaType: 'audio/pcm', format: 'pcm' });
+  for (const clip of [result.audio, restoreSpeechAudio(archived, model)]) {
+    const bytes = await clip.arrayBuffer();
+    assert.equal(clip.type, 'audio/wav');
+    assert.equal(new DataView(bytes).getUint32(24, true), 16000);
+    assert.deepEqual([...new Uint8Array(bytes, 44)], [1, 2, 3, 4]);
+  }
+});
+
+test('Voicely streams μ-law and rejects partial audio without a finish event', async () => {
+  const request = { model: 'voicely/voicely-flash-v1/vly_f02', text: 'Hello' };
+  const audio = 'data: {"type":"audio","audio":"AQID","audioFormat":{"type":"mulaw","rate":8000}}\n\n';
+  const finish = 'data: {"type":"finish","providerMetadata":{"voicely":{"audioFormat":"mulaw","sampleRate":8000}}}\n\n';
+  const stream = (body) => new Response(body, { headers: { 'content-type': 'text/event-stream' } });
+  const result = await readSpeech('/api/speech/stream', stream(audio + finish), request);
+  const wave = new DataView(await result.audio.arrayBuffer());
+  assert.equal(wave.getUint16(20, true), 7);
+  assert.equal(wave.getUint32(24, true), 8000);
+  assert.equal(wave.getUint32(54, true), 3);
+  assert.equal(result.speechResponse.audio.base64, 'AQID');
+  await assert.rejects(readSpeech('/api/speech/stream', stream(audio), request), /ended before it completed/);
 });
