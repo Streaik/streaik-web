@@ -51,6 +51,17 @@ export function mergeAnthropicMessagesOptions(body: BodyInit | null | undefined,
   return JSON.stringify(request);
 }
 
+// Match the existing Anthropic options supported by the gateway's Responses bridge.
+const anthropicResponsesOptions = new Set([
+  'thinking', 'output_config', 'container', 'cache_control', 'top_k', 'stop_sequences', 'inference_geo', 'speed', 'tools',
+]);
+
+export function mergeAnthropicResponsesOptions(body: RequestInit['body'], options: Record<string, unknown> | undefined) {
+  if (!options || typeof body !== 'string') return body;
+  const native = Object.fromEntries(Object.entries(options).filter(([name]) => anthropicResponsesOptions.has(name)));
+  return Object.keys(native).length ? JSON.stringify({ ...JSON.parse(body), anthropic: native }) : body;
+}
+
 const ownedResponsesFields = new Set([
   'model', 'input', 'messages', 'instructions', 'prompt', 'stream', 'stream_options', 'store', 'background',
   'previous_response_id', 'conversation', 'tools', 'tool_choice', 'authorization', 'api_key', 'apikey', 'x-api-key', 'headers', 'openai',

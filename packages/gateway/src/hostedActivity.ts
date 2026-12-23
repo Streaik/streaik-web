@@ -49,6 +49,7 @@ export function hostedActivityRelay() {
   }
 
   return {
+    has(callId: string) { return calls.has(callId); },
     tap(response: Response) {
       if (!response.ok || !response.body) return response;
       // The SDK buffers leading unknown frames until normal output arrives. Read only the

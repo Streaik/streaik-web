@@ -6,7 +6,7 @@ import type { DirectMetricsOptions } from './directMetrics.ts';
 import { chatToolChoice, GatewayError } from './index.ts';
 import type { ChatMessage, ChatMessageMetadata, NativeChatEndpoint } from './index.ts';
 import { earlyStreamError, nativeStreamError, safeMessage } from './errorDetails.ts';
-import { anthropicChatProtocolHeaders, extendNativeTools, mergeAnthropicMessagesOptions, mergeOpenAIResponsesOptions } from './nativeToolOptions.ts';
+import { anthropicChatProtocolHeaders, extendNativeTools, mergeAnthropicMessagesOptions, mergeAnthropicResponsesOptions, mergeOpenAIResponsesOptions } from './nativeToolOptions.ts';
 import { clientToolSearchName, deferredToolReferences } from './toolSearch.ts';
 import { withNativeHostedSkills } from './hostedSkills.ts';
 import type { HostedSkill } from './hostedSkills.ts';
@@ -299,6 +299,7 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
         let body = target.requestBody ? target.requestBody(init.body) : extendNativeTools(init.body, definitions, endpoint, model);
         if (openAIResponses) body = mergeOpenAIResponsesOptions(body, videoMode ? { ...nativeOptions, include } : nativeOptions, registerSearch);
         if (anthropic && endpoint === '/v1/messages') body = mergeAnthropicMessagesOptions(body, anthropicOptions, toolChoice);
+        if (anthropic && target.gateway && endpoint === '/v1/responses') body = mergeAnthropicResponsesOptions(body, anthropicOptions);
         if (endpoint === '/v1/chat/completions' && !target.requestBody && !managed)
           body = mergeCompatibleChatOptions(body, providerMetadata, model);
         if (!target.requestBody) body = withNativeReasoning(body, endpoint, reasoning);
@@ -396,7 +397,7 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
         experimental_download: async (files) => files.map(() => null),
         onError: () => {},
       });
-      const stream = result.toUIMessageStream<ChatMessage>({
+      let stream = result.toUIMessageStream<ChatMessage>({
         originalMessages: messages,
         sendStart: !hostedActivity && !managed,
         onError: (error) => {
@@ -438,6 +439,13 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
               ...(copilotReply && { copilot: copilotReply }) } } : {}) };
         },
       });
+      if (anthropic && endpoint === '/v1/responses' && hostedActivity) {
+        // The MCP replay item and the live activity describe the same invocation.
+        // Prefer the activity card, which retains the structured tool output.
+        stream = stream.pipeThrough(new TransformStream({ transform(chunk, controller) {
+          if (!('toolCallId' in chunk) || !hostedActivity.has(chunk.toolCallId)) controller.enqueue(chunk);
+        } }));
+      }
       const withForms = (value: typeof stream) => formCapture?.stream(value) ?? value;
       if (copilot) {
         let activitySent = false;

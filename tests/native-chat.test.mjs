@@ -1376,6 +1376,80 @@ test('Gateway Responses replays a signed hosted MCP result in order without crea
   assert.equal(requests[1].store, false);
 });
 
+test('Anthropic-backed Responses puts saved hosted rounds before the answer after a browser tool continuation', async () => {
+  const model = 'anthropic/claude-haiku-5-5';
+  const tool = { name: 'get_location', inputSchema: { type: 'object', properties: {} } };
+  const hostedMcp = [{ type: 'mcp', server_label: 'countries', server_url: 'https://countries.example.test/mcp', require_approval: 'never' }];
+  const options = { tools: [{ type: 'code_execution_20250825', name: 'code_execution' }], thinking: { type: 'adaptive' } };
+  const body = { model, tools: [tool], hostedMcp, providerMetadata: { anthropic: { max_tokens: 300, ...options } } };
+  const output = { content: [], structuredContent: { borders: ['BEL', 'DEU'] } };
+  const marker = { type: 'mcp_call', id: 'mcp_streaik_borders', name: 'lookup', server_label: 'countries', status: 'completed',
+    arguments: '{"cca":"NL"}', output: JSON.stringify(output) };
+  const answer = { type: 'message', id: 'msg_countries', role: 'assistant', status: 'completed',
+    content: [{ type: 'output_text', text: 'Belgium and Germany.', annotations: [] }] };
+  const receipts = { [marker.id]: 'fixture-history' };
+  const previous = { id: 'a1', role: 'assistant', parts: [{ type: 'step-start' },
+    { type: 'dynamic-tool', toolName: tool.name, toolCallId: 'toolu_location', state: 'output-available', input: {}, output: 'NL' }] };
+  const posted = [];
+  const gateway = createGateway(root, () => ({ 'X-Anthropic-Key': 'fixture' }), async (_url, init) => {
+    posted.push(JSON.parse(init.body));
+    if (posted.length > 1) return response(responses, model);
+    const activity = { callId: marker.id, name: 'lookup', input: { cca: 'NL' } };
+    const envelope = { id: 'resp_countries', model, created_at: 1, usage: { input_tokens: 3, output_tokens: 2, total_tokens: 5 } };
+    return sse([
+      { type: 'streaik.hosted_tool_activity', activity }, { type: 'streaik.hosted_tool_activity', activity: { ...activity, output } },
+      { type: 'response.created', response: envelope },
+      { type: 'response.output_item.added', output_index: 0, item: marker },
+      { type: 'response.output_item.done', output_index: 0, item: marker },
+      { type: 'response.output_item.added', output_index: 1, item: { ...answer, content: [] } },
+      { type: 'response.output_text.delta', output_index: 1, content_index: 0, item_id: answer.id, delta: answer.content[0].text },
+      { type: 'response.output_item.done', output_index: 1, item: answer },
+      { type: 'response.completed', response: { ...envelope, status: 'completed', output: [marker, answer], metadata: { streaik_mcp_history: receipts } } },
+    ]);
+  });
+  const transport = gateway.chatTransport(responses);
+  const stream = await transport.sendMessages({ chatId: 'countries', messages: [messages[0], previous], body, trigger: 'submit-message' });
+  const saved = JSON.parse(JSON.stringify((await Array.fromAsync(readUIMessageStream({ stream, message: previous, terminateOnError: true }))).at(-1)));
+  assert.deepEqual(saved.metadata.responsesMcp.receipts, receipts);
+  assert.equal(saved.metadata.responsesMcp.positions[marker.id], 1);
+  assert.deepEqual(saved.parts.filter(part => part.type === 'dynamic-tool' && part.toolName === 'lookup').map(part => part.toolCallId),
+    [`streaik-hosted:${marker.id}`]);
+  const replay = await send(transport, model, { messages: [messages[0], saved, messages[2]], body });
+  assert.ok(posted[1], JSON.stringify(replay));
+  const next = posted[1];
+  assert.equal(next.max_output_tokens, 300);
+  assert.deepEqual(next.anthropic, options);
+  assert.deepEqual(next.streaik_mcp_history, receipts);
+  const location = next.input.findIndex(item => item.type === 'function_call_output' && item.call_id === 'toolu_location');
+  assert.ok(location > 0);
+  assert.deepEqual(next.input[location + 1], marker);
+  assert.equal(next.input[location + 2].content, answer.content[0].text);
+  assert.equal(next.input[location + 3].role, 'user');
+  assert.doesNotMatch(JSON.stringify(next.input), /streaik-responses-mcp:|streaik-hosted:/);
+});
+
+test('Native Messages keeps portable text when opening saved API Chat hosted history', async () => {
+  const model = 'anthropic/claude-haiku-5-5';
+  const saved = { id: 'api-assistant', role: 'assistant', metadata: { model }, parts: [
+    { type: 'step-start' },
+    { type: 'reasoning', text: '', providerMetadata: { anthropic: { nativeBlock: { type: 'thinking', thinking: '', signature: 'bound-to-hosted-prefix' } } } },
+    { type: 'text', text: 'Belgium and Germany.' },
+    { type: 'reasoning', text: '', providerMetadata: { anthropic: { nativeMessagesStep: {
+      model, id: 'msg_countries', stopReason: 'end_turn', hostedProof: 'fixture', hosted: { prefix: [], results: [] },
+      content: [{ type: 'text', text: 'Belgium and Germany.' }],
+    } } } },
+  ] };
+  const posted = [];
+  const gateway = createGateway(root, () => ({ 'X-Anthropic-Key': 'fixture' }), async (_url, init) => {
+    posted.push(JSON.parse(init.body));
+    return response(messagesApi, model);
+  });
+  await send(gateway.chatTransport(messagesApi), model, { messages: [messages[0], saved, messages[2]] });
+  assert.equal(posted.length, 1);
+  const answer = posted[0].messages.find(message => message.role === 'assistant');
+  assert.deepEqual(answer.content, [{ type: 'text', text: 'Belgium and Germany.' }]);
+});
+
 for (const endpoint of gatewayChatEndpoints) test(`Gateway sends named hosted skills on ${endpoint} and scopes the skill key`, async () => {
   const api = endpoint === '/api/chat';
   const model = endpoint === messagesApi ? 'anthropic/claude-sonnet-4-6' : 'openai/gpt-4.1-mini';

@@ -64,14 +64,18 @@ export function prepareAnthropicProgramHistory(messages: ChatMessage[], model: s
   const prepared = messages.map(message => {
     if (message.role !== 'assistant') return message;
     return { ...message, parts: steps(message.parts).flatMap((step): Part[] => {
-      const snapshots = step.flatMap(part => {
+      const saved = step.flatMap(part => {
         const raw = part.type === 'reasoning' ? asRecord(part.providerMetadata?.anthropic?.nativeMessagesStep) : undefined;
         return raw && model && raw.model === model ? [raw] : [];
       });
+      // Native Messages cannot restore API Chat's protected hosted input. Keep the
+      // portable parts, but not thinking blocks bound to that omitted prefix.
+      const hosted = saved.some(raw => raw.hosted !== undefined || raw.hostedProof !== undefined);
+      const snapshots = hosted ? [] : saved;
       if (!snapshots.length) {
         if (step.some(part => part.type === 'text' || 'toolCallId' in part && !part.providerExecuted)) lastStep = undefined;
         return step.filter(part => {
-          if (part.type === 'reasoning' && part.providerMetadata?.anthropic?.nativeMessagesStep) return false;
+          if (part.type === 'reasoning' && (hosted || part.providerMetadata?.anthropic?.nativeMessagesStep)) return false;
           if (!('toolCallId' in part)) return true;
           const call = asRecord(part.callProviderMetadata?.anthropic?.nativeBlock);
           const result = 'resultProviderMetadata' in part ? asRecord(part.resultProviderMetadata?.anthropic?.nativeBlock) : undefined;
