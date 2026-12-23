@@ -48,7 +48,8 @@ function SchemaField({ name, field, root, value, onChange }: FieldProps) {
     const NumberField = schema.type === 'integer' ? Integer : Decimal;
     return <NumberField label={label} value={value} min={schema.minimum} max={schema.maximum} onChange={onChange} />;
   }
-  if (simple && schema.type === 'string' && (value === undefined || typeof value === 'string')) {
+  const nullableString = Array.isArray(schema.type) && schema.type.length === 2 && schema.type.includes('string') && schema.type.includes('null');
+  if (simple && (schema.type === 'string' || nullableString) && (value === undefined || typeof value === 'string' || (nullableString && value === null))) {
     return <div className="chat-provider-schema-field"><label htmlFor={id}>{t(label)}</label>
       <Input id={id} value={value ?? ''} minLength={schema.minLength} maxLength={schema.maxLength} pattern={schema.pattern}
         onChange={event => onChange(event.currentTarget.value || undefined)} />

@@ -38,7 +38,7 @@ import { addisRequestId } from './addis.ts';
 export { connectAddisScribe } from './addis.ts';
 import { googleLiveTranscriptionSetup, isTranscriptionEndpoint, liveTranscriptionProvider, openAITranscriptionSession, readLiveTranscriptionCredential, readNativeTranscript, readTranscript, readTranscriptStream, speechmaticsRegion, transcriptionBody } from './transcriptions.ts';
 import type { GatewayTranscriptionEndpoint, LiveTranscriptionOptions, TranscriptionOptions } from './transcriptions.ts';
-export { deepgramTranscriptionSwitches, deepLTargetLanguage, gatewayTranscriptionEndpoints, googleLiveTranscriptionSetup, isLiveTranscriptionModel, isTranscriptionEndpoint, liveTranscriptionProvider, openAITranscriptionFormats, openAITranscriptionSocket, supportsFileTranscription, transcriptionFileAccept, transcriptionMediaType, transcriptionUploadLimit, usesTranscriptionWebSocket } from './transcriptions.ts';
+export { deepgramTranscriptionSwitches, deepLTargetLanguage, gatewayTranscriptionEndpoints, googleLiveTranscriptionSetup, isLiveTranscriptionModel, isTranscriptionEndpoint, liveTranscriptionProvider, morphTranscriptionAudio, openAITranscriptionFormats, openAITranscriptionSocket, supportsFileTranscription, transcriptionFileAccept, transcriptionMediaType, transcriptionUploadLimit, usesTranscriptionWebSocket } from './transcriptions.ts';
 export type { BinaryNativeTranscriptionCredential, BreadTranscriptionCredential, GatewayTranscriptionEndpoint, GoogleLiveTranscriptionConfig, LiveTranscriptionOptions, NativeSocketTranscriptionCredential, TogetherTranscriptionCredential, Transcript, TranscriptSegment, TranscriptionConfig, TranscriptionOptions } from './transcriptions.ts';
 export { transcriptionResult } from './transcriptions.ts';
 export { isMediaHeader } from './mediaResponse.ts';
@@ -738,8 +738,10 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
       const provider = liveTranscriptionProvider(model);
       if (!provider) throw new GatewayError('Choose a compatible microphone transcription model.');
       const addis = provider === 'addisai' ? { ...native, request_id: addisRequestId(native?.request_id) } : undefined;
-      const path = provider === 'openai' || provider === 'together' ? 'v1/realtime/client_secrets' : `api/realtime/token/${model.split('/').map(encodeURIComponent).join('/')}`;
-      const body = provider === 'openai' ? { session: openAITranscriptionSession(model, language, native) }
+      const nativeSecret = provider === 'openai' || provider === 'morph';
+      const path = nativeSecret || provider === 'together' ? 'v1/realtime/client_secrets' : `api/realtime/token/${model.split('/').map(encodeURIComponent).join('/')}`;
+      const body = nativeSecret ? { session: openAITranscriptionSession(model, language, native),
+        ...(provider === 'morph' ? { expires_after: { anchor: 'created_at', seconds: 60 } } : {}) }
         : provider === 'together' ? { session: { model } }
         : addis ? { sessionConfig: { providerOptions: { addisai: addis } } }
         : provider === 'google' ? { sessionConfig: { providerOptions: { google: {

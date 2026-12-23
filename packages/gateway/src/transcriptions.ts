@@ -11,7 +11,8 @@ import { mediaResponseDetails } from './mediaResponse.ts';
 
 export type TranscriptSegment = { text: string; startSecond: number; endSecond: number; speaker?: string };
 export type Transcript = { text: string; segments: TranscriptSegment[]; durationInSeconds?: number; language?: string;
-  providerMetadata?: { gateway?: { cost: number }; google?: Record<string, unknown>; addisai?: Record<string, unknown> };
+  providerMetadata?: { gateway?: { cost: number }; google?: Record<string, unknown>; addisai?: Record<string, unknown>;
+    morph?: { turns: { item_id: string; usage: Record<string, unknown> }[] } };
   transcriptionResponse?: Record<string, unknown>;
   sourceResponses?: { offset: number; end: number; result: Record<string, unknown> }[];
   /** Provider-reported session counters observed in the browser, not gateway billing. */
@@ -27,6 +28,7 @@ export type BinaryNativeTranscriptionCredential = { provider: 'speechmatics' | '
 export type BreadTranscriptionCredential = { provider: 'breadtts'; url: string; secret: string };
 export type TogetherTranscriptionCredential = { provider: 'together'; model: string; secret: string };
 export type LiveTranscriptionCredential = { provider: 'openai'; secret: string }
+  | { provider: 'morph'; secret: string; url: string }
   | { provider: 'addisai'; session: ScribeSession; speakers: boolean }
   | { provider: 'gladia' | 'google' | 'assemblyai'; url: string }
   | { provider: 'deepgram'; url: string; secret: string }
@@ -54,6 +56,7 @@ const openAILive = /^openai\/gpt-live-transcribe(?:-\d{4}-\d{2}-\d{2})?$/;
 const openAIWhisper = /^openai\/gpt-realtime-whisper(?:-\d{4}-\d{2}-\d{2})?$/;
 const openAILegacyLive = /^openai\/gpt-realtime(?:-[\w-]+)?-transcribe(?:-|$)/;
 const openAIDualTranscription = 'openai/gpt-transcribe';
+const morphModels = new Set(['morph/morph-transcribe-live', 'morph/morph-transcribe']);
 const googleLiveSocket = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained';
 const deepgramLiveSocket = 'wss://api.deepgram.com/v1/listen';
 const breadSocket = 'wss://api.breadtts.com/v1/audio/transcriptions/stream';
@@ -75,6 +78,7 @@ export function isLiveTranscriptionModel(model: string) {
 export function liveTranscriptionProvider(model: string) {
   if (addisScribeModel.test(model)) return 'addisai';
   if (model === openAIDualTranscription || openAITranscriptionSocket(model) || openAILegacyLive.test(model)) return 'openai';
+  if (morphModels.has(model)) return 'morph';
   if (togetherLive.has(model)) return 'together';
   if (model === 'gladia/solaria-3') return 'gladia';
   if (googleLiveTranscription(model)) return 'google';
@@ -102,15 +106,28 @@ export function openAITranscriptionSocket(model: string) {
   return openAILive.test(model) || openAIWhisper.test(model);
 }
 
+export function morphTranscriptionAudio(native?: TranscriptionConfig) {
+  const input = object(object(native?.audio).input);
+  const rate = object(input.format).rate ?? 24000;
+  if (rate !== 16000 && rate !== 24000) throw new GatewayError('Morph requires 16 or 24 kHz PCM audio.');
+  const turnDetection = input.turn_detection === undefined ? null : input.turn_detection;
+  return { rate, turnDetection };
+}
+
 export function openAITranscriptionSession(model: string, language?: string, native?: TranscriptionConfig) {
   const socket = openAITranscriptionSocket(model);
+  const morph = morphModels.has(model) ? morphTranscriptionAudio(native) : undefined;
   const { audio: rawAudio, ...config } = native ?? {};
   for (const key of Object.keys(config)) if (['type', 'model', 'tools', 'tool_choice', 'headers', 'authorization', 'api_key', 'api-key'].includes(key.toLowerCase())) delete config[key];
   const audio = object(rawAudio), input = object(audio.input);
+  const transcription = object(input.transcription);
+  const hint = language && (!morph || (!Object.hasOwn(transcription, 'language') && !Object.hasOwn(transcription, 'languages')))
+    ? openAILive.test(model) ? { languages: [language] } : { language } : {};
   return { ...config, type: 'transcription', audio: { ...audio, input: { ...input,
-    ...(socket ? { format: { type: 'audio/pcm', rate: 24000 } } : {}),
-    transcription: { ...(language ? openAILive.test(model) ? { languages: [language] } : { language } : {}), ...object(input.transcription), model },
-    turn_detection: socket ? null : { type: 'server_vad' },
+    ...(morph ? { format: { ...object(input.format), type: 'audio/pcm', rate: morph.rate } }
+      : socket ? { format: { type: 'audio/pcm', rate: 24000 } } : {}),
+    transcription: { ...hint, ...transcription, model },
+    turn_detection: morph ? morph.turnDetection : socket ? null : { type: 'server_vad' },
   } } };
 }
 
@@ -350,6 +367,11 @@ export function readLiveTranscriptionCredential(model: string, payload: unknown,
   const { value, url, token, expires_at, expiresAt = expires_at } = object(payload);
   if (typeof expiresAt === 'number' && expiresAt * 1000 <= Date.now()) throw new GatewayError('The microphone session credential expired. Start again.');
   if (provider === 'openai' && typeof value === 'string' && value.trim()) return { provider, secret: value };
+  if (provider === 'morph' && typeof value === 'string' && /^ek_[0-9a-fA-F]{32}$/.test(value) &&
+      typeof expires_at === 'number' && Number.isSafeInteger(expires_at) && expires_at * 1000 > Date.now()) {
+    const nativeModel = model.slice('morph/'.length);
+    return { provider, secret: value, url: `wss://api.morphllm.com/v1/realtime?intent=transcription&model=${nativeModel}` };
+  }
   if (provider === 'voicemaker' && url === 'wss://api.myvoicemaker.ai/dev/v1/transcribe/stream' && typeof token === 'string'
       && /^vmst_[\w.-]{1,4091}$/.test(token) && typeof expiresAt === 'number' && Number.isSafeInteger(expiresAt)
       && expiresAt <= Date.now() / 1000 + 305) return { provider, url, secret: token };

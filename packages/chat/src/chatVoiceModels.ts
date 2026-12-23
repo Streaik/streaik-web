@@ -1,5 +1,5 @@
 import { isSpeechCatalogModel, isRealtimeOnlySpeechModel, liveTranscriptionProvider } from '@streaik/gateway';
-import type { CatalogModel, LiveTranscriptionOptions, SpeechOptions } from '@streaik/gateway';
+import type { CatalogModel, LiveTranscriptionOptions, SpeechOptions, TranscriptionConfig } from '@streaik/gateway';
 import { agentModels, isModel, isObject } from './agentDefinition.ts';
 import type { AgentDefinition, AgentModel } from './agentDefinition.ts';
 import { canTranscribeLive } from './composerDictation.ts';
@@ -15,6 +15,7 @@ export function transcriptionVoiceOptions(model: AgentModel): LiveTranscriptionO
   const input = object(object(object(config.session).audio).input);
   const transcription = object(input.transcription);
   const language = text(transcription.language) ?? strings(transcription.languages)?.[0] ?? text(config.language);
+  if (provider === 'morph') return { language, native: object(config.session) as TranscriptionConfig };
   if (provider !== 'google') return { language };
   const google = object(object(config.bidiGenerateContentSetup).inputAudioTranscription ??
     object(object(config.liveConnectConstraints).config).inputAudioTranscription);

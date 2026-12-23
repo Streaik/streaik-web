@@ -36,16 +36,18 @@ export function chatTranscriptionTurns(provider: string, events: TranscriptionTu
   }
   return (event: EventData) => {
     switch (provider) {
+      case 'morph':
       case 'openai': {
         const id = text(event.item_id);
         if (!id || seen.has(id)) return;
         const type = event.type;
-        if (type !== 'input_audio_buffer.speech_started' && type !== 'input_audio_buffer.committed' &&
+        const failed = provider === 'morph' && type === 'conversation.item.input_audio_transcription.failed';
+        if (!failed && type !== 'input_audio_buffer.speech_started' && type !== 'input_audio_buffer.committed' &&
           type !== 'conversation.item.input_audio_transcription.delta' && type !== 'conversation.item.input_audio_transcription.completed') return;
         const item = pending.get(id) ?? { partial: '' };
         pending.set(id, item);
         if (typeof event.delta === 'string' && type === 'conversation.item.input_audio_transcription.delta') item.partial += event.delta;
-        if (type === 'conversation.item.input_audio_transcription.completed') item.final = text(event.transcript);
+        if (type === 'conversation.item.input_audio_transcription.completed' || failed) item.final = failed ? '' : text(event.transcript);
         // Provider completions can arrive out of order. Committed items retain microphone order.
         for (const [key, turn] of pending) {
           if (turn.final === undefined) break;
@@ -115,19 +117,20 @@ export function chatTranscriptionTurns(provider: string, events: TranscriptionTu
 
 /** OpenAI's transcription WebSocket does not provide server VAD. Keep a small
  * pre-roll, send only active audio, and commit at quiet or a bounded duration. */
-export function commitOnSilence(send: (bytes: ArrayBuffer) => void, commit: () => void) {
+export function commitOnSilence(send: (bytes: ArrayBuffer) => void, commit: () => void, sampleRate = 24000) {
+  const bytesPerMs = sampleRate * 2 / 1000;
   const preroll: ArrayBuffer[] = [];
   let duration = 0, loud = 0, quiet = 0, buffered = 0;
   return (bytes: ArrayBuffer) => {
     const pcm = new DataView(bytes);
     let power = 0;
     for (let i = 0; i + 1 < bytes.byteLength; i += 2) power += (pcm.getInt16(i, true) / 32768) ** 2;
-    const ms = bytes.byteLength / 48;
+    const ms = bytes.byteLength / bytesPerMs;
     const speaking = power > 0.025 ** 2 * (bytes.byteLength / 2);
     if (!duration) {
       preroll.push(bytes);
       buffered += ms;
-      while (buffered > 320 && preroll.length > 1) buffered -= preroll.shift()!.byteLength / 48;
+      while (buffered > 320 && preroll.length > 1) buffered -= preroll.shift()!.byteLength / bytesPerMs;
       loud = speaking ? loud + ms : 0;
       if (loud < 100) return;
       duration = buffered;

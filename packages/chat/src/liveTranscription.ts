@@ -1,4 +1,4 @@
-import { GatewayError, connectAddisScribe, googleLiveTranscriptionSetup, liveTranscriptionProvider, openAITranscriptionSocket } from '@streaik/gateway';
+import { GatewayError, connectAddisScribe, googleLiveTranscriptionSetup, liveTranscriptionProvider, morphTranscriptionAudio, openAITranscriptionSocket } from '@streaik/gateway';
 import type { Gateway, Transcript, TranscriptSegment } from '@streaik/gateway';
 import { assemblyAITranscript, deepgramTranscript } from './binaryTranscription';
 import { chatTranscriptionTurns, commitOnSilence } from './chatTranscriptionTurns';
@@ -60,7 +60,7 @@ export async function runMicrophone(gateway: Gateway, model: string, options: Pa
     };
     const provider = liveTranscriptionProvider(model);
     const native = typeof options === 'string' ? undefined : options?.native;
-    if (provider === 'openai') return await runOpenAI(gateway, model, options, stream, callbacks, guardedTurns);
+    if (provider === 'openai' || provider === 'morph') return await runOpenAICompatible(gateway, model, options, stream, callbacks, guardedTurns, provider);
     if (provider === 'together') return await runTogetherTranscription(stream, async startup => {
       const credential = await gateway.liveTranscriptionCredential(model, options, startup);
       if (credential.provider !== 'together') throw new GatewayError('Unexpected microphone session provider.');
@@ -75,7 +75,7 @@ export async function runMicrophone(gateway: Gateway, model: string, options: Pa
         // Disabled tracks produce silence for both WebRTC and PCM capture, without disconnecting.
         for (const track of stream.getAudioTracks()) track.enabled = !muted;
       }) };
-    if (credential.provider === 'openai' || credential.provider === 'together') throw new GatewayError('Unexpected microphone session provider.');
+    if (credential.provider === 'openai' || credential.provider === 'morph' || credential.provider === 'together') throw new GatewayError('Unexpected microphone session provider.');
     if (credential.provider === 'addisai') {
       await runAddisScribe(stream, credential, events);
     } else if (credential.provider === 'breadtts') {
@@ -386,11 +386,12 @@ async function openAIRenewalDue(stop: AbortSignal, signal: AbortSignal, at: numb
   } finally { clearTimeout(timeout); }
 }
 
-async function runOpenAI(gateway: Gateway, model: string, options: Parameters<Gateway['liveTranscriptionCredential']>[1], stream: MediaStream,
-  callbacks: Parameters<typeof runMicrophone>[3], turns?: TranscriptionTurns) {
+async function runOpenAICompatible(gateway: Gateway, model: string, options: Parameters<Gateway['liveTranscriptionCredential']>[1], stream: MediaStream,
+  callbacks: Parameters<typeof runMicrophone>[3], turns: TranscriptionTurns | undefined, provider: 'openai' | 'morph') {
   const { signal, stop } = callbacks;
   const setup = AbortSignal.any([signal, stop]);
-  const socketMode = openAITranscriptionSocket(model);
+  const morph = provider === 'morph' ? morphTranscriptionAudio(typeof options === 'string' ? undefined : options?.native) : undefined;
+  const socketMode = !!morph || openAITranscriptionSocket(model);
   const join = (a: string, b: string) => a && b ? `${a} ${b}` : a || b;
   let prefix = '', muted = false;
   let capture: Awaited<ReturnType<typeof capturePcm>> | undefined;
@@ -401,18 +402,22 @@ async function runOpenAI(gateway: Gateway, model: string, options: Parameters<Ga
     setup.throwIfAborted();
     const credential = await gateway.liveTranscriptionCredential(model, options, AbortSignal.any([setup, AbortSignal.timeout(20_000)]));
     setup.throwIfAborted();
-    if (credential.provider !== 'openai') throw new GatewayError('Unexpected microphone session provider.');
+    if ((credential.provider !== 'openai' && credential.provider !== 'morph') || credential.provider !== provider)
+      throw new GatewayError('Unexpected microphone session provider.');
     let text = '', partial = '', visible = false;
+    let result: Transcript = { text: '', segments: [] };
     const queuedTurns: string[] = [];
-    const publish = () => { if (!signal.aborted) callbacks.update({ text: join(prefix, text), segments: [] }, partial); };
+    const publish = () => { if (!signal.aborted) callbacks.update({ ...result, text: join(prefix, text) }, partial); };
     const events: OpenAIEvents = { signal,
-      update(transcript, interim) { text = transcript.text; partial = interim; if (visible) publish(); },
-      turnEvent: turns && chatTranscriptionTurns('openai', {
+      update(transcript, interim) { result = transcript; text = transcript.text; partial = interim; if (visible) publish(); },
+      turnEvent: turns && chatTranscriptionTurns(provider, {
         preview(next) { partial = next; if (visible) turns.preview(next); },
         turn(next) { if (visible) turns.turn(next); else queuedTurns.push(next); },
       }),
     };
-    const transport = socketMode ? await openAISocket(credential.secret, events, setup) : await openAI(stream, credential.secret, events, setup);
+    const transport = credential.provider === 'morph' && morph
+      ? await openAISocket(credential.secret, events, setup, { url: credential.url, manual: morph.turnDetection === null, rate: morph.rate })
+      : socketMode ? await openAISocket(credential.secret, events, setup) : await openAI(stream, credential.secret, events, setup);
     // Secret expiry limits when a connection can be established, not the life of an open session.
     return { ...transport, renewAt: Date.now() + openAIRenewAfter, confirmed: () => text,
       reveal() {
@@ -443,7 +448,7 @@ async function runOpenAI(gateway: Gateway, model: string, options: Parameters<Ga
     if (socketMode) {
       const startup = AbortSignal.any([setup, active.signal, AbortSignal.timeout(25_000)]);
       // Keep the same microphone and worklet through every socket change. Each frame goes to exactly one session.
-      capture = await capturePcm(stream, 24000, signal, startup, bytes => active?.write?.(bytes));
+      capture = await capturePcm(stream, morph?.rate ?? 24000, signal, startup, bytes => active?.write?.(bytes));
     }
     active.signal.throwIfAborted();
     setup.throwIfAborted();
@@ -457,7 +462,8 @@ async function runOpenAI(gateway: Gateway, model: string, options: Parameters<Ga
     });
     active.reveal();
     let renewAt = active.renewAt;
-    while (!stop.aborted && await openAIRenewalDue(stop, active.signal, renewAt)) {
+    if (morph) await untilStop(stop, active.signal);
+    while (!morph && !stop.aborted && await openAIRenewalDue(stop, active.signal, renewAt)) {
       let next: typeof active;
       try { next = await prepare(); }
       catch {
@@ -497,29 +503,31 @@ async function runOpenAI(gateway: Gateway, model: string, options: Parameters<Ga
   }
 }
 
-async function finishOpenAI(changes: EventTarget, pending: () => boolean, signal: AbortSignal, timeout: number) {
+async function finishOpenAI(changes: EventTarget, pending: () => boolean, signal: AbortSignal, timeout: number, name = 'OpenAI') {
   const drain = AbortSignal.timeout(timeout);
   const deadline = AbortSignal.any([signal, drain]);
   signal.throwIfAborted();
   try { while (pending()) await wait(changes, 'transcript', deadline); }
   catch (error) {
     if (!drain.aborted || signal.aborted) throw error;
-    throw new GatewayError('OpenAI did not finish the last microphone segment.');
+    throw new GatewayError(`${name} did not finish the last microphone segment.`);
   }
 }
 
-async function openAISocket(secret: string, events: OpenAIEvents, setup: AbortSignal): Promise<OpenAITransport> {
+async function openAISocket(secret: string, events: OpenAIEvents, setup: AbortSignal, morph?: { url: string; manual: boolean; rate: number }): Promise<OpenAITransport> {
   const failure = new AbortController();
   const signal = AbortSignal.any([events.signal, failure.signal]);
   const startup = AbortSignal.any([signal, setup, AbortSignal.timeout(25_000)]);
-  const fail = () => failure.abort(new GatewayError('OpenAI microphone transcription disconnected or failed.'));
+  const name = morph ? 'Morph' : 'OpenAI';
+  const fail = () => failure.abort(new GatewayError(`${name} microphone transcription disconnected or failed.`));
   // Pass only the ephemeral client secret, in the provider's browser WebSocket subprotocol.
-  const socket = new WebSocket('wss://api.openai.com/v1/realtime?intent=transcription', ['realtime', `openai-insecure-api-key.${secret}`]);
+  const socket = new WebSocket(morph?.url ?? 'wss://api.openai.com/v1/realtime?intent=transcription', ['realtime', `openai-insecure-api-key.${secret}`]);
   const changes = new EventTarget();
-  const turns = new Map<string, { partial: string; final?: string }>();
+  const turns = new Map<string, { partial: string; final?: string; usage?: Record<string, unknown> }>();
   const pending = new Set<string>();
   let bytesSent = 0;
   let awaitingCommit = 0;
+  let turnFailure = false;
   let closed = false;
   const sendAudio = (bytes: ArrayBuffer) => {
     if (signal.aborted) return;
@@ -530,20 +538,31 @@ async function openAISocket(secret: string, events: OpenAIEvents, setup: AbortSi
     } catch { fail(); }
   };
   function commit() {
-    if (signal.aborted || !bytesSent) return;
+    if (signal.aborted || !bytesSent || morph?.manual === false) return;
     try { socket.send(JSON.stringify({ type: 'input_audio_buffer.commit' })); bytesSent = 0; awaitingCommit++; }
     catch { fail(); }
   }
-  const write = events.turnEvent ? commitOnSilence(sendAudio, commit) : sendAudio;
+  const write = events.turnEvent && morph?.manual !== false ? commitOnSilence(sendAudio, commit, morph?.rate) : sendAudio;
   const message = (event: MessageEvent) => {
     if (signal.aborted) return;
     const part = readEvent(event.data);
-    if (part.type === 'error' || part.type === 'conversation.item.input_audio_transcription.failed') { fail(); return; }
     const id = typeof part.item_id === 'string' ? part.item_id : '';
     const type = part.type;
+    if (type === 'error' || type === 'conversation.item.input_audio_transcription.failed') {
+      const code = record(part.error).code;
+      if (!morph || (type === 'error' && !['rate_limit_exceeded', 'input_audio_buffer_commit_empty', 'audio_too_long'].includes(String(code)))) { fail(); return; }
+      if (id) { pending.delete(id); turns.delete(id); }
+      if (type === 'error' && awaitingCommit) awaitingCommit--;
+      turnFailure ||= code !== 'input_audio_buffer_commit_empty';
+      events.turnEvent?.(part);
+      changes.dispatchEvent(new Event('transcript'));
+      return;
+    }
     if (type === 'input_audio_buffer.committed') {
       if (awaitingCommit) awaitingCommit--;
       if (turns.get(id)?.final === undefined) pending.add(id);
+      // Dictation results can arrive out of order; commit events are in turn order.
+      if (morph && !turns.has(id)) turns.set(id, { partial: '' });
     }
     if (type === 'conversation.item.input_audio_transcription.completed') pending.delete(id);
     if (events.turnEvent) events.turnEvent(part);
@@ -553,9 +572,12 @@ async function openAISocket(secret: string, events: OpenAIEvents, setup: AbortSi
       if (type === 'conversation.item.input_audio_transcription.completed' && typeof part.transcript === 'string') {
         turn.final = part.transcript;
         turn.partial = '';
+        if (morph && part.usage && typeof part.usage === 'object' && !Array.isArray(part.usage)) turn.usage = record(part.usage);
       }
       turns.set(id, turn);
-      events.update({ text: [...turns.values()].map(turn => turn.final?.trim()).filter(Boolean).join(' '), segments: [] },
+      const usage = morph ? [...turns].flatMap(([item_id, turn]) => turn.usage ? [{ item_id, usage: turn.usage }] : []) : [];
+      events.update({ text: [...turns.values()].map(turn => turn.final?.trim()).filter(Boolean).join(' '), segments: [],
+        ...(usage.length ? { providerMetadata: { morph: { turns: usage } } } : {}) },
         [...turns.values()].map(turn => turn.partial.trim()).filter(Boolean).join(' '));
     }
     changes.dispatchEvent(new Event('transcript'));
@@ -579,9 +601,12 @@ async function openAISocket(secret: string, events: OpenAIEvents, setup: AbortSi
     return { signal, close, write, async finish(drain) {
       if (!drain) return;
       // The provider requires at least 100 ms in an explicitly committed buffer.
-      if (bytesSent && bytesSent < 4800) sendAudio(new ArrayBuffer(4800 - bytesSent));
+      if (!morph && bytesSent && bytesSent < 4800) sendAudio(new ArrayBuffer(4800 - bytesSent));
       commit();
-      await finishOpenAI(changes, () => awaitingCommit > 0 || pending.size > 0, signal, 10_000);
+      // Give VAD events for the final PCM frame time to arrive without appending billable silence.
+      if (morph?.manual === false && bytesSent) await untilStop(AbortSignal.timeout(500), signal);
+      await finishOpenAI(changes, () => awaitingCommit > 0 || pending.size > 0, signal, morph ? 15_000 : 10_000, name);
+      if (turnFailure && ![...turns.values()].some(turn => turn.final !== undefined)) throw new GatewayError('Morph could not transcribe the microphone segment.');
     } };
   } catch (error) {
     close();

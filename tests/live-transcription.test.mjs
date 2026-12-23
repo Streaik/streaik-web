@@ -11,6 +11,45 @@ const assemblyAI = 'assemblyai/assemblyai-stt-3-7-realtime';
 const deepgramUrl = 'wss://api.deepgram.com/v1/listen?model=nova-3';
 const assemblyAIUrl = 'wss://streaming.assemblyai.com/v3/ws?sample_rate=16000&speech_model=assemblyai-stt-3-7-realtime';
 
+test('Morph uses the same native broker in BYOK and Entra and only accepts a fresh ephemeral secret', async () => {
+  const secret = 'ek_0123456789abcdef0123456789abcdef';
+  const expires_at = Math.floor(Date.now() / 1000) + 60;
+  const turn_detection = { type: 'server_vad', threshold: 0.6, prefix_padding_ms: 450, silence_duration_ms: 800 };
+  const modes = [
+    [new URL('https://gateway.test/hosted/'), 'x-morph-key', 'fixture'],
+    [new URL('http://127.0.0.1:8080/'), 'x-morph-key', 'fixture'],
+    [new URL('https://entra.test/gateway/'), 'authorization', 'Bearer entra-fixture'],
+  ];
+  for (const nativeModel of ['morph-transcribe', 'morph-transcribe-live']) {
+    const model = `morph/${nativeModel}`;
+    const transcription = nativeModel.endsWith('-live') ? { languages: ['nl-NL'], chunk_ms: 1120 } : { language: null, prompt: 'Names', keyterms: ['Morph'], style: 'clean' };
+    assert.equal(isLiveTranscriptionModel(model), true);
+    assert.equal(usesTranscriptionWebSocket(model), true);
+    for (const [root, header, auth] of modes) {
+      const gateway = createGateway(root, scope => {
+        assert.deepEqual(scope, { kind: 'realtime', provider: 'morph' });
+        return { [header]: auth };
+      }, async (url, init) => {
+        assert.equal(url, new URL('v1/realtime/client_secrets', root).href);
+        assert.equal(init.headers.get(header), auth);
+        assert.equal(init.cache, 'no-store');
+        assert.deepEqual(JSON.parse(init.body), { expires_after: { anchor: 'created_at', seconds: 60 },
+          session: { type: 'transcription', audio: { input: { format: { type: 'audio/pcm', rate: 16000 }, turn_detection,
+            transcription: { ...transcription, model } } } } });
+        return Response.json({ value: secret, expires_at, url: 'wss://untrusted.invalid/' });
+      });
+      const native = { audio: { input: { format: { rate: 16000 }, transcription, turn_detection } } };
+      assert.deepEqual(await gateway.liveTranscriptionCredential(model, { native }, AbortSignal.timeout(2000)), {
+        provider: 'morph', secret, url: `wss://api.morphllm.com/v1/realtime?intent=transcription&model=${nativeModel}`,
+      });
+    }
+    assert.throws(() => readLiveTranscriptionCredential(model, { value: secret, expires_at: 1 }), /credential expired/);
+    assert.throws(() => readLiveTranscriptionCredential(model, { value: 'sk-fixture', expires_at }), /valid microphone session credential/);
+    assert.throws(() => readLiveTranscriptionCredential(model, { value: secret }), /valid microphone session credential/);
+  }
+  assert.equal(isLiveTranscriptionModel('morph/morph-transcribe/translate'), false);
+});
+
 test('live model gating preserves Deepgram uploads without exposing AssemblyAI as a file model', () => {
   for (const model of [deepgram, 'deepgram/nova-2', assemblyAI, 'assemblyai/assemblyai-stt-3-7-realtime-agent', 'assemblyai/universal-3-6-pro']) {
     assert.equal(isLiveTranscriptionModel(model), true);

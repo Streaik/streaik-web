@@ -1413,6 +1413,79 @@ for (const [model, label, element, edit, languageOptions] of [
   await expect(page.getByRole('article').filter({ hasText: 'Final live transcript' })).toHaveCount(1);
 });
 
+for (const [live, vad] of [[true, false], [false, false], [true, true]]) test(`Morph ${live ? 'live' : 'dictation'} uses direct PCM with ${vad ? 'server VAD' : 'manual commit'}`, { tag: '@provider-forms' }, async ({ page }) => {
+  const nativeModel = live ? 'morph-transcribe-live' : 'morph-transcribe';
+  const model = `morph/${nativeModel}`;
+  const secret = 'ek_0123456789abcdef0123456789abcdef';
+  const turnDetection = vad ? { type: 'server_vad', threshold: 0.6 } : null;
+  await mockAudio(page);
+  let leases = 0, frames = 0, commits = 0;
+  await page.route('**/gateway/v1/realtime/client_secrets', async route => {
+    leases++;
+    expect(route.request().headers()['x-morph-key']).toBeTruthy();
+    expect(route.request().postDataJSON()).toEqual({ expires_after: { anchor: 'created_at', seconds: 60 },
+      session: { type: 'transcription', audio: { input: { format: { type: 'audio/pcm', rate: 16000 }, turn_detection: turnDetection,
+        transcription: { model, language: 'nl', ...(live ? { chunk_ms: 320 } : { style: 'clean' }) } } } } });
+    await route.fulfill({ json: { value: secret, expires_at: Math.floor(Date.now() / 1000) + 60, url: 'wss://untrusted.invalid/' } });
+  });
+  await page.routeWebSocket(`wss://api.morphllm.com/v1/realtime?intent=transcription&model=${nativeModel}`, socket => {
+    function finish() {
+      socket.send(JSON.stringify({ type: 'input_audio_buffer.committed', item_id: 'turn' }));
+      socket.send(JSON.stringify({ type: 'conversation.item.input_audio_transcription.completed', item_id: 'turn', transcript: 'Morph final',
+        usage: live ? { type: 'duration', seconds: 1 } : { type: 'tokens', input_tokens: 12 } }));
+    }
+    socket.onMessage(raw => {
+      const event = JSON.parse(String(raw));
+      if (event.type === 'input_audio_buffer.append') {
+        expect(Buffer.from(event.audio, 'base64').length).toBeGreaterThan(0);
+        if (++frames === 1 && vad) finish();
+        else if (frames === 1 && live) socket.send(JSON.stringify({ type: 'conversation.item.input_audio_transcription.delta', item_id: 'turn', delta: 'Morph preview' }));
+      } else {
+        expect(event).toEqual({ type: 'input_audio_buffer.commit' });
+        commits++;
+        finish();
+      }
+    });
+  });
+  await openTranscriptions(page, 'Morph', [{ id: model, type: 'transcription', tags: ['realtime'] }]);
+  await chooseModel(page, model);
+  const dialog = await transcriptionSettings(page);
+  async function select(label: string, value: string) {
+    await dialog.getByRole('combobox', { name: label, exact: true }).click();
+    await page.getByRole('option', { name: value, exact: true }).click();
+  }
+  await select('Sample rate (Hz)', '16000');
+  await dialog.getByLabel('Language', { exact: true }).fill('nl');
+  if (live) await select('Chunk size (ms)', '320');
+  else await select('Style', 'clean');
+  if (vad) await dialog.getByLabel('Turn detection', { exact: true }).fill(JSON.stringify(turnDetection));
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.evaluate(secret => {
+    const Socket = window.WebSocket;
+    window.WebSocket = class extends Socket {
+      constructor(url: string | URL, protocols?: string | string[]) {
+        super(url, protocols);
+        if (String(url).startsWith('wss://api.morphllm.com/'))
+          document.documentElement.dataset.morphSecret = String(Array.isArray(protocols) && protocols.length === 2
+            && protocols[0] === 'realtime' && protocols[1] === `openai-insecure-api-key.${secret}`);
+      }
+    };
+  }, secret);
+  await start(page).click();
+  await expect(page.locator('html')).toHaveAttribute('data-morph-secret', 'true');
+  await expect.poll(() => frames).toBeGreaterThan(0);
+  if (live) await expect(preview(page)).toContainText(vad ? 'Morph final' : 'Morph preview');
+  expect(commits).toBe(0);
+  await stop(page).click();
+  await expect(preview(page)).toContainText('Morph final');
+  if (vad) {
+    await page.getByRole('tab', { name: 'Finished', exact: true }).click();
+    await expect(page.getByRole('article').filter({ hasText: 'Morph final' })).toHaveCount(1);
+  }
+  expect(commits).toBe(vad ? 0 : 1);
+  expect(leases).toBe(1);
+});
+
 test('GPT Live Transcribe retries a failed renewal, switches audio once, and saves one ordered transcript', async ({ page }) => {
   const model = 'openai/gpt-live-transcribe';
   const renewal = 55 * 60_000;

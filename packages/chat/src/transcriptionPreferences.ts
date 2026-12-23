@@ -38,6 +38,7 @@ export function liveTranscriptionDraft(model: string, settings: Partial<Transcri
   if (provider === 'elevenlabs') return { language_code: language };
   if (provider === 'gladia') return language === 'auto' ? {} : { language_config: { languages: [language] } };
   if (provider === 'openai') return { audio: { input: { transcription: model.startsWith('openai/gpt-live-transcribe') ? { languages: [language] } : { language } } } };
+  if (provider === 'morph') return { audio: { input: { transcription: { language } } } };
   return { language };
 }
 
