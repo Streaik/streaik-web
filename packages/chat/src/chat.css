@@ -118,10 +118,18 @@ body { margin: 0; }
 .chat-main:has(> .chat-backdrop) { position: relative; isolation: isolate; }
 .chat-backdrop { position: absolute; inset: 0; z-index: -1; background: center / cover no-repeat; pointer-events: none; }
 @media (forced-colors: active) { .chat-backdrop { display: none; } }
-.chat-main[data-empty=true] { justify-content: center; overflow-y: auto; }
-.chat-main[data-empty=true] .chat-dock { margin-block: auto; }
+.chat-main[data-empty=true] { overflow-y: auto; }
+.chat-main[data-empty=true] > .chat-dock { margin-block: auto; }
 .chat-column { width: min(100% - 2rem, 62rem); margin-inline: auto; }
-.chat-dock { padding-block: .7rem .25rem; container: chat-dock / inline-size; }
+.chat-dock { --chat-row-gap: .4rem; padding-block: .7rem .25rem; container: chat-dock / inline-size; }
+.chat-main[data-empty=true] > .chat-dock,
+.chat-main[data-empty=true] > .chat-dock > .chat-composer { display: flex; flex-direction: column; gap: var(--chat-row-gap); }
+.chat-main[data-empty=true] > .chat-dock > :is(h1, .chat-notice, .chat-progress, .chat-composer-meta),
+.chat-main[data-empty=true] > .chat-dock > .chat-composer > :is(.chat-attachments, .chat-attachment-notice, .chat-composer-actions) { margin-block: 0; }
+/* Keep the live region mounted, but don't leave a gap while it's idle. */
+.chat-main[data-empty=true] > .chat-dock > .chat-progress:empty {
+  position: absolute; width: 1px; height: 1px; min-height: 0; overflow: hidden; clip-path: inset(50%);
+}
 .chat-composer-meta { display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; gap: .35rem .7rem; margin-block-end: .45rem; }
 @container chat-dock (min-width: 32rem) {
   .chat-composer-meta:has(> .chat-context-badges):has(> .chat-composer-usage) { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
@@ -135,7 +143,7 @@ body { margin: 0; }
 .chat-dock h1 { font-size: clamp(1.4rem, 3.3vw, 2.4rem); text-align: center; line-height: 1.15; margin: 0 0 1.1rem; text-wrap: balance; }
 .chat-welcome-skeleton { display: grid; align-items: center; width: min(80%, 20ch); height: 1lh; margin-inline: auto; }
 .chat-welcome-skeleton::before { content: ''; height: .9em; border-radius: .45em; background: currentColor; opacity: .14; }
-.chat-composer-actions { display: flex; align-items: center; gap: .4rem; margin-top: .4rem; }
+.chat-composer-actions { display: flex; align-items: center; gap: .4rem; margin-top: var(--chat-row-gap, .4rem); }
 .chat-composer-submit { display: flex; align-items: center; gap: inherit; }
 .chat-composer-settings { margin-inline-end: auto; }
 .chat-composer-reasoning { flex: 0 1 auto; }

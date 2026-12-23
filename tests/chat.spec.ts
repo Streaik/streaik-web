@@ -3714,6 +3714,59 @@ test('skill card and detail actions work across the shared themes', async ({ pag
   }
 });
 
+test('welcome rows keep the prompt-to-toolbar gap as notices, badges, and attachments change', async ({ page }) => {
+  let unavailable = true;
+  await page.route('**/gateway/v1/models', route => unavailable ? route.fulfill({ status: 502 })
+    : route.fulfill({ json: { data: [{ id: model }] } }));
+  await page.goto('/');
+  await showSettings(page); await addKey(page); await closeSettings(page);
+
+  const dock = page.locator('.chat-main[data-empty=true] > .chat-dock');
+  const heading = dock.getByRole('heading', { name: 'Welcome', exact: true });
+  const notice = dock.locator('.chat-notice').filter({ hasText: 'HTTP 502' });
+  const badges = dock.getByRole('list', { name: 'Active chat context', exact: true });
+  const attachments = dock.getByRole('list', { name: 'Attachments', exact: true });
+  const input = dock.getByRole('textbox', { name: 'Message', exact: true });
+  const actions = dock.locator('.chat-composer-actions');
+  async function checkRows(...aboveInput: Locator[]) {
+    const rows = [...aboveInput, input, actions];
+    for (const row of rows) await expect(row).toBeVisible();
+    const rects = await Promise.all(rows.map(row => row.boundingBox()));
+    const gaps = rects.slice(1).map((next, index) => next!.y - rects[index]!.y - rects[index]!.height);
+    const reference = gaps.at(-1)!;
+    expect(reference).toBeGreaterThan(0);
+    for (const gap of gaps) expect(Math.abs(gap - reference)).toBeLessThan(1);
+  }
+
+  await checkRows(heading, notice, badges);
+  await badges.getByRole('button', { name: 'Remove Date time', exact: true }).click();
+  await expect(badges).toBeHidden();
+  await checkRows(heading, notice);
+  await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+  await settings.getByRole('tab', { name: /^Tools(?: \(\d+\))?$/ }).click();
+  await settings.getByRole('region', { name: 'Date time', exact: true }).getByRole('switch').check();
+  await closeSettings(page);
+  await checkRows(heading, notice, badges);
+
+  const desktop = page.viewportSize()!;
+  await page.setViewportSize({ width: 390, height: desktop.height });
+  await checkRows(heading, notice, badges);
+  unavailable = false;
+  await notice.getByRole('button', { name: 'Refresh models', exact: true }).click();
+  await expect(notice).toBeHidden();
+  await checkRows(heading, badges);
+  await dock.locator('input[type=file]').setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('Draft notes') });
+  await checkRows(heading, badges, attachments);
+  await page.setViewportSize(desktop);
+  await checkRows(heading, badges, attachments);
+  await attachments.getByRole('button', { name: 'Remove notes.txt', exact: true }).click();
+  await badges.getByRole('button', { name: 'Remove Date time', exact: true }).click();
+  await expect(attachments).toBeHidden();
+  await expect(badges).toBeHidden();
+  await checkRows(heading);
+});
+
 test('above-composer spinner clears and a failed provider favicon leaves the full model ID', async ({ page }) => {
   await mockModels(page);
   await page.route(openAiFavicon, (route) => route.abort());
@@ -3736,6 +3789,8 @@ test('above-composer spinner clears and a failed provider favicon leaves the ful
     await expect(progress).toHaveText('Assistant is responding…');
     await expect(progress).toHaveCSS('justify-content', 'center');
     await expect(progress.locator('.chat-spinner')).toBeVisible();
+    await expect(page.locator('.chat-main')).toHaveAttribute('data-empty', 'false');
+    await expect(composer).toBeFocused();
     const bounds = await progress.boundingBox();
     expect(bounds!.y + bounds!.height).toBeLessThanOrEqual((await composer.boundingBox())!.y);
   } finally { delay.resolve(); }
@@ -3745,6 +3800,9 @@ test('above-composer spinner clears and a failed provider favicon leaves the ful
   await expect(reply.locator('.chat-speaker')).toHaveText(model);
   await expect(reply.locator('time')).toHaveText('Just now');
   await expect(progress).toBeEmpty();
+  await page.getByRole('button', { name: 'New chat', exact: true }).click();
+  await expect(page.locator('.chat-main')).toHaveAttribute('data-empty', 'true');
+  await expect(page.getByRole('heading', { name: 'Welcome', exact: true })).toBeVisible();
 });
 
 test('tooltips follow the theme without changing trigger names or modal layering', async ({ page }) => {

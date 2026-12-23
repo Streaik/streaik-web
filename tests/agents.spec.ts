@@ -790,6 +790,18 @@ test('welcome app agent shows a skeleton and falls back to Welcome on failure or
 
   const fallback = page.getByRole('heading', { name: 'Welcome', exact: true });
   const newChat = page.getByRole('button', { name: 'New chat', exact: true });
+  const checkHeadingGap = async () => {
+    const dock = page.locator('.chat-main[data-empty=true] > .chat-dock');
+    const [heading, next, prompt, actions] = await Promise.all([
+      dock.getByRole('heading', { level: 1 }).boundingBox(),
+      dock.locator('.chat-composer-meta, .chat-composer > textarea').first().boundingBox(),
+      dock.getByRole('textbox', { name: 'Message', exact: true }).boundingBox(),
+      dock.locator('.chat-composer-actions').boundingBox(),
+    ]);
+    const headingGap = next!.y - heading!.y - heading!.height;
+    const toolbarGap = actions!.y - prompt!.y - prompt!.height;
+    expect(Math.abs(headingGap - toolbarGap)).toBeLessThan(1);
+  };
   await page.goto('/');
   await expect(fallback).toBeVisible();
   await enableOpenAI(page);
@@ -800,6 +812,7 @@ test('welcome app agent shows a skeleton and falls back to Welcome on failure or
     await expect(loading).toHaveAttribute('aria-busy', 'true');
     const skeleton = loading.locator('.chat-welcome-skeleton');
     await expect(skeleton).toBeVisible();
+    await checkHeadingGap();
     placeholder = (await skeleton.boundingBox())!;
     const barHeightInEm = await skeleton.evaluate(el => parseFloat(getComputedStyle(el, '::before').height) / parseFloat(getComputedStyle(el).fontSize));
     expect(barHeightInEm).toBeCloseTo(0.9, 2);
@@ -809,10 +822,12 @@ test('welcome app agent shows a skeleton and falls back to Welcome on failure or
     const narrowWidth = (await skeleton.boundingBox())!.width;
     expect(narrowWidth).toBeLessThan(placeholder.width);
     expect(narrowWidth).toBeLessThanOrEqual((await loading.boundingBox())!.width * 0.8 + 1);
+    await checkHeadingGap();
     await page.setViewportSize(viewport);
   } finally { greeting.resolve(); }
   const heading = page.getByRole('heading', { name: welcomeText, exact: true });
   await expect(heading).toBeVisible();
+  await checkHeadingGap();
   expect(placeholder.height).toBeCloseTo((await heading.boundingBox())!.height, 0);
   const textWidth = await heading.evaluate(el => {
     const range = document.createRange();
@@ -824,6 +839,7 @@ test('welcome app agent shows a skeleton and falls back to Welcome on failure or
   await newChat.click();
   await expect.poll(() => requests).toBe(2);
   await expect(fallback).toBeVisible();
+  await checkHeadingGap();
   await expect(page.getByRole('alert')).toHaveCount(0);
   const dialog = await settings(page);
   await dialog.getByRole('combobox', { name: 'Welcome message', exact: true }).click();
