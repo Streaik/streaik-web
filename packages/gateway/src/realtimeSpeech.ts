@@ -4,6 +4,7 @@ import { wavHeader } from './speech.ts';
 import type { SpeechRequest, SpeechResponse } from './speech.ts';
 import { StreamingWave } from './streamingWave.ts';
 import { addisVoiceModel, streamAddisSpeech } from './addis.ts';
+import { realtimeUsageMetadata, sumRealtimeUsage, usageSnapshot } from './realtimeUsage.ts';
 import { encode as pack, decode as unpack } from '@msgpack/msgpack';
 
 const cartesiaVersion = '2026-08-14';
@@ -41,6 +42,7 @@ export type SpeechPcm = (bytes: Uint8Array<ArrayBuffer>, rate: number) => void;
 type Event = Record<string, unknown>;
 type Send = (event: object) => void;
 type Protocol = {
+  speechResponse?: () => Record<string, unknown> | undefined;
   url: URL;
   session?: object;
   tokenOptions?: object;
@@ -107,6 +109,7 @@ function openAIProtocol(localModel: string, request: SpeechRequest, output: Spee
   url.searchParams.set('model', alias?.model ?? localModel);
   let offset = 0, ready = false;
   let active: { requestId: string; id?: string; bytes: number } | undefined;
+  const usage = new Map<string, Record<string, unknown>>();
   function next(send: Send) {
     while (offset < text.length) {
       const remaining = text.slice(offset, offset + 1001);
@@ -132,6 +135,9 @@ function openAIProtocol(localModel: string, request: SpeechRequest, output: Spee
     return true;
   }
   return { url, session, connect: secret => new WebSocket(url, ['realtime', `openai-insecure-api-key.${secret}`]),
+    speechResponse: () => usage.size ? { usage: sumRealtimeUsage([...usage.values()].map(sample =>
+      realtimeUsageMetadata('openai', sample, { shape: 'openai', scope: 'response' }).usage)),
+      providerMetadata: { openai: { responses: [...usage].map(([id, usage]) => ({ id, usage })) } } } : undefined,
     start: send => send({ type: 'session.update', session: config }), event(event, send) {
       if (event.type === 'session.updated' && !ready) {
         const confirmed = event.session as typeof config | undefined;
@@ -154,9 +160,11 @@ function openAIProtocol(localModel: string, request: SpeechRequest, output: Spee
         if (active.bytes > 4 * 1024 * 1024) throw new Error('Speech response exceeded its limit');
         output(pcm, rate);
       } else if (active.id && event.type === 'response.done') {
-        const response = event.response as { id?: string; status?: string } | undefined;
+        const response = event.response as { id?: string; status?: string; usage?: unknown } | undefined;
         if (response?.id !== active.id) return;
         if (response.status !== 'completed' || !active.bytes || active.bytes % 2) throw new Error('Incomplete speech response');
+        const sample = usageSnapshot(response.usage);
+        if (sample) usage.set(active.id, sample);
         active = undefined;
         return next(send);
       }
@@ -647,7 +655,9 @@ export async function streamRealtimeSpeech(request: SpeechRequest, credential: (
     };
   });
   signal.throwIfAborted();
+  const speechResponse = protocol.speechResponse?.();
   return { audio: new Blob([wavHeader(bytes, sampleRate), ...chunks], { type: 'audio/wav' }), format: 'wav',
     model: request.model, timestamp: new Date().toISOString(), warnings: [],
+    ...(speechResponse && { speechResponse }),
     ...(smallestModel.test(request.model) && { realtimeUsage: { source: 'browser', outputAudioMs: bytes * 500 / sampleRate } }) };
 }

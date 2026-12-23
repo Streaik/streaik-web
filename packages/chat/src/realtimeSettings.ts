@@ -130,7 +130,7 @@ export function liveSession(settings: RealtimeSettings['live'], history: VoiceHi
     input: history.map(({ role, text }) => ({ type: 'message', role, content: [{ type: role === 'assistant' ? 'output_text' : 'input_text', text }] })),
     client: { data_channel: { allowed_client_events: ['session.close', 'session.input_audio.mute', 'session.input_audio.unmute',
       ...(mode === 'client' ? ['session.thinking.append', 'session.commentary.append'] : ['response.item.create', 'response.create'])],
-    allowed_server_events: [...['session.started', 'session.closed', 'session.input_transcript.delta', 'session.output_transcript.delta',
+    allowed_server_events: [...['session.started', 'session.closed', 'session.usage.updated', 'session.input_transcript.delta', 'session.output_transcript.delta',
       'session.delegation.created', 'error'].map(type => ({ type })), ...(mode === 'responses' ?
         ['response.created', 'response.output_item.done', 'response.completed', 'response.failed', 'response.incomplete'].map(response_event => ({ type: 'response.event', response_event })) : [])] } },
     delegation: { ...delegation, type: mode, acknowledgement_delay_ms: l.acknowledgement ?? delegation.acknowledgement_delay_ms,

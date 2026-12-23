@@ -1,5 +1,6 @@
 import { GatewayError } from '@streaik/gateway';
 import type { Gateway } from '@streaik/gateway';
+import { googleInteractionUsage, type ChatMessageMetadata } from '@streaik/gateway';
 import { maxWorldPromptBytes, worldOutput } from './worldActivity';
 import type { WorldAction, WorldIssue, WorldKey, WorldOutcome, WorldOutput } from './worldActivity';
 import { worldErrorCode, worldErrorMessage } from './worldError';
@@ -18,7 +19,7 @@ export function validWorldText(text: string) {
 export function startWorldRun({ id, prompt, budget, connect, phase, update, report, finish }: {
   id: string; prompt: string; budget: number; connect: (signal: AbortSignal) => Promise<Session>;
   phase: (phase: Phase) => void; update: (result: WorldOutput) => void; report: (message: string) => void;
-  finish: (result: WorldOutput) => void;
+  finish: (result: WorldOutput, metadata?: ChatMessageMetadata) => void;
 }) {
   const controller = new AbortController();
   const recording = recordWorld(budget, id);
@@ -33,6 +34,7 @@ export function startWorldRun({ id, prompt, budget, connect, phase, update, repo
   let terminalFailure = false;
   let closed = false;
   let issue: WorldIssue | undefined;
+  const usage = googleInteractionUsage();
   let impulse: ReturnType<typeof setInterval> | undefined;
   let capture: ReturnType<typeof setInterval> | undefined;
   let duration: ReturnType<typeof setTimeout> | undefined;
@@ -151,7 +153,7 @@ export function startWorldRun({ id, prompt, budget, connect, phase, update, repo
       if (unconfirmed) diagnostic('stop not confirmed');
       const status = terminalFailure || (unconfirmed && issue) ? 'failed' : unconfirmed ? 'unconfirmed' :
         !connected && outcome === 'completed' ? 'interrupted' : outcome;
-      finish(worldOutput(status, [...actions], await media, durationMs, issue, unconfirmed && !!issue ? true : undefined));
+      finish(worldOutput(status, [...actions], await media, durationMs, issue, unconfirmed && !!issue ? true : undefined), usage.metadata());
     })();
     return stopTask;
   }
@@ -170,6 +172,7 @@ export function startWorldRun({ id, prompt, budget, connect, phase, update, repo
       receiveDone = (async () => {
         try {
           for await (const event of connected.receive()) {
+            usage.observe(event);
             // The SDK's declaration and live-event documentation spell cancellation differently.
             const type = String(event.event_type);
             if (type === 'interaction.completed' || type === 'interaction.cancelled' || type === 'interaction.canceled') {

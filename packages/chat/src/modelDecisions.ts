@@ -64,6 +64,11 @@ export function chatDecisionConversation(messages: ChatMessage[]) {
 const providers: readonly { id: string; tokenPricing?: Readonly<Partial<Record<string, TokenRates>>> }[] = directory.providers;
 const bundledPricing = new Map(providers.map(({ id, tokenPricing }) => [id, tokenPricing]));
 
+export function catalogTokenRates(id: string, models: readonly CatalogModel[]) {
+  const bundled = bundledPricing.get(id.split('/', 1)[0]);
+  return models.find(model => model.id === id && model.pricing)?.pricing ?? (bundled && Object.hasOwn(bundled, id) ? bundled[id] : undefined);
+}
+
 export function chatModelDecision(router: ModelRouter | undefined, candidates: readonly CatalogModel[]): ModelDecision | undefined {
   if (!router || candidates.length < 2) return;
   return { ...router, choices: candidates.map(({ id, name, provider, description, tags, contextWindow, maxTokens, pricing }) => {

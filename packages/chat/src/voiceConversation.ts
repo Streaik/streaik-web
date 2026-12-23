@@ -1,4 +1,5 @@
-import type { ChatMessage, Gateway } from '@streaik/gateway';
+import { mergeRealtimeUsage, realtimeUsageMetadata, usageCount, usageSnapshot } from '@streaik/gateway';
+import type { ChatMessage, Gateway, TokenRates } from '@streaik/gateway';
 import type { VoiceHistoryItem } from './realtimeSettings';
 
 type WireEvent = Record<string, unknown>;
@@ -34,6 +35,7 @@ type Options = {
   gateway: Gateway; model: string; protocol: 'live' | 'realtime'; session: object; ttl?: number;
   history: VoiceHistoryItem[]; liveClient: boolean; manual?: 'commit' | 'respond'; transcription: boolean; exposeInput: boolean;
   videoInput?: boolean;
+  rates?: (model: string) => TokenRates | undefined;
   toolNames: ReadonlySet<string>; signal: AbortSignal; events: VoiceCallbacks;
 };
 export type VoiceSession = Omit<Awaited<ReturnType<typeof startVoiceConversation>>, 'attachVideo'> & {
@@ -44,7 +46,8 @@ export type VoiceSession = Omit<Awaited<ReturnType<typeof startVoiceConversation
 };
 
 /** Each adapter owns provider IDs and event ordering; it only emits normal chat rows and validated function calls. */
-export function createVoiceProtocol(options: Pick<Options, 'protocol' | 'history' | 'liveClient' | 'manual' | 'transcription' | 'exposeInput' | 'toolNames' | 'events'>,
+export function createVoiceProtocol(options: Pick<Options, 'protocol' | 'history' | 'liveClient' | 'manual' | 'transcription' | 'exposeInput' | 'toolNames' | 'events'> &
+  Partial<Pick<Options, 'model' | 'session' | 'rates' | 'videoInput'>>,
   send: (event: WireEvent) => void, mute: (enabled: boolean) => void) {
   const { events, protocol, liveClient } = options;
   const input = new Map<string, ChatMessage>();
@@ -54,11 +57,16 @@ export function createVoiceProtocol(options: Pick<Options, 'protocol' | 'history
   const seenCalls = new Set<string>();
   const liveCalls = new Map<string, WireEvent[]>();
   const rejected = new Set<string>();
+  const measured = new Set<string>();
+  const sessionUsageRow = row('assistant');
+  let liveUsage: WireEvent | undefined, contextWindow: WireEvent | undefined;
+  let transcriptionModel = str(obj(obj(obj(obj(options.session).audio).input).transcription).model);
   let liveRow: ChatMessage | undefined;
   let pending: Set<string> | undefined;
   let manualReady = false;
   let manualCommit = false;
   let closing = false;
+  let liveClosed = false;
   let clientDelegation: string | undefined;
   const call = (type: string, fields: WireEvent = {}) => send({ type, event_id: crypto.randomUUID(), ...fields });
   function write(message: ChatMessage, value: string, append = false) {
@@ -72,6 +80,14 @@ export function createVoiceProtocol(options: Pick<Options, 'protocol' | 'history
     let message = map.get(id);
     if (!message) { message = row(role); map.set(id, message); }
     return message;
+  }
+  const qualify = (model: string | undefined) => model && (model.startsWith('openai/') ? model : `openai/${model}`);
+  function recordUsage(key: string, message: ChatMessage, value: unknown, scope: 'response' | 'transcription', model?: string, price = true) {
+    const usage = usageSnapshot(value);
+    if (!usage || measured.has(key)) return;
+    measured.add(key);
+    message.metadata = realtimeUsageMetadata('openai', usage, { shape: 'openai', scope, model, rates: price && model ? options.rates?.(model) : undefined });
+    events.publish({ ...message });
   }
   function setMic(enabled: boolean) {
     mute(enabled);
@@ -105,7 +121,10 @@ export function createVoiceProtocol(options: Pick<Options, 'protocol' | 'history
   function realtime(event: WireEvent) {
     const type = event.type;
     const itemId = str(event.item_id);
-    if (type === 'input_audio_buffer.committed' && itemId) {
+    if (type === 'session.created' || type === 'session.updated') {
+      const settings = obj(obj(obj(event.session).audio).input);
+      if ('transcription' in settings) transcriptionModel = str(obj(settings.transcription).model);
+    } else if (type === 'input_audio_buffer.committed' && itemId) {
       manualReady = true;
       if (options.transcription) events.publish({ ...item(input, itemId, 'user') });
       if (manualCommit) {
@@ -113,8 +132,10 @@ export function createVoiceProtocol(options: Pick<Options, 'protocol' | 'history
         manualReady = false;
         call('response.create');
       }
-    } else if (itemId && options.transcription && type === 'conversation.item.input_audio_transcription.completed') {
-      write(item(input, itemId, 'user'), str(event.transcript) ?? '');
+    } else if (itemId && type === 'conversation.item.input_audio_transcription.completed') {
+      if (options.transcription) write(item(input, itemId, 'user'), str(event.transcript) ?? '');
+      const key = `asr:${itemId}:${usageCount(event.content_index) ?? 0}`;
+      recordUsage(key, row('assistant'), event.usage, 'transcription', qualify(transcriptionModel));
     } else if (itemId && type === 'conversation.item.input_audio_transcription.failed') {
       // Keep the session usable; do not fabricate a transcript.
       input.delete(itemId);
@@ -129,6 +150,8 @@ export function createVoiceProtocol(options: Pick<Options, 'protocol' | 'history
       if (id && text !== undefined) write(item(replies, id, 'assistant'), text, delta);
     } else if (type === 'response.done') {
       const response = obj(event.response), id = str(response.id);
+      const key = id ?? str(event.event_id);
+      if (key) recordUsage(`realtime:${key}`, item(replies, key, 'assistant'), response.usage, 'response', qualify(str(response.model)) ?? options.model);
       if (response.status === 'failed') throw new Error('The OpenAI realtime response failed.');
       if (id && Array.isArray(response.output) && (response.status === 'completed' || response.status === undefined)) {
         finishCalls(item(replies, id, 'assistant'), response.output);
@@ -154,23 +177,41 @@ export function createVoiceProtocol(options: Pick<Options, 'protocol' | 'history
         call('session.thinking.append', { content: '', delegation_id: id });
         events.delegate(id);
       }
-    } else if (type === 'response.event' && !liveClient && !closing) {
+    } else if (type === 'response.event' && !liveClient) {
       const inner = obj(event.event), delegation = str(event.delegation_id) ?? '';
       const id = str(obj(inner.response).id) ?? str(inner.response_id) ?? delegated.get(delegation);
       if (inner.type === 'response.created' && id) delegated.set(delegation, id);
       else if (id && inner.type === 'response.output_item.done' && obj(inner.item).type === 'function_call') {
         const calls = liveCalls.get(id) ?? [];
         calls.push(obj(inner.item)); liveCalls.set(id, calls);
-      } else if (id && inner.type === 'response.completed') {
+      } else if (id && (inner.type === 'response.completed' || inner.type === 'response.failed' || inner.type === 'response.incomplete')) {
+        const response = obj(inner.response), message = item(replies, id, 'assistant');
+        const backend = obj(obj(obj(options.session).delegation).responses);
+        const tier = str(response.service_tier ?? backend.service_tier);
+        const standard = tier === undefined || tier === 'default';
+        const textBackend = backend.include_input_audio !== true && (!Array.isArray(backend.tools) || backend.tools.every(tool => obj(tool).type === 'function'));
+        recordUsage(`delegated:${id}`, message, response.usage, 'response', qualify(str(response.model) ?? str(backend.model)), standard && textBackend);
         const list = liveCalls.get(id) ?? [];
         liveCalls.delete(id);
-        const final = obj(inner.response).output;
-        finishCalls(item(replies, id, 'assistant'), [...list, ...(Array.isArray(final) ? final : [])]);
-      } else if (inner.type === 'response.failed' || inner.type === 'response.incomplete') {
-        if (id) liveCalls.delete(id);
-        throw new Error('The GPT Live delegated response did not complete.');
+        const final = response.output;
+        if (inner.type === 'response.completed') finishCalls(message, [...list, ...(Array.isArray(final) ? final : [])]);
+        else if (!closing) throw new Error('The GPT Live delegated response did not complete.');
       }
-    } else if (type === 'session.closed') events.closed();
+    } else if (type === 'session.usage.updated' || type === 'session.closed') {
+      const sample = usageSnapshot(event.usage);
+      if (sample) liveUsage = mergeRealtimeUsage(liveUsage, sample);
+      contextWindow = usageSnapshot(event.context_window) ?? contextWindow;
+      if (liveUsage || contextWindow) {
+        const confirmed = type === 'session.closed' && typeof sample?.seconds === 'number';
+        // Documented GPT-Live 1.2 active audio rate. The provider total already includes
+        // any startup charge. Without the active/standby/video split, price only audio-only sessions without standby.
+        const activeAudio = options.model === 'openai/gpt-live-1.2' && !options.videoInput && obj(options.session).wake_policy == null;
+        sessionUsageRow.metadata = realtimeUsageMetadata('openai', liveUsage ?? {}, { shape: 'openai', scope: 'session', model: options.model,
+          confirmed, contextWindow, durationRate: confirmed && activeAudio ? 0.05 / 60 : undefined });
+        events.publish({ ...sessionUsageRow });
+      }
+      if (type === 'session.closed') { liveClosed = true; events.closed(); }
+    }
   }
   function comment(id: string, text: string) {
     if (closing || clientDelegation !== id) return;
@@ -191,6 +232,7 @@ export function createVoiceProtocol(options: Pick<Options, 'protocol' | 'history
       });
     },
     receive(raw: unknown) {
+      if (liveClosed) return;
       const event = obj(raw), id = str(event.event_id);
       if (id && seen.has(id)) return;
       if (seen.size > 20000) throw new Error('Voice session event limit reached.');

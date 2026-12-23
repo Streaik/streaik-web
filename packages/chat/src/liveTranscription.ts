@@ -1,5 +1,6 @@
 import { GatewayError, connectAddisScribe, googleLiveTranscriptionSetup, liveTranscriptionProvider, morphTranscriptionAudio, openAITranscriptionSocket } from '@streaik/gateway';
-import type { Gateway, Transcript, TranscriptSegment } from '@streaik/gateway';
+import { realtimeUsageMetadata, sumRealtimeUsage, usageCount, usageSnapshot } from '@streaik/gateway';
+import type { ChatMessageMetadata, Gateway, Transcript, TranscriptSegment } from '@streaik/gateway';
 import { assemblyAITranscript, deepgramTranscript } from './binaryTranscription';
 import { chatTranscriptionTurns, commitOnSilence } from './chatTranscriptionTurns';
 import type { TranscriptionTurns } from './chatTranscriptionTurns';
@@ -13,7 +14,7 @@ import { runBreadTranscription } from './breadTranscription.ts';
 
 type Update = (transcript: Transcript, partial: string) => void;
 type EventData = Record<string, unknown>;
-type Stop = { signal: AbortSignal; stop: AbortSignal; ready: () => void; update: Update };
+type Stop = { signal: AbortSignal; stop: AbortSignal; ready: () => void; update: Update; usage?: (metadata: ChatMessageMetadata) => void };
 type Capture = Stop & { turnEvent?: (event: EventData) => void };
 
 function record(input: unknown): EventData {
@@ -364,7 +365,7 @@ async function binarySocket(stream: MediaStream, url: string, events: Stop, prot
 
 const openAIRenewAfter = 55 * 60_000;
 const openAIRenewRetryAfter = 20_000;
-type OpenAIEvents = Pick<Capture, 'signal' | 'update' | 'turnEvent'>;
+type OpenAIEvents = Pick<Capture, 'signal' | 'update' | 'turnEvent'> & { usageEvent?: (event: EventData) => void };
 type OpenAITransport = {
   signal: AbortSignal;
   write?: (bytes: ArrayBuffer) => void;
@@ -397,6 +398,15 @@ async function runOpenAICompatible(gateway: Gateway, model: string, options: Par
   let capture: Awaited<ReturnType<typeof capturePcm>> | undefined;
   let active: Awaited<ReturnType<typeof prepare>> | undefined;
   let finishing: Promise<void> | undefined;
+  const measuredTurns: { item_id: string; content_index: number; usage: EventData }[][] = [];
+
+  function withUsage(result: Transcript): Transcript {
+    if (!measuredTurns.length) return result;
+    const usage = sumRealtimeUsage(measuredTurns.flatMap(turns => turns.map(({ usage }) => realtimeUsageMetadata('openai', usage, {
+      shape: 'openai', scope: 'transcription', model }).usage)));
+    return { ...result, ...(usage.durationInSeconds !== undefined && { durationInSeconds: usage.durationInSeconds }),
+      providerMetadata: { ...result.providerMetadata, openai: { usage, sessions: measuredTurns.map(turns => ({ turns: turns.slice() })) } } };
+  }
 
   async function prepare() {
     setup.throwIfAborted();
@@ -407,9 +417,23 @@ async function runOpenAICompatible(gateway: Gateway, model: string, options: Par
     let text = '', partial = '', visible = false;
     let result: Transcript = { text: '', segments: [] };
     const queuedTurns: string[] = [];
-    const publish = () => { if (!signal.aborted) callbacks.update({ ...result, text: join(prefix, text) }, partial); };
+    const seenUsage = new Set<string>();
+    const samples: (typeof measuredTurns)[number] = [];
+    const publish = () => { if (!signal.aborted) callbacks.update(withUsage({ ...result, text: join(prefix, text) }), partial); };
     const events: OpenAIEvents = { signal,
       update(transcript, interim) { result = transcript; text = transcript.text; partial = interim; if (visible) publish(); },
+      usageEvent: provider === 'openai' ? event => {
+        const usage = usageSnapshot(event.usage);
+        const item_id = typeof event.item_id === 'string' ? event.item_id : typeof event.event_id === 'string' ? event.event_id : undefined;
+        const content_index = usageCount(event.content_index) ?? 0;
+        const key = JSON.stringify([item_id, content_index]);
+        if (!usage || item_id === undefined || seenUsage.has(key)) return;
+        seenUsage.add(key);
+        if (turns) { callbacks.usage?.(realtimeUsageMetadata('openai', usage, { shape: 'openai', scope: 'transcription', model })); return; }
+        if (!samples.length) measuredTurns.push(samples);
+        samples.push({ item_id, content_index, usage });
+        if (visible) publish();
+      } : undefined,
       turnEvent: turns && chatTranscriptionTurns(provider, {
         preview(next) { partial = next; if (visible) turns.preview(next); },
         turn(next) { if (visible) turns.turn(next); else queuedTurns.push(next); },
@@ -564,11 +588,12 @@ async function openAISocket(secret: string, events: OpenAIEvents, setup: AbortSi
       // Dictation results can arrive out of order; commit events are in turn order.
       if (morph && !turns.has(id)) turns.set(id, { partial: '' });
     }
-    if (type === 'conversation.item.input_audio_transcription.completed') pending.delete(id);
+    if (type === 'conversation.item.input_audio_transcription.completed') { pending.delete(id); events.usageEvent?.(part); }
     if (events.turnEvent) events.turnEvent(part);
     else if (type === 'conversation.item.input_audio_transcription.delta' || type === 'conversation.item.input_audio_transcription.completed') {
       const turn = turns.get(id) ?? { partial: '' };
       if (type === 'conversation.item.input_audio_transcription.delta' && typeof part.delta === 'string' && turn.final === undefined) turn.partial += part.delta;
+      if (type === 'conversation.item.input_audio_transcription.completed') events.usageEvent?.(part);
       if (type === 'conversation.item.input_audio_transcription.completed' && typeof part.transcript === 'string') {
         turn.final = part.transcript;
         turn.partial = '';
@@ -742,10 +767,16 @@ async function google(stream: MediaStream, url: string, setup: ReturnType<typeof
   const decoder = new TextDecoder();
   const confirmed: string[] = [];
   const smart = setup.inputAudioTranscription.mode === 'SMART';
-  const meter = pricing && googleLiveTranscriptionMeter(pricing);
+  const meter = googleLiveTranscriptionMeter(pricing);
   let language: string | undefined;
-  const transcript = (cost?: number): Transcript => ({ text: confirmed.join(' '), segments: [], ...(language && { language }),
-    ...(cost !== undefined && { providerMetadata: { gateway: { cost } } }) });
+  const transcript = (cost?: number): Transcript => {
+    const result = meter.measurements();
+    return { text: confirmed.join(' '), segments: [], ...(language && { language }), providerMetadata: {
+      ...(result.turns.length || result.pendingUsage ? { google: { ...result, usage: sumRealtimeUsage(result.turns.map(sample =>
+        realtimeUsageMetadata('google', sample, { shape: 'google-live', scope: 'transcription' }).usage)) } } : {}),
+      ...(cost !== undefined && { gateway: { cost } }),
+    } };
+  };
   let partial = '', setupReady = false, sentAudio = false, stopping = false, closedCleanly = false;
   let capture: Awaited<ReturnType<typeof capturePcm>> | undefined;
   const close = () => ws.close();
@@ -763,9 +794,12 @@ async function google(stream: MediaStream, url: string, setup: ReturnType<typeof
       changes.dispatchEvent(new Event('setup'));
     }
     if (!setupReady || signal.aborted) return;
-    if (events.turnEvent) { events.turnEvent(part); return; }
+    const usage = meter.observe(part);
+    if (events.turnEvent) {
+      if (usage) events.usage?.(realtimeUsageMetadata('google', usage, { shape: 'google-live', scope: 'transcription', model: setup.model.replace(/^models\//, 'google/') }));
+      events.turnEvent(part); return;
+    }
     const content = record(part.serverContent);
-    meter?.observe(part);
     const finalPart = record(content.inputTranscription);
     const final = typeof finalPart.text === 'string' ? finalPart.text : smart && content.inputTranscription ? '' : undefined;
     const interim = record(content.interimInputTranscription).text;
@@ -777,7 +811,7 @@ async function google(stream: MediaStream, url: string, setup: ReturnType<typeof
       partial = '';
     }
     if (typeof interim === 'string') partial = interim.trim();
-    if (final !== undefined || typeof interim === 'string') events.update(transcript(), partial);
+    if (final !== undefined || typeof interim === 'string' || part.usageMetadata != null || usage) events.update(transcript(), partial);
   };
   events.signal.addEventListener('abort', close, { once: true });
   ws.addEventListener('message', message);
@@ -811,7 +845,7 @@ async function google(stream: MediaStream, url: string, setup: ReturnType<typeof
     });
     if (partial) throw new GatewayError('Google did not finish the last microphone segment.');
     const cost = meter?.finish();
-    if (cost !== undefined) events.update(transcript(cost), '');
+    events.update(transcript(cost), '');
   } finally {
     capture?.close();
     events.signal.removeEventListener('abort', close);

@@ -11,7 +11,7 @@ import { mediaResponseDetails } from './mediaResponse.ts';
 
 export type TranscriptSegment = { text: string; startSecond: number; endSecond: number; speaker?: string };
 export type Transcript = { text: string; segments: TranscriptSegment[]; durationInSeconds?: number; language?: string;
-  providerMetadata?: { gateway?: { cost: number }; google?: Record<string, unknown>; addisai?: Record<string, unknown>;
+  providerMetadata?: { gateway?: { cost: number }; google?: Record<string, unknown>; openai?: Record<string, unknown>; addisai?: Record<string, unknown>;
     morph?: { turns: { item_id: string; usage: Record<string, unknown> }[] } };
   transcriptionResponse?: Record<string, unknown>;
   sourceResponses?: { offset: number; end: number; result: Record<string, unknown> }[];

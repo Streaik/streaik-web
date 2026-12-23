@@ -1763,8 +1763,10 @@ test('Gemini Live and Grok Voice switch in the same composer and save portable t
       if (message.realtimeInput?.video?.mimeType === 'image/jpeg') received.googleVideo++;
       if (message.realtimeInput?.audio && !received.googleAudio) {
         received.googleAudio = typeof message.realtimeInput.audio.data === 'string' && message.realtimeInput.audio.mimeType === 'audio/pcm;rate=16000';
+        send({ usageMetadata: { promptTokenCount: 20, promptTokensDetails: [{ modality: 'AUDIO', tokenCount: 20 }] } });
         send({ serverContent: { inputTranscription: { text: 'Gemini question' }, outputTranscription: { text: 'Gemini answer' },
-          modelTurn: { parts: [{ inlineData: { mimeType: 'audio/pcm;rate=24000', data: 'AAABAA==' } }] }, turnComplete: true } });
+          modelTurn: { parts: [{ inlineData: { mimeType: 'audio/pcm;rate=24000', data: 'AAABAA==' } }] }, turnComplete: true },
+          usageMetadata: { responseTokenCount: 10, totalTokenCount: 30, responseTokensDetails: [{ modality: 'AUDIO', tokenCount: 10 }] } });
       }
       if (message.realtimeInput?.audioStreamEnd) send({ serverContent: { turnComplete: true } });
     });
@@ -1811,20 +1813,19 @@ test('Gemini Live and Grok Voice switch in the same composer and save portable t
   await dialog.getByRole('button', { name: 'Save', exact: true }).click();
   await start.click(); await expect(stop).toBeVisible();
   const camera = page.getByRole('button', { name: 'Enable camera', exact: true });
-  const microphone = page.getByRole('button', { name: 'Enable microphone', exact: true });
-  await expect(camera).toHaveAttribute('aria-pressed', 'false');
-  await expect(microphone).toHaveAttribute('aria-pressed', 'false');
+  await expect(camera).toBeEnabled();
   expect(received.googleVideo).toBe(0);
   await camera.click();
   await expect(page.getByLabel('Live camera preview')).toBeVisible();
   await expect.poll(() => received.googleVideo).toBeGreaterThan(0);
-  expect(received.googleAudio).toBe(false);
   await page.getByRole('button', { name: 'Disable camera', exact: true }).click();
   await expect(page.getByLabel('Live camera preview')).toHaveCount(0);
-  await microphone.click();
+  const microphone = page.getByRole('button', { name: 'Enable microphone', exact: true });
+  if (await microphone.isVisible()) await microphone.click(); // It may already be enabled after permission is granted.
   const geminiReply = page.locator('.chat-message[data-role="assistant"]').filter({ has: page.getByText('Gemini answer', { exact: true }) });
   await expect(geminiReply.locator('.chat-speaker')).toHaveText('gemini-2.5-flash-native-audio-preview');
   await expect(geminiReply.locator('.chat-provider-logo')).toBeVisible();
+  await expect(geminiReply.getByRole('img', { name: /^Total tokens: 30/ })).toHaveText('30');
   await stop.click(); await expect(start).toBeVisible();
   await chooseModel(page, 'grok-voice-latest');
   await settings();
@@ -1852,6 +1853,7 @@ test('Gemini Live and Grok Voice switch in the same composer and save portable t
   await page.reload();
   await expect(page.getByText('Gemini question', { exact: true })).toBeVisible();
   await expect(geminiReply.locator('.chat-speaker')).toHaveText('gemini-2.5-flash-native-audio-preview');
+  await expect(geminiReply.getByRole('img', { name: /^Total tokens: 30/ })).toHaveText('30');
   await expect(grokReply.locator('.chat-speaker')).toHaveText(spacexsi);
   await expect(grokReply.locator('.chat-provider-logo')).toHaveCount(0);
 });

@@ -74,7 +74,7 @@ export type ChatMessageMetadata = {
   model?: string;
   steeredModel?: string;
   timestamp?: string;
-  usage?: { promptTokens?: number | null; completionTokens?: number | null; totalTokens?: number | null };
+  usage?: { promptTokens?: number | null; completionTokens?: number | null; totalTokens?: number | null; durationInSeconds?: number };
   providerMetadata?: { gateway?: GatewayMetrics; [provider: string]: unknown };
   gateway?: GatewayMetrics;
   [key: string]: unknown;
@@ -84,6 +84,7 @@ type GatewayMetrics = {
   source?: 'direct';
 };
 export type ChatMessage = UIMessage<ChatMessageMetadata>;
+export { googleInteractionUsage, mergeRealtimeUsage, realtimeUsageMetadata, sumRealtimeUsage, usageCount, usageSnapshot } from './realtimeUsage.ts';
 export { asyncDialect, asyncWaitName, asyncWaitSeconds, nativeAsyncKey, nativeAsyncReplayKey, waitInputSchema, withAsyncTaskHandle } from './nativeAsyncTools.ts';
 export type { AsyncDialect, NativeAsyncReplay, NativeAsyncTurn } from './nativeAsyncTools.ts';
 export type ChatReasoning = 'low' | 'medium' | 'high';

@@ -47,10 +47,19 @@ export function conversationCost(messages: readonly ChatMessage[]): number | und
   return count > 1 && Number.isFinite(total) ? total : undefined;
 }
 
+export function realtimeUsageScope(metadata?: ChatMessageMetadata) {
+  const native = metadata?.providerMetadata;
+  return record(native?.openai)?.usageScope ?? record(native?.google)?.usageScope;
+}
+
+export function hasRealtimeUsage(message: ChatMessage) {
+  return message.role === 'assistant' && !!realtimeUsageScope(message.metadata);
+}
+
 export function latestContextUsage(messages: readonly ChatMessage[], models: readonly Pick<CatalogModel, 'id' | 'contextWindow' | 'maxTokens'>[]) {
   for (let i = messages.length - 1; i >= 0; i--) {
     const { role, metadata } = messages[i];
-    if (role !== 'assistant') continue;
+    if (role !== 'assistant' || realtimeUsageScope(metadata) === 'session' || realtimeUsageScope(metadata) === 'transcription') continue;
     const { total } = messageTokens(metadata);
     if (total === undefined || !Number.isFinite(total)) continue;
     // A routed reply can use a different model than the first selected candidate.

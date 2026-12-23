@@ -1,4 +1,4 @@
-import type { Gateway } from '@streaik/gateway';
+import type { Gateway, TokenRates } from '@streaik/gateway';
 import { googleLiveVideo } from './googleLiveVideo';
 import { capturePcm } from './liveTranscription';
 import { stopTracks } from './microphone';
@@ -8,7 +8,7 @@ import type { SocketVoiceSetup } from './socketVoiceSettings';
 import type { VoiceCallbacks, VoiceSession } from './voiceConversation';
 
 export async function startSocketVoiceConversation(gateway: Gateway, model: string, setup: SocketVoiceSetup,
-  signal: AbortSignal, events: VoiceCallbacks): Promise<VoiceSession> {
+  signal: AbortSignal, events: VoiceCallbacks, rates?: TokenRates): Promise<VoiceSession> {
   signal.throwIfAborted();
   const label = setup.provider === 'google' ? 'Gemini Live' : 'Grok Voice';
   const lifetime = new AbortController();
@@ -36,7 +36,7 @@ export async function startSocketVoiceConversation(gateway: Gateway, model: stri
       socket.send(payload);
     },
     ready: opened, play: (data, mime) => playback?.play(data, mime), interrupt: () => playback?.interrupt(),
-  });
+  }, rates);
   function releaseMicrophone() {
     microphoneRequest?.abort(); microphoneRequest = undefined;
     capture?.close(); capture = undefined;
@@ -44,6 +44,7 @@ export async function startSocketVoiceConversation(gateway: Gateway, model: stri
   }
   function finish(error?: Error) {
     if (stopped) return;
+    adapter.flushUsage();
     stopped = true;
     clearTimeout(startup); clearTimeout(closeTimer);
     signal.removeEventListener('abort', abort);

@@ -20,7 +20,7 @@ import { MessageClock, MessageTime } from './MessageTime';
 import { csvPreviewAttachments } from './markdownPreviews';
 import { outputAttachmentsByReply } from './outputAttachments';
 import type { OutputAttachment } from './outputAttachments';
-import { conversationCost, latestContextUsage, withReplyMetadata } from './messageMetadata';
+import { conversationCost, hasRealtimeUsage, latestContextUsage, withReplyMetadata } from './messageMetadata';
 import { AssistantSpeaker } from './AssistantSpeaker';
 import { ChatIcon } from './ChatIcon';
 import { ChatNavigation } from './ChatNavigation';
@@ -168,7 +168,7 @@ import type { CredentialVault } from './useCredentialVault';
 export { useCredentialVault } from './useCredentialVault';
 export type { McpAppAuth, McpOptions, McpRemoteHeader } from './mcp';
 export { isMcpRuntime } from './mcp';
-import { agentModelDecisionInstructions, appDecisionRouter, chatDecisionInput, chatModelDecision, modelDecisionRouter, selectModelRoleId, useDecisionRoute } from './modelDecisions';
+import { agentModelDecisionInstructions, appDecisionRouter, catalogTokenRates, chatDecisionInput, chatModelDecision, modelDecisionRouter, selectModelRoleId, useDecisionRoute } from './modelDecisions';
 import type { DecisionAgentContext, ModelDecision, ModelRouter } from './modelDecisions';
 import { decideGatewayChatRoute, selectRouteRoleId } from './routeDecisions';
 import type { HostedModelSelection } from '@streaik/gateway';
@@ -986,7 +986,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
           if (!snapshot || request.abortSignal?.aborted || mcpRequest.current !== epoch) return;
           setHostedContexts(current => [...current.filter(previous => previous.location !== snapshot.location), snapshot]);
         };
-        request = { ...request, messages: withoutWorldActivities(request.messages) };
+        request = { ...request, messages: withoutWorldActivities(request.messages.filter(message => message.parts.length || !hasRealtimeUsage(message))) };
         const last = request.messages.at(-1);
         const previous = request.trigger === 'submit-message' && last?.role === 'assistant' ? last : undefined;
         const usedIds = new Set(request.messages.map(message => message.id));
@@ -1654,7 +1654,8 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const context = mcpBlocks.length || resourceSearchInstructions || chatInstructions ? { ...baseContext, ...(mcpBlocks.length && { mcp: mcpBlocks }),
     ...(resourceSearchInstructions && { resourceSearchInstructions }),
     ...(chatInstructions && { chatInstructions }) } : baseContext;
-  const last = turn?.voiceMessage ? messages.find(message => message.id === turn.voiceMessage) : messages.at(-1);
+  const last = turn?.voiceMessage ? messages.find(message => message.id === turn.voiceMessage)
+    : messages.findLast(message => message.parts.length || !hasRealtimeUsage(message));
   const parts = last?.role === 'assistant' ? last.parts : [];
   const googleSearch = turn && !turn.voiceMessage && isApiChatTurn(turn) && turn.model.startsWith('google/') && turn.providerSettings?.google
     ? googleTool(turn.providerSettings.google, 'tool_search') : undefined;
@@ -2503,7 +2504,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     // Persist the submitted user turn and the terminal (including manually stopped) transcript.
     // Do not write on every text delta, or save an empty new chat.
     if (status === 'streaming' || messages === saved.current) return;
-    const storable = (message: ChatMessage) => message.parts.length && !message.metadata?.omnioProvisional;
+    const storable = (message: ChatMessage) => (message.parts.length || hasRealtimeUsage(message)) && !message.metadata?.omnioProvisional;
     const committed = messages.filter(storable);
     const previous = saved.current?.filter(storable) ?? [];
     if (committed.length === previous.length && previous.every((message, i) => message === committed[i])) return;
@@ -2640,14 +2641,15 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     const id = crypto.randomUUID();
     const activity = (output: WorldOutput): ChatMessage => ({ id, role: 'assistant', metadata: user.metadata && { ...user.metadata, model: modelId },
       parts: [{ type: 'dynamic-tool', toolCallId: id, toolName: worldTool, state: 'output-available', input: { prompt }, output }] });
-    const update = (output: WorldOutput) => setMessages(current => current.map(message => message.id === id ? activity(output) : message));
+    const update = (output: WorldOutput, metadata?: ChatMessage['metadata']) => setMessages(current => current.map(message => message.id === id
+      ? { ...activity(output), metadata: { ...message.metadata, ...metadata } } : message));
     setMessages(current => [...current, user, activity(worldOutput('connecting'))]);
     setWorldPhase('connecting');
     setWorldDetail(undefined);
     worldRun.current = startWorldRun({ id, prompt, budget: remainingWorldInlineBytes(latestMessages.current),
       connect: signal => gateway.connectWorld(modelId, signal), update, phase: setWorldPhase,
       report: message => setWorldDetail({ id, message }),
-      finish: output => { update(output); worldRun.current = undefined; setWorldPhase(undefined); } });
+      finish: (output, metadata) => { update(output, metadata); worldRun.current = undefined; setWorldPhase(undefined); } });
   }
 
   // Route-dependent hooks (including MCP discovery and skills) must observe the
@@ -2775,7 +2777,9 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     void runMicrophone(gateway, voiceTranscriber.id, transcriptionVoiceOptions(voiceTranscriber), {
       signal, stop: signal, ready: setMuted => {
         if (!signal.aborted) { run.setMuted = setMuted; setVoicePhase('active'); }
-      }, update: () => {},
+      }, update: () => {}, usage: metadata => {
+        if (chatVoiceRun.current === run) publishVoice({ id: crypto.randomUUID(), role: 'assistant', parts: [], metadata }, voiceTranscriber.id);
+      },
     }, {
       preview: text => {
         run.hearing = !!text;
@@ -2839,11 +2843,13 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   });
 
   function publishVoice(message: ChatMessage, model: string) {
-    const withMetadata = { ...message, metadata: { ...message.metadata, timestamp: new Date().toISOString(), ...(message.role === 'assistant' && { model }) } };
+    const withMetadata = { ...message, metadata: { timestamp: new Date().toISOString(), ...(message.role === 'assistant' && { model }), ...message.metadata } };
     setMessages(current => {
       const previous = current.find(row => row.id === message.id);
       return voiceProtocol === 'soniox' && !message.parts.length ? current.filter(row => row.id !== message.id)
-        : previous ? current.map(row => row.id === message.id ? { ...withMetadata, metadata: { ...previous.metadata, ...message.metadata } } : row) : [...current, withMetadata];
+        : previous ? current.map(row => row.id === message.id ? { ...withMetadata,
+          parts: !message.parts.length && hasRealtimeUsage(message) ? row.parts : message.parts,
+          metadata: { ...previous.metadata, ...message.metadata } } : row) : [...current, withMetadata];
     });
   }
 
@@ -2893,7 +2899,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
       operation.current?.abort(); operation.current = null;
       setVoicePhase(undefined); setTurn(undefined); setToolBusy(false); setVoicePreview('');
       void stop();
-      setMessages(messages => messages.filter(message => message.parts.length));
+      setMessages(messages => messages.filter(message => message.parts.length || hasRealtimeUsage(message)));
     };
     try {
       const events: VoiceCallbacks = {
@@ -2917,7 +2923,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
             const model = configuredAgentModels(agent).find(item => item.id === target.id);
             const options = model && agentProviderOptions(model);
             next.providerSettings = provider && options ? { [provider]: options } : preferences.providerSettings;
-            next.liveClient = { id, lastId: latestMessages.current.at(-1)?.id, finished: false };
+            next.liveClient = { id, lastId: latestMessages.current.findLast(message => message.parts.length || !hasRealtimeUsage(message))?.id, finished: false };
             setTurn(next);
             void sendMessage(undefined, { body: requestBody(next) });
           },
@@ -3023,7 +3029,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
         }, run.controller.signal, events);
       } else if (voiceProtocol === 'google' || voiceProtocol === 'spacexsi') {
         const setup = socketVoiceSetup(voiceProtocol, modelId, preferencesVoice, history, instructions, functions, nativeTurn.toolChoice !== 'none', preferences.reasoning);
-        voice = await startSocketVoiceConversation(gateway, modelId, setup, run.controller.signal, events);
+        voice = await startSocketVoiceConversation(gateway, modelId, setup, run.controller.signal, events, catalogTokenRates(modelId, selected));
       } else {
         const session = voiceProtocol === 'live' ? liveSession(preferencesVoice?.live, history, instructions, functions, nativeTurn.toolChoice)
           : realtimeSession(preferencesVoice?.realtime, instructions, functions, nativeTurn.toolChoice);
@@ -3033,7 +3039,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
           videoInput: selected[0]?.tags.includes('video'),
           manual: voiceProtocol === 'realtime' ? vad === null ? 'commit' : vad?.create_response === false ? 'respond' : undefined : undefined,
           transcription: preferencesVoice?.realtime?.transcription !== null, exposeInput: true,
-          toolNames: new Set(functions.map(tool => tool.name)), events });
+          toolNames: new Set(functions.map(tool => tool.name)), events, rates: id => catalogTokenRates(id, [...selected, ...textCatalog]) });
       }
       if (current()) {
         run.session = voice;

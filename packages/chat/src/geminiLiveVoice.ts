@@ -1,4 +1,4 @@
-import { geminiLiveDuplex, type ChatMessage, type Gateway } from '@streaik/gateway';
+import { geminiLiveDuplex, googleInteractionUsage, type ChatMessage, type Gateway } from '@streaik/gateway';
 import type { ReasoningLevel } from './chatPreferences';
 import { googleSingleSpeechConfig } from './googleSpeech';
 import type { GoogleSingleSpeech } from './googleSpeech';
@@ -38,6 +38,8 @@ export async function startGeminiLiveVoice(gateway: Gateway, model: string, setu
   const transcripts = new Map<string, { role: ChatMessage['role']; text: string }>();
   const finished = new Set<string>();
   const calls = new Set<string>();
+  const usageRow = crypto.randomUUID();
+  const usage = googleInteractionUsage();
   const tools = new Set(setup.tools.map(tool => tool.name));
   const work = new AbortController();
   const publish = (role: ChatMessage['role'], parts: ChatMessage['parts'], id = crypto.randomUUID()) => events.publish({ id, role, parts });
@@ -58,6 +60,8 @@ export async function startGeminiLiveVoice(gateway: Gateway, model: string, setu
     audio.pause();
     audio.srcObject = null;
     for (const id of transcripts.keys()) save(id);
+    const metadata = usage.metadata(model);
+    if (metadata) events.publish({ id: usageRow, role: 'assistant', parts: [], metadata });
   };
   function stop() {
     if (stopped || stopping) return;
@@ -101,6 +105,7 @@ export async function startGeminiLiveVoice(gateway: Gateway, model: string, setu
       while (session && !stopped) {
         let reconnect = false;
         for await (const event of session.receive()) {
+          usage.observe(event);
           if (event.event_type === 'interaction.requires_reconnection' && !stopping) {
             session.detach();
             session = undefined;

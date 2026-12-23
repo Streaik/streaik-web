@@ -1,4 +1,4 @@
-import type { ChatMessage } from '@streaik/gateway';
+import { mergeRealtimeUsage, realtimeUsageMetadata, usageSnapshot, type ChatMessage, type TokenRates } from '@streaik/gateway';
 import type { SocketVoiceSetup } from './socketVoiceSettings';
 import type { VoiceCall, VoiceCallbacks } from './voiceConversation';
 
@@ -10,9 +10,12 @@ const row = (role: 'user' | 'assistant'): ChatMessage => ({ id: crypto.randomUUI
 
 type IO = { send: (event: Wire) => void; play: (audio: string, mimeType?: string) => void; interrupt: () => void; ready: () => void };
 
-export function createSocketVoiceProtocol(setup: SocketVoiceSetup, events: VoiceCallbacks, io: IO) {
+export function createSocketVoiceProtocol(setup: SocketVoiceSetup, events: VoiceCallbacks, io: IO, rates?: TokenRates) {
   const google = setup.provider === 'google';
   let user: ChatMessage | undefined, assistant: ChatMessage | undefined;
+  let billedReply: ChatMessage | undefined, googleUsage: Wire | undefined;
+  let betweenTurns = false, unassigned: ChatMessage | undefined;
+  let unassignedUsage: Wire | undefined;
   let batch: { messageId: string; calls: VoiceCall[]; outputs: Map<string, unknown> } | undefined;
   let active = false, stopping = false, prompted = false, hearing = false, bytesSent = 0;
   let responseId: string | undefined, interrupted = false;
@@ -61,6 +64,7 @@ export function createSocketVoiceProtocol(setup: SocketVoiceSetup, events: Voice
     if (rejected.length) io.send({ toolResponse: { functionResponses: rejected } });
     if (calls.length) {
       const message = assistant ?? row('assistant');
+      if (google) billedReply ??= message;
       assistant = undefined;
       batch = { messageId: message.id, calls, outputs: new Map() };
       events.tools({ ...message }, calls);
@@ -81,7 +85,23 @@ export function createSocketVoiceProtocol(setup: SocketVoiceSetup, events: Voice
     if (event.setupComplete != null) ready();
     if (event.error) throw new Error('Gemini Live rejected a voice session event. Check the selected model and settings.');
     const content = obj(event.serverContent);
-    if (content.interrupted === true) { io.interrupt(); assistant = undefined; }
+    if (content.inputTranscription || content.outputTranscription || content.modelTurn || content.generationComplete || content.interrupted || event.toolCall) {
+      betweenTurns = false;
+      unassigned = undefined;
+      unassignedUsage = undefined;
+    }
+    const usage = usageSnapshot(event.usageMetadata);
+    if (usage) {
+      if (!betweenTurns || content.turnComplete === true) googleUsage = mergeRealtimeUsage(googleUsage, usage);
+      else {
+        // A usage-only packet between turns has no response ID. Keep it without charging either turn again.
+        const reply = unassigned ??= row('assistant');
+        unassignedUsage = mergeRealtimeUsage(unassignedUsage, usage);
+        const { providerMetadata } = realtimeUsageMetadata('google', unassignedUsage, { shape: 'google-live', scope: 'turn', confirmed: false });
+        events.publish({ ...reply, metadata: { providerMetadata } });
+      }
+    }
+    if (content.interrupted === true) { io.interrupt(); billedReply ??= assistant; assistant = undefined; }
     const input = text(obj(content.inputTranscription).text);
     if (input) transcript(user ??= row('user'), input, true);
     const output = text(obj(content.outputTranscription).text);
@@ -102,11 +122,26 @@ export function createSocketVoiceProtocol(setup: SocketVoiceSetup, events: Voice
       events.cancelTools?.(current.messageId);
     }
     if (content.turnComplete === true) {
+      if (googleUsage) {
+        const reply = assistant ?? billedReply ?? row('assistant');
+        reply.metadata = realtimeUsageMetadata('google', googleUsage, { shape: 'google-live', scope: 'turn', rates });
+        events.publish({ ...reply, parts: [] }); // Metadata-only upsert; retain already published tools and transcript.
+      }
+      googleUsage = billedReply = undefined;
       user = assistant = undefined;
+      betweenTurns = true;
       prompted = false;
       if (stopping) events.closed();
     }
     if (event.goAway != null) events.closed();
+  }
+  function flushUsage() {
+    if (!googleUsage) return;
+    const reply = assistant ?? billedReply ?? row('assistant');
+    // Without a completed generation boundary, retain the native sample but do not book it as another turn.
+    const { providerMetadata } = realtimeUsageMetadata('google', googleUsage, { shape: 'google-live', scope: 'turn', confirmed: false });
+    googleUsage = undefined;
+    events.publish({ ...reply, metadata: { providerMetadata }, parts: [] });
   }
   function spacexsi(event: Wire) {
     const type = event.type, id = text(event.event_id), itemId = text(event.item_id);
@@ -156,6 +191,7 @@ export function createSocketVoiceProtocol(setup: SocketVoiceSetup, events: Voice
     }
   }
   return {
+    flushUsage,
     open() { io.send(google ? { setup: setup.session } : { type: 'session.update', session: setup.session }); },
     receive(raw: unknown) { if (google) gemini(obj(raw)); else spacexsi(obj(raw)); },
     sendText(value: string) {
