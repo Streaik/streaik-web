@@ -109,8 +109,10 @@ export function socketVoiceSetup(provider: SocketVoiceProvider, model: string, s
       generationConfig: { ...generationConfig, responseModalities: ['AUDIO'] },
       ...(initialHistory && { historyConfig: { initialHistoryInClientContent: true } }),
       systemInstruction: instructions ? { parts: [{ text: instructions }] } : undefined, tools: nativeTools.length ? nativeTools : undefined };
+    // Shared editor preference: its native representation is already in the setup.
+    const { speech: _speech, ...tokenOptions } = config;
     // The constrained connection receives the same native setup that was locked into the token.
-    return { ...common, tokenOptions: { ...config, bidiGenerateContentSetup: session }, session, input: pcm16, output: pcm24, initialHistory,
+    return { ...common, tokenOptions: { ...tokenOptions, bidiGenerateContentSetup: session }, session, input: pcm16, output: pcm24, initialHistory,
       manual: setup.realtimeInputConfig?.automaticActivityDetection?.disabled === true };
   }
   const { session: s, ...tokenOptions } = normalizeSpaceXSIVoice(settings?.spacexsi);

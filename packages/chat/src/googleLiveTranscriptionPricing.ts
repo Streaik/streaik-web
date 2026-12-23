@@ -27,6 +27,10 @@ export function googleLiveTranscriptionMeter(rates?: Rates) {
       const content = object(event.serverContent);
       if (content.inputTranscription || content.interimInputTranscription) pending = true;
       const sample = usageSnapshot(event.usageMetadata);
+      const previous = measurements.at(-1);
+      // Repeated snapshots at the boundary do not prove a separate transcription turn.
+      if (content.turnComplete === true && !pending && sample && previous &&
+          Object.entries(sample).every(([key, value]) => JSON.stringify(value) === JSON.stringify(previous[key]))) return;
       if (sample) { pending = true; usage = mergeRealtimeUsage(usage, sample); }
       if (content.turnComplete !== true) return;
       const measurement = usage;

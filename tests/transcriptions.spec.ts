@@ -1591,10 +1591,11 @@ test('GPT Live Transcribe retries a failed renewal, switches audio once, and sav
   }
 });
 
-test('Gemini Transcribe Live 1 waits for setup, streams PCM, and saves the final Smart edit and cost', async ({ page }) => {
+for (const modelId of ['gemini-transcribe-live-1', 'gemini-3.5-transcribe-live'])
+test(`${modelId} waits for setup, streams PCM, and saves the final Smart edit and usage`, async ({ page }) => {
   await mockAudio(page);
-  const model = 'google/gemini-transcribe-live-1';
-  const setup = { model: 'models/gemini-transcribe-live-1', generationConfig: { responseModalities: ['TEXT'] },
+  const model = `google/${modelId}`;
+  const setup = { model: `models/${modelId}`, generationConfig: { responseModalities: ['TEXT'] },
     inputAudioTranscription: { languageCodes: ['nl-NL'], customVocabulary: ['Streaik', 'Gemini'], mode: 'SMART' } };
   const token = 'auth_tokens/temporary-google-token';
   await page.route(`**/gateway/api/realtime/token/${model}`, async route => {
@@ -1616,7 +1617,9 @@ test('Gemini Transcribe Live 1 waits for setup, streams PCM, and saves the final
         expect(Buffer.from(message.realtimeInput.audio.data, 'base64').length).toBeGreaterThan(0);
         if (++frames === 1) {
           send({ inputTranscription: { text: 'Eerste zin.' } });
-          send({ turnComplete: true }, { promptTokenCount: 100, responseTokenCount: 10, totalTokenCount: 110 });
+          const first = { promptTokenCount: 100, responseTokenCount: 10, totalTokenCount: 110 };
+          send({ turnComplete: true }, first);
+          send({ turnComplete: true }, first);
           send({ interimInputTranscription: { text: 'Concept' }, outputTranscription: { text: 'Not the microphone' },
             modelTurn: { parts: [{ text: 'Not a transcript' }] } });
         }
@@ -1633,7 +1636,6 @@ test('Gemini Transcribe Live 1 waits for setup, streams PCM, and saves the final
   ]);
   await chooseModel(page, model);
   await expect(start(page)).toBeEnabled();
-  await expect(page.getByRole('button', { name: 'Dictate', exact: true })).toBeDisabled();
   await page.getByRole('button', { name: 'Transcription settings' }).click();
   await page.getByLabel('Language codes').fill('nl-NL');
   await page.getByLabel('Custom vocabulary').fill('Streaik, Gemini');
@@ -1653,18 +1655,22 @@ test('Gemini Transcribe Live 1 waits for setup, streams PCM, and saves the final
   await expect.poll(() => ended && closed).toBe(true);
   await page.getByRole('tab', { name: 'Finished', exact: true }).click();
   await expect(page.getByRole('tabpanel', { name: 'Finished' }).getByText('Tweede zin.', { exact: true })).toBeVisible();
-  const saved = () => page.evaluate(() => new Promise<unknown>((resolve, reject) => {
+  const saved = () => page.evaluate(model => new Promise<unknown>((resolve, reject) => {
     const open = indexedDB.open('streaik-transcriptions', 1);
     open.onerror = () => reject(open.error);
     open.onsuccess = () => {
       const read = open.result.transaction('transcripts').objectStore('transcripts').getAll();
-      read.onsuccess = () => { resolve(read.result.find(row => row.model === 'google/gemini-transcribe-live-1')?.transcript.providerMetadata); open.result.close(); };
+      read.onsuccess = () => { resolve(read.result.find(row => row.model === model)?.transcript.providerMetadata); open.result.close(); };
       read.onerror = () => { reject(read.error); open.result.close(); };
     };
-  }));
-  await expect.poll(saved).toEqual({ gateway: { cost: expect.closeTo(0.0012, 10) } });
+  }), model);
+  const metadata = { ...(modelId === 'gemini-transcribe-live-1' && { gateway: { cost: expect.closeTo(0.0012, 10) } }), google: {
+    turns: [{ promptTokenCount: 100, responseTokenCount: 10, totalTokenCount: 110 }, { promptTokenCount: 200, responseTokenCount: 20, totalTokenCount: 220 }],
+    usage: { promptTokens: 300, completionTokens: 30, totalTokens: 330 },
+  } };
+  await expect.poll(saved).toEqual(metadata);
   await page.reload();
-  await expect.poll(saved).toEqual({ gateway: { cost: expect.closeTo(0.0012, 10) } });
+  await expect.poll(saved).toEqual(metadata);
 });
 
 test('Google Live Transcribe rejects untrusted socket targets, cleans up on cancel, and retains confirmed text on disconnect', async ({ page }) => {

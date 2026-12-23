@@ -14,6 +14,7 @@ export function createSocketVoiceProtocol(setup: SocketVoiceSetup, events: Voice
   const google = setup.provider === 'google';
   let user: ChatMessage | undefined, assistant: ChatMessage | undefined;
   let billedReply: ChatMessage | undefined, googleUsage: Wire | undefined;
+  let lastTurnUsage: Wire | undefined;
   let betweenTurns = false, unassigned: ChatMessage | undefined;
   let unassignedUsage: Wire | undefined;
   let batch: { messageId: string; calls: VoiceCall[]; outputs: Map<string, unknown> } | undefined;
@@ -92,9 +93,9 @@ export function createSocketVoiceProtocol(setup: SocketVoiceSetup, events: Voice
     }
     const usage = usageSnapshot(event.usageMetadata);
     if (usage) {
-      if (!betweenTurns || content.turnComplete === true) googleUsage = mergeRealtimeUsage(googleUsage, usage);
-      else {
-        // A usage-only packet between turns has no response ID. Keep it without charging either turn again.
+      if (!betweenTurns) googleUsage = mergeRealtimeUsage(googleUsage, usage);
+      else if (!lastTurnUsage || Object.entries(usage).some(([key, value]) => JSON.stringify(value) !== JSON.stringify(lastTurnUsage?.[key]))) {
+        // A repeated completion does not start a turn. Keep any new counters without charging either turn.
         const reply = unassigned ??= row('assistant');
         unassignedUsage = mergeRealtimeUsage(unassignedUsage, usage);
         const { providerMetadata } = realtimeUsageMetadata('google', unassignedUsage, { shape: 'google-live', scope: 'turn', confirmed: false });
@@ -126,6 +127,7 @@ export function createSocketVoiceProtocol(setup: SocketVoiceSetup, events: Voice
         const reply = assistant ?? billedReply ?? row('assistant');
         reply.metadata = realtimeUsageMetadata('google', googleUsage, { shape: 'google-live', scope: 'turn', rates });
         events.publish({ ...reply, parts: [] }); // Metadata-only upsert; retain already published tools and transcript.
+        lastTurnUsage = googleUsage;
       }
       googleUsage = billedReply = undefined;
       user = assistant = undefined;

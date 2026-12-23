@@ -26,6 +26,11 @@ test('Live pricing charges only the last complete usage per turn and omits parti
   assert.equal(meter.finish(), undefined);
   meter.end();
   meter.observe({ serverContent: { turnComplete: true }, usageMetadata: usage });
+  assert.equal(meter.measurements().turns.length, 1);
+  assert.equal(meter.finish(), undefined);
+  meter.observe({ serverContent: { inputTranscription: { text: 'New turn with identical usage' } } });
+  meter.observe({ serverContent: { turnComplete: true }, usageMetadata: usage });
+  assert.equal(meter.measurements().turns.length, 2);
   assert.ok(Math.abs(meter.finish() - 0.0008) < 1e-12);
   meter.observe({ serverContent: { inputTranscription: { text: 'Unmetered tail' } } });
   assert.equal(meter.finish(), undefined);

@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { JSHandle, Locator, Page } from '@playwright/test';
-import type { TokenRates } from '@streaik/gateway';
+import type { ChatMessage, TokenRates } from '@streaik/gateway';
 import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { BlobWriter, TextReader, ZipWriter } from '@zip.js/zip.js';
@@ -14,6 +14,8 @@ import { textPdf } from './file-text-fixtures';
 import { documentFixtures } from './office-text-fixtures';
 import { assertFormOutput } from './provider-form-schemas';
 import { openComposerContext } from './composer-context';
+import type { Conversation } from '../packages/chat/src/conversations';
+import { buildUsageAnalytics } from '../packages/chat/src/usageAnalytics';
 
 const directory = JSON.parse(readFileSync(new URL('../packages/chat/src/provider-directory.json', import.meta.url), 'utf8')) as {
   providers: { id: string; category?: string; country?: string; regions?: string[]; tokenPricing?: Partial<Record<string, TokenRates>> }[];
@@ -644,11 +646,18 @@ async function openWorldFixture(page: Page, mode: 'normal' | 'google-error' | 'n
       peer.addTrack(video.getVideoTracks()[0], video);
       peer.addTrack(audio.stream.getAudioTracks()[0], audio.stream);
       peer.ondatachannel = ({ channel }) => {
+        channel.onopen = () => {
+          if (mode !== 'normal') return;
+          const sample = JSON.stringify({ event_type: 'interaction.status_update', event_id: 'world_usage_1', status: 'in_progress',
+            usage: { total_tokens: 4, total_audio_video_seconds: 3 } });
+          channel.send(sample); channel.send(sample);
+        };
         channel.onmessage = ({ data }) => {
           const event = JSON.parse(data);
           void (window as unknown as { receiveWorldFixtureEvent: (event: unknown) => Promise<void> }).receiveWorldFixtureEvent(event);
           if (event.event_type === 'interaction.complete' && mode !== 'no-stop-ack') channel.send(JSON.stringify({
             event_type: 'interaction.completed', status: mode === 'terminal-error' ? { code: 8, message: 'The generation quota was reached.' } : { code: 0 },
+            ...(mode === 'normal' && { usage: { total_tokens: 11, total_audio_video_seconds: 7 } }),
           }));
           if (mode === 'google-error' && event.event_type === 'input') {
             if (event.content[0]?.text === 'Start a new scene.') channel.send(JSON.stringify({ event_type: 'error',
@@ -690,14 +699,13 @@ async function openWorldFixture(page: Page, mode: 'normal' | 'google-error' | 'n
   } };
 }
 
-async function savedWorlds(page: Page) {
+async function savedConversations(page: Page) {
   return page.evaluate(async () => {
     const open = indexedDB.open('streaik-conversations');
     const db = await new Promise<IDBDatabase>((resolve, reject) => { open.onsuccess = () => resolve(open.result); open.onerror = () => reject(open.error); });
     try {
       const request = db.transaction('conversations').objectStore('conversations').getAll();
-      const values = await new Promise<unknown[]>((resolve, reject) => { request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error); });
-      return JSON.stringify(values);
+      return await new Promise<Conversation[]>((resolve, reject) => { request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error); });
     } finally { db.close(); }
   });
 }
@@ -728,11 +736,17 @@ test('Genie steers over one WebRTC session and replays inline media after reload
   expect(world.events.filter(event => event.event_type === 'interaction.complete')).toHaveLength(1);
   await expect(page.locator('video[aria-label="World recording"]')).toBeVisible();
   await expect.poll(async () => {
-    const json = await savedWorlds(page);
+    const json = JSON.stringify(await savedConversations(page));
     return json.includes('"type":"audio","mimeType":"audio/') && json.includes('"outcome":"completed"') && !json.includes('auth_tokens/');
   }).toBe(true);
   await page.reload();
   await expect(page.locator('video[aria-label="World recording"]')).toBeVisible();
+  const conversations = await savedConversations(page);
+  const usageRows = conversations.flatMap(c => c.messages).filter(message => message.metadata?.usage);
+  expect(usageRows).toHaveLength(1);
+  expect(usageRows[0].metadata).toMatchObject({ model: 'google/genie-4', usage: { totalTokens: 11, durationInSeconds: 7 },
+    providerMetadata: { google: { usageScope: 'session', usageFinal: true } } });
+  expect(buildUsageAnalytics({ conversations, providers: {} }).modelStats.get('google/genie-4')).toMatchObject({ tokens: 11, messagesWithCost: 0 });
   world.assertSingleWorld();
 });
 
@@ -753,7 +767,7 @@ test('Genie shows a Google input error without ending a live world, and preserve
   await expect(page.getByText('Google did not confirm that the world stopped.', { exact: false })).toBeVisible();
   await expect(detail).toBeVisible();
   await expect.poll(async () => {
-    const json = await savedWorlds(page);
+    const json = JSON.stringify(await savedConversations(page));
     return json.includes('"outcome":"failed"') && json.includes('"issue":"google"') &&
       !json.includes('Keep steering inside') && !json.includes('private provider details') && !json.includes('auth_tokens/');
   }).toBe(true);
@@ -1698,8 +1712,10 @@ test('Soniox Omnio runs a native voice session with immediate tools and portable
   await expect(page.getByText('Heard answer with unplayed words', { exact: true })).toHaveCount(0);
 });
 
-test('Gemini Live and Grok Voice switch in the same composer and save portable turns', async ({ page }) => {
-  const google = 'google/gemini-2.5-flash-native-audio-preview';
+for (const googleModel of ['gemini-2.5-flash-native-audio-preview', 'gemini-4-live'])
+test(`${googleModel} and Grok Voice switch in the same composer and save portable turns`, async ({ page }) => {
+  const google = `google/${googleModel}`;
+  const modern = googleModel === 'gemini-4-live';
   const spacexsi = 'spacexsi/grok-voice-latest';
   const spacexsiFavicon = /^https:\/\/t0\.gstatic\.com\/faviconV2\?.*&url=https%3A%2F%2Fx\.ai%2F&size=128$/;
   const googleUrl = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContentConstrained';
@@ -1736,11 +1752,14 @@ test('Gemini Live and Grok Voice switch in the same composer and save portable t
   await page.route(`**/gateway/api/realtime/token/${google}`, route => {
     expect(route.request().headers()['x-google-key']).toBe('test-google-key');
     expect(route.request().headers()['x-openai-key']).toBeUndefined();
-    expect(route.request().postDataJSON().sessionConfig.providerOptions).toMatchObject({ google: { bidiGenerateContentSetup: {
-      model: 'models/gemini-2.5-flash-native-audio-preview', generationConfig: { responseModalities: ['AUDIO'],
-        speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Puck' } } } },
+    const options = route.request().postDataJSON().sessionConfig.providerOptions.google;
+    expect(options).not.toHaveProperty('speech');
+    expect(options.bidiGenerateContentSetup).toMatchObject({
+      model: `models/${googleModel}`, generationConfig: { responseModalities: ['AUDIO'],
+        speechConfig: modern ? { voiceConfig: { voice: 'Puck' }, languageCode: 'nl-NL' }
+          : { voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Puck' } } } },
       inputAudioTranscription: {}, outputAudioTranscription: {},
-    } } });
+    });
     return route.fulfill({ json: { url: googleUrl, token: 'auth_tokens/temporary' } });
   });
   await page.route(`**/gateway/api/realtime/token/${spacexsi}`, route => {
@@ -1764,9 +1783,11 @@ test('Gemini Live and Grok Voice switch in the same composer and save portable t
       if (message.realtimeInput?.audio && !received.googleAudio) {
         received.googleAudio = typeof message.realtimeInput.audio.data === 'string' && message.realtimeInput.audio.mimeType === 'audio/pcm;rate=16000';
         send({ usageMetadata: { promptTokenCount: 20, promptTokensDetails: [{ modality: 'AUDIO', tokenCount: 20 }] } });
+        const usageMetadata = { responseTokenCount: 10, totalTokenCount: 30, responseTokensDetails: [{ modality: 'AUDIO', tokenCount: 10 }] };
         send({ serverContent: { inputTranscription: { text: 'Gemini question' }, outputTranscription: { text: 'Gemini answer' },
           modelTurn: { parts: [{ inlineData: { mimeType: 'audio/pcm;rate=24000', data: 'AAABAA==' } }] }, turnComplete: true },
-          usageMetadata: { responseTokenCount: 10, totalTokenCount: 30, responseTokensDetails: [{ modality: 'AUDIO', tokenCount: 10 }] } });
+          usageMetadata });
+        send({ serverContent: { turnComplete: true }, usageMetadata });
       }
       if (message.realtimeInput?.audioStreamEnd) send({ serverContent: { turnComplete: true } });
     });
@@ -1801,7 +1822,7 @@ test('Gemini Live and Grok Voice switch in the same composer and save portable t
   await closeSettings(page);
   await modelPicker(page).click();
   await expect(page.getByRole('option', { name: 'gemini-3.5-transcribe-live', exact: true })).toHaveCount(0);
-  await page.getByRole('option', { name: 'gemini-2.5-flash-native-audio-preview', exact: true }).click();
+  await page.getByRole('option', { name: googleModel, exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
   const settings = () => page.getByRole('button', { name: 'Chat settings', exact: true }).click();
   const start = page.getByRole('button', { name: 'Start voice session', exact: true });
@@ -1809,7 +1830,10 @@ test('Gemini Live and Grok Voice switch in the same composer and save portable t
   await settings();
   await expect(dialog.getByRole('tab', { name: 'SpaceXSI', exact: true })).toHaveCount(0);
   await dialog.getByRole('tab', { name: 'Google', exact: true }).click();
-  await dialog.getByRole('combobox', { name: 'Voice', exact: true }).selectOption('Puck');
+  if (modern) {
+    await dialog.getByLabel('Voice', { exact: true }).fill('Puck');
+    await dialog.getByLabel('Language', { exact: true }).fill('nl-NL');
+  } else await dialog.getByRole('combobox', { name: 'Voice', exact: true }).selectOption('Puck');
   await dialog.getByRole('button', { name: 'Save', exact: true }).click();
   await start.click(); await expect(stop).toBeVisible();
   const camera = page.getByRole('button', { name: 'Enable camera', exact: true });
@@ -1823,7 +1847,7 @@ test('Gemini Live and Grok Voice switch in the same composer and save portable t
   const microphone = page.getByRole('button', { name: 'Enable microphone', exact: true });
   if (await microphone.isVisible()) await microphone.click(); // It may already be enabled after permission is granted.
   const geminiReply = page.locator('.chat-message[data-role="assistant"]').filter({ has: page.getByText('Gemini answer', { exact: true }) });
-  await expect(geminiReply.locator('.chat-speaker')).toHaveText('gemini-2.5-flash-native-audio-preview');
+  await expect(geminiReply.locator('.chat-speaker')).toHaveText(googleModel);
   await expect(geminiReply.locator('.chat-provider-logo')).toBeVisible();
   await expect(geminiReply.getByRole('img', { name: /^Total tokens: 30/ })).toHaveText('30');
   await stop.click(); await expect(start).toBeVisible();
@@ -1852,10 +1876,103 @@ test('Gemini Live and Grok Voice switch in the same composer and save portable t
   await page.route(spacexsiFavicon, route => route.abort());
   await page.reload();
   await expect(page.getByText('Gemini question', { exact: true })).toBeVisible();
-  await expect(geminiReply.locator('.chat-speaker')).toHaveText('gemini-2.5-flash-native-audio-preview');
+  await expect(geminiReply.locator('.chat-speaker')).toHaveText(googleModel);
   await expect(geminiReply.getByRole('img', { name: /^Total tokens: 30/ })).toHaveText('30');
+  const conversations = await savedConversations(page);
+  const { modelStats } = buildUsageAnalytics({ conversations, providers: {} });
+  expect(modelStats.get(google)).toMatchObject({ tokens: 30, messagesWithCost: 0 });
+  const measured = conversations.flatMap(row => row.messages).filter(message => Object.hasOwn(message.metadata?.providerMetadata?.google ?? {}, 'usage'));
+  expect(measured).toHaveLength(1);
+  expect(measured[0]).toMatchObject({ parts: [{ type: 'text', text: 'Gemini answer' }], metadata: {
+    usage: { promptTokens: 20, completionTokens: 10, totalTokens: 30 }, providerMetadata: { google: { usageScope: 'turn' } },
+  } });
   await expect(grokReply.locator('.chat-speaker')).toHaveText(spacexsi);
   await expect(grokReply.locator('.chat-provider-logo')).toHaveCount(0);
+});
+
+for (const modelId of ['gemini-live-1', 'gemini-live-duplex-1'])
+test(`${modelId} saves one Google live usage record and never replays it as a turn`, async ({ page }) => {
+  const id = `google/${modelId}`;
+  const interaction = 'https://generativelanguage.googleapis.com/v1beta/interactions/live_fixture';
+  const token = `auth_tokens/${'a'.repeat(64)}`;
+  const spoken = 'Saved live response';
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator.mediaDevices, 'getUserMedia', { value: async () => {
+      const audio = new AudioContext();
+      const stream = audio.createMediaStreamDestination().stream;
+      const track = stream.getAudioTracks()[0];
+      const stop = track.stop.bind(track);
+      track.stop = () => { stop(); if (audio.state !== 'closed') void audio.close(); };
+      return stream;
+    } });
+  });
+  await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [{ id: model }, { id, type: 'audio', tags: ['realtime'] }] } }));
+  await page.route(`**/gateway/api/realtime/token/${id}`, route => route.fulfill({ json: {
+    url: interaction, token, expiresAt: Math.floor(Date.now() / 1000) + 60,
+  } }));
+  await page.route(`${interaction}:webrtc*`, async route => {
+    const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
+    if (route.request().method() === 'OPTIONS') { await route.fulfill({ status: 204, headers }); return; }
+    const answer = await page.evaluate(async ({ offer, spoken }) => {
+      const peer = new RTCPeerConnection();
+      peer.ondatachannel = ({ channel }) => {
+        const send = (event: object) => channel.send(JSON.stringify(event));
+        channel.onopen = () => {
+          const sample = { event_type: 'interaction.status_update', event_id: 'usage_1', status: 'in_progress',
+            usage: { total_input_tokens: 8, total_output_tokens: 3, total_tokens: 11, total_audio_seconds: 4 } };
+          send(sample); send(sample);
+          send({ event_type: 'output.transcript.start', transcript_id: 'm1', source: 'model' });
+          send({ event_type: 'output.transcript.delta', transcript_id: 'm1', transcription_type: 'final', text: spoken });
+          send({ event_type: 'output.transcript.stop', transcript_id: 'm1' });
+        };
+        channel.onmessage = ({ data }) => {
+          if (JSON.parse(data).event_type === 'interaction.complete') send({ event_type: 'interaction.completed',
+            usage: { total_output_tokens: 7, total_tokens: 15, total_audio_video_seconds: 2, total_standby_seconds: 1 } });
+        };
+        channel.onclose = () => peer.close();
+      };
+      await peer.setRemoteDescription({ type: 'offer', sdp: offer });
+      await peer.setLocalDescription(await peer.createAnswer());
+      if (peer.iceGatheringState !== 'complete') await new Promise<void>(resolve => {
+        const timeout = setTimeout(resolve, 2500);
+        peer.onicegatheringstatechange = () => { if (peer.iceGatheringState === 'complete') { clearTimeout(timeout); resolve(); } };
+      });
+      return peer.localDescription!.sdp;
+    }, { offer: route.request().postDataJSON().offer_sdp as string, spoken });
+    await route.fulfill({ headers, json: { answer_sdp: answer } });
+  });
+  let replay: ChatMessage[] | undefined;
+  await page.route('**/gateway/api/chat', route => {
+    replay = route.request().postDataJSON().messages;
+    return route.fulfill({ contentType: 'text/event-stream', headers: { 'x-vercel-ai-ui-message-stream': 'v1' }, body: sse('Continued in chat', 1) });
+  });
+  await page.goto('/');
+  await showSettings(page); await addKey(page); await addKey(page, 'Google', 'test-google-key'); await closeSettings(page);
+  await chooseModel(page, modelId);
+  await page.getByRole('button', { name: 'Start voice session', exact: true }).click();
+  await expect(page.getByText(spoken, { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Stop voice session', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Start voice session', exact: true })).toBeVisible();
+  const usageRows = async () => (await savedConversations(page)).flatMap(c => c.messages)
+    .filter(message => Object.hasOwn(message.metadata?.providerMetadata?.google ?? {}, 'usage'));
+  await expect.poll(usageRows).toHaveLength(1);
+  await chooseChatModel(page);
+  const input = page.getByRole('textbox', { name: 'Message', exact: true });
+  await input.fill('Continue in text'); await input.press('Enter');
+  await expect(page.getByText('Continued in chat', { exact: true }).first()).toBeVisible();
+  expect(replay?.filter(message => message.role !== 'system').map(message => message.parts))
+    .toEqual([[{ type: 'text', text: spoken }], [{ type: 'text', text: 'Continue in text' }]]);
+  await page.reload();
+  await expect(page.getByText(spoken, { exact: true })).toBeVisible();
+  const stored = await usageRows();
+  expect(stored).toHaveLength(1);
+  expect(stored[0]).toMatchObject({ role: 'assistant', parts: [], metadata: { model: id,
+    usage: { promptTokens: 8, completionTokens: 7, totalTokens: 15, durationInSeconds: 7 },
+    providerMetadata: { google: { usageScope: 'session', usageFinal: true, usage: { total_audio_seconds: 4, total_audio_video_seconds: 2, total_standby_seconds: 1 } } },
+  } });
+  expect(stored[0].metadata?.providerMetadata?.gateway).toBeUndefined();
+  const telemetry = buildUsageAnalytics({ conversations: await savedConversations(page), providers: {} });
+  expect(telemetry.modelStats.get(id)).toMatchObject({ tokens: 15, messagesWithCost: 0 });
 });
 
 for (const action of ['accept', 'decline', 'cancel'] as const) {

@@ -69,12 +69,15 @@ test('Gemini WS publishes one set of metrics per reply, including identical succ
   for (const text of ['first', 'second']) {
     voice.receive({ serverContent: { outputTranscription: { text } } });
     voice.receive({ usageMetadata: prompt });
-    voice.receive({ serverContent: { turnComplete: true }, usageMetadata: { responseTokenCount: 2, thoughtsTokenCount: 3,
+    const completed = { serverContent: { turnComplete: true }, usageMetadata: { responseTokenCount: 2, thoughtsTokenCount: 3,
       toolUsePromptTokenCount: 1, toolUsePromptTokensDetails: [{ modality: 'TEXT', tokenCount: 1 }],
-      responseTokensDetails: [{ modality: 'TEXT', tokenCount: 2 }], totalTokenCount: 16 } });
+      responseTokensDetails: [{ modality: 'TEXT', tokenCount: 2 }], totalTokenCount: 16 } };
+    voice.receive(completed);
+    voice.receive(completed);
     if (text === 'first') voice.receive({ usageMetadata: { promptTokenCount: 90, totalTokenCount: 90 } });
   }
   const messages = JSON.parse(JSON.stringify([...rows.values()].map(row => ({ ...row, metadata: { model: 'google/fixture', ...row.metadata } }))));
+  assert.equal(messages.length, 3);
   const replies = messages.filter(row => row.parts.length);
   assert.deepEqual(replies.map(row => row.parts[0].text), ['first', 'second']);
   assert.deepEqual(replies.map(row => messageTokens(row.metadata)), Array(2).fill({ input: 11, output: 5, total: 16 }));
@@ -88,6 +91,8 @@ test('Gemini WS publishes one set of metrics per reply, including identical succ
 
 test('Gemini Interactions retains cumulative duration and separate step details without pricing or rebooking either', () => {
   const meter = googleInteractionUsage();
+  meter.observe({ event_type: 'interaction.status_update', status: 'in_progress' });
+  assert.equal(meter.metadata(), undefined);
   meter.observe({ event_type: 'interaction.status_update', event_id: 'seen', usage: { total_audio_seconds: 10, total_tokens: 20 } });
   meter.observe({ event_type: 'step.stop', index: 0, step_usage: { total_tokens: 7 }, usage: { total_tokens: 21 } });
   meter.observe({ event_type: 'interaction.status_update', event_id: 'seen', usage: { total_audio_seconds: 10, total_tokens: 20 } });
@@ -103,4 +108,13 @@ test('Gemini Interactions retains cumulative duration and separate step details 
   const ambiguous = realtimeUsageMetadata('google', { promptTokenCount: 9, responseTokenCount: 2, totalTokenCount: 11 },
     { shape: 'google-live', scope: 'turn', rates });
   assert.equal(ambiguous.providerMetadata.gateway, undefined);
+});
+
+test('Gemini Interactions preserves duration-only usage without inventing tokens or a price', () => {
+  const meter = googleInteractionUsage();
+  meter.observe({ event_type: 'interaction.completed', usage: { total_audio_seconds: 12, total_standby_seconds: 0 } });
+  const metadata = meter.metadata('google/gemini-live-1');
+  assert.equal(metadata.usage.durationInSeconds, 12);
+  assert.deepEqual(messageTokens(metadata), { input: undefined, output: undefined, total: undefined });
+  assert.equal(metadata.providerMetadata.gateway, undefined);
 });
