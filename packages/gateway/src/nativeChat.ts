@@ -1,5 +1,6 @@
 import { APICallError, convertToModelMessages, jsonSchema, streamText, StreamProviderError, tool, wrapLanguageModel } from 'ai';
 import type { ChatTransport, InferUIMessageChunk, JSONSchema7, ToolSet } from 'ai';
+import { hasThinkingEstimates, isResumable, maxAnthropicResumptions, nativeAnthropicStream, withAnthropicResumptionBeta } from './anthropicResumption.ts';
 import { anthropicEditor, anthropicMemory, anthropicMemoryName, applyPatchName, hasApplyPatch } from './nativeEditors.ts';
 import { asRecord, createDirectMetrics } from './directMetrics.ts';
 import type { DirectMetricsOptions } from './directMetrics.ts';
@@ -212,7 +213,7 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
   return {
     async sendMessages({ messages, body, headers, abortSignal }) {
       const { model, tools: definitions, toolChoice, instructions: gatewayInstructions, mcpInstructions, providerMetadata,
-        hostedSkills, hostedMcp, hostedPlugins, hostedModelSelection, reasoning, clientAsync, structure, onMcpContext } = asRecord(body) ?? {};
+        hostedSkills, hostedMcp, hostedPlugins, hostedModelSelection, reasoning, clientAsync, structure, onMcpContext, anthropicMaxResumptions } = asRecord(body) ?? {};
       if (typeof model !== 'string') throw new GatewayError('Choose a model for this route.');
       const skills = Array.isArray(hostedSkills) ? hostedSkills as HostedSkill[] : [];
       const hosted = Array.isArray(hostedMcp) ? hostedMcp as HostedMcpTool[] : [];
@@ -270,6 +271,11 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
       const nativeHistory = prepareOpenAIResponsesHistory(asyncHistory.messages,
         model, replayOpenAI, multiAgent, mcpReplay?.hostedHistory, target.gateway, replayReasoning);
       const anthropicMessages = anthropic && endpoint === '/v1/messages' && !managed;
+      const resume = anthropicMessages && isResumable(anthropicOptions);
+      const estimateThinking = anthropicMessages && hasThinkingEstimates(new Headers(headers));
+      let estimatedThinkingTokens: number | undefined;
+      let reportedEstimate: number | undefined;
+      let anthropicStopReason: string | undefined;
       const anthropicProgram = prepareAnthropicProgramHistory(nativeHistory.messages, anthropicMessages ? model : undefined);
       const anthropicHistory = prepareAnthropicToolSearchHistory(anthropicProgram.messages, anthropicMessages ? model : undefined);
       const attachmentReplacements = new Map(video.replacements);
@@ -341,7 +347,13 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
           outgoing.delete('anthropic-beta');
           anthropicChatProtocolHeaders(new Headers(headers), deferred.size > 0).forEach((value, name) => outgoing.set(name, value));
         }
-        const response = target.fetch(input, { ...init, body, headers: outgoing });
+        if (resume) withAnthropicResumptionBeta(outgoing);
+        const response = typeof body === 'string' && (resume || estimateThinking)
+          ? nativeAnthropicStream(next => target.fetch(input, { ...init, body: next, headers: outgoing }), body,
+              resume ? maxAnthropicResumptions(anthropicMaxResumptions) : undefined, abortSignal,
+              count => { estimatedThinkingTokens = (estimatedThinkingTokens ?? 0) + count; },
+              reason => { if (typeof reason === 'string') anthropicStopReason = reason; })
+          : target.fetch(input, { ...init, body, headers: outgoing });
         return response.then(value => {
           const clean = typeof onMcpContext === 'function' ? takeMcpContext(value, observation => onMcpContext(observation)) : value;
           const captured = asyncCapture ? asyncCapture.tap(clean) : clean;
@@ -387,7 +399,7 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
         instructions, tools, toolChoice: !requiredByGateway && (Object.keys(tools).length || nativeTools.length || target.gateway && skills.length || mcp.length)
           ? chatToolChoice(toolChoice) : undefined,
         ...(typeof anthropicLimit === 'number' && { maxOutputTokens: anthropicLimit }),
-        abortSignal, maxRetries: 0, includeRawChunks: target.gateway || target.gatewayErrors || !!direct || !!mcpOutput,
+        abortSignal, maxRetries: 0, includeRawChunks: target.gateway || target.gatewayErrors || !!direct || !!mcpOutput || resume || estimateThinking,
         // The Agents Responses endpoint accepts plain (non-strict) function schemas only.
         ...(endpoint === '/v1/responses' ? { providerOptions: { openai: { store: false, passThroughUnsupportedFiles: true,
           ...(target.requestBody && { strictJsonSchema: false }) } } }
@@ -428,14 +440,22 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
             const routed = asRecord(asRecord(part.rawValue)?.response)?.model;
             if (typeof routed === 'string' && selection.models.includes(routed)) selectedModel = routed;
           }
-          if (part.type !== 'finish') return;
+          const thinkingProgress = estimatedThinkingTokens !== undefined ? { anthropic: { estimatedThinkingTokens } } : {};
+          if (part.type !== 'finish') {
+            if (estimatedThinkingTokens !== reportedEstimate) {
+              reportedEstimate = estimatedThinkingTokens;
+              return { providerMetadata: thinkingProgress };
+            }
+            return;
+          }
           const { inputTokens, outputTokens, totalTokens } = part.totalUsage;
           const observed = direct?.finish(part.totalUsage);
           const metrics = observed?.metrics ?? gateway;
           return { model: selection ? selectedModel : model, ...(!selection || selectedModel ? mcpOutput?.metadata(selectedModel) : undefined),
             ...(asyncCapture?.value() && { [nativeAsyncKey]: asyncCapture.value() }),
             usage: observed?.summary ?? { promptTokens: inputTokens, completionTokens: outputTokens, totalTokens },
-            ...(metrics || copilotReply ? { providerMetadata: { ...(metrics && { gateway: metrics }),
+            ...(anthropicStopReason && { anthropicStopReason }),
+            ...(metrics || copilotReply || estimatedThinkingTokens !== undefined ? { providerMetadata: { ...thinkingProgress, ...(metrics && { gateway: metrics }),
               ...(copilotReply && { copilot: copilotReply }) } } : {}) };
         },
       });

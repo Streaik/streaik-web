@@ -11,7 +11,11 @@ export const anthropicBetas = {
   advisor: 'advisor-tool-2026-03-01',
   mcpClient: 'mcp-client-2026-11-21',
   thinkingTitles: 'thinking-display-titles-2026-12-01',
+  thinkingTokenCount: 'thinking-token-count-2026-05-13',
+  resumption: 'resumption-2026-10-08',
 } as const;
+
+export { maxAnthropicResumptions } from '@streaik/gateway';
 
 export function anthropicSelectedBetas(value: unknown): string[] {
   return typeof value === 'string' ? [...new Set(value.split(',').map(item => item.trim()).filter(Boolean).map(beta =>
@@ -28,7 +32,7 @@ export function savedAnthropicHeaders(saved: NativeOptions) {
 }
 
 export function anthropicChatOptions(saved: NativeOptions): NativeOptions {
-  const body = Object.fromEntries(Object.entries(saved).filter(([key]) => !/^anthropic-(version|beta)$/i.test(key)));
+  const body = Object.fromEntries(Object.entries(saved).filter(([key]) => !/^(anthropic-(version|beta)|max_resumptions)$/i.test(key)));
   return { ...body, max_tokens: body.max_tokens ?? anthropicDefaults.max_tokens };
 }
 
@@ -38,6 +42,7 @@ export function anthropicChatHeaders(saved: NativeOptions, body: NativeOptions):
   const betas = new Set(anthropicSelectedBetas(headers['anthropic-beta']));
   const context = body.context_management as NativeOptions | undefined;
   const compaction = body.compaction as NativeOptions | undefined;
+  if ((body.resumption as NativeOptions | undefined)?.type === 'enabled') betas.add(anthropicBetas.resumption);
   if (Array.isArray(context?.edits) && context.edits.length) betas.add(anthropicBetas.contextManagement);
   if (compaction?.type === 'summarize') betas.add(anthropicBetas.compaction);
   const thinking = body.thinking as NativeOptions | undefined;

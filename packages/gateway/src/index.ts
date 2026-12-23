@@ -6,6 +6,8 @@ import { sendGatewayChat, type ChatRetryOptions, type ChatRetryProgress } from '
 import type { UIMessage } from 'ai';
 import { readGatewayError, sanitizeChatErrors } from './errorDetails.ts';
 import { nativeChatTransport } from './nativeChat.ts';
+import { compatibilityAnthropicStream, isResumable, maxAnthropicResumptions, withAnthropicResumptionBeta } from './anthropicResumption.ts';
+export { maxAnthropicResumptions } from './anthropicResumption.ts';
 import { apiChatResponsesHistory } from './openAIResponsesHistory.ts';
 export { isOpenAICompaction, openAIProgramContinuation } from './openAIResponsesHistory.ts';
 export { anthropicSandboxContinuation } from './anthropicProgramHistory.ts';
@@ -823,8 +825,10 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
           // Thaura's saved language form configures its Chat Completions-backed routes only.
           const outgoing = selection || !init || provider === 'thaura' && endpoint === '/v1/messages'
             ? init : withScopedChatOptions(init, provider, metadata);
+          const continuation = endpoint === '/v1/messages' && provider === 'anthropic' && typeof init?.body === 'string'
+            && typeof asRecord(asRecord(JSON.parse(init.body))?.resumption)?.token === 'string';
           return expectEventStream(await request(url, auth, outgoing, protocol, hostedSkillProviders(skills), hostedSearchProviders(hostedMcp),
-            selection && modelSelectionProviders(selection), hostedMcp.some(tool => tool.type === 'skill_discovery'), selection ? undefined : retry(model)));
+            selection && modelSelectionProviders(selection), hostedMcp.some(tool => tool.type === 'skill_discovery'), selection || continuation ? undefined : retry(model)));
         } };
       });
       return new GatewayChatTransport({
@@ -846,6 +850,7 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
           return { headers: outgoing, body: {
             model: selection?.model ?? body?.model, messages: history, ...((hostedMcp.length || plugins.length) && { id }), ...(tools.length ? { tools } : {}),
             ...(body?.providerMetadata && { providerMetadata: body.providerMetadata }),
+            ...(body?.anthropicMaxResumptions !== undefined && { anthropicMaxResumptions: body.anthropicMaxResumptions }),
             ...(body?.structure && { response_format: body.structure }),
             reasoning: chatReasoning(body?.reasoning),
             toolChoice: chatToolChoice(body?.toolChoice),
@@ -855,7 +860,8 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
           if (input !== (chatUrl ?? '/api/chat') || init?.method !== 'POST' || typeof init.body !== 'string') {
             throw new GatewayError('Unexpected chat request.');
           }
-          const { model, tools } = JSON.parse(init.body) as { model?: unknown; tools?: unknown };
+          const { anthropicMaxResumptions, ...wire } = JSON.parse(init.body);
+          const { model, tools } = wire as { model?: unknown; tools?: unknown };
           const selection = readApiChatModelSelection(model, tools);
           const provider = qualifiedModelProvider(selection?.model ?? model);
           if (!provider) throw new GatewayError('Choose a valid chat model.');
@@ -865,9 +871,17 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
           const protocol = provider === 'anthropic' || selection ? anthropicChatProtocolHeaders(headers) : new Headers();
           if (beta && (provider !== 'anthropic' || selection)) protocol.set('OpenAI-Beta', beta);
           if (headers.get(mcpContextHeader) === '1') protocol.set(mcpContextHeader, '1');
-          return expectEventStream(await request(chatUrl, { kind: selection ? 'decision' : 'chat', provider }, init, protocol,
+          const resume = !selection && provider === 'anthropic' && isResumable(asRecord(wire.providerMetadata)?.anthropic);
+          if (resume) withAnthropicResumptionBeta(protocol);
+          const send = async (body: string, retryInitial: boolean) => expectEventStream(await request(chatUrl,
+            { kind: selection ? 'decision' : 'chat', provider }, { ...init, body }, protocol,
             apiChatHostedSkillProviders(tools), apiChatHostedSearchProviders(tools), selection && modelSelectionProviders(selection),
-            apiChatHasHostedSkillDiscovery(tools), selection ? undefined : retry(model)));
+            apiChatHasHostedSkillDiscovery(tools), !selection && retryInitial ? retry(model) : undefined));
+          const body = anthropicMaxResumptions === undefined ? init.body : JSON.stringify(wire);
+          if (!resume) return send(body, true);
+          let initial = true;
+          return compatibilityAnthropicStream(next => { const first = initial; initial = false; return send(next, first); },
+            body, maxAnthropicResumptions(anthropicMaxResumptions), init.signal ?? undefined);
         },
       });
     },

@@ -1360,7 +1360,8 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
             Object.values(metadata ?? {}).some(options => Array.isArray(options?.tools) && options.tools.length > 0);
           const apiToolChoice = body.toolChoice === 'required' && !hasTools ? undefined : body.toolChoice;
           const sent = apiChat.sendMessages({ ...request, headers, body: { ...request.body,
-            tools: functionTools, toolChoice: apiToolChoice, mcpContext: true, ...hostedOptions, ...await resolvedMcp(), ...(metadata && { providerMetadata: metadata }) },
+            tools: functionTools, toolChoice: apiToolChoice, mcpContext: true, ...hostedOptions, ...await resolvedMcp(), ...(metadata && { providerMetadata: metadata }),
+            ...(anthropic?.resumption && { anthropicMaxResumptions: providerSettings?.anthropic?.max_resumptions }) },
             messages: withRequestContext(scopeManagedHistory(request.messages, model, !!managedAgentProvider(model, metadata)), context) });
           // Do not carry hosted receipts onto a different model or hosted-tool configuration.
           return reply(sent.then(stream => stream.pipeThrough(new TransformStream({ transform(chunk, controller) {
@@ -1375,7 +1376,8 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
         // The native transport serializes only the settings supported by its target.
         // Keep OpenAI settings scoped to Responses, including managed-agent options.
         const nativeOptions = configured && (!configured.providerMetadata.openai || route?.endpoint === '/v1/responses')
-          ? { providerMetadata: configured.providerMetadata } : {};
+          ? { providerMetadata: configured.providerMetadata,
+              ...(configured.providerMetadata.anthropic?.resumption && { anthropicMaxResumptions: providerSettings?.anthropic?.max_resumptions }) } : {};
         if (route?.mode === 'gateway' && gatewayChatEndpoints.includes(route.endpoint)) {
           return reply(gateway.chatTransport(route.endpoint, setRetryWait).sendMessages({ ...request, headers,
             body: { ...request.body, ...nativeOptions, ...hostedOptions, ...await resolvedMcp(), onMcpContext: observeMcp,

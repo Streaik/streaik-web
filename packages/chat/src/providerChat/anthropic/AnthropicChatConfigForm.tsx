@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { Card, Choice, FieldGrid, Integer, ListField, Text, Toggle } from '../fields';
 import type { OptionsEditor, ProviderFormProps } from '../fields';
 import type { NativeOptions } from '../settings';
-import { anthropicBetas, anthropicChatHeaders, anthropicDefaults, anthropicSelectedBetas } from './options';
+import { anthropicBetas, anthropicChatHeaders, anthropicDefaults, anthropicSelectedBetas, maxAnthropicResumptions } from './options';
+import { useAppTranslation } from '../../i18n';
 import { array, CacheFields, edit, JsonField, object, OptionalCard, section } from './fields';
 import { AnthropicToolCards } from './tools';
 import { AnthropicContextManagement } from './ContextManagement';
@@ -13,7 +14,7 @@ const betaOptions = [
   'managed-agents-2026-04-01', 'task-budgets-2026-03-13', 'server-side-fallback-2026-07-01', anthropicBetas.advisor,
   'cache-diagnosis-2026-04-07', 'thinking-display-updates-2026-08-18', 'mid-conversation-system-clear-at-2026-08-21',
   'mid-conversation-output-config-2026-07-01', 'thinking-binding-controls-2026-08-01', anthropicBetas.compaction,
-  'inline-tools-2026-09-15', anthropicBetas.thinkingTitles,
+  'inline-tools-2026-09-15', anthropicBetas.thinkingTitles, anthropicBetas.resumption, anthropicBetas.thinkingTokenCount,
 ].sort();
 
 const thinkingChoices = { adaptive: 'Adaptive', enabled: 'Enabled', disabled: 'Disabled', between_tools: 'Between tools' };
@@ -127,6 +128,8 @@ function Headers(editor: OptionsEditor) {
 }
 
 export function AnthropicChatConfigForm({ value, onChange }: ProviderFormProps) {
+  const { i18n } = useAppTranslation();
+  const dutch = (i18n.resolvedLanguage ?? i18n.language ?? 'en').split('-')[0] === 'nl';
   const editor = { value, onChange };
   const compaction = object(value.compaction);
   const contextEdits = array(object(value.context_management).edits);
@@ -135,6 +138,11 @@ export function AnthropicChatConfigForm({ value, onChange }: ProviderFormProps) 
     <Integer label="Maximum output tokens" value={value.max_tokens ?? anthropicDefaults.max_tokens} min={1} max={2147483647}
       onChange={edit(editor, 'max_tokens')} />
     <CacheFields {...editor} title="Cache" />
+    <OptionalCard title={dutch ? 'Hervatten' : 'Resumption'} enabled={object(value.resumption).type === 'enabled'}
+      onToggle={enabled => edit(editor, 'resumption')(enabled ? { type: 'enabled' } : undefined)}>
+      <Integer label={dutch ? 'Maximaal aantal hervattingen' : 'Maximum resumptions'} min={0} max={2147483647}
+        value={maxAnthropicResumptions(value.max_resumptions)} onChange={edit(editor, 'max_resumptions')} />
+    </OptionalCard>
     <OptionalCard title="Context compaction" enabled={compaction.type === 'summarize'} disabled={contextEdits.length > 0}
       onToggle={enabled => onChange({ ...value, compaction: enabled ? { ...compaction, type: 'summarize' } : undefined,
         ...(!enabled && { 'anthropic-beta': splitBetas(betas).filter(beta => beta !== anthropicBetas.compaction).join(',') || undefined }),
