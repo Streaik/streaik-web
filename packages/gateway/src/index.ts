@@ -221,7 +221,8 @@ export function pickChatCatalogModels(models: readonly CatalogModel[]): CatalogM
     // Trust explicit gateway classifications. Only infer text support for legacy records.
     const legacyText = (type == null || type === 'model') && !tags.includes('realtime') &&
       isTextModel(provider, id.slice(provider.length + 1), type);
-    if ((type === 'language' || legacyText) && id !== genieWorldModel && id !== roboticsModel) result.set(id, model);
+    const audioGeneration = provider === 'audome' && (type === 'music' || type === 'sfx');
+    if ((type === 'language' || legacyText || audioGeneration) && id !== genieWorldModel && id !== roboticsModel) result.set(id, model);
   }
   return [...result.values()];
 }

@@ -2,7 +2,30 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { completeSpeechResult, readSpeech, restoreSpeechAudio, speechRequestBody } from '../packages/gateway/src/speech.ts';
 import { transcriptionBody } from '../packages/gateway/src/transcriptions.ts';
-import { normalizeSpeechPreferences, speechOptionsForModel } from '../packages/chat/src/speechPreferences.ts';
+import { defaultSpeechPreferences, normalizeSpeechPreferences, resolveSpeechRoute, speechOptionsForModel } from '../packages/chat/src/speechPreferences.ts';
+
+test('Raya emits playable PCM before completion and preserves a 22.05 kHz download', async () => {
+  const model = 'raya/bakbak-tts/m1/mr/voice_001';
+  const route = resolveSpeechRoute('websocket', { id: model, provider: 'raya' });
+  assert.equal(route, '/api/speech/stream');
+  const request = { ...speechOptionsForModel(route, model, defaultSpeechPreferences), model, text: 'नमस्कार' };
+  assert.equal(request.outputFormat, 'pcm');
+  const bytes = new TextEncoder();
+  let controller;
+  const stream = new ReadableStream({ start(value) { controller = value; } });
+  const send = frame => controller.enqueue(bytes.encode(`data: ${JSON.stringify(frame)}\n\n`));
+  send({ type: 'audio', audio: 'AQIDBA==', audioFormat: { type: 'pcm', rate: 22050 } });
+  const chunks = [];
+  const result = await readSpeech(route, new Response(stream, { headers: { 'content-type': 'text/event-stream' } }),
+    request, AbortSignal.timeout(2000), (part, mime, rate) => {
+      chunks.push([Array.from(part), mime, rate]);
+      send({ type: 'finish' });
+      controller.close();
+    });
+  assert.deepEqual(chunks, [[[1, 2, 3, 4], 'audio/pcm', 22050]]);
+  assert.equal(result.audio.type, 'audio/wav');
+  assert.equal(new DataView(await result.audio.arrayBuffer()).getUint32(24, true), 22050);
+});
 
 test('Maya native PCM playback uses the response sample rate and keeps the samples intact', async () => {
   const chunks = [];

@@ -8,6 +8,7 @@ export type SpeechRoute = GatewaySpeechEndpoint | 'websocket';
 export type SpeechRouteSetting = { selected?: SpeechRoute; onSelect: (value: SpeechRoute) => void };
 export const resolveSpeechRoute = (selected?: SpeechRoute, model?: CatalogModel): SpeechRoute =>
   model?.provider === 'openai' && supportsRealtimeSpeech(model) ? 'websocket'
+    : model?.provider === 'raya' ? selected && selected !== 'websocket' ? selected : '/api/speech/stream'
     : selected ?? (supportsRealtimeSpeech(model) && model?.provider !== 'fishaudio' ? 'websocket' : gatewaySpeechEndpoints[0]);
 export type NativeSpeechOptions = Omit<SpeechOptions, 'language'> & Pick<SpeechRequest, 'streamFormat'>;
 type ProviderPreferences = SpeechProviderConfig;
@@ -175,6 +176,7 @@ export function speechOptionsForModel(route: SpeechRoute, model: string, setting
   if (provider === 'openai') options.voice ??= 'alloy';
   // Gemini returns raw PCM by default; request a playable container when no format was chosen.
   if (provider === 'google') options.outputFormat ??= 'wav';
+  if (provider === 'raya' && route === '/api/speech/stream') options.outputFormat ??= 'pcm';
 
   if (provider === 'speko') {
     const intent = preferences?.intent;
