@@ -50,6 +50,10 @@ function TranscriptCard({ item, showProviderLogo, menuContainer, remove, onError
 }) {
   const { t } = useAppTranslation();
   const { transcript, name, model, timestamp } = item;
+  const airCaps = transcript.providerMetadata?.aircapsai;
+  const cleanup = airCaps?.cleanup;
+  const cleanupUnconfirmed = !!cleanup && typeof cleanup === 'object' && 'deleted' in cleanup && cleanup.deleted === false;
+  const billedMs = transcript.realtimeUsage?.billedAudioMs;
   const [details, setDetails] = useState(false);
   const copyLabel = t('Copy');
   const downloadLabel = t('Download');
@@ -81,8 +85,10 @@ function TranscriptCard({ item, showProviderLogo, menuContainer, remove, onError
       menuContainer={menuContainer} onDelete={remove} badges={<>
         {transcript.language?.trim() && <span className="chat-badge" title={t('Language')}>{transcript.language}</span>}
         {transcript.durationInSeconds !== undefined && <span className="chat-badge">{wholeSeconds.format(transcript.durationInSeconds)} s</span>}
+        {billedMs !== undefined && <span className="chat-badge" title={t('Billed audio')}>{t('Billed')} {segmentSeconds.format(billedMs / 1000)} s</span>}
       </>} />
     <div className="audio-card-preview">{text}</div>
+    {cleanupUnconfirmed && <p>{t('AirCaps transcript deletion could not be confirmed.')}</p>}
     <footer className="catalog-card-footer media-card-footer"><MediaDetailsButton name={name} onClick={() => setDetails(true)} />{actions}</footer>
     {details && <MediaDetails title={t('Transcriptions')} model={model} timestamp={timestamp} cost={transcript.providerMetadata?.gateway?.cost}
       result={transcript.transcriptionResponse ?? transcript} action={actions} onClose={() => setDetails(false)}

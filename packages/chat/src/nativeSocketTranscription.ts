@@ -1,5 +1,6 @@
 import type { NativeSocketTranscriptionCredential, Transcript } from '@streaik/gateway';
 import { translatedTranscriptionProtocol } from './translatedTranscription.ts';
+import { airCapsTranscriptionProtocol } from './airCapsTranscription.ts';
 import type { TranscriptionTurns } from './chatTranscriptionTurns.ts';
 import { encode as pack, decode as unpack } from '@msgpack/msgpack';
 
@@ -11,6 +12,7 @@ type Send = (data: Wire) => void;
 type Callbacks = { update: (transcript: Transcript, partial: string) => void; turns?: TranscriptionTurns };
 export type NativeTranscriptionProtocol = {
   name: string; url: string; subprotocols?: string[]; waitsForReady?: boolean;
+  frameSamples?: number;
   open?: (send: Send) => void;
   keepalive?: (send: Send) => void;
   finishOnNormalClose?: boolean;
@@ -37,6 +39,7 @@ export function nativeTranscriptionProtocol(credential: NativeSocketTranscriptio
   const { update, turns } = callbacks;
   const localModel = model.slice(provider.length + 1);
   const lang = language?.trim().toLowerCase();
+  if (provider === 'aircapsai') return airCapsTranscriptionProtocol(url, secret, localModel, lang, callbacks, native);
   if (provider === 'voicemaker') {
     const explicit = !lang || lang === 'auto' ? 'en' : lang;
     if (!/^(en|yo|ig|ha|pcm)$/.test(explicit)) throw new Error('VoiceMaker live transcription requires en, yo, ig, ha, or pcm.');

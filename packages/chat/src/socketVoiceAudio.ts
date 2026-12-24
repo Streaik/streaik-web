@@ -60,6 +60,7 @@ export function voicePlayback(context: AudioContext, format: VoiceFormat) {
     source.start(start);
     cursor = start + buffer.duration;
     nodes.add(source);
+    return { start, duration: buffer.duration };
   }
   return {
     remaining: () => Math.max(0, cursor - context.currentTime),
@@ -71,7 +72,7 @@ export function voicePlayback(context: AudioContext, format: VoiceFormat) {
       const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
       const samples = new Float32Array(bytes.byteLength / 2);
       for (let i = 0; i < samples.length; i++) samples[i] = view.getInt16(i * 2, true) / 32768;
-      playSamples(samples, rate);
+      return playSamples(samples, rate);
     },
     interrupt() {
       for (const source of nodes) { source.onended = null; source.stop(); source.disconnect(); }

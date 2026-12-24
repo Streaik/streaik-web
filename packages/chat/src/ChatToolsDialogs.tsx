@@ -38,6 +38,8 @@ import { activeChatProviders, chatProviderLabel, normalizeProviderChatSettings }
 import { commonProviderForm, resolveProviderForm } from './providerForms';
 import type { ChatProviderId, ProviderChatSettings } from './providerChat/settings';
 import { ProviderChatForm } from './providerChat/forms';
+import { ProviderSchemaEditor } from './ProviderSchemaEditor';
+import { nativeObject } from './providerChat/settings';
 import { ToolConfigurationEditor } from './ToolConfigurationEditor';
 import type { ToolConfigurationRow } from './ToolConfigurationEditor';
 import { OpenAIRealtimeConfigForm } from './OpenAIRealtimeConfigForm';
@@ -130,7 +132,7 @@ export function ChatSettingsDialog({ dialog, value, onChange, toolDefaults, prov
   providerRoute: string;
   decisionModels: readonly CatalogModel[];
   searchAvailable: Readonly<Record<(typeof chatSearchKinds)[number], boolean>>;
-  voice?: { protocol: Exclude<VoiceProtocol, ProviderVoice>; model?: string; models: readonly ChatModel[]; agents: readonly LiveClientAgent[] };
+  voice?: { protocol: Exclude<VoiceProtocol, ProviderVoice> | 'suissespeech'; model?: string; models: readonly ChatModel[]; agents: readonly LiveClientAgent[] };
   toolRows: readonly ToolConfigurationRow[]; hostedConfigTools: readonly HostedMcpTool[];
   hostedPluginMcpKeys: ReadonlyMap<string, string>;
   namespaceSupported: boolean; toolOptionsSupported: boolean; toolUsageSupported?: boolean;
@@ -168,10 +170,11 @@ export function ChatSettingsDialog({ dialog, value, onChange, toolDefaults, prov
   const providers = activeChatProviders(providerModels.filter(model => commonProviderForm([model], 'language', providerRoute)));
   const voiceProtocol = voiceContext?.protocol;
   const voiceProvider = voiceProtocol === 'google-interactions' ? 'google' : voiceProtocol === 'live' || voiceProtocol === 'realtime' ? 'openai' : voiceProtocol;
-  const voice = voiceContext && voiceProvider && resolveProviderForm({ provider: voiceProvider, type: 'audio', route: voiceContext.protocol,
-    model: voiceContext.model }) ? voiceContext : undefined;
+  const voiceForm = voiceContext && voiceProvider && resolveProviderForm({ provider: voiceProvider, type: 'audio', route: voiceContext.protocol,
+    model: voiceContext.model });
+  const voice = voiceForm ? voiceContext : undefined;
   if (voice) providers.delete('openai');
-  const voiceLabel = providerName(voiceProvider === 'google' || voiceProvider === 'spacexsi' ? voiceProvider : 'openai');
+  const voiceLabel = providerName(voiceProvider ?? 'openai');
   const voiceSettings = voiceDraft ?? value.realtimeSettings ?? {};
   const hasModelContext = modelContext.servers.length > 0 || !!modelContext.route && modelContext.installed === true;
   const { enabled } = useProviderFilters();
@@ -330,6 +333,8 @@ export function ChatSettingsDialog({ dialog, value, onChange, toolDefaults, prov
           onChange={google => setVoiceDraft({ ...voiceSettings, google })} />
           : voice.protocol === 'spacexsi' ? <SpaceXSIRealtimeConfigForm value={voiceSettings.spacexsi ?? {}}
             onChange={spacexsi => setVoiceDraft({ ...voiceSettings, spacexsi })} />
+            : voice.protocol === 'suissespeech' && voiceForm ? <ProviderSchemaEditor schema={voiceForm.schema} value={nativeObject(voiceSettings.suissespeech) ?? {}}
+              onChange={suissespeech => setVoiceDraft({ ...voiceSettings, suissespeech })} />
             : (voice.protocol === 'live' || voice.protocol === 'realtime') && <OpenAIRealtimeConfigForm value={voiceSettings} onChange={setVoiceDraft}
               model={voice.model} models={voice.models} agents={voice.agents} protocol={voice.protocol} />}
       </fieldset>}

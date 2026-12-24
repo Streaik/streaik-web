@@ -1,5 +1,5 @@
 {
-  "sourceManifestSha256": "67736e290acc77730aea0eb7a24fc04741c9d4475dc220058016b7be906ce826",
+  "sourceManifestSha256": "cd1a6b02b4c25b76ad1cbee9768eba0427d3c67bd914c3de4e4822ce4d33d4b1",
   "providers": [
     {
       "id": "openai",
@@ -14436,9 +14436,262 @@
         "termsOfService": "https://radius.earendil.com/terms",
         "privacyPolicy": "https://radius.earendil.com/privacy"
       }
+    },
+    {
+      "id": "inferway",
+      "name": "Inferway",
+      "description": "OpenAI-compatible multimodal model gateway with chat, image, video, and decision APIs.",
+      "category": "gateway_router",
+      "country": "US",
+      "urls": {
+        "homepage": "https://inferway.ai",
+        "docs": "https://inferway.ai/docs",
+        "pricing": "https://inferway.ai/models",
+        "privacyPolicy": "https://inferway.ai/privacy",
+        "termsOfService": "https://inferway.ai/terms"
+      }
+    },
+    {
+      "id": "suissespeech",
+      "name": "SuisseSpeech",
+      "description": "Swiss-focused speech-to-text, text-to-speech, and realtime voice agent APIs.",
+      "category": "media_voice",
+      "country": "CH",
+      "regions": [
+        "Europe"
+      ],
+      "urls": {
+        "homepage": "https://suisse-speech.ch",
+        "docs": "https://suisse-speech.ch/docs/",
+        "pricing": "https://suisse-speech.ch/pricing/",
+        "console": "https://console.suisse-speech.ch",
+        "privacyPolicy": "https://suisse-speech.ch/privacy/",
+        "termsOfService": "https://suisse-speech.ch/terms/"
+      }
     }
   ],
   "forms": [
+    {
+      "id": "forms/aircapsai/transcription/model/a5s-async-v1.json",
+      "provider": "aircapsai",
+      "type": "transcription",
+      "routes": [
+        "/api/transcriptions",
+        "/v1/audio/transcriptions"
+      ],
+      "models": [
+        "aircapsai/a5s-async-v1"
+      ],
+      "priority": 3,
+      "schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "language_code": {
+            "title": "Language",
+            "enum": [
+              "en",
+              "en-US",
+              "en-GB",
+              "en-IN",
+              "es",
+              "fr",
+              "de",
+              "pt",
+              "hi",
+              "ja",
+              "ko",
+              "zh"
+            ]
+          },
+          "smart_format": {
+            "type": "boolean",
+            "title": "Written forms"
+          },
+          "accurate_timestamping": {
+            "type": "boolean",
+            "title": "Accurate timings"
+          }
+        }
+      }
+    },
+    {
+      "id": "forms/aircapsai/transcription/model/a5s-streaming-v1.json",
+      "provider": "aircapsai",
+      "type": "transcription",
+      "routes": [
+        "websocket"
+      ],
+      "models": [
+        "aircapsai/a5s-streaming-v1"
+      ],
+      "priority": 3,
+      "schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "language": {
+            "title": "Language",
+            "enum": [
+              "en",
+              "en-US",
+              "en-GB",
+              "en-IN",
+              "es",
+              "fr",
+              "de",
+              "pt",
+              "hi",
+              "ja",
+              "ko",
+              "zh"
+            ]
+          },
+          "diarization": {
+            "type": "boolean",
+            "title": "Speaker labels"
+          },
+          "smart_format": {
+            "type": "boolean",
+            "title": "Written forms"
+          }
+        }
+      }
+    },
+    {
+      "id": "forms/aircapsai/transcription/model/aircaps-live-1.json",
+      "provider": "aircapsai",
+      "type": "transcription",
+      "routes": [
+        "websocket"
+      ],
+      "models": [
+        "aircapsai/aircaps-live-1"
+      ],
+      "priority": 3,
+      "schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "language": {
+            "type": "string",
+            "title": "Language"
+          },
+          "end_of_turn": {
+            "type": "boolean",
+            "title": "Turn detection"
+          },
+          "end_of_turn_mode": {
+            "title": "Turn mode",
+            "enum": [
+              "min_latency",
+              "balanced",
+              "max_accuracy"
+            ]
+          },
+          "word_timestamps": {
+            "type": "boolean",
+            "title": "Word timings"
+          },
+          "background_suppression": {
+            "type": "boolean",
+            "title": "Background suppression"
+          }
+        }
+      }
+    },
+    {
+      "id": "forms/suissespeech/audio.json",
+      "provider": "suissespeech",
+      "type": "audio",
+      "routes": [
+        "suissespeech"
+      ],
+      "priority": 0,
+      "schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "voice": {
+            "type": "string",
+            "title": "Voice"
+          },
+          "language": {
+            "type": "string",
+            "title": "Language"
+          },
+          "dialect": {
+            "type": "string",
+            "title": "Dialect"
+          },
+          "greeting": {
+            "type": "string",
+            "title": "Greeting"
+          },
+          "turn_taking": {
+            "type": "object",
+            "title": "Turn taking",
+            "properties": {
+              "mode": {
+                "title": "Mode",
+                "enum": [
+                  "auto",
+                  "manual"
+                ]
+              },
+              "interruptions": {
+                "title": "Interruptions",
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "forms/suissespeech/speech.json",
+      "provider": "suissespeech",
+      "type": "speech",
+      "routes": [
+        "/api/speech",
+        "/v1/audio/speech"
+      ],
+      "priority": 0,
+      "schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "dialect": {
+            "type": "string",
+            "title": "Dialect"
+          }
+        }
+      }
+    },
+    {
+      "id": "forms/suissespeech/transcription.json",
+      "provider": "suissespeech",
+      "type": "transcription",
+      "routes": [
+        "/api/transcriptions",
+        "/v1/audio/transcriptions"
+      ],
+      "priority": 0,
+      "schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "lang": {
+            "type": "string",
+            "title": "Language"
+          },
+          "swiss_german_detection": {
+            "type": "boolean",
+            "title": "Swiss German detection"
+          }
+        }
+      }
+    },
     {
       "id": "forms/thaura/language.json",
       "provider": "thaura",

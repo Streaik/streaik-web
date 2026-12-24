@@ -4,8 +4,10 @@ const whissleBase = 'https://aws-gateway-backend.whissle.ai/bot';
 const telenowSocket = 'wss://api.telenow.ai/ws/web-agent';
 const hamsaOrigin = 'https://api.tryhamsa.com';
 const pyaiSocket = 'wss://api.pyai.com/v1/omni';
-export type ProviderVoice = 'opperai' | 'fishaudio' | 'palabraai' | 'cartesia' | 'smallestai' | 'whissle' | 'telenow' | 'hamsa' | 'pyai';
+const suisseSocket = 'wss://api.suisse-speech.ch/v1/agent/stream';
+export type ProviderVoice = 'opperai' | 'fishaudio' | 'palabraai' | 'cartesia' | 'smallestai' | 'whissle' | 'telenow' | 'hamsa' | 'pyai' | 'suissespeech';
 export const providerVoiceForModel = (id: string): ProviderVoice | undefined => {
+  if (id === 'suissespeech/voice-agent-realtime') return 'suissespeech';
   if (/^pyai\/omni(?:\/[A-Za-z0-9_-]{1,256})?$/.test(id)) return 'pyai';
   if (/^hamsa\/agents\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id)) return 'hamsa';
   if (/^telenow\/agents\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id)) return 'telenow';
@@ -23,12 +25,20 @@ export type ProviderVoiceCredential = { provider: 'opperai'; url: string; protoc
   | { provider: 'whissle'; url: string; token: string }
   | { provider: 'telenow'; url: string; sessionId: string; joinBy: number }
   | { provider: 'hamsa'; token: string }
-  | { provider: 'pyai'; url: string; protocols: [string, string] };
+  | { provider: 'pyai'; url: string; protocols: [string, string] }
+  | { provider: 'suissespeech'; url: string; protocols: [string, string] };
 const object = (value: unknown) => value && typeof value === 'object' ? value as Record<string, unknown> : {};
 
 export function readProviderVoiceCredential(provider: ProviderVoice, payload: unknown, model?: string): ProviderVoiceCredential {
   const { value, expires_at, url, providerMetadata, token, expiresAt: joinBy } = object(payload);
   const invalid = () => new GatewayError('The gateway returned an invalid or expired voice credential.');
+  if (provider === 'suissespeech') {
+    const now = Date.now() / 1000;
+    if (url !== suisseSocket || !model || providerVoiceForModel(model) !== provider || typeof token !== 'string' ||
+        !/^sat_[A-Za-z0-9_-]{32}$/.test(token) || typeof joinBy !== 'number' || !Number.isSafeInteger(joinBy) ||
+        joinBy <= now || joinBy > now + 65) throw invalid();
+    return { provider, url, protocols: ['suisse.v1', `key.${token}`] };
+  }
   if (provider === 'pyai') {
     const now = Date.now() / 1000;
     if ((url !== pyaiSocket && url !== `${pyaiSocket}?format=pcm16&rate=24000`) || !model || providerVoiceForModel(model) !== provider ||

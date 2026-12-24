@@ -97,7 +97,7 @@ export async function runMicrophone(gateway: Gateway, model: string, options: Pa
         validateBegin: event => { const applied = record(event.configuration).model; return applied == null || applied === model.slice('assemblyai/'.length); },
       });
     } else if (credential.provider === 'elevenlabs' || credential.provider === 'soniox' || credential.provider === 'mistral' ||
-      credential.provider === 'deepl' || credential.provider === 'palabraai' || credential.provider === 'fishaudio' || credential.provider === 'voicemaker') {
+      credential.provider === 'deepl' || credential.provider === 'palabraai' || credential.provider === 'fishaudio' || credential.provider === 'voicemaker' || credential.provider === 'aircapsai') {
       const language = typeof options === 'string' ? options : options?.language;
       await nativeSocket(stream, events, nativeTranscriptionProtocol(credential, model, language, { update: events.update, turns: guardedTurns }, native));
     } else if (credential.provider === 'speechmatics' || credential.provider === 'smallestai' || credential.provider === 'cartesia') {
@@ -253,9 +253,11 @@ async function nativeSocket(stream: MediaStream, events: Stop, protocol: NativeT
     if (stopping && protocol.finishOnNormalClose && event.code === 1000) finish();
     else fail();
   };
+  const stop = () => changes.dispatchEvent(new Event('finished'));
   socket.addEventListener('message', message);
   socket.addEventListener('close', closed);
   socket.addEventListener('error', fail);
+  events.stop.addEventListener('abort', stop, { once: true });
   try {
     await wait(socket, 'open', startup, () => socket.readyState === WebSocket.OPEN);
     protocol.open?.(send);
@@ -263,11 +265,12 @@ async function nativeSocket(stream: MediaStream, events: Stop, protocol: NativeT
     if (finished) return;
     capture = await capturePcm(stream, nativeTranscriptionSampleRate, signal, startup, bytes => {
       try { protocol.audio(bytes, send); } catch { fail(); }
-    });
+    }, protocol.frameSamples);
     startup.throwIfAborted();
     if (protocol.keepalive) interval = setInterval(() => protocol.keepalive?.(send), 10_000);
     events.ready();
-    await untilStop(events.stop, signal);
+    await wait(changes, 'finished', signal, () => events.stop.aborted || finished);
+    if (finished) return;
     clearInterval(interval);
     await capture.flush();
     capture.close();
@@ -282,6 +285,7 @@ async function nativeSocket(stream: MediaStream, events: Stop, protocol: NativeT
       throw new GatewayError(`${protocol.name} did not confirm the end of the microphone session.`);
     });
   } finally {
+    events.stop.removeEventListener('abort', stop);
     clearInterval(interval);
     capture?.close();
     socket.removeEventListener('message', message);

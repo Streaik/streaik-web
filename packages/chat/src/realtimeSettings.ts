@@ -8,6 +8,7 @@ export type RealtimeSettings = {
   google?: GoogleVoiceSettings;
   spacexsi?: SpaceXSIVoiceSettings;
   soniox?: Record<string, unknown>;
+  suissespeech?: Record<string, unknown>;
   fishaudio?: Record<string, unknown>;
   realtime?: {
     instructions?: string; voice?: string; speed?: number; reasoning?: typeof efforts[number] | null;
@@ -37,7 +38,7 @@ const num = (v: unknown, min: number, max: number, integer = true) => typeof v =
 const maybeNull = <T>(v: unknown, value: T) => v === null ? null : value;
 
 export function normalizeRealtimeSettings(value: unknown): RealtimeSettings {
-  const { realtime, live, google, spacexsi, soniox, fishaudio } = object(value);
+  const { realtime, live, google, spacexsi, soniox, fishaudio, suissespeech } = object(value);
   const r = object(realtime), l = object(live), tr = object(r.transcription), vad = object(r.vad);
   const type = choice(vad.type, ['server_vad', 'semantic_vad']);
   return {
@@ -45,6 +46,7 @@ export function normalizeRealtimeSettings(value: unknown): RealtimeSettings {
     ...(google != null && { google: normalizeGoogleVoice(google) }),
     ...(spacexsi != null && { spacexsi: normalizeSpaceXSIVoice(spacexsi) }),
     ...(soniox != null && { soniox: object(soniox) }),
+    ...(suissespeech != null && { suissespeech: object(suissespeech) }),
     ...(fishaudio != null && { fishaudio: object(fishaudio) }),
     ...(realtime != null && { realtime: {
       ...r,

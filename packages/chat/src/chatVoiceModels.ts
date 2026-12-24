@@ -16,6 +16,7 @@ export function transcriptionVoiceOptions(model: AgentModel): LiveTranscriptionO
   const transcription = object(input.transcription);
   const language = text(transcription.language) ?? strings(transcription.languages)?.[0] ?? text(config.language);
   if (provider === 'morph') return { language, native: object(config.session) as TranscriptionConfig };
+  if (provider === 'aircapsai') return { language, native: config as TranscriptionConfig };
   if (provider !== 'google') return { language };
   const google = object(object(config.bidiGenerateContentSetup).inputAudioTranscription ??
     object(object(config.liveConnectConstraints).config).inputAudioTranscription);
@@ -31,6 +32,7 @@ export function chatVoiceTranscription(catalog: readonly CatalogModel[], capture
   return configured.find(model => (model.type == null || model.type === 'transcription') &&
     !['mistral', 'speechmatics', 'smallestai', 'addisai'].includes(liveTranscriptionProvider(model.id) ?? '') &&
     !model.id.startsWith('cartesia/transcription/realtime/manual/') &&
+    model.id !== 'aircapsai/a5s-streaming-v1' &&
     catalog.some(item => item.id === model.id && canTranscribeLive(item, capture)));
 }
 

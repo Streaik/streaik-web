@@ -2471,9 +2471,9 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     : hostedRoute && agentChat.option ? hostedAgentSelection(agentChat.option, preferred) : undefined;
   const modelId = agentMode ? hostedSelection?.id ?? browserModel?.id : selected[0]?.id;
   const socketVoice = voiceProtocol === 'google' || voiceProtocol === 'spacexsi' || voiceProtocol === 'opperai' || voiceProtocol === 'palabraai' || voiceProtocol === 'soniox' ||
-    voiceProtocol === 'cartesia' || voiceProtocol === 'smallestai';
+    voiceProtocol === 'cartesia' || voiceProtocol === 'smallestai' || voiceProtocol === 'suissespeech';
   const geminiThinking = voiceProtocol === 'google-interactions' || (voiceProtocol === 'google' && modelId === gemini4Live);
-  const builtInVoiceSettings = voiceProtocol === 'live' || voiceProtocol === 'realtime' || voiceProtocol === 'google' || voiceProtocol === 'google-interactions' || voiceProtocol === 'spacexsi' ? voiceProtocol : undefined;
+  const builtInVoiceSettings = voiceProtocol === 'live' || voiceProtocol === 'realtime' || voiceProtocol === 'google' || voiceProtocol === 'google-interactions' || voiceProtocol === 'spacexsi' || voiceProtocol === 'suissespeech' ? voiceProtocol : undefined;
   const canUseVoice = voiceProtocol === 'google' ? globalThis.isSecureContext === true && typeof WebSocket !== 'undefined'
     && (modelId === roboticsModel || typeof AudioContext !== 'undefined') : microphone && (socketVoice ? capture.socket : capture.peer);
   const voiceAgents = (agents?.entries ?? []).filter(({ definition }) => !!browserAgentModel(definition, textCatalog));
@@ -2978,6 +2978,26 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
           const filteredPart = filtered.parts[0];
           return 'output' in filteredPart ? filteredPart.output : output;
         });
+      } else if (voiceProtocol === 'suissespeech') {
+        const { startSuisseSpeechVoice } = await import('./suisseSpeechVoice');
+        const available = new Map(nativeTurn.tools.map(tool => [tool.definition.name, tool]));
+        const automatic = nativeTurn.toolChoice === 'none' ? [] : functions.filter(tool => available.has(tool.name) &&
+          nativeTurn.requestTools.some(definition => definition.name === tool.name && (!definition.allowed_callers || definition.allowed_callers.includes('direct'))));
+        voice = await startSuisseSpeechVoice(gateway, modelId, {
+          native: preferencesVoice?.suissespeech, instructions, tools: automatic,
+          preview: text => { if (current()) setVoicePreview(text); },
+          notice: text => { if (current()) setVoiceNotice(text); },
+          async execute({ id, name, input }, signal) {
+            const tool = available.get(name);
+            if (!current() || !tool) throw new Error('The tool is not enabled.');
+            signal.throwIfAborted();
+            const part = { type: 'dynamic-tool', toolName: name, toolCallId: id, state: 'input-available', input } as const;
+            const { output } = await executeTool(nativeTurn, part, tool, signal);
+            const [filtered] = filterToolOutputContent([{ id, role: 'assistant', parts: [{ ...part, state: 'output-available', output }] }], preferences.toolOutput);
+            const filteredPart = filtered.parts[0];
+            return 'output' in filteredPart ? filteredPart.output : output;
+          },
+        }, run.controller.signal, events);
       } else if (voiceProtocol === 'telenow') {
         const { startTelenowVoice } = await import('./telenowVoice');
         voice = await startTelenowVoice(gateway, modelId, run.controller.signal, events, text => { if (current()) setVoicePreview(text); });
@@ -3226,7 +3246,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
             menuContainer={menuContainer} active={view === 'chat' && !locationIssue}
             world={worldProtocol || worldPhase ? { phase: worldPhase, ready: worldReady && (!routesLocked || worldPhase === 'active'),
               submit: submitWorld, stop: stopTurn } : undefined}
-            voice={voiceRun.current || (voiceProtocol && !chatVoiceRun.current) ? { phase: voicePhase, preview: voiceProtocol === 'soniox' || voiceProtocol === 'hamsa' ? voicePreview : undefined, start: () => { void startVoice(); }, stop: stopTurn,
+            voice={voiceRun.current || (voiceProtocol && !chatVoiceRun.current) ? { phase: voicePhase, preview: voiceProtocol === 'soniox' || voiceProtocol === 'hamsa' || voiceProtocol === 'suissespeech' ? voicePreview : undefined, start: () => { void startVoice(); }, stop: stopTurn,
               manualTurn: () => voiceRun.current?.session?.manualTurn(), sendText: voiceRun.current?.session?.sendText,
               muted: voiceMuted, microphoneAvailable: voiceRun.current?.session?.setMicrophone ? microphone && capture.socket : undefined,
               video: selected[0]?.tags.includes('video') ? voiceRun.current?.session?.sendVideo : undefined,
