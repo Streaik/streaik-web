@@ -1,5 +1,5 @@
 {
-  "sourceManifestSha256": "a652ba49e3498d3d402164ad1653354ebce348e271c872e8c6dd1e85e5a50832",
+  "sourceManifestSha256": "67736e290acc77730aea0eb7a24fc04741c9d4475dc220058016b7be906ce826",
   "providers": [
     {
       "id": "openai",
@@ -14370,6 +14370,71 @@
         "pricing": "https://flymy.ai/pricing",
         "privacyPolicy": "https://app.flymy.ai/privacy",
         "termsOfService": "https://app.flymy.ai/terms"
+      }
+    },
+    {
+      "id": "audiopodai",
+      "name": "AudioPodAI",
+      "description": "All-in-one audio API and studio for text-to-speech, transcription, speaker separation, stem splitting, music generation, and voice cloning.",
+      "category": "media_voice",
+      "country": "US",
+      "urls": {
+        "homepage": "https://audiopod.ai",
+        "docs": "https://docs.audiopod.ai",
+        "console": "https://audiopod.ai/dashboard",
+        "pricing": "https://audiopod.ai/developers/pricing",
+        "privacyPolicy": "https://audiopod.ai/privacy",
+        "termsOfService": "https://audiopod.ai/terms"
+      }
+    },
+    {
+      "id": "broadrouter",
+      "name": "BroadRouter",
+      "description": "BroadNet's model access portal and API gateway for chat, transcription, translation, and decision models.",
+      "category": "gateway_router",
+      "country": "US",
+      "regions": [
+        "Americas"
+      ],
+      "urls": {
+        "homepage": "https://broadrouter.com",
+        "docs": "https://broadrouter.com/developers/",
+        "console": "https://inference.broadnet.ai/account/",
+        "pricing": "https://broadrouter.com/pricing/",
+        "termsOfService": "https://broadrouter.com/terms/",
+        "privacyPolicy": "https://broadrouter.com/privacy/"
+      }
+    },
+    {
+      "id": "aircapsai",
+      "name": "AirCapsAI",
+      "description": "Speech-to-text, speaker diarization, and speaker identification APIs for live and recorded audio.",
+      "category": "media_voice",
+      "country": "US",
+      "regions": [
+        "Americas"
+      ],
+      "urls": {
+        "homepage": "https://aircaps.ai",
+        "docs": "https://aircaps.ai/docs",
+        "console": "https://console.aircaps.ai",
+        "pricing": "https://aircaps.ai/pricing",
+        "privacyPolicy": "https://aircaps.ai/privacy",
+        "termsOfService": "https://aircaps.ai/terms"
+      }
+    },
+    {
+      "id": "earendil",
+      "name": "Earendil",
+      "description": "Builds Pi, Radius, and Lefos to help people harness AI with open, user-shaped tools.",
+      "category": "app_tools",
+      "country": "AT",
+      "urls": {
+        "homepage": "https://earendil.com/",
+        "docs": "https://radius.earendil.com/docs",
+        "pricing": "https://radius.earendil.com/pricing",
+        "termsOfService": "https://radius.earendil.com/terms",
+        "privacyPolicy": "https://radius.earendil.com/privacy"
       }
     }
   ],
