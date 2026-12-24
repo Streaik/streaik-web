@@ -268,6 +268,7 @@ export function readTranscript(payload: unknown, native = false, model?: string)
   const nativeReadAloud = native && model === 'readaloudai/speech-to-text';
   const readaloudai = nativeReadAloud ? wire : object(metadata.readaloudai);
   const moses = object(metadata.moses);
+  const pyai = native && model === 'pyai/pyai-hear' ? wire : object(metadata.pyai);
   const whissle = native && model?.startsWith('whissle/') ? wire : object(metadata.whissle);
   const scribe = object(object(addisai.response).data);
   const offset = (value: unknown) => typeof value === 'string' && /^\d+(?:\.\d+)?s$/.test(value) ? Number(value.slice(0, -1)) : NaN;
@@ -285,8 +286,8 @@ export function readTranscript(payload: unknown, native = false, model?: string)
   const saved = { ...(typeof cost === 'number' && Number.isFinite(cost) && cost >= 0 && { gateway: { cost } }),
     ...(Array.isArray(google.annotations) && { google }), ...(Object.keys(addisai).length && { addisai }),
     ...(!native && Object.keys(whissle).length && { whissle }), ...(!native && Object.keys(readaloudai).length && { readaloudai }),
-    ...(!native && Object.keys(moses).length && { moses }) };
-  const seconds = duration ?? whissle.duration_seconds ?? readaloudai.audio_duration_secs;
+    ...(!native && Object.keys(moses).length && { moses }), ...(!native && Object.keys(pyai).length && { pyai }) };
+  const seconds = duration ?? whissle.duration_seconds ?? readaloudai.audio_duration_secs ?? pyai.duration_seconds;
   const locale = language ?? readaloudai.language_code;
   const result: Transcript = { text, segments: providerSegments.length ? providerSegments : segments(raw, native && (whissle !== wire || whissle.diarized === true)),
     durationInSeconds: typeof seconds === 'number' ? seconds : undefined, language: typeof locale === 'string' ? locale : undefined,

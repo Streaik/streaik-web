@@ -2987,6 +2987,10 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
       } else if (voiceProtocol === 'whissle') {
         const { startWhissleVoice } = await import('./whissleVoice');
         voice = await startWhissleVoice(gateway, modelId, run.controller.signal, events, text => { if (current()) setVoicePreview(text); });
+      } else if (voiceProtocol === 'pyai') {
+        const { startPyAIOmniVoice } = await import('./pyaiOmniVoice');
+        voice = await startPyAIOmniVoice(gateway, modelId, instructions, run.controller.signal, events,
+          text => { if (current()) setVoicePreview(text); });
       } else if (voiceProtocol === 'cartesia' || voiceProtocol === 'smallestai') {
         const { startAgentVoiceSocket } = await import('./agentVoiceSocket');
         const available = new Set(nativeTurn.tools.map(tool => tool.definition.name));

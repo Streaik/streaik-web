@@ -47,23 +47,31 @@ export function decodeVoiceAudio(base64: string, format: VoiceFormat) {
 export function voicePlayback(context: AudioContext, format: VoiceFormat) {
   const nodes = new Set<AudioBufferSourceNode>();
   let cursor = 0;
+  function playSamples(samples: Float32Array, rate: number) {
+    if (rate < 8000 || rate > 48000 || cursor - context.currentTime > 12) throw new Error('Invalid realtime audio stream.');
+    if (!samples.length) return;
+    const buffer = context.createBuffer(1, samples.length, rate);
+    buffer.getChannelData(0).set(samples);
+    const source = context.createBufferSource();
+    source.buffer = buffer;
+    source.connect(context.destination);
+    source.onended = () => { nodes.delete(source); source.disconnect(); };
+    const start = Math.max(context.currentTime, cursor);
+    source.start(start);
+    cursor = start + buffer.duration;
+    nodes.add(source);
+  }
   return {
     remaining: () => Math.max(0, cursor - context.currentTime),
     play(encoded: string, mimeType?: string) {
       const rate = mimeType ? Number(/(?:^|;)\s*rate=(\d+)/.exec(mimeType)?.[1] ?? voiceSampleRate(format)) : voiceSampleRate(format);
-      if (rate < 8000 || rate > 48000 || cursor - context.currentTime > 12) throw new Error('Invalid realtime audio stream.');
-      const samples = decodeVoiceAudio(encoded, format);
-      if (!samples.length) return;
-      const buffer = context.createBuffer(1, samples.length, rate);
-      buffer.getChannelData(0).set(samples);
-      const source = context.createBufferSource();
-      source.buffer = buffer;
-      source.connect(context.destination);
-      source.onended = () => { nodes.delete(source); source.disconnect(); };
-      const start = Math.max(context.currentTime, cursor);
-      source.start(start);
-      cursor = start + buffer.duration;
-      nodes.add(source);
+      playSamples(decodeVoiceAudio(encoded, format), rate);
+    },
+    playPcm(bytes: Uint8Array, rate: number) {
+      const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      const samples = new Float32Array(bytes.byteLength / 2);
+      for (let i = 0; i < samples.length; i++) samples[i] = view.getInt16(i * 2, true) / 32768;
+      playSamples(samples, rate);
     },
     interrupt() {
       for (const source of nodes) { source.onended = null; source.stop(); source.disconnect(); }

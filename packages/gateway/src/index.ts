@@ -726,7 +726,7 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
     async providerVoiceCredential(model: string, options: object, signal: AbortSignal) {
       const provider = providerVoiceForModel(model);
       if (!root || !provider) throw new GatewayError('Choose a compatible gateway voice model.');
-      const broker = provider === 'telenow' || provider === 'hamsa';
+      const broker = provider === 'telenow' || provider === 'hamsa' || provider === 'pyai';
       const path = broker ? `api/realtime/token/${model}` : 'v1/realtime/client_secrets';
       const providerOptions = { [provider]: provider === 'palabraai' ? palabraBrowserSession : options };
       const response = await request(new URL(path, root).href, { kind: 'realtime', provider }, {

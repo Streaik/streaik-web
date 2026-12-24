@@ -3,8 +3,10 @@ import { GatewayError } from './index.ts';
 const whissleBase = 'https://aws-gateway-backend.whissle.ai/bot';
 const telenowSocket = 'wss://api.telenow.ai/ws/web-agent';
 const hamsaOrigin = 'https://api.tryhamsa.com';
-export type ProviderVoice = 'opperai' | 'fishaudio' | 'palabraai' | 'cartesia' | 'smallestai' | 'whissle' | 'telenow' | 'hamsa';
+const pyaiSocket = 'wss://api.pyai.com/v1/omni';
+export type ProviderVoice = 'opperai' | 'fishaudio' | 'palabraai' | 'cartesia' | 'smallestai' | 'whissle' | 'telenow' | 'hamsa' | 'pyai';
 export const providerVoiceForModel = (id: string): ProviderVoice | undefined => {
+  if (/^pyai\/omni(?:\/[A-Za-z0-9_-]{1,256})?$/.test(id)) return 'pyai';
   if (/^hamsa\/agents\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id)) return 'hamsa';
   if (/^telenow\/agents\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id)) return 'telenow';
   if (/^whissle\/agents\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)) return 'whissle';
@@ -20,12 +22,20 @@ export type ProviderVoiceCredential = { provider: 'opperai'; url: string; protoc
   | { provider: 'palabraai' | 'cartesia' | 'smallestai'; url: string } | { provider: 'fishaudio'; session: FishJoin }
   | { provider: 'whissle'; url: string; token: string }
   | { provider: 'telenow'; url: string; sessionId: string; joinBy: number }
-  | { provider: 'hamsa'; token: string };
+  | { provider: 'hamsa'; token: string }
+  | { provider: 'pyai'; url: string; protocols: [string, string] };
 const object = (value: unknown) => value && typeof value === 'object' ? value as Record<string, unknown> : {};
 
 export function readProviderVoiceCredential(provider: ProviderVoice, payload: unknown, model?: string): ProviderVoiceCredential {
   const { value, expires_at, url, providerMetadata, token, expiresAt: joinBy } = object(payload);
   const invalid = () => new GatewayError('The gateway returned an invalid or expired voice credential.');
+  if (provider === 'pyai') {
+    const now = Date.now() / 1000;
+    if ((url !== pyaiSocket && url !== `${pyaiSocket}?format=pcm16&rate=24000`) || !model || providerVoiceForModel(model) !== provider ||
+        typeof token !== 'string' || !/^pyai_live_sess_[A-Za-z0-9_-]{1,4082}$/.test(token) ||
+        typeof joinBy !== 'number' || !Number.isSafeInteger(joinBy) || joinBy <= now || joinBy > now + 60) throw invalid();
+    return { provider, url, protocols: ['pyai.v1', `pyai-key.${token}`] };
+  }
   if (provider === 'hamsa') {
     if (url !== hamsaOrigin || !model || providerVoiceForModel(model) !== provider || typeof token !== 'string' ||
         !/^ct_[!-~]{1,4093}$/.test(token) || typeof joinBy !== 'number' || !Number.isSafeInteger(joinBy) ||

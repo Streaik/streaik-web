@@ -1,5 +1,5 @@
 {
-  "sourceManifestSha256": "c1e5d135990c224a92fcec45640ce6ff7a001614ec89c753a5aa35d43354f469",
+  "sourceManifestSha256": "a652ba49e3498d3d402164ad1653354ebce348e271c872e8c6dd1e85e5a50832",
   "providers": [
     {
       "id": "openai",
@@ -14290,6 +14290,87 @@
         "privacyPolicy": "https://moses-ai.com/privacy_policy.html",
         "termsOfService": "https://moses-ai.com/legal.html"
       }
+    },
+    {
+      "id": "raya",
+      "name": "Raya",
+      "description": "Voice AI platform for phone-based customer conversations across Indian languages, including outbound campaigns, call analytics, and integrations.",
+      "category": "media_voice",
+      "country": "IN",
+      "regions": [
+        "Asia"
+      ],
+      "urls": {
+        "homepage": "https://litwizlabs.com",
+        "docs": "https://docs.litwizlabs.com",
+        "console": "https://bakbak.getraya.app",
+        "pricing": "https://litwizlabs.com/pricing",
+        "privacyPolicy": "https://litwizlabs.com/privacy-policy",
+        "termsOfService": "https://litwizlabs.com/terms-of-service"
+      }
+    },
+    {
+      "id": "modulate",
+      "name": "Modulate",
+      "description": "Audio-native voice AI APIs for transcription, synthetic voice detection, redaction, and conversation analysis.",
+      "category": "media_voice",
+      "country": "US",
+      "urls": {
+        "homepage": "https://www.modulate.ai",
+        "docs": "https://docs.modulate.ai",
+        "pricing": "https://platform.modulate.ai/pricing",
+        "console": "https://platform.modulate.ai",
+        "privacyPolicy": "https://www.modulate.ai/privacy-policy",
+        "termsOfService": "https://www.modulate.ai/velma-terms"
+      }
+    },
+    {
+      "id": "pyai",
+      "name": "PyAI",
+      "description": "Voice agents and speech APIs for telephony, synthesis, and transcription.",
+      "category": "media_voice",
+      "country": "US",
+      "regions": [
+        "Americas"
+      ],
+      "urls": {
+        "homepage": "https://pyai.com",
+        "docs": "https://docs.pyai.com",
+        "console": "https://console.pyai.com",
+        "pricing": "https://pyai.com/pricing",
+        "privacyPolicy": "https://pyai.com/legal/privacy",
+        "termsOfService": "https://pyai.com/legal/terms"
+      }
+    },
+    {
+      "id": "naralens",
+      "name": "NaraLens",
+      "description": "Reframe landscape videos into 9:16 clips that follow the active speaker through an asynchronous API pipeline.",
+      "category": "media_voice",
+      "country": "US",
+      "urls": {
+        "homepage": "https://naralens.com",
+        "docs": "https://naralens.com/docs",
+        "console": "https://naralens.com/dashboard/api-keys",
+        "pricing": "https://naralens.com/pricing",
+        "privacyPolicy": "https://naralens.com/privacy",
+        "termsOfService": "https://naralens.com/terms"
+      }
+    },
+    {
+      "id": "flymyai",
+      "name": "FlyMyAI",
+      "description": "Vibe infrastructure for building and running AI agents with MCP tools, model routing, and frozen HTTPS APIs.",
+      "category": "app_tools",
+      "country": "US",
+      "urls": {
+        "homepage": "https://flymy.ai",
+        "docs": "https://docs.flymy.ai",
+        "console": "https://app.flymy.ai",
+        "pricing": "https://flymy.ai/pricing",
+        "privacyPolicy": "https://app.flymy.ai/privacy",
+        "termsOfService": "https://app.flymy.ai/terms"
+      }
     }
   ],
   "forms": [
@@ -17501,6 +17582,40 @@
           },
           "parse_number": {
             "title": "Parse numbers",
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    {
+      "id": "forms/naralens/video.json",
+      "provider": "naralens",
+      "type": "video",
+      "routes": [
+        "/api/videos"
+      ],
+      "priority": 0,
+      "schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "title": "NaraLens video settings",
+        "type": "object",
+        "properties": {
+          "start_time": {
+            "title": "Start time (seconds)",
+            "type": "number",
+            "minimum": 0
+          },
+          "end_time": {
+            "title": "End time (seconds)",
+            "type": "number",
+            "minimum": 0
+          },
+          "llm": {
+            "title": "Enable hybrid LLM reframe",
+            "type": "boolean"
+          },
+          "diarization": {
+            "title": "Enable speaker diarization",
             "type": "boolean"
           }
         }
