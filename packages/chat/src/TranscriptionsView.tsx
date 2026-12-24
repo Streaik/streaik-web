@@ -1,6 +1,6 @@
 import { GatewayError, isLiveTranscriptionModel, supportsFileTranscription, transcriptionFileAccept, transcriptionMediaType, transcriptionResult, transcriptionUploadLimit, usesTranscriptionWebSocket } from '@streaik/gateway';
 import type { CatalogModel, Gateway, GatewayTranscriptionEndpoint, Transcript } from '@streaik/gateway';
-import { Button, TabList, Tooltip } from '@streaik/themes';
+import { Button, JsonViewer, TabList, Tooltip } from '@streaik/themes';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { assignedAgent } from './agentCatalog';
@@ -50,10 +50,6 @@ function TranscriptCard({ item, showProviderLogo, menuContainer, remove, onError
 }) {
   const { t } = useAppTranslation();
   const { transcript, name, model, timestamp } = item;
-  const airCaps = transcript.providerMetadata?.aircapsai;
-  const cleanup = airCaps?.cleanup;
-  const cleanupUnconfirmed = !!cleanup && typeof cleanup === 'object' && 'deleted' in cleanup && cleanup.deleted === false;
-  const billedMs = transcript.realtimeUsage?.billedAudioMs;
   const [details, setDetails] = useState(false);
   const copyLabel = t('Copy');
   const downloadLabel = t('Download');
@@ -85,15 +81,22 @@ function TranscriptCard({ item, showProviderLogo, menuContainer, remove, onError
       menuContainer={menuContainer} onDelete={remove} badges={<>
         {transcript.language?.trim() && <span className="chat-badge" title={t('Language')}>{transcript.language}</span>}
         {transcript.durationInSeconds !== undefined && <span className="chat-badge">{wholeSeconds.format(transcript.durationInSeconds)} s</span>}
-        {billedMs !== undefined && <span className="chat-badge" title={t('Billed audio')}>{t('Billed')} {segmentSeconds.format(billedMs / 1000)} s</span>}
       </>} />
     <div className="audio-card-preview">{text}</div>
-    {cleanupUnconfirmed && <p>{t('AirCaps transcript deletion could not be confirmed.')}</p>}
     <footer className="catalog-card-footer media-card-footer"><MediaDetailsButton name={name} onClick={() => setDetails(true)} />{actions}</footer>
-    {details && <MediaDetails title={t('Transcriptions')} model={model} timestamp={timestamp} cost={transcript.providerMetadata?.gateway?.cost}
-      result={transcript.transcriptionResponse ?? transcript} action={actions} onClose={() => setDetails(false)}
-      primary={{ id: 'text', label: t('Text'), content: <><pre className="media-details-text">{text}</pre>{segments}</> }} />}
+    {details && renderDetails()}
   </article>;
+
+  function renderDetails() {
+    const warnings = transcript.transcriptionResponse?.warnings;
+    const sources = transcript.sourceResponses;
+    const extra = [];
+    if (Array.isArray(warnings) && warnings.length) extra.push({ id: 'warnings', label: t('Warnings'), content: <JsonViewer value={warnings} /> });
+    if (sources?.length) extra.push({ id: 'sources', label: t('Sources'), content: <JsonViewer value={sources} /> });
+    return <MediaDetails title={t('Transcriptions')} model={model} timestamp={timestamp} cost={transcript.providerMetadata?.gateway?.cost}
+      result={transcript.transcriptionResponse ?? transcript} action={actions} onClose={() => setDetails(false)} extra={extra}
+      primary={{ id: 'text', label: t('Text'), content: <><pre className="media-details-text">{text}</pre>{segments}</> }} />;
+  }
 }
 
 export default function TranscriptionsView({ gateway, scope, library, storageMode, route, toolbar, menuContainer, catalog, loading, status, blocked, splitting, launch, showVoiceModels, showProviderLogo, favorites }: {

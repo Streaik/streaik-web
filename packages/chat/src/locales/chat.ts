@@ -961,6 +961,7 @@ export const chatMessages = {
   'Daily tokens': ['Tokens per dag', 'Tokens por día'],
   'Characters': ['Tekens', 'Caracteres'],
   'Part types': ['Onderdeeltypen', 'Tipos de partes'],
+  'Warnings': ['Waarschuwingen', 'Advertencias'],
   'Sources': ['Bronnen', 'Fuentes'],
   'Attachment types': ['Bijlagetypen', 'Tipos de adjuntos'],
   'Data parts': ['Gegevensonderdelen', 'Partes de datos'],

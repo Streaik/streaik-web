@@ -168,7 +168,8 @@ test('settings split a 100 MB WAV in the browser and save one merged transcript'
       const body = JSON.parse(String(init?.body));
       if (body.mediaType !== 'audio/wav' || atob(body.audio).length > 10 * 1024 * 1024) throw new Error('Unexpected chunk size or encoding');
       document.documentElement.dataset.chunks = String(++count);
-      return Response.json({ text: count === 1 ? 'First shared phrase' : `shared phrase part ${count} shared phrase`, segments: [] });
+      return Response.json({ text: count === 1 ? 'First shared phrase' : `shared phrase part ${count} shared phrase`, segments: [],
+        providerMetadata: { openai: { diagnostic: `native-source-${count}` } } });
     };
   });
   await openTranscriptions(page);
@@ -211,6 +212,12 @@ test('settings split a 100 MB WAV in the browser and save one merged transcript'
   await expect(page.getByText('First shared phrase part 2 shared phrase part 3 shared phrase part 4 shared phrase', { exact: true })).toBeVisible({ timeout: 60_000 });
   await expect(page.locator('html')).toHaveAttribute('data-chunks', '4');
   await expect(page.getByRole('article').getByRole('heading', { name: /gpt-4o-transcribe$/ })).toHaveCount(1);
+  await page.getByRole('button', { name: 'Details: long-meeting.wav', exact: true }).click();
+  const details = page.getByRole('dialog', { name: 'Transcriptions', exact: true });
+  await details.getByRole('tab', { name: 'Sources', exact: true }).click();
+  const sources = details.getByRole('tabpanel', { name: 'Sources', exact: true });
+  await sources.getByRole('searchbox', { name: 'Search JSON' }).fill('native-source-4');
+  await expect(sources.getByRole('treeitem', { name: /native-source-4/ })).toBeVisible();
 });
 
 const composerModel = 'openai/gpt-transcribe';
@@ -876,6 +883,68 @@ test('all file routes, drag and drop, interrupted SSE, and scoped finished cards
   await deleteAction.press('Enter');
   await expect(card).toHaveCount(0);
   await expect(cards).toHaveCount(2);
+});
+
+test('AirCaps billing and upstream deletion diagnostics are only in Details after reload', async ({ page }) => {
+  const batch = 'aircapsai/a5s-async-v1', live = 'aircapsai/aircaps-live-1';
+  const url = 'wss://api.aircaps.com/v1/realtime', token = 'aircaps_rt_fixture';
+  const warning = 'AirCaps transcript deletion could not be confirmed.';
+  await mockAudio(page);
+  await page.route('**/gateway/api/transcriptions', route => route.fulfill({ json: {
+    text: 'Uploaded transcript', segments: [], language: 'en', durationInSeconds: 2,
+    warnings: [{ type: 'other', message: warning }], providerMetadata: { aircapsai: { cleanup: { deleted: false } } },
+  } }));
+  await page.route(`**/gateway/api/realtime/token/${live}`, route => route.fulfill({ json: { url, token, expiresAt: Math.floor(Date.now() / 1000) + 60 } }));
+  await page.routeWebSocket(`${url}?token=${token}`, socket => {
+    const send = (packet: object) => socket.send(JSON.stringify(packet));
+    socket.onMessage(raw => {
+      if (typeof raw !== 'string') return;
+      const { type } = JSON.parse(raw);
+      if (type === 'start') send({ type: 'ready', model: 'aircaps-live-1', encoding: 'pcm_s16le', sample_rate: 16000, language: 'en' });
+      if (type === 'finish') {
+        send({ type: 'transcript', text: 'Realtime transcript', is_final: true });
+        send({ type: 'finished', audio_ms: 3000, billed_ms: 4200 });
+      }
+    });
+  });
+  await openTranscriptions(page, 'AirCapsAI', [{ id: batch, type: 'transcription' }, { id: live, type: 'transcription', tags: ['realtime'] }]);
+  await chooseModel(page, batch);
+  const composer = transcriptionComposer(page);
+  await composer.locator('input[type=file]').setInputFiles(file);
+  await composer.getByRole('button', { name: 'Send', exact: true }).click();
+  const cards = page.getByRole('tabpanel', { name: 'Finished', exact: true }).getByRole('article');
+  await expect(cards.filter({ hasText: 'Uploaded transcript' })).toBeVisible();
+  await chooseModel(page, live);
+  await start(page).click();
+  await expect(mute(page)).toBeVisible();
+  await stop(page).click();
+  await page.getByRole('tab', { name: 'Finished', exact: true }).click();
+  await expect(cards).toHaveCount(2);
+
+  await page.reload();
+  await page.getByRole('button', { name: 'Transcriptions', exact: true }).click();
+  await expect(cards).toHaveCount(2);
+  const uploaded = cards.filter({ hasText: 'Uploaded transcript' });
+  const realtime = cards.filter({ hasText: 'Realtime transcript' });
+  await expect(uploaded.getByText('en', { exact: true })).toBeVisible();
+  await expect(uploaded.getByText('2 s', { exact: true })).toBeVisible();
+  await expect(uploaded).not.toContainText(warning);
+  await expect(realtime.getByText('3 s', { exact: true })).toBeVisible();
+  await expect(realtime).not.toContainText('Billed');
+
+  async function inspect(card: Locator, tab: string, search: string) {
+    await card.getByRole('button', { name: /^Details:/ }).click();
+    const details = page.getByRole('dialog', { name: 'Transcriptions', exact: true });
+    await details.getByRole('tab', { name: tab, exact: true }).click();
+    const panel = details.getByRole('tabpanel', { name: tab, exact: true });
+    await panel.getByRole('searchbox', { name: 'Search JSON' }).fill(search);
+    return panel;
+  }
+  const warnings = await inspect(uploaded, 'Warnings', warning);
+  await expect(warnings).toContainText(warning);
+  await page.getByRole('dialog', { name: 'Transcriptions', exact: true }).getByRole('button', { name: 'Close', exact: true }).click();
+  const provider = await inspect(realtime, 'AirCapsAI', 'billed_ms');
+  await expect(provider.getByRole('treeitem', { name: /billed_ms.*4200/ })).toBeVisible();
 });
 
 test('Finished searches transcript text, models, and filenames, including when new results arrive', async ({ page }) => {
