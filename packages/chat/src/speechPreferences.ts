@@ -145,6 +145,10 @@ export function writeSpeechPreferences(scope: string | undefined, value: SpeechP
 export function speechOptionsForModel(route: SpeechRoute, model: string, settings: SpeechPreferences): Omit<SpeechRequest, 'model' | 'text'> {
   const provider = model.split('/', 1)[0];
   const preferences = Object.hasOwn(settings.providers, provider) ? nativeSpeechPreferences(provider, settings.providers[provider]) : undefined;
+  if (preferences && provider === 'readaloudai' && !(route === 'websocket' && /^readaloudai\/live(?:\/|$)/.test(model))) {
+    delete preferences.format;
+    delete preferences.first_chunk_split;
+  }
   const providerOptions = preferences && Object.keys(preferences).length ? { [provider]: preferences } : undefined;
   if (model === 'google/lyria-3-clip-preview' || model === 'google/lyria-3.5' || model === 'google/lyria-4') {
     const configured = route === '/v1/audio/speech' ? settings.native : settings.general;

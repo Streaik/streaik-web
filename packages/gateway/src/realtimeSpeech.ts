@@ -11,6 +11,7 @@ const cartesiaVersion = '2026-08-14';
 const cartesiaModel = /^cartesia\/tts\/(sonic-3\.6)\/([\w-]+)$/;
 const smallestModel = /^smallestai\/(lightning_v3\.1(?:_pro)?)(?:\/([\w.-]{1,256}))?$/;
 const hasabModel = /^hasabai\/tts(?:\/[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)?)?$/;
+const readAloudModel = /^readaloudai\/(live|studio)(?:\/([A-Za-z0-9_-]{1,128}))?$/;
 const hasabSocket = 'wss://api.hasab.ai/ws/stream';
 const tokenPart = /^[!#$%&'*+.^_`|~\w-]+$/;
 const frameLimit = 2 * 1024 * 1024;
@@ -27,6 +28,7 @@ export function realtimeSpeechProvider(id: string) {
   if (smallestModel.test(id)) return 'smallestai';
   if (addisVoiceModel.test(id)) return 'addisai';
   if (hasabModel.test(id)) return 'hasabai';
+  if (readAloudModel.test(id)) return 'readaloudai';
   if (id === 'voicemaker/tts') return 'voicemaker';
   if (id === 'evomlabs/loly-3.5') return 'evomlabs';
   if (id === 'zeligate/zeli-turbo') return 'zeligate';
@@ -43,10 +45,11 @@ type Event = Record<string, unknown>;
 type Send = (event: object) => void;
 type Protocol = {
   speechResponse?: () => Record<string, unknown> | undefined;
-  url: URL;
+  url?: URL;
   session?: object;
   tokenOptions?: object;
   quietPeriodMs?: number;
+  timeoutMs?: number;
   cancel?: () => object;
   connect: (token: string, url: URL) => WebSocket;
   start: (send: Send, token: string) => void;
@@ -65,6 +68,15 @@ function rate(value: unknown, allowed: number[]) {
 
 function checkSpeed(speed: number | undefined, min: number, max: number) {
   if (speed !== undefined && (!Number.isFinite(speed) || speed < min || speed > max)) throw invalidSetting('The selected speed');
+}
+
+function readAloudTarget(value: unknown): URL | undefined {
+  if (typeof value !== 'string' || value.length > 512) return;
+  try {
+    const url = new URL(value);
+    if (url.protocol === 'wss:' && (url.hostname === 'readaloudai.org' || url.hostname.endsWith('.readaloudai.org')) &&
+      !url.port && !url.username && !url.password && value === `${url.origin}/tts`) return url;
+  } catch { /* Invalid lease. */ }
 }
 
 function decode(value: unknown) {
@@ -188,6 +200,43 @@ function protocolFor(request: SpeechRequest, output: SpeechPcm): Protocol {
   if (provider === 'openai') {
     checkOptions(['instructions', 'audio']);
     return openAIProtocol(localModel, request, output);
+  }
+
+  if (provider === 'readaloudai') {
+    const [, engine, preset] = readAloudModel.exec(model)!;
+    const live = engine === 'live';
+    checkOptions(live ? ['format', 'first_chunk_split'] : []);
+    if ([...text].length > 5000) throw invalidSetting('Text over 5,000 characters');
+    if (language) throw invalidSetting('Language (choose a voice in that language instead)');
+    checkSpeed(speed, 0.25, 4);
+    const requestedRate = rate(request.outputSampleRate, live ? [8000, 24000] : [24000]);
+    const format = options.format ?? `pcm_${requestedRate}`;
+    if (format !== 'pcm_24000' && !(live && format === 'pcm_8000')) throw invalidSetting('The selected PCM format');
+    const sampleRate = format === 'pcm_8000' ? 8000 : 24000;
+    if (request.outputSampleRate !== undefined && sampleRate !== requestedRate) throw invalidSetting('The selected sample rate');
+    const split = options.first_chunk_split;
+    if (split !== undefined && typeof split !== 'boolean') throw invalidSetting('First chunk split');
+    const selected = preset ?? voice ?? 'default';
+    if (!/^[\w-]{1,128}$/.test(selected) || selected.startsWith('clone-')) throw invalidSetting('The selected voice');
+    const input = { type: 'synthesize', text, voice: selected === 'readaloud-default' ? 'default' : selected, speed: speed ?? 1,
+      ...(live ? { format, first_chunk_split: split } : {}) };
+    let pending = false;
+    return { timeoutMs: 120_000, cancel: () => ({ type: 'stop' }), connect: (token, url) => {
+      url.searchParams.set('token', token);
+      return new WebSocket(url);
+    }, start: send => send(input), event(event) {
+      if (event.type === 'cancelled') throw new Error('Speech cancelled');
+      if (event.type === 'chunk_meta') {
+        if (pending || ((live || event.sample_rate !== undefined) && event.sample_rate !== sampleRate) ||
+          ((live || event.format !== undefined) && event.format !== format)) throw new Error('Invalid ReadAloud audio metadata');
+        pending = true;
+      } else if (pending) throw new Error('Missing ReadAloud audio frame');
+      else if (event.type === 'done') return true;
+    }, binary(pcm) {
+      if (!pending || !pcm.length || pcm.length % 2) throw new Error('Invalid ReadAloud audio frame');
+      pending = false;
+      output(pcm, sampleRate);
+    } };
   }
 
   if (provider === 'hasabai') {
@@ -571,10 +620,13 @@ export async function streamRealtimeSpeech(request: SpeechRequest, credential: (
   signal.throwIfAborted();
   const provider = realtimeSpeechProvider(request.model);
   const openAI = provider === 'openai';
+  const readAloud = provider === 'readaloudai';
   const token = openAI ? secret?.value : secret?.token;
   const expiry = openAI ? secret?.expires_at : secret?.expiresAt;
+  const target = readAloud ? readAloudTarget(secret?.url) : protocol.url;
   if (typeof token !== 'string' || !/^\S{1,4096}$/.test(token) ||
-      (openAI ? !/^ek_[A-Za-z0-9_-]+$/.test(token) : secret?.url !== protocol.url.href) ||
+      !target || (openAI ? !/^ek_[A-Za-z0-9_-]+$/.test(token) : !readAloud && secret?.url !== target.href) ||
+      (readAloud && (!/^[!-~]+$/.test(token) || /^rtts_/i.test(token) || !Number.isSafeInteger(expiry) || (expiry as number) > Date.now() / 1000 + 65)) ||
       (request.model.startsWith('mistral/') && (!token.startsWith('rt_') || !tokenPart.test(token))) ||
       (request.model.startsWith('deepgram/') && !tokenPart.test(token)) ||
       (request.model.startsWith('smallestai/') && !/^wat_[\w.-]+$/.test(token)) ||
@@ -588,7 +640,7 @@ export async function streamRealtimeSpeech(request: SpeechRequest, credential: (
 
   await new Promise<void>((resolve, reject) => {
     let socket: WebSocket;
-    try { socket = protocol.connect(token, new URL(openAI ? protocol.url.href : secret!.url as string)); }
+    try { socket = protocol.connect(token, new URL(target.href)); }
     catch { reject(new GatewayError('Could not open the speech WebSocket.')); return; }
     socket.binaryType = 'arraybuffer';
     let settled = false;
@@ -613,8 +665,13 @@ export async function streamRealtimeSpeech(request: SpeechRequest, credential: (
       cleanup();
       resolve();
     };
-    const timedOut = () => fail('The speech WebSocket timed out.');
-    let timer = setTimeout(timedOut, openAI ? 15_000 : 60_000);
+    const timedOut = () => {
+      if (readAloud && socket.readyState === WebSocket.OPEN) {
+        try { socket.send(JSON.stringify(protocol.cancel!())); } catch { /* Closing cancels the request as well. */ }
+      }
+      fail('The speech WebSocket timed out.');
+    };
+    let timer = setTimeout(timedOut, protocol.timeoutMs ?? (openAI ? 15_000 : 60_000));
     const send: Send = event => {
       if (socket.bufferedAmount > 1024 * 1024) throw new Error('Speech input backlog');
       if (openAI && 'type' in event && event.type === 'response.create') {

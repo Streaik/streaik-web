@@ -143,7 +143,8 @@ export function supportsFileTranscription(_route: GatewayTranscriptionEndpoint, 
 }
 
 export function openAITranscriptionFormats(model: string): readonly string[] {
-  if (model === 'openai/whisper-1' || model.startsWith('breadtts/')) return ['verbose_json', 'json', 'text', 'srt', 'vtt'];
+  if (model === 'openai/whisper-1' || model === 'moses/stt' || model.startsWith('breadtts/')) return ['verbose_json', 'json', 'text', 'srt', 'vtt'];
+  if (model === 'readaloudai/speech-to-text') return ['verbose_json', 'json', 'text'];
   if (model.includes('transcribe-diarize')) return ['diarized_json', 'json', 'text'];
   return ['json', 'text'];
 }
@@ -264,6 +265,9 @@ export function readTranscript(payload: unknown, native = false, model?: string)
   const metadata = object(providerMetadata);
   const google = object(metadata.google);
   const addisai = object(metadata.addisai);
+  const nativeReadAloud = native && model === 'readaloudai/speech-to-text';
+  const readaloudai = nativeReadAloud ? wire : object(metadata.readaloudai);
+  const moses = object(metadata.moses);
   const whissle = native && model?.startsWith('whissle/') ? wire : object(metadata.whissle);
   const scribe = object(object(addisai.response).data);
   const offset = (value: unknown) => typeof value === 'string' && /^\d+(?:\.\d+)?s$/.test(value) ? Number(value.slice(0, -1)) : NaN;
@@ -274,14 +278,18 @@ export function readTranscript(payload: unknown, native = false, model?: string)
   }) : [];
   const providerSegments = whissle.segments ? segments(whissle.segments, whissle.diarized === true)
     : scribe.segments ? segments(scribe.segments, true)
+    : Object.keys(readaloudai).length ? segments(object(readaloudai.speakers).utterances ?? readaloudai.segments, true)
+    : Array.isArray(moses.segments) ? segments(moses.segments, true)
     : native ? [] : words.length ? words : segments(object(metadata.gladia).utterances ?? object(metadata.openai).segments, true);
   const cost = object(metadata.gateway).cost ?? (native ? wire.cost : undefined);
   const saved = { ...(typeof cost === 'number' && Number.isFinite(cost) && cost >= 0 && { gateway: { cost } }),
     ...(Array.isArray(google.annotations) && { google }), ...(Object.keys(addisai).length && { addisai }),
-    ...(!native && Object.keys(whissle).length && { whissle }) };
-  const seconds = duration ?? whissle.duration_seconds;
+    ...(!native && Object.keys(whissle).length && { whissle }), ...(!native && Object.keys(readaloudai).length && { readaloudai }),
+    ...(!native && Object.keys(moses).length && { moses }) };
+  const seconds = duration ?? whissle.duration_seconds ?? readaloudai.audio_duration_secs;
+  const locale = language ?? readaloudai.language_code;
   const result: Transcript = { text, segments: providerSegments.length ? providerSegments : segments(raw, native && (whissle !== wire || whissle.diarized === true)),
-    durationInSeconds: typeof seconds === 'number' ? seconds : undefined, language: typeof language === 'string' ? language : undefined,
+    durationInSeconds: typeof seconds === 'number' ? seconds : undefined, language: typeof locale === 'string' ? locale : undefined,
     ...(Object.keys(saved).length && { providerMetadata: saved }) };
   return { ...result, transcriptionResponse: native
     ? transcriptionResult(result, model, new Date().toISOString(), payload)
