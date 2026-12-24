@@ -2,6 +2,7 @@ import { GatewayError, connectAddisScribe, googleLiveTranscriptionSetup, liveTra
 import { realtimeUsageMetadata, sumRealtimeUsage, usageCount, usageSnapshot } from '@streaik/gateway';
 import type { ChatMessageMetadata, Gateway, Transcript, TranscriptSegment } from '@streaik/gateway';
 import { assemblyAITranscript, deepgramTranscript } from './binaryTranscription';
+import { giggyTranscription } from './giggyTranscription';
 import { chatTranscriptionTurns, commitOnSilence } from './chatTranscriptionTurns';
 import type { TranscriptionTurns } from './chatTranscriptionTurns';
 import { getMicrophone, stopTracks } from './microphone';
@@ -85,6 +86,9 @@ export async function runMicrophone(gateway: Gateway, model: string, options: Pa
     } else if (credential.provider === 'google') {
       await google(stream, credential.url, { ...native, ...googleLiveTranscriptionSetup(model, typeof options === 'string' ? options : options?.google ?? options?.language) }, events,
         model === 'google/gemini-transcribe-live-1' && !turns ? pricing : undefined);
+    } else if (credential.provider === 'giggy') {
+      const language = typeof options === 'string' ? options : options?.language;
+      await nativeSocket(stream, events, giggyTranscription(credential.url, credential.secret, language, native, events.update));
     } else if (credential.provider === 'deepgram') {
       const url = new URL(credential.url);
       if (turns) url.searchParams.set('endpointing', '500');

@@ -1,6 +1,7 @@
 import { GatewayError, expectEventStream } from './index.ts';
 import { addisScribeModel, addisScribeSocket, addisTicket } from './addis.ts';
 import type { AddisScribeLanguage, AddisScribeSession } from './addis.ts';
+import { giggySttSocket, validGiggyToken } from './giggy.ts';
 
 export const gatewayTranscriptionEndpoints = ['/api/transcriptions', '/v1/audio/transcriptions', '/api/transcriptions/stream'] as const;
 export type GatewayTranscriptionEndpoint = typeof gatewayTranscriptionEndpoints[number];
@@ -12,7 +13,8 @@ import { mediaResponseDetails } from './mediaResponse.ts';
 export type TranscriptSegment = { text: string; startSecond: number; endSecond: number; speaker?: string };
 export type Transcript = { text: string; segments: TranscriptSegment[]; durationInSeconds?: number; language?: string;
   providerMetadata?: { gateway?: { cost: number }; google?: Record<string, unknown>; openai?: Record<string, unknown>; addisai?: Record<string, unknown>;
-    aircapsai?: Record<string, unknown>; morph?: { turns: { item_id: string; usage: Record<string, unknown> }[] } };
+    aircapsai?: Record<string, unknown>; giggy?: Record<string, unknown>; modulate?: Record<string, unknown>;
+    morph?: { turns: { item_id: string; usage: Record<string, unknown> }[] } };
   transcriptionResponse?: Record<string, unknown>;
   sourceResponses?: { offset: number; end: number; result: Record<string, unknown> }[];
   /** Provider-reported session counters observed in the browser, not gateway billing. */
@@ -31,7 +33,7 @@ export type LiveTranscriptionCredential = { provider: 'openai'; secret: string }
   | { provider: 'morph'; secret: string; url: string }
   | { provider: 'addisai'; session: AddisScribeSession; speakers: boolean }
   | { provider: 'gladia' | 'google' | 'assemblyai'; url: string }
-  | { provider: 'deepgram'; url: string; secret: string }
+  | { provider: 'deepgram' | 'giggy'; url: string; secret: string }
   | NativeSocketTranscriptionCredential | BinaryNativeTranscriptionCredential | TogetherTranscriptionCredential | BreadTranscriptionCredential;
 
 const mediaTypes: Record<string, string> = {
@@ -77,6 +79,7 @@ export function isLiveTranscriptionModel(model: string) {
 
 export function liveTranscriptionProvider(model: string) {
   if (addisScribeModel.test(model)) return 'addisai';
+  if (model === 'giggy/giggy-stt') return 'giggy';
   if (model === openAIDualTranscription || openAITranscriptionSocket(model) || openAILegacyLive.test(model)) return 'openai';
   if (morphModels.has(model)) return 'morph';
   if (togetherLive.has(model)) return 'together';
@@ -271,6 +274,8 @@ export function readTranscript(payload: unknown, native = false, model?: string)
   const moses = object(metadata.moses);
   const pyai = native && model === 'pyai/pyai-hear' ? wire : object(metadata.pyai);
   const whissle = native && model?.startsWith('whissle/') ? wire : object(metadata.whissle);
+  const modulate = object(metadata.modulate);
+  const giggy = object(metadata.giggy);
   const scribe = object(object(addisai.response).data);
   const offset = (value: unknown) => typeof value === 'string' && /^\d+(?:\.\d+)?s$/.test(value) ? Number(value.slice(0, -1)) : NaN;
   const words = Array.isArray(google.annotations) ? google.annotations.flatMap(annotation => {
@@ -282,12 +287,18 @@ export function readTranscript(payload: unknown, native = false, model?: string)
     : scribe.segments ? segments(scribe.segments, true)
     : Object.keys(readaloudai).length ? segments(object(readaloudai.speakers).utterances ?? readaloudai.segments, true)
     : Array.isArray(moses.segments) ? segments(moses.segments, true)
+    : Array.isArray(modulate.utterances) ? segments(modulate.utterances.map(value => {
+      const { text, speaker, start_ms, duration_ms } = object(value);
+      return { text, speaker, start: typeof start_ms === 'number' ? start_ms / 1000 : undefined,
+        end: typeof start_ms === 'number' && typeof duration_ms === 'number' ? (start_ms + duration_ms) / 1000 : undefined };
+    }), true)
     : native ? [] : words.length ? words : segments(object(metadata.gladia).utterances ?? object(metadata.openai).segments, true);
   const cost = object(metadata.gateway).cost ?? (native ? wire.cost : undefined);
   const saved = { ...(typeof cost === 'number' && Number.isFinite(cost) && cost >= 0 && { gateway: { cost } }),
     ...(Array.isArray(google.annotations) && { google }), ...(Object.keys(addisai).length && { addisai }),
     ...(!native && Object.keys(whissle).length && { whissle }), ...(!native && Object.keys(readaloudai).length && { readaloudai }),
-    ...(!native && Object.keys(moses).length && { moses }), ...(!native && Object.keys(pyai).length && { pyai }) };
+    ...(!native && Object.keys(moses).length && { moses }), ...(!native && Object.keys(pyai).length && { pyai }),
+    ...(Object.keys(giggy).length && { giggy }), ...(Object.keys(modulate).length && { modulate }) };
   const seconds = duration ?? whissle.duration_seconds ?? readaloudai.audio_duration_secs ?? pyai.duration_seconds;
   const locale = language ?? readaloudai.language_code;
   const result: Transcript = { text, segments: providerSegments.length ? providerSegments : segments(raw, native && (whissle !== wire || whissle.diarized === true)),
@@ -376,6 +387,7 @@ export function readLiveTranscriptionCredential(model: string, payload: unknown,
       language: addisScribeModel.exec(model)?.[1] as AddisScribeLanguage } };
   const { value, url, token, expires_at, expiresAt = expires_at } = object(payload);
   if (typeof expiresAt === 'number' && expiresAt * 1000 <= Date.now()) throw new GatewayError('The microphone session credential expired. Start again.');
+  if (provider === 'giggy' && url === giggySttSocket && validGiggyToken(token, expiresAt)) return { provider, url, secret: token };
   if (provider === 'openai' && typeof value === 'string' && value.trim()) return { provider, secret: value };
   if (provider === 'morph' && typeof value === 'string' && /^ek_[0-9a-fA-F]{32}$/.test(value) &&
       typeof expires_at === 'number' && Number.isSafeInteger(expires_at) && expires_at * 1000 > Date.now()) {

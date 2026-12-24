@@ -21,23 +21,24 @@ export function createChatVoiceOutput(gateway: Gateway, target: ChatVoiceSpeech,
     const { signal } = controller;
     const { model, options, rate } = target;
     const realtimeOnly = isRealtimeOnlySpeechModel(model.id);
+    const giggy = model.provider === 'giggy';
     const preferences = readSpeechPreferences(scope);
     const overrides = Object.fromEntries(Object.entries(options).filter(([, value]) => value !== undefined));
     const request = { ...speechOptionsForModel(realtimeOnly ? 'websocket' : '/api/speech/stream', model.id, preferences), ...overrides, model: model.id, text };
     let clip: Blob | undefined;
-    if (supportsRealtimeSpeech(model) && typeof WebSocket !== 'undefined' && (realtimeOnly || context && (!rate || rate === 24000 || model.provider === 'deepgram' || model.provider === 'smallestai'))) {
+    if (supportsRealtimeSpeech(model) && typeof WebSocket !== 'undefined' && (realtimeOnly || context && (!rate || rate === 24000 || model.provider === 'deepgram' || model.provider === 'smallestai' || giggy))) {
       let started = false;
       const pcm = context && pcmSpeechPlayback(() => { started = true; }, context);
       if (pcm || realtimeOnly) {
         if (pcm) signal.addEventListener('abort', pcm.close, { once: true });
         try {
-          const direct = { ...request };
+          const direct = giggy ? { ...speechOptionsForModel('websocket', model.id, preferences), ...overrides, model: model.id, text } : { ...request };
           if (/^(?:audio\/)?(?:x-)?wav$/i.test(direct.outputFormat ?? '')) direct.outputFormat = 'wav';
           if (rate && model.provider === 'deepgram') direct.providerOptions = { deepgram: { ...direct.providerOptions?.deepgram, sample_rate: rate } };
-          if (realtimeOnly || model.provider === 'smallestai') direct.outputSampleRate = rate;
+          if (realtimeOnly || model.provider === 'smallestai' || giggy) direct.outputSampleRate = rate;
           const result = await gateway.generateRealtimeSpeech(direct, signal, pcm?.append);
           if (await pcm?.finish()) return;
-          if (realtimeOnly || model.provider === 'addisai') clip = result.audio;
+          if (realtimeOnly || model.provider === 'addisai' || giggy) clip = result.audio;
         } catch (error) {
           signal.throwIfAborted();
           if (started || realtimeOnly || error instanceof Error && 'billableSpeechAttempt' in error) throw error;

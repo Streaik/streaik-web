@@ -6,6 +6,7 @@ import { StreamingWave } from './streamingWave.ts';
 import { addisVoiceModel, streamAddisSpeech } from './addis.ts';
 import { realtimeUsageMetadata, sumRealtimeUsage, usageSnapshot } from './realtimeUsage.ts';
 import { encode as pack, decode as unpack } from '@msgpack/msgpack';
+import { giggyProtocols, giggyTtsSocket, giggyUuid, validGiggyToken } from './giggy.ts';
 
 const cartesiaVersion = '2026-08-14';
 const cartesiaModel = /^cartesia\/tts\/(sonic-3\.6)\/([\w-]+)$/;
@@ -21,6 +22,7 @@ export const isRealtimeOnlySpeechModel = (id: string) => openAiVoiceProtocol(id)
 
 export function realtimeSpeechProvider(id: string) {
   if (openAiVoiceProtocol(id) === 'realtime') return 'openai';
+  if (id === 'giggy/giggyspeech' || id.startsWith('giggy/giggyspeech/') && giggyUuid.test(id.slice('giggy/giggyspeech/'.length))) return 'giggy';
   if (id === 'palabraai/tts') return 'palabraai';
   if (id === 'mistral/voxtral-mini-tts-3-0') return 'mistral';
   if (id === 'deepgram/aura-2-asteria-en') return 'deepgram';
@@ -200,6 +202,54 @@ function protocolFor(request: SpeechRequest, output: SpeechPcm): Protocol {
   if (provider === 'openai') {
     checkOptions(['instructions', 'audio']);
     return openAIProtocol(localModel, request, output);
+  }
+
+  if (provider === 'giggy') {
+    checkOptions(['voice_id', 'output_format', 'language_code', 'inactivity_timeout', 'voice_settings', 'pronunciation_rules', 'pronunciation_dictionary_locators']);
+    const selected = model.split('/')[2] ?? options.voice_id ?? voice;
+    if (typeof selected !== 'string' || !giggyUuid.test(selected)) throw invalidSetting('The selected Giggy voice UUID');
+    const voiceId = selected.toLowerCase();
+    const characters = [...text].length;
+    if (characters > 8000) throw invalidSetting('Text over 8,000 characters');
+    const format = options.output_format ?? `pcm_${rate(request.outputSampleRate, [8000, 16000, 24000])}`;
+    if (format !== 'pcm_8000' && format !== 'pcm_16000' && format !== 'pcm_24000') throw invalidSetting('The selected PCM format');
+    const sampleRate = Number(format.slice(4));
+    if (request.outputSampleRate !== undefined && request.outputSampleRate !== sampleRate) throw invalidSetting('The selected sample rate');
+    const selectedLanguage = options.language_code ?? language;
+    const inactivity = options.inactivity_timeout;
+    if (selectedLanguage !== undefined && (typeof selectedLanguage !== 'string' || !/^[a-z]{2,3}(?:-[a-z0-9]{2,8})?$/i.test(selectedLanguage))) throw invalidSetting('Language');
+    if (inactivity !== undefined && (typeof inactivity !== 'number' || !Number.isInteger(inactivity) || inactivity < 1 || inactivity > 180)) throw invalidSetting('Inactivity timeout');
+    const settings = options.voice_settings;
+    if (settings != null && (typeof settings !== 'object' || Array.isArray(settings))) throw invalidSetting('Voice settings');
+    checkSpeed(speed, 0.25, 4);
+    const first = { text, voice_settings: speed === undefined ? settings ?? undefined : { speed, ...settings },
+      pronunciation_rules: options.pronunciation_rules, pronunciation_dictionary_locators: options.pronunciation_dictionary_locators };
+    if (new TextEncoder().encode(JSON.stringify(first)).length > 64 * 1024) throw invalidSetting('The speech request size');
+    const url = new URL(giggyTtsSocket(voiceId));
+    const segments = new Map<number, string>();
+    return { url, tokenOptions: { voice_id: voiceId }, cancel: () => ({ type: 'cancel' }),
+      connect(token, target) {
+        target.searchParams.set('output_format', format);
+        if (typeof selectedLanguage === 'string') target.searchParams.set('language_code', selectedLanguage);
+        if (typeof inactivity === 'number') target.searchParams.set('inactivity_timeout', String(inactivity));
+        return new WebSocket(target, giggyProtocols(token));
+      },
+      start(send) { send(first); send({ text: '' }); },
+      event(event) {
+        if (event.error || event.type === 'cancelled') throw new Error('Giggy speech did not complete');
+        if (event.audio != null) {
+          const index = event.segment;
+          const id = event.generation_uuid;
+          if (typeof index !== 'number' || !Number.isSafeInteger(index) || index < 0 || typeof id !== 'string' || !giggyUuid.test(id) ||
+              (segments.has(index) && segments.get(index) !== id) || (!segments.has(index) && index !== segments.size)) throw new Error('Invalid Giggy speech segment');
+          const pcm = decode(event.audio);
+          segments.set(index, id);
+          output(pcm, sampleRate);
+        }
+        if (event.isFinal === true) return true;
+      },
+      speechResponse: () => ({ providerMetadata: { giggy: { input_characters: characters, segments: segments.size } } }),
+    };
   }
 
   if (provider === 'readaloudai') {
@@ -626,6 +676,7 @@ export async function streamRealtimeSpeech(request: SpeechRequest, credential: (
   const target = readAloud ? readAloudTarget(secret?.url) : protocol.url;
   if (typeof token !== 'string' || !/^\S{1,4096}$/.test(token) ||
       !target || (openAI ? !/^ek_[A-Za-z0-9_-]+$/.test(token) : !readAloud && secret?.url !== target.href) ||
+      (provider === 'giggy' && !validGiggyToken(token, expiry)) ||
       (readAloud && (!/^[!-~]+$/.test(token) || /^rtts_/i.test(token) || !Number.isSafeInteger(expiry) || (expiry as number) > Date.now() / 1000 + 65)) ||
       (request.model.startsWith('mistral/') && (!token.startsWith('rt_') || !tokenPart.test(token))) ||
       (request.model.startsWith('deepgram/') && !tokenPart.test(token)) ||
@@ -716,5 +767,5 @@ export async function streamRealtimeSpeech(request: SpeechRequest, credential: (
   return { audio: new Blob([wavHeader(bytes, sampleRate), ...chunks], { type: 'audio/wav' }), format: 'wav',
     model: request.model, timestamp: new Date().toISOString(), warnings: [],
     ...(speechResponse && { speechResponse }),
-    ...(smallestModel.test(request.model) && { realtimeUsage: { source: 'browser', outputAudioMs: bytes * 500 / sampleRate } }) };
+    ...((smallestModel.test(request.model) || provider === 'giggy') && { realtimeUsage: { source: 'browser', outputAudioMs: bytes * 500 / sampleRate } }) };
 }

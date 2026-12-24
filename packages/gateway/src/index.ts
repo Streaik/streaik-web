@@ -42,6 +42,7 @@ import { googleLiveTranscriptionSetup, isTranscriptionEndpoint, liveTranscriptio
 import type { GatewayTranscriptionEndpoint, LiveTranscriptionOptions, TranscriptionOptions } from './transcriptions.ts';
 export { deepgramTranscriptionSwitches, deepLTargetLanguage, gatewayTranscriptionEndpoints, googleLiveTranscriptionSetup, isLiveTranscriptionModel, isTranscriptionEndpoint, liveTranscriptionProvider, morphTranscriptionAudio, openAITranscriptionFormats, openAITranscriptionSocket, supportsFileTranscription, transcriptionFileAccept, transcriptionMediaType, transcriptionUploadLimit, usesTranscriptionWebSocket } from './transcriptions.ts';
 export type { BinaryNativeTranscriptionCredential, BreadTranscriptionCredential, GatewayTranscriptionEndpoint, GoogleLiveTranscriptionConfig, LiveTranscriptionOptions, NativeSocketTranscriptionCredential, TogetherTranscriptionCredential, Transcript, TranscriptSegment, TranscriptionConfig, TranscriptionOptions } from './transcriptions.ts';
+export { giggyProtocols, giggyUuid } from './giggy.ts';
 export { transcriptionResult } from './transcriptions.ts';
 export { isMediaHeader } from './mediaResponse.ts';
 import { readTokenPricing } from './tokenPricing.ts';
@@ -560,7 +561,7 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
       try { return await streamRealtimeSpeech(speech, async (credentialSignal, session, tokenOptions) => {
         const endpoint = session ? 'v1/realtime/client_secrets' : `api/realtime/token/${path}`;
         // Avoid retrying providers that may charge before the client receives any audio.
-        billableSpeechAttempt = provider === 'evomlabs' || provider === 'hasabai';
+        billableSpeechAttempt = provider === 'evomlabs' || provider === 'hasabai' || provider === 'giggy';
         const response = await request(new URL(endpoint, root).href, { kind: 'realtime', provider }, {
           method: 'POST', headers: { accept: 'application/json', 'content-type': 'application/json' },
           body: session ? JSON.stringify({ session, expires_after: { anchor: 'created_at', seconds: 60 } })

@@ -30,7 +30,7 @@ export function chatVoiceTranscription(catalog: readonly CatalogModel[], capture
   const configured = [...(isModel(primary) ? [primary] : []), ...agentModels(fallback)];
   // Session-final transcription is not automatic chat turn detection.
   return configured.find(model => (model.type == null || model.type === 'transcription') &&
-    !['mistral', 'speechmatics', 'smallestai', 'addisai'].includes(liveTranscriptionProvider(model.id) ?? '') &&
+    !['mistral', 'speechmatics', 'smallestai', 'addisai', 'giggy'].includes(liveTranscriptionProvider(model.id) ?? '') &&
     !model.id.startsWith('cartesia/transcription/realtime/manual/') &&
     model.id !== 'aircapsai/a5s-streaming-v1' &&
     catalog.some(item => item.id === model.id && canTranscribeLive(item, capture)));
