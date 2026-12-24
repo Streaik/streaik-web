@@ -1,5 +1,5 @@
 {
-  "sourceManifestSha256": "ff11e1f24e3b8deb89f6eb457e9b3db3e821ae3d8c5c83d3dba9d4d38e25fa59",
+  "sourceManifestSha256": "a74c5cf0ec7583d997f4600413dd43609d007750f6416991ca0ac7f020d6d863",
   "providers": [
     {
       "id": "openai",
@@ -14814,6 +14814,36 @@
         "termsOfService": "https://seclai.com/terms",
         "privacyPolicy": "https://seclai.com/privacy"
       }
+    },
+    {
+      "id": "wavetranscribe",
+      "name": "WaveTranscribe",
+      "description": "Speaker-diarized speech-to-text API with synchronous and asynchronous transcription workflows.",
+      "category": "media_voice",
+      "country": "US",
+      "urls": {
+        "homepage": "https://transcribe.wave.co",
+        "docs": "https://transcribe.wave.co/docs",
+        "pricing": "https://transcribe.wave.co/pricing",
+        "console": "https://transcribe.wave.co/dashboard",
+        "privacyPolicy": "https://transcribe.wave.co/privacy",
+        "termsOfService": "https://wave.co/terms"
+      }
+    },
+    {
+      "id": "superagentslabs",
+      "name": "SuperAgentsLabs",
+      "description": "Voice platform for text-to-speech, speech-to-text, voice conversion, and conversational voice agents for web, telephony, and API integrations.",
+      "category": "media_voice",
+      "country": "CO",
+      "urls": {
+        "homepage": "https://superagentslabs.co",
+        "docs": "https://superagentslabs.co/docs-api",
+        "console": "https://superagentslabs.co/panel/desarrolladores",
+        "pricing": "https://superagentslabs.co/precios",
+        "privacyPolicy": "https://superagentslabs.co/legal/privacidad",
+        "termsOfService": "https://superagentslabs.co/legal/terminos"
+      }
     }
   ],
   "forms": [
@@ -22306,6 +22336,45 @@
               "srt",
               "vtt"
             ]
+          }
+        }
+      }
+    },
+    {
+      "id": "forms/wavetranscribe/transcription.json",
+      "provider": "wavetranscribe",
+      "type": "transcription",
+      "routes": [
+        "/api/transcriptions",
+        "/v1/audio/transcriptions"
+      ],
+      "priority": 0,
+      "schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "title": "WaveTranscribe file transcription settings",
+        "type": "object",
+        "properties": {
+          "diarize": {
+            "title": "Speaker diarization",
+            "type": "boolean"
+          },
+          "include_words": {
+            "title": "Include word timestamps",
+            "type": "boolean"
+          },
+          "allow_zh": {
+            "title": "Allow Chinese fallback",
+            "type": "boolean"
+          },
+          "speaker_similarity": {
+            "title": "Speaker merge similarity",
+            "type": "number",
+            "minimum": 0.2,
+            "maximum": 0.95
+          },
+          "zero_retention": {
+            "title": "Zero transcript retention",
+            "type": "boolean"
           }
         }
       }
