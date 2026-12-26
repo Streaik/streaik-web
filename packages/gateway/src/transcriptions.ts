@@ -23,13 +23,14 @@ type TranscriptionValue = string | number | boolean | null | TranscriptionConfig
 export type TranscriptionConfig = { [key: string]: TranscriptionValue | undefined };
 export type TranscriptionOptions = { providerOptions?: Readonly<Record<string, TranscriptionConfig>>; language?: string; prompt?: string; diarization?: boolean };
 export type GoogleLiveTranscriptionConfig = { languageCodes?: string[]; customVocabulary?: string[]; mode?: 'VERBATIM' | 'SMART'; sourceText?: string };
-export type LiveTranscriptionOptions = { language?: string; google?: GoogleLiveTranscriptionConfig; speechmatics?: { region?: string }; chatTurns?: boolean; native?: TranscriptionConfig };
+export type LiveTranscriptionOptions = { language?: string; google?: GoogleLiveTranscriptionConfig; speechmatics?: { region?: string }; chatTurns?: boolean; native?: TranscriptionConfig; catalogRealtime?: boolean };
 export type NativeSocketTranscriptionProvider = 'elevenlabs' | 'soniox' | 'mistral' | 'deepl' | 'palabraai' | 'fishaudio' | 'voicemaker' | 'aircapsai';
 export type NativeSocketTranscriptionCredential = { provider: NativeSocketTranscriptionProvider; url: string; secret: string };
 export type BinaryNativeTranscriptionCredential = { provider: 'speechmatics' | 'smallestai' | 'cartesia'; url: string; secret: string };
 export type BreadTranscriptionCredential = { provider: 'breadtts'; url: string; secret: string };
 export type TogetherTranscriptionCredential = { provider: 'together'; model: string; secret: string };
 export type LiveTranscriptionCredential = { provider: 'openai'; secret: string }
+  | { provider: 'ticketed-binary'; url: string }
   | { provider: 'morph'; secret: string; url: string }
   | { provider: 'addisai'; session: AddisScribeSession; speakers: boolean }
   | { provider: 'gladia' | 'google' | 'assemblyai'; url: string }
@@ -73,8 +74,8 @@ function googleLiveTranscription(model: string) {
   return model === 'google/gemini-3.5-transcribe-live' || model === 'google/gemini-transcribe-live-1';
 }
 
-export function isLiveTranscriptionModel(model: string) {
-  return !!liveTranscriptionProvider(model);
+export function isLiveTranscriptionModel(model: string, catalogRealtime = false) {
+  return !!liveTranscriptionProvider(model) || (catalogRealtime && /^[a-z0-9-]+\/.+$/u.test(model));
 }
 
 export function liveTranscriptionProvider(model: string) {
@@ -101,8 +102,9 @@ export function liveTranscriptionProvider(model: string) {
   if (/^cartesia\/transcription\/realtime\/(?:(?:auto|manual)\/ink-(?:2|preview)|manual\/ink-whisper)$/.test(model)) return 'cartesia';
 }
 
-export function usesTranscriptionWebSocket(model: string) {
+export function usesTranscriptionWebSocket(model: string, catalogRealtime = false) {
   const provider = liveTranscriptionProvider(model);
+  if (!provider) return isLiveTranscriptionModel(model, catalogRealtime);
   return provider === 'openai' ? openAITranscriptionSocket(model) : provider !== undefined && provider !== 'together';
 }
 
@@ -379,7 +381,7 @@ export function speechmaticsRegion(region?: string) {
 }
 
 export function readLiveTranscriptionCredential(model: string, payload: unknown, language?: string, region?: string,
-  addis?: TranscriptionConfig): LiveTranscriptionCredential {
+  addis?: TranscriptionConfig, catalogRealtime = false): LiveTranscriptionCredential {
   const provider = liveTranscriptionProvider(model);
   if (provider === 'addisai' && typeof addis?.request_id === 'string') return { provider, speakers: addis.speakers === true,
     session: { ...addisTicket(payload, addisScribeSocket), requestId: addis.request_id, maxAudioSeconds: 900,
@@ -387,6 +389,17 @@ export function readLiveTranscriptionCredential(model: string, payload: unknown,
       language: addisScribeModel.exec(model)?.[1] as AddisScribeLanguage } };
   const { value, url, token, expires_at, expiresAt = expires_at } = object(payload);
   if (typeof expiresAt === 'number' && expiresAt * 1000 <= Date.now()) throw new GatewayError('The microphone session credential expired. Start again.');
+  if (!provider && catalogRealtime && typeof url === 'string' && typeof token === 'string' && /^\S{1,4096}$/.test(token)
+      && typeof expiresAt === 'number' && Number.isSafeInteger(expiresAt) && expiresAt <= Date.now() / 1000 + 65) {
+    let target: URL | undefined;
+    try { target = new URL(url); } catch { /* Invalid broker target. */ }
+    // The destination is supplied by the authenticated Gateway, never by provider options.
+    if (target?.protocol === 'wss:' && target.pathname === '/v1/audio/realtime' && target.hostname && !target.port
+        && !target.username && !target.password && !target.search && !target.hash) {
+      target.searchParams.set('ticket', token);
+      return { provider: 'ticketed-binary', url: target.href };
+    }
+  }
   if (provider === 'giggy' && url === giggySttSocket && validGiggyToken(token, expiresAt)) return { provider, url, secret: token };
   if (provider === 'openai' && typeof value === 'string' && value.trim()) return { provider, secret: value };
   if (provider === 'morph' && typeof value === 'string' && /^ek_[0-9a-fA-F]{32}$/.test(value) &&

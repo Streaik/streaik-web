@@ -740,13 +740,16 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
       return readProviderVoiceCredential(provider, result, model);
     },
     async liveTranscriptionCredential(model: string, options: LiveTranscriptionOptions | string | undefined, signal: AbortSignal) {
-      const { language, google, speechmatics, chatTurns, native } = typeof options === 'string' ? { language: options } : options ?? {};
-      const provider = liveTranscriptionProvider(model);
+      const { language, google, speechmatics, chatTurns, native, catalogRealtime } = typeof options === 'string' ? { language: options } : options ?? {};
+      const knownProvider = liveTranscriptionProvider(model);
+      const provider = knownProvider ?? (catalogRealtime ? /^([a-z0-9-]+)\/.+$/u.exec(model)?.[1] : undefined);
       if (!provider) throw new GatewayError('Choose a compatible microphone transcription model.');
       const addis = provider === 'addisai' ? { ...native, request_id: addisRequestId(native?.request_id) } : undefined;
       const nativeSecret = provider === 'openai' || provider === 'morph';
       const path = nativeSecret || provider === 'together' ? 'v1/realtime/client_secrets' : `api/realtime/token/${model.split('/').map(encodeURIComponent).join('/')}`;
-      const body = nativeSecret ? { session: openAITranscriptionSession(model, language, native),
+      const body = !knownProvider ? { sessionConfig: { inputAudioTranscription: language && language !== 'auto' ? { language } : undefined,
+        providerOptions: { [provider]: native ?? {} } } }
+        : nativeSecret ? { session: openAITranscriptionSession(model, language, native),
         ...(provider === 'morph' ? { expires_after: { anchor: 'created_at', seconds: 60 } } : {}) }
         : provider === 'together' ? { session: { model } }
         : addis ? { sessionConfig: { providerOptions: { addisai: addis } } }
@@ -772,7 +775,7 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
         signal.throwIfAborted();
         throw new GatewayError('The gateway returned an unreadable microphone session credential.');
       }
-      return readLiveTranscriptionCredential(model, payload, language, speechmatics?.region, addis);
+      return readLiveTranscriptionCredential(model, payload, language, speechmatics?.region, addis, catalogRealtime);
     },
     decideChoiceResult,
     async decideSearch(endpoint: GatewayDecisionEndpoint, model: string, input: string, predicates: readonly string[], signal: AbortSignal) {

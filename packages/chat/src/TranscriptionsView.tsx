@@ -139,7 +139,7 @@ export default function TranscriptionsView({ gateway, scope, library, storageMod
   const dictateRoute = route === '/api/transcriptions/stream' ? '/api/transcriptions' : route;
   const dictateModel = selectedModel && supportsFileTranscription(dictateRoute, selectedModel) ? selectedModel : undefined;
   const taggedLive = selectedModel?.tags.includes('realtime');
-  const liveModel = selectedModel && taggedLive && isLiveTranscriptionModel(selectedModel.id) ? selectedModel : undefined;
+  const liveModel = selectedModel && taggedLive && isLiveTranscriptionModel(selectedModel.id, taggedLive) ? selectedModel : undefined;
   const hasSettings = hasTranscriptionSettings(route, fileModel?.id, liveModel?.id);
   const busy = phase !== undefined;
   const uploading = phase === 'upload' || phase === 'streaming-upload';
@@ -150,7 +150,7 @@ export default function TranscriptionsView({ gateway, scope, library, storageMod
   const dictating = phase === 'dictate-connecting' || phase === 'dictating' || phase === 'dictate-finishing';
   const canCapture = !!globalThis.navigator?.mediaDevices?.getUserMedia;
   const canRecord = canCapture && !!dictationFormat();
-  const liveSocket = liveModel && usesTranscriptionWebSocket(liveModel.id);
+  const liveSocket = liveModel && usesTranscriptionWebSocket(liveModel.id, true);
   const canLive = !!liveModel && canCapture && (liveSocket
     ? typeof WebSocket !== 'undefined' && typeof AudioWorkletNode !== 'undefined' : typeof RTCPeerConnection !== 'undefined');
   const canSubmit = enabled && !busy && queue.some(item => item.dictation || fileModel);
@@ -307,7 +307,7 @@ export default function TranscriptionsView({ gateway, scope, library, storageMod
     let final: Transcript = { text: '', segments: [] };
     setError(''); setMuted(false); setTab('streaming'); setPreview({ model, text: '' }); setPhase('connecting');
     try {
-      await runMicrophone(gateway, model, liveTranscriptionOptions(model, settings), { signal: abort.signal, stop: stop.signal,
+      await runMicrophone(gateway, model, { ...liveTranscriptionOptions(model, settings), catalogRealtime: true }, { signal: abort.signal, stop: stop.signal,
         ready: setMuted => {
           if (abort.signal.aborted) return;
           current.setMuted = setMuted;

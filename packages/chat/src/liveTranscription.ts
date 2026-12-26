@@ -78,7 +78,9 @@ export async function runMicrophone(gateway: Gateway, model: string, options: Pa
         for (const track of stream.getAudioTracks()) track.enabled = !muted;
       }) };
     if (credential.provider === 'openai' || credential.provider === 'morph' || credential.provider === 'together') throw new GatewayError('Unexpected microphone session provider.');
-    if (credential.provider === 'addisai') {
+    if (credential.provider === 'ticketed-binary') {
+      await ticketedBinarySocket(stream, credential.url, events);
+    } else if (credential.provider === 'addisai') {
       await runAddisScribe(stream, credential, events);
     } else if (credential.provider === 'breadtts') {
       const language = typeof options === 'string' ? options : options?.language;
@@ -367,6 +369,110 @@ async function binarySocket(stream: MediaStream, url: string, events: Stop, prot
     socket.removeEventListener('message', message);
     socket.removeEventListener('close', closed);
     socket.removeEventListener('error', fail);
+    socket.close();
+  }
+}
+
+/** G.711 μ-law from the same little-endian PCM frames used by the other socket transports. */
+export function encodeTranscriptionMuLaw(bytes: ArrayBuffer): ArrayBuffer {
+  const source = new DataView(bytes), encoded = new Uint8Array(bytes.byteLength >>> 1);
+  for (let i = 0; i < encoded.length; i++) {
+    const sample = source.getInt16(i * 2, true);
+    const biased = Math.min(32635, Math.abs(sample)) + 132;
+    const exponent = Math.max(0, 24 - Math.clz32(biased));
+    encoded[i] = (~((sample < 0 ? 128 : 0) | (exponent << 4) | ((biased >>> (exponent + 3)) & 15))) & 255;
+  }
+  return encoded.buffer;
+}
+
+export function ticketedTranscript(update: Update) {
+  const partial = new Map<string, string>();
+  const settled = new Map<string, EventData>();
+  let session: EventData | undefined, usage: EventData | undefined;
+  return {
+    get usage() { return usage; },
+    apply(event: EventData) {
+      const { item_id, text } = event;
+      if (event.type === 'session.created') { session = event; return; }
+      if (event.type === 'usage') {
+        if (usage) return;
+        usage = event;
+        partial.clear();
+      } else if (typeof item_id !== 'string' || typeof text !== 'string') return;
+      else if (event.type === 'transcript.delta' && !settled.has(item_id)) partial.set(item_id, text);
+      else if (event.type === 'transcript.completed') { partial.delete(item_id); settled.set(item_id, event); }
+      else return;
+      const final = [...settled.values()];
+      update({ text: final.map(part => part.text).join(' '), segments: final.flatMap(part =>
+        typeof part.text === 'string' && typeof part.start === 'number' && typeof part.end === 'number'
+          ? [{ text: part.text, startSecond: part.start, endSecond: part.end, ...(typeof part.speaker === 'string' ? { speaker: part.speaker } : {}) }] : []),
+      durationInSeconds: typeof usage?.audio_seconds === 'number' ? usage.audio_seconds : undefined,
+      transcriptionResponse: { session, segments: final, usage } }, [...partial.values()].join(' '));
+    },
+  };
+}
+
+async function ticketedBinarySocket(stream: MediaStream, url: string, events: Stop) {
+  const failure = new AbortController(), remote = new AbortController();
+  const signal = AbortSignal.any([events.signal, failure.signal]);
+  const startup = AbortSignal.any([signal, AbortSignal.timeout(25_000)]);
+  const stop = AbortSignal.any([events.stop, remote.signal]);
+  const changes = new EventTarget();
+  const transcript = ticketedTranscript(events.update);
+  let format: { rate: number; mulaw: boolean } | undefined;
+  let closed: number | undefined, remoteError = false;
+  let capture: Awaited<ReturnType<typeof capturePcm>> | undefined;
+  const problem = () => new GatewayError('The microphone session could not connect or was disconnected. Start again.');
+  let socket: WebSocket;
+  try { socket = new WebSocket(url); } catch { throw problem(); }
+  const close = (event: CloseEvent) => { closed = event.code; remote.abort(); changes.dispatchEvent(new Event('closed'));
+    if (!format) failure.abort(new GatewayError(`The microphone session closed (${event.code}). Start again.`)); };
+  const error = () => { if (!format) failure.abort(problem()); };
+  const message = (event: MessageEvent) => {
+    const data = readEvent(event.data);
+    if (data.type === 'error') { remoteError = true; remote.abort(); if (!format) failure.abort(problem()); return; }
+    if (!format && data.type === 'session.created') {
+      if (data.channels !== 1 || !((data.encoding === 'pcm16' && data.sample_rate === 16000) || (data.encoding === 'mulaw' && data.sample_rate === 8000))) {
+        failure.abort(new GatewayError('The microphone session returned an unsupported audio format.')); return;
+      }
+      format = { rate: data.sample_rate, mulaw: data.encoding === 'mulaw' };
+      changes.dispatchEvent(new Event('ready'));
+    }
+    if (!format) return;
+    transcript.apply(data);
+    if (data.type === 'usage') remote.abort();
+  };
+  const send = (payload: string | ArrayBuffer) => {
+    if (remote.signal.aborted || signal.aborted) return;
+    if (socket.readyState !== WebSocket.OPEN || socket.bufferedAmount > 128_000) { failure.abort(problem()); return; }
+    try { socket.send(payload); } catch { failure.abort(problem()); }
+  };
+  socket.addEventListener('close', close);
+  socket.addEventListener('error', error);
+  socket.addEventListener('message', message);
+  try {
+    await wait(changes, 'ready', startup, () => !!format);
+    if (!format) throw problem();
+    const { rate, mulaw } = format;
+    capture = await capturePcm(stream, rate, signal, startup, bytes => send(mulaw ? encodeTranscriptionMuLaw(bytes) : bytes), rate / 10);
+    events.ready();
+    await untilStop(stop, signal);
+    if (!remote.signal.aborted) await capture.flush();
+    capture.close();
+    capture = undefined;
+    stopTracks(stream);
+    if (!remote.signal.aborted) {
+      send('{"type":"input_audio.commit"}');
+      send('{"type":"session.close"}');
+    }
+    await wait(changes, 'closed', AbortSignal.any([signal, AbortSignal.timeout(7000)]), () => closed !== undefined);
+    if (remoteError || (closed !== 1000 && closed !== 4409) || !transcript.usage)
+      throw new GatewayError(`The microphone session ended before settling (${closed}). Start again.`);
+  } finally {
+    capture?.close();
+    socket.removeEventListener('close', close);
+    socket.removeEventListener('error', error);
+    socket.removeEventListener('message', message);
     socket.close();
   }
 }
