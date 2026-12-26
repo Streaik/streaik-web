@@ -6,6 +6,7 @@ import type { useAgents } from './AgentsProvider';
 import { agentModels } from './agentDefinition';
 import type { AgentDefinition } from './agentDefinition';
 import { convertedAttachmentName } from './chatAttachments';
+import { supportsChoiceDecision } from './decisionCapabilities';
 import directory from './provider-directory.json';
 
 export const selectModelRoleId = 'select-model';
@@ -41,7 +42,7 @@ export function appDecisionRouter(store: ReturnType<typeof useAgents>, catalog: 
   if (endpoint === 'off') return;
   const agent = assignedAgent(store, roleId);
   const model = agentModels(agent)[0];
-  if (!agent || !model) return;
+  if (!agent || !model || !supportsChoiceDecision(model.id)) return;
   // Some catalogs do not publish a separate decision entry for a dual-use model.
   if (model.type !== 'decision' && !catalog.some((item) => item.id === model.id && item.type === 'decision')) return;
   return { endpoint, model: model.id, instructions: agent.instructions };

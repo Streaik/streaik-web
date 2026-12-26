@@ -1,5 +1,5 @@
 {
-  "sourceManifestSha256": "6a521fa0529fe926018d956de71f94709501ec9d794a1c5516fcd5e5eae32393",
+  "sourceManifestSha256": "306196c02340365bbacce840ff229c254b08c527e3c9e2e4ac0f39db23b678ea",
   "providers": [
     {
       "id": "openai",
@@ -12775,17 +12775,12 @@
       "name": "CreeksideCompute",
       "description": "Fast inference for open-weight models with OpenAI-compatible Chat Completions, Responses and Anthropic Messages, streaming, tool calling and reasoning.",
       "category": "inference_compute",
+      "country": "CA",
       "urls": {
         "homepage": "https://creeksidecompute.ai",
-        "console": "https://creeksidecompute.ai/account"
-      },
-      "apiBaseUrl": "https://api.creeksidecompute.ai/v1",
-      "endpoints": {
-        "language": [
-          "/v1/chat/completions",
-          "/v1/responses",
-          "/v1/messages"
-        ]
+        "console": "https://creeksidecompute.ai/account",
+        "termsOfService": "https://creeksidecompute.ai/terms",
+        "privacyPolicy": "https://creeksidecompute.ai/privacy"
       }
     },
     {
@@ -15170,7 +15165,7 @@
     },
     {
       "id": "velqa",
-      "name": "velqa",
+      "name": "Velqa",
       "description": "Multi-model API for chat, embeddings, speech, and transcription.",
       "category": "gateway_router",
       "urls": {
@@ -15192,7 +15187,7 @@
     },
     {
       "id": "gtokens",
-      "name": "gtokens",
+      "name": "GTokens",
       "description": "Prepaid AI model gateway with OpenAI-compatible API access.",
       "category": "gateway_router",
       "urls": {
@@ -15202,7 +15197,7 @@
     },
     {
       "id": "decisionapi",
-      "name": "DecisionAPI",
+      "name": "Decision API",
       "description": "API for structured decision models, including classification and scoring.",
       "category": "gateway_router",
       "urls": {
@@ -15223,7 +15218,7 @@
     },
     {
       "id": "agentency",
-      "name": "agentency",
+      "name": "Agentency",
       "description": "Hosted conversational agents with persistent conversation APIs.",
       "category": "app_tools",
       "urls": {
@@ -15236,6 +15231,7 @@
       "name": "EvalMatch",
       "description": "Hosted OCR and PDF parsing service with multiple engines.",
       "category": "app_tools",
+      "country": "US",
       "urls": {
         "homepage": "https://evalmatch.com",
         "docs": "https://evalmatch.com/guides/free-pdf-mcp-server",

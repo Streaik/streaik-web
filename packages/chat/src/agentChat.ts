@@ -1,6 +1,7 @@
 import type { CatalogModel, ChatRoute, GatewayChatEndpoint, NativeChatEndpoint } from '@streaik/gateway';
 import { agentModels, agentTransportEndpoint } from './agentDefinition.ts';
 import type { AgentDefinition, AgentModel } from './agentDefinition.ts';
+import { supportsChoiceDecision } from './decisionCapabilities.ts';
 
 export type AgentChatRoute = ChatRoute | { mode: 'agents'; endpoint: GatewayChatEndpoint };
 
@@ -39,7 +40,7 @@ export function browserGatewayAgentModels(agent: AgentDefinition | undefined, ca
   const decisionIds = new Set(catalog.filter(({ type }) => type === 'decision').map(({ id }) => id));
   // An explicit Decision entry wins. Otherwise, a configured answer ID may also
   // act as the router, without removing its Language variant from the choices.
-  const router = configured.find(({ type }) => type === 'decision') ?? configured.find(({ id, type }) =>
-    (type == null || type === 'language') && decisionIds.has(id));
+  const router = configured.find(({ id, type }) => type === 'decision' && supportsChoiceDecision(id)) ?? configured.find(({ id, type }) =>
+    (type == null || type === 'language') && decisionIds.has(id) && supportsChoiceDecision(id));
   return { answers: [...answers.values()], router };
 }

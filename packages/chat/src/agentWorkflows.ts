@@ -1,12 +1,13 @@
 import type { AgentWorkflowType, CatalogModel, HostedAgentSelection, HostedAgentWorkflow } from '@streaik/gateway';
 import { agentModels } from './agentDefinition.ts';
 import type { AgentDefinition } from './agentDefinition.ts';
+import { supportsChoiceDecision } from './decisionCapabilities.ts';
 
 export type AgentWorkflowPreference = AgentWorkflowType | 'none';
 export type AgentParticipant = { key: string; id: string; name: string; description?: string; hosted?: boolean; definition?: AgentDefinition };
 
 export function selectAgentDecisionModel(agent: AgentDefinition | undefined, catalog: readonly CatalogModel[]) {
-  return agentModels(agent).find(({ id }) => catalog.some(model => model.id === id && model.type === 'decision'))?.id;
+  return agentModels(agent).find(({ id }) => supportsChoiceDecision(id) && catalog.some(model => model.id === id && model.type === 'decision'))?.id;
 }
 
 export function hostedAgentSelection(agent: AgentParticipant, preferred?: CatalogModel): HostedAgentSelection | undefined {
