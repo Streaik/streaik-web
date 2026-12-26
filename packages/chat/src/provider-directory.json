@@ -1,5 +1,5 @@
 {
-  "sourceManifestSha256": "61a093b6e53f31e470efaec9ea9f9e5ff1d03f9c6ff6ccdf60c1cb873f4796ba",
+  "sourceManifestSha256": "4f9859f887acf631d5a2f146182bcd2cd05ca9a62d5b48feb7e01c22cf262fd3",
   "providers": [
     {
       "id": "openai",
@@ -15158,11 +15158,13 @@
     },
     {
       "id": "lyravox",
-      "name": "lyravox",
+      "name": "Lyravox",
       "description": "Text-to-speech API with voice and prosody controls.",
       "category": "media_voice",
+      "country": "AZ",
       "urls": {
         "homepage": "https://lyravox.app",
+        "pricing": "https://lyravox.app/pricing",
         "docs": "https://lyravox.app/developers"
       }
     },
@@ -15178,11 +15180,13 @@
     },
     {
       "id": "inferenceapis",
-      "name": "inferenceapis",
+      "name": "InferenceAPIs",
       "description": "OpenAI-compatible APIs for chat, embeddings, speech, and transcription.",
       "category": "gateway_router",
+      "country": "US",
       "urls": {
         "homepage": "https://inferenceapis.com",
+        "pricing": "https://inferenceapis.com/pricing",
         "docs": "https://inferenceapis.com/docs"
       }
     },
