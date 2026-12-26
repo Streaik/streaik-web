@@ -22,7 +22,7 @@ test('canonical realtime tags route only matching catalog capabilities', () => {
   const lookup = new Map(models.map(model => [model.id, realtimeProtocolForModel(model)]));
   assert.deepEqual(ids.map(id => lookup.get(id)), [undefined, undefined, undefined, 'palabraai', 'opperai', 'fishaudio', undefined, undefined]);
   assert.deepEqual(models.filter(supportsRealtimeSpeech).map(x => x.id), ['fishaudio/s2-pro', 'palabraai/tts']);
-  assert.deepEqual(ids.filter(isLiveTranscriptionModel), ids.slice(0, 2));
+  assert.deepEqual(ids.filter(id => isLiveTranscriptionModel(id)), ids.slice(0, 2));
 });
 
 test('ephemeral credentials are not accepted for a different provider host, mode or lifetime', () => {
