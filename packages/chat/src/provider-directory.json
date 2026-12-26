@@ -1,5 +1,5 @@
 {
-  "sourceManifestSha256": "4862665d1f2a1a8cda4749d23727bd818bd9399c2443c1a8c6629ff9d1a0eb6a",
+  "sourceManifestSha256": "05c5013008f7d0dc57d283111fbc2992e7c0a0f2879050fb1c0eaffd7c7ae882",
   "providers": [
     {
       "id": "openai",
@@ -14697,7 +14697,7 @@
     {
       "id": "lynxtts",
       "name": "LynxTTS",
-      "description": "Khmer-first text-to-speech API and studio with multilingual voices across Khmer, Chinese, and English.",
+      "description": "Project-based text-to-speech API and studio with multilingual voices across Khmer, Chinese, and English.",
       "category": "media_voice",
       "urls": {
         "homepage": "https://lynxtts.com",
@@ -15293,7 +15293,7 @@
       ],
       "urls": {
         "homepage": "https://ai.zeta.nl",
-        "docs": "https://ai.zeta.nl/en/docs/start",
+        "docs": "https://ai.zeta.nl/en/docs/api",
         "console": "https://app.zeta.nl/ai"
       }
     },
@@ -15595,6 +15595,55 @@
         "pricing": "https://waibee.com/pricing",
         "privacyPolicy": "https://waibee.com/legal/privacy",
         "termsOfService": "https://waibee.com/legal/terms"
+      }
+    },
+    {
+      "id": "axforge",
+      "name": "AxForge",
+      "description": "European AI infrastructure for serverless models, dedicated GPU rental, and managed GPU deployments.",
+      "category": "inference_compute",
+      "country": "IE",
+      "regions": [
+        "Europe"
+      ],
+      "urls": {
+        "homepage": "https://axforge.ai",
+        "docs": "https://dev.axforge.ai/docs/",
+        "pricing": "https://axforge.ai/pricing/",
+        "privacyPolicy": "https://axforge.ai/privacy.html",
+        "termsOfService": "https://axforge.ai/terms.html",
+        "console": "https://console.axforge.ai"
+      }
+    },
+    {
+      "id": "fabryka",
+      "name": "Fabryka",
+      "description": "Independent AI research lab in Warsaw with an OpenAI-compatible inference API for chat completions and typed decision models.",
+      "category": "model_provider",
+      "country": "PL",
+      "urls": {
+        "homepage": "https://fabryka.ai",
+        "docs": "https://fabryka.ai/platform",
+        "console": "https://fabryka.ai/platform/account",
+        "privacyPolicy": "https://fabryka.ai/privacy",
+        "termsOfService": "https://fabryka.ai/terms"
+      }
+    },
+    {
+      "id": "faurinfer",
+      "name": "FaurInfer",
+      "description": "Open-model inference through one OpenAI-compatible API, hosted in the EU and EEA with zero data retention.",
+      "category": "inference_compute",
+      "country": "RO",
+      "regions": [
+        "Europe"
+      ],
+      "urls": {
+        "homepage": "https://infer.faur.ai/",
+        "docs": "https://infer.faur.ai/models",
+        "console": "https://infer.faur.ai/login",
+        "pricing": "https://infer.faur.ai/pricing",
+        "privacyPolicy": "https://www.faur.ai/privacy"
       }
     }
   ],
