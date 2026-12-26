@@ -1,5 +1,5 @@
 {
-  "sourceManifestSha256": "0e1408a39a11c5b3248e739704cf987b05039061b9dde25eae431daf47c800ef",
+  "sourceManifestSha256": "9533cf495f4cb4ead358ac56482cbb46c828daf4a3f62b7afd0e2b67ec5b3f2b",
   "providers": [
     {
       "id": "openai",
@@ -15236,6 +15236,318 @@
         "homepage": "https://evalmatch.com",
         "docs": "https://evalmatch.com/guides/free-pdf-mcp-server",
         "pricing": "https://evalmatch.com/dashboard"
+      }
+    },
+    {
+      "id": "nurion",
+      "name": "Nurion",
+      "description": "EU-hosted API for open-model chat plus web search, social search, quick decisions, and company lookups for agents.",
+      "category": "gateway_router",
+      "country": "DE",
+      "regions": [
+        "Europe"
+      ],
+      "urls": {
+        "homepage": "https://nurion.com",
+        "docs": "https://nurion.com/api",
+        "console": "https://console.nurion.com",
+        "pricing": "https://nurion.com/api",
+        "privacyPolicy": "https://nurion.com/legal/privacy",
+        "termsOfService": "https://nurion.com/legal/terms"
+      }
+    },
+    {
+      "id": "neuroblock",
+      "name": "NeuroBlock",
+      "description": "Platform to build apps and private AI models from chat, with an OpenAI-compatible API for integrating models into external software.",
+      "category": "app_tools",
+      "country": "ES",
+      "urls": {
+        "homepage": "https://neuro-block.com",
+        "docs": "https://neuro-block.com/docs",
+        "console": "https://cloud.neuroblockos.com",
+        "pricing": "https://neuro-block.com/pricing",
+        "privacyPolicy": "https://neuro-block.com/privacyPolicy",
+        "termsOfService": "https://neuro-block.com/termsOfUse"
+      }
+    },
+    {
+      "id": "db60",
+      "name": "60db",
+      "description": "AI inference and voice APIs on one key, including open-source LLM inference, text-to-speech, and speech-to-text.",
+      "category": "model_provider",
+      "country": "IN",
+      "urls": {
+        "homepage": "https://60db.ai",
+        "docs": "https://docs.60db.ai",
+        "pricing": "https://60db.ai/pricing",
+        "console": "https://app.60db.ai",
+        "privacyPolicy": "https://60db.ai/privacy-policy",
+        "termsOfService": "https://60db.ai/terms-and-conditions"
+      }
+    },
+    {
+      "id": "runatlas",
+      "name": "runAtlas",
+      "description": "OpenAI-compatible API for open-weight text models, operated by Atlas.",
+      "category": "inference_compute",
+      "country": "US",
+      "urls": {
+        "homepage": "https://runatlas.com",
+        "docs": "https://docs.inference.runatlas.com",
+        "pricing": "https://docs.inference.runatlas.com/platform/pricing",
+        "privacyPolicy": "https://runatlas.com/privacy-policy/"
+      }
+    },
+    {
+      "id": "auray",
+      "name": "Auray",
+      "description": "Model gateway for image, video, audio, 3D, and chat generation behind one API.",
+      "category": "gateway_router",
+      "urls": {
+        "homepage": "https://auray.ai",
+        "docs": "https://auray.ai/docs",
+        "pricing": "https://auray.ai/pricing",
+        "termsOfService": "https://app.auray.ai/terms",
+        "privacyPolicy": "https://app.auray.ai/privacy",
+        "console": "https://app.auray.ai"
+      }
+    },
+    {
+      "id": "zeta",
+      "name": "ZETA",
+      "description": "OpenAI-compatible AI API for text, vision, embeddings, reranking, and transcription hosted on ZETA infrastructure in the Netherlands.",
+      "category": "gateway_router",
+      "country": "NL",
+      "regions": [
+        "Europe"
+      ],
+      "urls": {
+        "homepage": "https://ai.zeta.nl",
+        "docs": "https://ai.zeta.nl/en/docs/start",
+        "console": "https://app.zeta.nl/ai"
+      }
+    },
+    {
+      "id": "learnya",
+      "name": "Learnya",
+      "description": "Swiss sovereign agent platform with an OpenAI-compatible API for chat, embeddings, images, and audio.",
+      "category": "app_tools",
+      "country": "CH",
+      "regions": [
+        "Europe"
+      ],
+      "urls": {
+        "homepage": "https://www.learnya.ai",
+        "docs": "https://docs.learnya.ai",
+        "console": "https://app.learnya.ai",
+        "pricing": "https://www.learnya.ai/tarifs/",
+        "privacyPolicy": "https://app.learnya.ai/legal/privacy",
+        "termsOfService": "https://app.learnya.ai/legal/terms"
+      }
+    },
+    {
+      "id": "anymize",
+      "name": "anymize",
+      "description": "GDPR-compliant AI workplace and API with automatic anonymization before requests are sent to external models.",
+      "category": "app_tools",
+      "country": "DE",
+      "regions": [
+        "Europe"
+      ],
+      "urls": {
+        "homepage": "https://anymize.ai/en",
+        "docs": "https://anymize.ai/api-docs",
+        "console": "https://app.anymize.ai",
+        "pricing": "https://anymize.ai/en/pricing",
+        "privacyPolicy": "https://anymize.ai/en/privacy",
+        "termsOfService": "https://anymize.ai/en/terms"
+      }
+    },
+    {
+      "id": "avelin",
+      "name": "AVELIN",
+      "description": "Enterprise AI platform and model lab for training custom Decision AI models and governing multi-model inference in private infrastructure.",
+      "category": "model_provider",
+      "country": "AE",
+      "regions": [
+        "Americas",
+        "Europe",
+        "Asia"
+      ],
+      "urls": {
+        "homepage": "https://avelin.ai",
+        "pricing": "https://avelin.ai/control-plane#pricing",
+        "termsOfService": "https://avelin.ai/legal/api-terms",
+        "privacyPolicy": "https://avelin.ai/legal/api-privacy"
+      }
+    },
+    {
+      "id": "dubheai",
+      "name": "DubheAI",
+      "description": "Unified AI infrastructure with OpenAI- and Anthropic-compatible APIs for chat, coding, agent, vision, and reasoning workloads.",
+      "category": "gateway_router",
+      "country": "HK",
+      "regions": [
+        "World"
+      ],
+      "urls": {
+        "homepage": "https://dubhehub.com",
+        "docs": "https://dubhehub.com/docs",
+        "console": "https://dubhehub.com/dashboard",
+        "pricing": "https://dubhehub.com/pricing",
+        "termsOfService": "https://dubhehub.com/terms",
+        "privacyPolicy": "https://dubhehub.com/privacy"
+      }
+    },
+    {
+      "id": "fluence",
+      "name": "Fluence",
+      "description": "OpenAI-compatible model gateway with dynamic model discovery, routing profiles, and per-request pricing.",
+      "category": "gateway_router",
+      "country": "US",
+      "urls": {
+        "homepage": "https://inference.fluence.cloud",
+        "docs": "https://inference.fluence.cloud/docs",
+        "pricing": "https://inference.fluence.cloud/#prices",
+        "privacyPolicy": "https://console.fluence.ai/files/FLUENCE_PRIVACY_POLICY.pdf",
+        "termsOfService": "https://console.fluence.ai/files/FLUENCE_TERMS_OF_SERVICE.pdf",
+        "console": "https://inference.fluence.cloud/app"
+      },
+      "apiBaseUrl": "https://api.fluence.cloud",
+      "endpoints": {
+        "language": [
+          "/v1/chat/completions",
+          "/v1/responses",
+          "/v1/messages"
+        ],
+        "embedding": [
+          "/v1/embeddings"
+        ],
+        "image": [
+          "/v1/images/generations",
+          "/v1/images/edits"
+        ],
+        "speech": [
+          "/v1/audio/speech"
+        ],
+        "transcription": [
+          "/v1/audio/transcriptions"
+        ],
+        "video": [
+          "/v1/videos"
+        ]
+      }
+    },
+    {
+      "id": "keiinference",
+      "name": "KeiInference",
+      "description": "OpenAI-compatible API gateway with a dynamic model catalog and time-based capacity plans.",
+      "category": "gateway_router",
+      "country": "ID",
+      "urls": {
+        "homepage": "https://kei.ai.id/en",
+        "docs": "https://kei.ai.id/en/docs",
+        "console": "https://kei.ai.id/en/member",
+        "pricing": "https://kei.ai.id/en"
+      }
+    },
+    {
+      "id": "indierouter",
+      "name": "IndieRouter",
+      "description": "OpenAI-compatible sovereign inference API for chat, coding, and agents hosted on Indian GPUs.",
+      "category": "gateway_router",
+      "country": "IN",
+      "regions": [
+        "Asia"
+      ],
+      "urls": {
+        "homepage": "https://indierouter.ai",
+        "docs": "https://indierouter.ai/docs/",
+        "pricing": "https://indierouter.ai/pricing/",
+        "console": "https://app.indierouter.ai",
+        "privacyPolicy": "https://indierouter.ai/privacy/",
+        "termsOfService": "https://indierouter.ai/terms/"
+      }
+    },
+    {
+      "id": "ionext",
+      "name": "IONEXT",
+      "description": "Sovereign AI infrastructure in Indonesia with GPU as a Service, managed inference through an OpenAI-compatible API, and open-weight model hosting.",
+      "category": "inference_compute",
+      "country": "ID",
+      "regions": [
+        "Asia"
+      ],
+      "urls": {
+        "homepage": "https://ionext.ai",
+        "console": "https://console.ionext.ai"
+      }
+    },
+    {
+      "id": "legionedge",
+      "name": "LegionEdge",
+      "description": "LegionEdge provides OpenAI-compatible serverless inference, dedicated endpoints, and GPU infrastructure for building and operating AI workloads.",
+      "category": "inference_compute",
+      "country": "US",
+      "urls": {
+        "homepage": "https://www.legionedge.ai",
+        "docs": "https://docs.legionedge.ai",
+        "pricing": "https://www.legionedge.ai/products/inference",
+        "privacyPolicy": "https://www.legionedge.ai/privacy",
+        "termsOfService": "https://www.legionedge.ai/terms",
+        "console": "https://cloud.legionedge.ai"
+      }
+    },
+    {
+      "id": "neevcloud",
+      "name": "NeevCloud",
+      "description": "India's AI Supercloud for GPU compute, model APIs, and agentic workloads with sovereign infrastructure controls.",
+      "category": "inference_compute",
+      "country": "IN",
+      "regions": [
+        "Asia"
+      ],
+      "urls": {
+        "homepage": "https://neevcloud.com",
+        "docs": "https://docs.ai.neevcloud.com",
+        "console": "https://console.ai.neevcloud.com",
+        "pricing": "https://neevcloud.com/pricing",
+        "termsOfService": "https://neevcloud.com/terms-and-conditions",
+        "privacyPolicy": "https://neevcloud.com/privacy-policy"
+      }
+    },
+    {
+      "id": "noduscompute",
+      "name": "NodusCompute",
+      "description": "AI infrastructure to run training jobs, agent sandboxes, and hosted inference workloads on cloud and BYO GPU capacity.",
+      "category": "inference_compute",
+      "country": "US",
+      "urls": {
+        "homepage": "https://www.nodus-compute.ai",
+        "docs": "https://www.nodus-compute.ai/docs/",
+        "console": "https://console.nodus-compute.ai",
+        "pricing": "https://www.nodus-compute.ai/docs/guides/inference/#on-demand-pricing",
+        "privacyPolicy": "https://www.nodus-compute.ai/privacy/",
+        "termsOfService": "https://www.nodus-compute.ai/terms/"
+      }
+    },
+    {
+      "id": "optidata",
+      "name": "Optidata",
+      "description": "Full-stack AI cloud with CPU and GPU infrastructure, managed platform services, and transparent hourly pricing.",
+      "category": "inference_compute",
+      "country": "BR",
+      "regions": [
+        "Americas"
+      ],
+      "urls": {
+        "homepage": "https://www.optidata.com",
+        "docs": "https://docs.optidata.com",
+        "console": "https://cloud.optidata.com",
+        "pricing": "https://www.optidata.com/pricing",
+        "privacyPolicy": "https://www.optidata.com/privacy-notice",
+        "termsOfService": "https://www.optidata.com/terms-of-service"
       }
     }
   ],
