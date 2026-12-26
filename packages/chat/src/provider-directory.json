@@ -1,5 +1,5 @@
 {
-  "sourceManifestSha256": "b21cf393a0dad0dc2db534b649d9b5f8b7d96e6077a187dc5494435f20498741",
+  "sourceManifestSha256": "4862665d1f2a1a8cda4749d23727bd818bd9399c2443c1a8c6629ff9d1a0eb6a",
   "providers": [
     {
       "id": "openai",
@@ -1175,6 +1175,22 @@
         "pricing": "https://www.routera.one/#pricing",
         "privacyPolicy": "https://www.routera.one/privacy",
         "termsOfService": "https://www.routera.one/terms"
+      }
+    },
+    {
+      "id": "routerbrain",
+      "name": "RouterBrain",
+      "description": "OpenAI-compatible LLM gateway with intelligent routing, fallback, caching, and observability across multiple upstream providers.",
+      "category": "gateway_router",
+      "country": "CN",
+      "regions": [
+        "World"
+      ],
+      "urls": {
+        "homepage": "https://routerbrain.ai",
+        "docs": "https://routerbrain.ai/en/docs",
+        "console": "https://routerbrain.ai/console",
+        "pricing": "https://routerbrain.ai/en#pricing"
       }
     },
     {
@@ -10841,7 +10857,7 @@
       "urls": {
         "homepage": "https://www.minimax.io",
         "docs": "https://platform.minimax.io/docs",
-        "pricing": "https://platform.minimax.io/docs/guides/pricing-paygo",
+        "pricing": "https://platform.minimax.io/docs/pricing/overview",
         "privacyPolicy": "https://platform.minimax.io/protocol/privacy-policy",
         "termsOfService": "https://platform.minimax.io/protocol/terms-of-service",
         "console": "https://platform.minimax.io"
@@ -10869,53 +10885,6 @@
           "input": 1.5e-7,
           "output": 6e-7,
           "cacheRead": 1.5e-8
-        },
-        "minimax/MiniMax-M3": {
-          "input": 3e-7,
-          "output": 0.0000012,
-          "cacheRead": 6e-8
-        },
-        "minimax/MiniMax-M2.7": {
-          "input": 3e-7,
-          "output": 0.0000012,
-          "cacheRead": 6e-8,
-          "cacheWrite": 3.75e-7
-        },
-        "minimax/MiniMax-M2.7-highspeed": {
-          "input": 6e-7,
-          "output": 0.0000024,
-          "cacheRead": 6e-8,
-          "cacheWrite": 3.75e-7
-        },
-        "minimax/MiniMax-M2.5": {
-          "input": 3e-7,
-          "output": 0.0000012,
-          "cacheRead": 3e-8,
-          "cacheWrite": 3.75e-7
-        },
-        "minimax/MiniMax-M2.5-highspeed": {
-          "input": 6e-7,
-          "output": 0.0000024,
-          "cacheRead": 3e-8,
-          "cacheWrite": 3.75e-7
-        },
-        "minimax/MiniMax-M2.1": {
-          "input": 3e-7,
-          "output": 0.0000012,
-          "cacheRead": 3e-8,
-          "cacheWrite": 3.75e-7
-        },
-        "minimax/MiniMax-M2.1-highspeed": {
-          "input": 6e-7,
-          "output": 0.0000024,
-          "cacheRead": 3e-8,
-          "cacheWrite": 3.75e-7
-        },
-        "minimax/MiniMax-M2": {
-          "input": 3e-7,
-          "output": 0.0000012,
-          "cacheRead": 3e-8,
-          "cacheWrite": 3.75e-7
         }
       }
     },
@@ -15563,6 +15532,69 @@
         "privacyPolicy": "https://ondeinference.com/privacy-policy",
         "termsOfService": "https://ondeinference.com/terms-of-use",
         "console": "https://console.ondeinference.com/apps"
+      }
+    },
+    {
+      "id": "experientiallabs",
+      "name": "ExperientialLabs",
+      "description": "Open-source AI gateway with OpenAI-, Anthropic-, and Gemini-compatible APIs, plus routing, failover, and spend controls.",
+      "category": "gateway_router",
+      "country": "US",
+      "regions": [
+        "Americas"
+      ],
+      "urls": {
+        "homepage": "https://www.experientiallabs.ai",
+        "docs": "https://docs.experientiallabs.ai",
+        "console": "https://platform.experientiallabs.ai",
+        "pricing": "https://www.experientiallabs.ai/pricing",
+        "privacyPolicy": "https://www.experientiallabs.ai/privacy",
+        "termsOfService": "https://www.experientiallabs.ai/terms"
+      }
+    },
+    {
+      "id": "kataleptic",
+      "name": "Kataleptic",
+      "description": "OpenAI-compatible inference gateway for multi-provider language, image, video, realtime voice, speech, and decision models.",
+      "category": "gateway_router",
+      "country": "CL",
+      "urls": {
+        "homepage": "https://kataleptic.com",
+        "docs": "https://kataleptic.com/docs/",
+        "console": "https://kataleptic.com/account/",
+        "pricing": "https://kataleptic.com/#pricing",
+        "privacyPolicy": "https://kataleptic.com/privacy/",
+        "termsOfService": "https://kataleptic.com/terms/"
+      }
+    },
+    {
+      "id": "cicora",
+      "name": "cicora",
+      "description": "Unified AI model gateway with one balance, model routing, and OpenAI- and Anthropic-compatible APIs.",
+      "category": "gateway_router",
+      "country": "UZ",
+      "urls": {
+        "homepage": "https://cicora.ai",
+        "docs": "https://cicora.ai/en/docs",
+        "pricing": "https://cicora.ai/en/pricing",
+        "termsOfService": "https://cicora.ai/en/legal/terms",
+        "privacyPolicy": "https://cicora.ai/en/legal/privacy",
+        "console": "https://app.cicora.ai"
+      }
+    },
+    {
+      "id": "waibee",
+      "name": "Waibee",
+      "description": "Unified enterprise AI platform with a multi-model router compatible with OpenAI and Anthropic request formats.",
+      "category": "gateway_router",
+      "country": "EE",
+      "urls": {
+        "homepage": "https://waibee.com",
+        "docs": "https://docs.waibee.com/router/",
+        "console": "https://chat.waibee.com",
+        "pricing": "https://waibee.com/pricing",
+        "privacyPolicy": "https://waibee.com/legal/privacy",
+        "termsOfService": "https://waibee.com/legal/terms"
       }
     }
   ],
