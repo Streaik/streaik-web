@@ -1,3 +1,4 @@
 export function supportsChoiceDecision(model: string) {
-  return model !== 'decisionapi/respan/span-01' && model !== 'decisionapi/respan/span-01-lite';
+  return model !== 'decisionsapi/respan/span-01' && model !== 'decisionsapi/respan/span-01-lite'
+    && model !== 'decisionsapi/respan/span-01-lite:free';
 }

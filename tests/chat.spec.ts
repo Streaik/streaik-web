@@ -11280,6 +11280,13 @@ for (const [host, url] of [['BYOK', '/'], ['Entra', 'http://localhost:15174']] a
     await expect(all).toHaveAccessibleName('All (0)');
     await country.selectOption('');
     await region.selectOption('');
+    await search.fill('deci');
+    const decisions = cards.filter({ has: page.getByRole('heading', { name: 'DecisionsAPI', exact: true }) });
+    await expect(decisions).toHaveCount(1);
+    await expect(decisions.getByRole('link', { name: 'Website', exact: true })).toHaveAttribute('href', 'https://decisions-api.dev/');
+    await expect(cards.getByRole('heading', { name: 'Decision API', exact: true })).toHaveCount(0);
+    await expect(cards.getByRole('heading', { name: 'DecisionNode', exact: true })).toBeVisible();
+    await expect(cards.getByRole('heading', { name: 'DecisionModels', exact: true })).toBeVisible();
     await search.fill('Pyrois');
     await expect(cards.getByRole('heading', { name: 'Pyrois', exact: true })).toBeVisible();
     expect(directory.providers.find(provider => provider.id === 'pyrois')?.regions?.length ?? 0).toBe(0);
