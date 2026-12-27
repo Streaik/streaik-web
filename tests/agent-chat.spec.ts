@@ -1176,7 +1176,7 @@ test('the default OpenAIAgent discovers Luna Decisions on Gateway API Chat', asy
     const body = route.request().postDataJSON();
     expect(body.model).toBe(model);
     expect(Object.keys(body.questions.chat_model.criteria)).toEqual(configured);
-    expect(JSON.parse(body.state).conversation.at(-1).text).toBe('bro');
+    expect(body.state[0].value.conversation.at(-1).text).toBe('bro');
     return route.fulfill({ json: { answers: { chat_model: { type: 'choice', choice: terra } } } });
   });
   await page.route('**/gateway/api/chat', route => {
@@ -1594,7 +1594,7 @@ test('an agent with a saved Responses route defaults to Gateway Responses and se
         return route.fulfill({ json: { answers: [{ name: 'chat_model', type: 'choice', choice: alternate }] } });
       }
       expect(Object.keys(body.questions.chat_model.criteria)).toEqual([model, alternate]);
-      expect(JSON.parse(body.state).conversation.at(-1).text).toBe('Second Responses turn');
+      expect(body.state[0].value.conversation.at(-1).text).toBe('Second Responses turn');
       return route.fulfill({ json: { answers: { chat_model: { type: 'choice', choice: alternate } } } });
     });
   }

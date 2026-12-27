@@ -8054,9 +8054,9 @@ test('Images routes checked models through the shared agent and generates with t
       const choices: Record<string, string> = v1 ? Object.fromEntries(question.choices.map(({ value, description }: { value: string; description: string }) => [value, description])) : question.criteria;
       expect(Object.keys(choices)).toEqual(v1 ? [imagen, gptImage1, gptImage2] : [gptImage1, gptImage2]);
       expect(JSON.parse(choices[gptImage2])).toMatchObject({ provider: 'openai', description: 'An image editor.' });
-      const input = v1 ? body.input : body.state;
-      expect(input).not.toContain(reference);
-      expect(JSON.parse(input)).toMatchObject(v1
+      const input = v1 ? JSON.parse(body.input) : body.state[0].value;
+      expect(JSON.stringify(input)).not.toContain(reference);
+      expect(input).toMatchObject(v1
         ? { prompt: 'A blue bird', operation: 'generate', route: '/v1/images/generations', references: 0 }
         : { prompt: 'Make it brighter', operation: 'edit', route: '/v1/images/edits', references: 1 });
       const answer = { type: 'choice', choice: gptImage2 };
@@ -9512,7 +9512,7 @@ test('BYOK chooses between chat models through the selected Decisions route, or 
       expect(JSON.parse(criteria[candidate])).toStrictEqual({ name: candidateLabel, provider: 'anthropic', description: 'A candidate for this request.',
         tags: ['streaming'], contextWindow: 8192, maxTokens: 1024,
         pricing: { input: 0.000003, output: 0.000015, cacheRead: 0, cacheWrite: 0.000004 } });
-      expect(JSON.parse(openAI ? body.input : body.state).at(-1)).toEqual({ role: 'user', text: `Send through ${endpoint}` });
+      expect((openAI ? JSON.parse(body.input) : body.state[0].value).at(-1)).toEqual({ role: 'user', text: `Send through ${endpoint}` });
       const answer = { type: 'choice', choice: candidate };
       await route.fulfill({ json: { answers: openAI ? [{ ...answer, name: 'chat_model', confidence: 0.85,
         probabilities: [{ value: model, probability: 0.22 }, { value: candidate, probability: 0.78 }] }]

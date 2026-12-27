@@ -27,7 +27,7 @@ test('client discovery prefers Decisions without loading an archive or trusting 
       modelCalls++;
       assert.equal(model, 'fixture/selector');
       assert.equal(endpoint, '/api/decisions');
-      assert.deepEqual(JSON.parse(state), { goal: 'Plan a schedule' });
+      assert.deepEqual(state, { goal: 'Plan a schedule' });
       assert.equal(questions.length, 2);
       return [.1, .97];
     },

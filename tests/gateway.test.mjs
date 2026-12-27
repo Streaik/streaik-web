@@ -307,7 +307,7 @@ test('both Decisions routes use their own wire format and scope auth to the deci
       return Response.json({ answers: [{ name: 'chat_model', type: 'choice', choice: model }] });
     }
     assert.equal(url, `${root.href}api/decisions`);
-    assert.deepEqual(JSON.parse(init.body), { model: router, state: input, questions: { chat_model: { type: 'choice', instructions,
+    assert.deepEqual(JSON.parse(init.body), { model: router, state: [{ type: 'text', text: input }], questions: { chat_model: { type: 'choice', instructions,
       criteria: { [model]: 'OpenAI model', 'anthropic/claude-example': 'Anthropic model' } } } });
     return Response.json({ answers: { chat_model: { type: 'choice', choice: model } } });
   });

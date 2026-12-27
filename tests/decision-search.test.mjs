@@ -59,6 +59,10 @@ for (const endpoint of ['/v1/decisions', '/api/decisions']) test(`${endpoint} ra
   const generic = await searchLocalToolCatalog(agent, 'stock', choices, true, signal);
   assert.deepEqual(generic.map(tool => tool.name), ['check', 'lookup']);
   assert.equal(calls.length, 2);
+  for (const body of calls) {
+    if (endpoint === '/v1/decisions') assert.equal(body.input, '{"goal":"stock"}');
+    else assert.deepEqual(body.state, [{ type: 'json', value: { goal: 'stock' } }]);
+  }
   assert.doesNotMatch(JSON.stringify(calls), /eager|inputSchema/);
 });
 
