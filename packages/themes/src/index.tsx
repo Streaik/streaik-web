@@ -1,6 +1,8 @@
 import { Suspense, createContext, lazy, useContext, useEffect, useId, useState, useSyncExternalStore } from 'react';
 import type { ReactNode } from 'react';
 import type { ButtonProps, ColorMode, DateTimeInputProps, IconName, InputProps, JsonViewerProps, MultiSelectProps, Preferences, SelectProps, SwitchProps, TabListProps, TextareaProps, ThemeAdapter, ThemeEnv, TooltipProps } from './contract';
+import { AudioPlayerView } from './AudioPlayer';
+import type { AudioPlayerProps } from './AudioPlayer';
 import { ChartFigure } from './charts/ChartFigure';
 import type { ChartProps } from './charts/ChartFigure';
 import type { CsvViewerProps } from './csv/types';
@@ -20,6 +22,7 @@ const registry = {
 };
 export type ThemeId = keyof typeof registry;
 export type { ColorMode, IconName };
+export type { AudioPlayerProps } from './AudioPlayer';
 export type { ChartSpec } from './charts/spec';
 export type { ChartProps } from './charts/ChartFigure';
 export type { CsvViewerProps } from './csv/types';
@@ -97,6 +100,12 @@ export function Chart(props: ChartProps) {
   const active = useContext(Appearance);
   const Plot = active?.phase === 'loading' ? undefined : (active?.adapter ?? html).Chart;
   return <ChartFigure key={active?.phase === 'ready' ? active.theme : active?.phase ?? 'html'} {...props} renderer={Plot} env={active?.env ?? fallback} />;
+}
+
+export function AudioPlayer(props: AudioPlayerProps) {
+  const appearance = useContext(Appearance);
+  // The media element stays mounted when the surrounding controls switch adapters.
+  return <AudioPlayerView {...props} ui={{ Button, Icon, Select }} themed={!appearance || appearance.phase === 'ready'} />;
 }
 
 const CsvPreview = lazy(() => import('./csv/CsvViewer'));

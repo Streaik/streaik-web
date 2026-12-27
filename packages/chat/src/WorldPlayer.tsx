@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useState } from 'react';
-import { Button } from '@streaik/themes';
+import { AudioPlayer, Button } from '@streaik/themes';
 import { useAppTranslation } from './i18n';
 import { maxWorldInlineBytes, worldKeys, worldMedia } from './worldActivity';
 import type { WorldOutput } from './worldActivity';
@@ -71,7 +71,7 @@ export function WorldPlayer({ id, output }: { id: string; output: WorldOutput })
       </div>
     </> : <>
       {videoSrc ? <video className="chat-world-replay" controls playsInline preload="metadata" src={videoSrc} aria-label={t('World recording')} />
-        : audioSrc ? <audio controls preload="metadata" src={audioSrc} aria-label={t('World audio recording')} /> : null}
+        : audioSrc ? <AudioPlayer preload="metadata" src={audioSrc} aria-label={t('World audio recording')} translate={t} /> : null}
       {!videoSrc && <p>{t(audioSrc ? 'Only audio was saved for this world.' : 'No recording was saved for this world.')}</p>}
     </>}
     {issueText && <p role="alert">{t(issueText)}{detail && <> {detail}</>}</p>}

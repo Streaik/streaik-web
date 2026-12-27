@@ -24,6 +24,18 @@
 .streaik-theme select.ui-select { max-width: 100%; min-height: 2.25rem; padding-inline: .55rem 1.4rem; }
 .streaik-theme textarea.ui-textarea { display: block; width: 100%; min-height: 4rem; max-height: 35dvh; padding: .6rem; resize: vertical; }
 .streaik-theme .ui-input { width: 100%; min-height: 2rem; padding-inline: .55rem; font: inherit; }
+.ui-audio-player { width: 100%; min-width: 0; }
+.ui-audio-player audio { display: block; width: 100%; }
+.ui-audio-player[hidden], .ui-audio-player audio[hidden] { display: none; }
+.ui-audio-controls, .ui-audio-transport, .ui-audio-options, .ui-audio-volume { display: flex; align-items: center; gap: .5rem; min-width: 0; }
+.ui-audio-controls { flex-wrap: wrap; row-gap: .25rem; }
+.ui-audio-transport { flex: 2 1 13rem; }
+.ui-audio-options { flex: 1 1 10rem; }
+.ui-audio-volume { flex: 1; }
+.ui-audio-volume svg { flex: none; color: var(--muted); }
+.ui-audio-controls input[type=range] { flex: 1; width: 100%; min-width: 0; margin: 0; min-height: 2rem; accent-color: var(--action); }
+.ui-audio-time { white-space: nowrap; font-size: .8rem; font-variant-numeric: tabular-nums; color: var(--muted); }
+.streaik-theme .ui-audio-toggle { min-width: 2.25rem; padding-inline: .4rem; }
 .fallback-json-viewer {
   min-width: 0; max-height: 20rem; overflow: auto; padding: .6rem;
   border: 1px solid var(--border); border-radius: var(--radius); overflow-wrap: anywhere;

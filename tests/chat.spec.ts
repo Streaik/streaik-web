@@ -16,6 +16,7 @@ import { assertFormOutput } from './provider-form-schemas';
 import { openComposerContext } from './composer-context';
 import type { Conversation } from '../packages/chat/src/conversations';
 import { buildUsageAnalytics } from '../packages/chat/src/usageAnalytics';
+import { isWorldPart, readWorldOutput } from '../packages/chat/src/worldActivity';
 
 const directory = JSON.parse(readFileSync(new URL('../packages/chat/src/provider-directory.json', import.meta.url), 'utf8')) as {
   providers: { id: string; category?: string; country?: string; regions?: string[]; tokenPricing?: Partial<Record<string, TokenRates>> }[];
@@ -747,6 +748,33 @@ test('Genie steers over one WebRTC session and replays inline media after reload
   expect(usageRows[0].metadata).toMatchObject({ model: 'google/genie-4', usage: { totalTokens: 11, durationInSeconds: 7 },
     providerMetadata: { google: { usageScope: 'session', usageFinal: true } } });
   expect(buildUsageAnalytics({ conversations, providers: {} }).modelStats.get('google/genie-4')).toMatchObject({ tokens: 11, messagesWithCost: 0 });
+
+  // Keep the real recording but simulate a saved world with only its audio track.
+  const conversation = conversations.find(({ id }) => new URL(page.url()).pathname === `/c/${id}`)!;
+  for (const part of conversation.messages.flatMap(message => message.parts)) {
+    if (!isWorldPart(part) || !('output' in part)) continue;
+    const output = readWorldOutput(part.output);
+    if (output) output.content = output.content.filter(block => block.type === 'audio');
+  }
+  await page.evaluate(serialized => new Promise<void>((resolve, reject) => {
+    const conversation = JSON.parse(serialized) as Conversation;
+    const open = indexedDB.open('streaik-conversations');
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const db = open.result;
+      const tx = db.transaction('conversations', 'readwrite');
+      const scope = JSON.stringify([new URL('/gateway/api/chat', location.href).href, 'byok']);
+      tx.objectStore('conversations').put(conversation, [scope, conversation.id]);
+      tx.oncomplete = () => { db.close(); resolve(); };
+      tx.onabort = () => { db.close(); reject(tx.error); };
+    };
+  }), JSON.stringify(conversation));
+  await page.reload();
+  await expect(page.getByText('Only audio was saved for this world.', { exact: true })).toBeVisible();
+  const audio = page.getByRole('group', { name: 'World audio recording', exact: true });
+  await audio.getByRole('button', { name: 'Play', exact: true }).click();
+  const recording = page.locator('audio[aria-label="World audio recording"]');
+  await expect.poll(() => recording.evaluate((node: HTMLAudioElement) => node.currentTime)).toBeGreaterThan(0);
   world.assertSingleWorld();
 });
 
@@ -8771,6 +8799,9 @@ test('Speech imports local text, routes via Decisions, and saves playable histor
   const download = library.getByRole('link', { name: 'Download' });
   await expect(download).toHaveAttribute('download', 'Read this. From a file.wav');
   await expect(download).toHaveText('');
+  const downloaded = page.waitForEvent('download');
+  await download.click();
+  expect(await readFile(await (await downloaded).path())).toEqual(wav);
   await expect(library.locator('.catalog-mark img')).toBeVisible();
   await expect(library.locator('.speech-clip-preview')).toHaveCSS('white-space', 'nowrap');
   await expect(library.locator('.speech-clip-preview')).toHaveText('Read this.…');
@@ -8778,7 +8809,7 @@ test('Speech imports local text, routes via Decisions, and saves playable histor
   await details.click();
   const speechDialog = page.getByRole('dialog', { name: 'Speech', exact: true });
   await expect(speechDialog.getByRole('tab', { name: 'General' })).toHaveAttribute('aria-selected', 'true');
-  await expect(speechDialog.locator('audio')).toBeVisible();
+  await expect(speechDialog.getByRole('group', { name: 'Read this. From a file.' }).getByRole('button', { name: 'Play', exact: true })).toBeVisible();
   await speechDialog.getByRole('tab', { name: 'Text' }).click();
   await expect(speechDialog.getByRole('tabpanel', { name: 'Text' })).toContainText('From a file.');
   await page.keyboard.press('Escape');
@@ -8812,9 +8843,8 @@ test('Speech imports local text, routes via Decisions, and saves playable histor
   await expect(page.getByRole('menuitemradio', { name: '/v1/audio/speech', exact: true })).toHaveAttribute('aria-checked', 'true');
   await page.keyboard.press('Escape');
   const saved = page.locator('.speech-clip audio');
-  await expect(saved).toBeVisible();
-  expect(await saved.evaluate(audio => (audio as HTMLAudioElement).paused)).toBe(true);
-  await saved.evaluate(audio => (audio as HTMLAudioElement).play());
+  await expect(saved).toHaveJSProperty('paused', true);
+  await library.getByRole('group', { name: 'Read this. From a file.' }).getByRole('button', { name: 'Play', exact: true }).click();
   await expect.poll(() => saved.evaluate(audio => (audio as HTMLAudioElement).duration)).toBeGreaterThan(0);
   await library.getByRole('button', { name: 'More actions for Read this. From a file.' }).press('Enter');
   const deleteSpeech = page.getByRole('menuitem', { name: 'Delete', exact: true });
@@ -8948,21 +8978,22 @@ test('Speech plays supported MP3 while streaming and falls back to saved WAV con
   const text = composer.getByRole('textbox', { name: 'Speech text' });
   const send = async (value: string) => { await text.fill(value); await composer.getByRole('button', { name: 'Send', exact: true }).click(); };
   const live = page.locator('audio[aria-label="Live speech playback"]');
+  const player = page.getByRole('group', { name: 'Live speech playback', exact: true });
   await send('Play before finish');
-  await expect(live).toBeVisible();
+  await expect(player).toBeVisible();
   await expect.poll(() => live.evaluate(audio => (audio as HTMLAudioElement).currentTime)).toBeGreaterThan(0);
   await expect(page.getByRole('link', { name: 'Download' })).toHaveCount(0);
   await page.evaluate(() => window.dispatchEvent(new Event('finish-speech-fixture')));
   await expect(page.getByRole('link', { name: 'Download' })).toHaveCount(1);
   await send('Cancel before finish');
-  await expect(live).toBeVisible();
+  await expect(player).toBeVisible();
   await composer.getByRole('button', { name: 'Stop', exact: true }).click();
-  await expect(live).toBeHidden();
+  await expect(player).toBeHidden();
   await expect(live).not.toHaveAttribute('src', /.+/);
   await expect(text).toHaveValue('Cancel before finish');
   await expect(page.getByRole('link', { name: 'Download' })).toHaveCount(1);
   await send('WAV fallback');
-  await expect(live).toBeHidden();
+  await expect(player).toBeHidden();
   await expect(page.locator('.speech-clip audio')).toHaveCount(2);
 });
 
@@ -10268,8 +10299,11 @@ test('Google settings and composer tool badges persist native values and clear i
     { type: 'video', delivery: 'inline', resolution: '1080p' }, { type: 'audio', delivery: 'inline', mime_type: 'audio/mp3', bit_rate: 64000 },
   ],
     tools: [search, { type: 'google_maps', enable_widget: false, latitude: 0, longitude: 4.8 }, url, { type: 'tool_search' }] } });
-  const audio = page.locator('article[data-role="assistant"] audio[controls]');
+  const audio = page.locator('article[data-role="assistant"] audio');
   await expect.poll(() => audio.evaluate((element: HTMLAudioElement) => element.duration)).toBe(1);
+  const audioLabel = await audio.getAttribute('aria-label');
+  expect(audioLabel).toBeTruthy();
+  await expect(page.getByRole('group', { name: audioLabel!, exact: true }).getByRole('button', { name: 'Play', exact: true })).toBeVisible();
   const video = page.getByRole('article', { name: 'Generated video', exact: true }).locator('video[controls]');
   await expect.poll(() => video.evaluate((element: HTMLVideoElement) => element.videoWidth)).toBe(32);
 

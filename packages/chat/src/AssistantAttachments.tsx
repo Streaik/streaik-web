@@ -1,5 +1,5 @@
 import * as Menu from '@radix-ui/react-dropdown-menu';
-import { Button, Tooltip } from '@streaik/themes';
+import { AudioPlayer, Button, Tooltip } from '@streaik/themes';
 import { useState } from 'react';
 import { ChatIcon } from './ChatIcon';
 import { useAppTranslation } from './i18n';
@@ -32,7 +32,7 @@ export function AssistantAudio({ file }: { file: OutputAttachment }) {
   const { t } = useAppTranslation();
   const [failedUrl, setFailedUrl] = useState<string>();
   return <>
-    <audio controls preload="metadata" src={file.url} aria-label={file.name} onError={() => setFailedUrl(file.url)} />
+    <AudioPlayer preload="metadata" src={file.url} aria-label={file.name} translate={t} onError={() => setFailedUrl(file.url)} />
     {failedUrl === file.url && <p role="status">{t('Could not play this audio.')}</p>}
   </>;
 }

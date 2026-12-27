@@ -1,6 +1,6 @@
 import { GatewayError } from '@streaik/gateway';
 import type { CatalogModel, Gateway } from '@streaik/gateway';
-import { Tooltip } from '@streaik/themes';
+import { AudioPlayer, Tooltip } from '@streaik/themes';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AudioCardHeader } from './AudioCardHeader';
@@ -54,7 +54,7 @@ function SpeechClip({ item, showProviderLogo, menuContainer, onDelete, onPlay }:
         setDeleting(true);
         void onDelete().finally(() => setDeleting(false));
       }} />
-    {playable && <audio ref={player} controls preload="none" src={url} aria-label={item.title} onPlay={onPlay} />}
+    {playable && <AudioPlayer ref={player} preload="metadata" src={url} aria-label={item.title} translate={t} onPlay={onPlay} />}
     <p className="speech-clip-preview">{line}{rest.some(value => value.trim()) && '…'}</p>
     <footer className="catalog-card-footer media-card-footer">
       <MediaDetailsButton name={item.title} onClick={() => { player.current?.pause(); setDetails(true); }} />
@@ -63,7 +63,7 @@ function SpeechClip({ item, showProviderLogo, menuContainer, onDelete, onPlay }:
     {details && <MediaDetails title={t('Speech')} model={item.model} timestamp={item.timestamp} cost={item.gatewayCost}
       result={item.speechResponse} action={download} onClose={() => setDetails(false)}
       primary={{ id: 'general', label: t('General'), content: playable
-        ? <audio controls preload="none" src={url} aria-label={item.title} onPlay={onPlay} /> : null }}
+        ? <AudioPlayer preload="metadata" src={url} aria-label={item.title} translate={t} onPlay={onPlay} /> : null }}
       extra={[{ id: 'text', label: t('Text'), content: <pre className="media-details-text">{text}</pre> }]} />}
   </li>;
 }
@@ -217,7 +217,7 @@ export default function SpeechView({ gateway, scope, library, routeOverride, too
       {phase && <p className="chat-attachment-notice" role="status">{t(phase === 'choosing' ? 'Choosing a model…' : 'Generating speech…')}</p>}
       {error && <p className="chat-attachment-notice" role="alert">{t(error)}</p>}
       {warnings.map(message => <p key={message} className="chat-attachment-notice" role="status">{t(message)}</p>)}
-      <audio className="speech-live" ref={audio} hidden={!preview} controls preload="auto" aria-label={t('Live speech playback')} />
+      <AudioPlayer className="speech-live" ref={audio} hidden={!preview} preload="auto" aria-label={t('Live speech playback')} translate={t} />
       <section className="images-library" aria-label={t('My speech')}>
         {loading && <p className="chat-attachment-notice" role="status">{t('Loading speech…')}</p>}
         {historyError && <p className="chat-attachment-notice" role="alert">{t(historyError)}</p>}
