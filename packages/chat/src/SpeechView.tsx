@@ -1,6 +1,6 @@
 import { GatewayError } from '@streaik/gateway';
 import type { CatalogModel, Gateway } from '@streaik/gateway';
-import { AudioPlayer, Tooltip } from '@streaik/themes';
+import { AudioPlayer, JsonViewer, Tooltip } from '@streaik/themes';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AudioCardHeader } from './AudioCardHeader';
@@ -9,8 +9,9 @@ import { ChatIcon } from './ChatIcon';
 import type { ComposerDictation } from './composerDictation';
 import { parseGoogleTranscript, transcriptSpeakers } from './googleSpeech';
 import { useAppTranslation } from './i18n';
+import { CostBadge } from './MessageActions';
 import { MessageClock } from './MessageTime';
-import { MediaDetails, MediaDetailsButton } from './MediaDetails';
+import { mediaCost, MediaDetails, MediaDetailsButton } from './MediaDetails';
 import type { ModelRouter } from './modelDecisions';
 import { ModelPicker } from './ModelPicker';
 import type { ModelFavorites } from './ModelPicker';
@@ -44,12 +45,13 @@ function SpeechClip({ item, showProviderLogo, menuContainer, onDelete, onPlay }:
   }, [item.audio]);
   const text = speechText(item);
   const [line, ...rest] = text.trim().split(/\r\n|[\r\n]/);
+  const cost = mediaCost(item.speechResponse) ?? item.gatewayCost;
   const playable = url && item.audio.type.startsWith('audio/');
   const download = url ? <a className="chat-row-button" href={url} download={speechFilename(item)} aria-label={t('Download')}>
     <ChatIcon name="download" />
   </a> : undefined;
   return <li className="catalog-card speech-clip">
-    <AudioCardHeader model={item.model} timestamp={item.timestamp} name={item.title} showProviderLogo={showProviderLogo}
+    <AudioCardHeader model={item.model} timestamp={item.timestamp} name={item.title} showProviderLogo={showProviderLogo} badges={<CostBadge cost={cost} tool />}
       menuContainer={menuContainer} deleting={deleting} onDelete={() => {
         setDeleting(true);
         void onDelete().finally(() => setDeleting(false));
@@ -60,12 +62,21 @@ function SpeechClip({ item, showProviderLogo, menuContainer, onDelete, onPlay }:
       <MediaDetailsButton name={item.title} onClick={() => { player.current?.pause(); setDetails(true); }} />
       {download && <Tooltip content={t('Download')}>{download}</Tooltip>}
     </footer>
-    {details && <MediaDetails title={t('Speech')} model={item.model} timestamp={item.timestamp} cost={item.gatewayCost}
-      result={item.speechResponse} action={download} onClose={() => setDetails(false)}
-      primary={{ id: 'general', label: t('General'), content: playable
-        ? <AudioPlayer preload="metadata" src={url} aria-label={item.title} translate={t} onPlay={onPlay} /> : null }}
-      extra={[{ id: 'text', label: t('Text'), content: <pre className="media-details-text">{text}</pre> }]} />}
+    {details && renderDetails()}
   </li>;
+
+  function renderDetails() {
+    const extra = [{ id: 'text', label: t('Text'), content: <pre className="media-details-text">{text}</pre> }];
+    const usage = item.speechResponse?.usage;
+    if (usage && typeof usage === 'object' && !Array.isArray(usage)) {
+      const label = t('Usage', { context: 'transcription' });
+      extra.push({ id: 'usage', label, content: <JsonViewer value={usage} label={label} /> });
+    }
+    return <MediaDetails title={t('Speech')} model={item.model} timestamp={item.timestamp} cost={cost}
+      audio={{ kind: 'speech', showProviderLogo }} result={item.speechResponse} action={download} onClose={() => setDetails(false)}
+      primary={{ id: 'general', label: t('General'), content: playable
+        ? <AudioPlayer preload="metadata" src={url} aria-label={item.title} translate={t} onPlay={onPlay} /> : null }} extra={extra} />;
+  }
 }
 
 export default function SpeechView({ gateway, scope, library, routeOverride, toolbar, menuContainer, models, selected, onSelect, loading: loadingModels, router, status, blocked, dictation, launch, favorites, showProviderLogo }: {

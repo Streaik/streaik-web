@@ -102,7 +102,7 @@ function TranscriptCard({ item, showProviderLogo, menuContainer, remove, onError
     }
     if (Array.isArray(warnings) && warnings.length) extra.push({ id: 'warnings', label: t('Warnings'), content: <JsonViewer value={warnings} /> });
     if (sources?.length) extra.push({ id: 'sources', label: t('Sources'), content: <JsonViewer value={sources} /> });
-    return <MediaDetails title={t('Transcriptions')} model={model} timestamp={timestamp} cost={cost} transcription={{ showProviderLogo }}
+    return <MediaDetails title={t('Transcriptions')} model={model} timestamp={timestamp} cost={cost} audio={{ kind: 'transcription', showProviderLogo }}
       result={transcript.transcriptionResponse ?? transcript} action={actions} onClose={() => setDetails(false)} extra={extra}
       primary={{ id: 'text', label: t('Text'), content: <pre className="media-details-text">{text}</pre> }} />;
   }

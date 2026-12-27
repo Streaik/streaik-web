@@ -48,9 +48,10 @@ function Headers({ entries }: { entries: [string, unknown][] }) {
 
 type Tab = { id: string; label: string; content: ReactNode };
 
-export function MediaDetails({ title, result, model, timestamp, cost, batch, primary, extra = [], action, image, transcription, onClose }: {
+export function MediaDetails({ title, result, model, timestamp, cost, batch, primary, extra = [], action, image, audio, onClose }: {
   title: string; result?: unknown; model?: string; timestamp?: string | number; cost?: number; batch?: boolean;
-  primary: Tab; extra?: Tab[]; action?: ReactNode; image?: boolean; transcription?: { showProviderLogo: boolean }; onClose: () => void;
+  primary: Tab; extra?: Tab[]; action?: ReactNode; image?: boolean;
+  audio?: { kind: 'speech' | 'transcription'; showProviderLogo: boolean }; onClose: () => void;
 }) {
   const { t } = useAppTranslation();
   const id = useId();
@@ -65,15 +66,15 @@ export function MediaDetails({ title, result, model, timestamp, cost, batch, pri
   if (request.body != null) tabs.push({ id: 'request', label: t('Request'), content: <Body value={request.body} /> });
   if (response.body != null) tabs.push({ id: 'response', label: t('Response'), content: <Body value={response.body} /> });
   for (const [provider, value] of Object.entries(object(wire.providerMetadata))) {
-    if (transcription && provider === 'gateway') continue;
+    if (audio && provider === 'gateway') continue;
     if (value != null) tabs.push({ id: `provider-${tabs.length}`, label: provider === 'gateway' ? t('Gateway') : providerName(provider),
       content: <JsonViewer value={value as ComponentProps<typeof JsonViewer>['value']} /> });
   }
   const responseModel = typeof response.modelId === 'string' && response.modelId.trim() ? response.modelId : undefined;
-  const modelId = transcription ? model || responseModel : responseModel ?? model;
+  const modelId = audio ? model || responseModel : responseModel ?? model;
   const recordedAt = typeof response.timestamp === 'string' ? Date.parse(response.timestamp) : NaN;
   const date = new Date(Number.isFinite(recordedAt) ? recordedAt : timestamp ?? NaN);
-  const price = transcription ? cost ?? mediaCost(result) : mediaCost(result) ?? cost;
+  const price = audio ? cost ?? mediaCost(result) : mediaCost(result) ?? cost;
   const amount = price !== undefined && Number.isFinite(price) && price >= 0 ? costFormat.format(price) : undefined;
   const created = Number.isFinite(date.getTime());
 
@@ -93,12 +94,12 @@ export function MediaDetails({ title, result, model, timestamp, cost, batch, pri
     {tabs.map(({ id: key, content }) => <section key={key} id={`${id}-${key}-panel`} aria-labelledby={`${id}-${key}-tab`}
       role="tabpanel" tabIndex={0} hidden={tab !== key}>{tab === key && <>
       {key === primary.id && (modelId || created || amount) && <div className="audio-card-badges media-details-badges">
-        {modelId && (transcription ? <span className="chat-badge"><AssistantSpeaker model={modelId} showProviderLogo={transcription.showProviderLogo} /></span>
+        {modelId && (audio ? <span className="chat-badge"><AssistantSpeaker model={modelId} showProviderLogo={audio.showProviderLogo} /></span>
           : <span className="chat-badge" title={modelId}><ChatIcon name="models" /><span>{modelId}</span></span>)}
-        {created && (transcription ? <span title={date.toLocaleString()}>
+        {created && (audio ? <span title={date.toLocaleString()}>
           <MessageTime timestamp={date.getTime()} className="chat-badge" /></span> : <span className="chat-badge" title={t('Generated at')}>
           <time dateTime={date.toISOString()}>{date.toLocaleString()}</time></span>)}
-        {transcription ? <CostBadge cost={price} /> : amount && <span className="chat-badge" title={t(batch ? 'Batch cost' : 'Gateway cost')}><ChatIcon name="cost" />
+        {audio ? <CostBadge cost={price} tool={audio.kind === 'speech'} /> : amount && <span className="chat-badge" title={t(batch ? 'Batch cost' : 'Gateway cost')}><ChatIcon name="cost" />
           <span>{batch ? t('Batch: {{amount}}', { amount }) : amount}</span></span>}
       </div>}
       {content}

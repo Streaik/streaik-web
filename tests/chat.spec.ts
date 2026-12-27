@@ -8748,6 +8748,77 @@ test('chat Read aloud uses the Speech agent and settings, cancels, retries playb
   await expect(page.getByRole('region', { name: 'My speech' }).getByRole('link', { name: 'Download' })).toHaveCount(0);
 });
 
+test('Speech details show saved gateway cost and optional provider usage', async ({ page }) => {
+  const wav = speechWav().toString('base64');
+  const timestamp = new Date(Date.now() - 10 * 60_000).toISOString();
+  await page.route(/^https:\/\/t0\.gstatic\.com\/faviconV2\?.*url=https%3A%2F%2Fai\.google\.dev%2F/, route => route.fulfill(iconResponse));
+  await page.route('**/gateway/api/speech', route => route.fulfill({ json: {
+    audio: { base64: wav, format: 'wav', mediaType: 'audio/wav' }, response: { timestamp, modelId: 'native-model-id' },
+    ...(route.request().postDataJSON().text === 'Batch fixture' && {
+      providerMetadata: { gateway: { cost: 0 }, google: { fixture: true } }, usage: { provider_count: 7 },
+    }),
+  } }));
+  await page.route('**/gateway/api/speech/stream', route => route.fulfill({ contentType: 'text/event-stream', body: [
+    { type: 'response-metadata', timestamp }, { type: 'audio', audio: wav, audioFormat: { type: 'wav' } },
+    { type: 'finish', providerMetadata: { gateway: { cost: 0.00125 } }, usage: { outputTokens: 7, raw: { provider_units: 21 } } },
+  ].map(event => `data: ${JSON.stringify(event)}\n\n`).join('') }));
+
+  await prepareSpeech(page);
+  const composer = page.getByRole('form', { name: 'Speech composer' });
+  const card = (text: string) => page.getByRole('region', { name: 'My speech' }).getByRole('listitem')
+    .filter({ has: page.getByRole('button', { name: `Details: ${text}`, exact: true }) });
+  async function send(text: string) {
+    await composer.getByRole('textbox', { name: 'Speech text' }).fill(text);
+    await composer.getByRole('button', { name: 'Send', exact: true }).click();
+    await expect(card(text)).toBeVisible();
+  }
+  await openRoute(page, 'Gateway');
+  await page.getByRole('menuitemradio', { name: '/api/speech', exact: true }).click();
+  await send('Batch fixture');
+  await send('Unmetered fixture');
+  await openRoute(page, 'Gateway');
+  await page.getByRole('menuitemradio', { name: '/api/speech/stream', exact: true }).click();
+  await send('Stream fixture');
+  await expect(card('Stream fixture').getByRole('img', { name: 'Gateway cost: 0.00125' })).toBeVisible();
+  await page.reload();
+
+  const dialog = page.getByRole('dialog', { name: 'Speech', exact: true });
+  async function openDetails(text: string) {
+    await card(text).getByRole('button', { name: `Details: ${text}`, exact: true }).click();
+    await expect(dialog.getByRole('tab', { name: 'Gateway', exact: true })).toHaveCount(0);
+  }
+  await expect(card('Batch fixture').getByRole('img', { name: 'Gateway cost: 0.00' })).toBeVisible();
+  await expect(card('Unmetered fixture')).toBeVisible();
+  await expect(card('Unmetered fixture').getByRole('img', { name: /^Gateway cost:/ })).toHaveCount(0);
+  await openDetails('Batch fixture');
+  const general = dialog.getByRole('tabpanel', { name: 'General' });
+  const identity = general.locator('.chat-badge .chat-speaker');
+  await expect(identity.locator('img')).toBeVisible();
+  await expect(identity).toHaveText('gemini-3.8-flash-tts');
+  await expect(general.locator('time')).toHaveText(/^\d+ minutes ago$/);
+  await expect(general.locator('time')).toHaveAttribute('datetime', timestamp);
+  await expect(general.getByRole('img', { name: 'Gateway cost: 0.00' })).toBeVisible();
+  await expect(dialog.getByRole('tab', { name: 'Google', exact: true })).toBeVisible();
+  await dialog.getByRole('tab', { name: 'Usage', exact: true }).click();
+  await expect(dialog.getByRole('tree', { name: 'Usage' })).toContainText('provider_count');
+  await page.keyboard.press('Escape');
+
+  await openDetails('Stream fixture');
+  await dialog.getByRole('tab', { name: 'Usage', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Expand all' }).click();
+  await expect(dialog.getByRole('tree', { name: 'Usage' })).toContainText('provider_units');
+  await page.keyboard.press('Escape');
+
+  const settings = await showSettings(page, 'Chat');
+  await settings.getByRole('switch', { name: 'Show provider logo' }).uncheck();
+  await closeSettings(page);
+  await openDetails('Unmetered fixture');
+  await expect(identity).toHaveText(geminiSpeech);
+  await expect(identity.locator('img')).toHaveCount(0);
+  await expect(dialog.getByRole('tab', { name: 'Usage', exact: true })).toHaveCount(0);
+  await expect(general.getByRole('img', { name: /^Gateway cost:/ })).toHaveCount(0);
+});
+
 test('Speech imports local text, routes via Decisions, and saves playable history', async ({ page }) => {
   const wav = speechWav();
   let calls = 0;
