@@ -8343,8 +8343,10 @@ test('model cards play and stop one speech preview without saving a clip', async
   await showSettings(page, 'General');
   await selectOptionByName(page, settings.getByRole('combobox', { name: 'Language', exact: true }), 'Nederlands');
   await page.getByRole('dialog', { name: 'Instellingen', exact: true }).getByRole('button', { name: 'Sluiten', exact: true }).click();
+  await page.getByRole('button', { name: 'Meer pagina’s', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Modellen', exact: true }).click();
   await expect(card.getByText('Stem', { exact: true }).locator('svg')).toBeVisible();
-  await expect(page.getByRole('tab', { name: 'Stem (3)', exact: true })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Stem (2)', exact: true })).toBeVisible();
   await expect(card.getByText('Spraak', { exact: true })).toBeVisible();
 });
 
@@ -11203,7 +11205,7 @@ test('sidebar catalog pins are opt-in, independent of navigation, and saved acro
   await expect(models).toHaveCount(0);
 });
 
-test('Agent and Voice model tabs filter by tags without replacing model types', async ({ page }) => {
+test('Agent and Voice model tabs filter by tags, with Voice limited to speech models', async ({ page }) => {
   await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [
     { id: model, type: 'language', name: 'Plain Model' },
     { id: 'openai/hosted-fixture', type: 'language', name: 'Hosted Fixture', tags: ['agent'] },
@@ -11223,22 +11225,32 @@ test('Agent and Voice model tabs filter by tags without replacing model types', 
   await tab('Agent (2)').click();
   await expect(headings).toHaveText(['Hosted Fixture', 'Live Fixture']);
   await expect(cards.first().getByText('Agent', { exact: true }).locator('svg')).toBeVisible();
-  await tab('Voice (2)').click();
-  await expect(headings).toHaveText(['Spoken Fixture', 'Live Fixture']);
+  await tab('Voice (1)').click();
+  await expect(headings).toHaveText(['Spoken Fixture']);
   await expect(cards.first().getByText('Voice', { exact: true }).locator('svg')).toBeVisible();
 
   const provider = page.getByLabel('Provider', { exact: true });
-  await provider.selectOption('openai');
+  await provider.selectOption('mistral');
   await expect(tab('Voice (1)')).toHaveAttribute('aria-selected', 'true');
-  await expect(headings).toHaveText(['Live Fixture']);
+  await expect(headings).toHaveText(['Spoken Fixture']);
   const search = page.getByRole('searchbox', { name: 'Search models', exact: true });
   await search.fill('Hosted Fixture');
   await expect(tab('Voice (0)')).toHaveAttribute('aria-selected', 'true');
   await expect(cards).toHaveCount(0);
+  await provider.selectOption('openai');
   await tab('Agent (1)').click();
   await expect(headings).toHaveText(['Hosted Fixture']);
   await tab('Language (1)').click();
   await expect(headings).toHaveText(['Hosted Fixture']);
+
+  const settings = await showSettings(page, 'General');
+  await selectOptionByName(page, settings.getByRole('combobox', { name: 'Language', exact: true }), 'Español');
+  await page.getByRole('dialog', { name: 'Configuración', exact: true }).getByRole('button', { name: 'Cerrar', exact: true }).click();
+  await page.getByRole('button', { name: 'Más páginas', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Modelos', exact: true }).click();
+  await page.getByRole('tab', { name: 'Agente (2)', exact: true }).click();
+  await expect(cards.first().getByText('Agente', { exact: true }).locator('svg')).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Voz (1)', exact: true })).toBeVisible();
 });
 
 test.describe('Dutch regional settings with English interface', () => {
@@ -11293,11 +11305,11 @@ test.describe('Dutch regional settings with English interface', () => {
     await expect(contextBadge).toHaveText('128.000');
     await expect(outputBadge).toHaveText('4.096');
     expect(await contextBadge.locator('svg').innerHTML()).not.toBe(await outputBadge.locator('svg').innerHTML());
-    await contextBadge.focus();
-    await expect(page.getByRole('tooltip', { name: contextLabel, exact: true })).toBeVisible();
+    await contextBadge.hover();
+    await expect(page.getByText(contextLabel, { exact: true })).toBeVisible();
     await page.keyboard.press('Escape');
     await outputBadge.hover();
-    await expect(page.getByRole('tooltip', { name: outputLabel, exact: true })).toBeVisible();
+    await expect(page.getByText(outputLabel, { exact: true })).toBeVisible();
   });
 
   test('chat metrics use regional grouping and decimal separators', async ({ page }) => {

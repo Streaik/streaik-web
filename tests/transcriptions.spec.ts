@@ -1106,7 +1106,7 @@ test('Finished searches transcript text, models, and filenames, including when n
   const finished = page.getByRole('tabpanel', { name: 'Finished', exact: true });
   const tabs = page.getByRole('tablist', { name: 'Transcription results', exact: true });
   const streaming = tabs.getByRole('tab', { name: 'Streaming', exact: true });
-  await expect(tabs).toHaveCount(0);
+  await expect(tabs.getByRole('tab', { name: 'Finished', exact: true })).toHaveAttribute('aria-selected', 'true');
   const search = finished.getByRole('searchbox', { name: 'Search transcriptions', exact: true });
   const cards = finished.getByRole('article');
   const transcripts = cards.locator('.audio-card-preview');
@@ -1139,6 +1139,10 @@ test('Finished searches transcript text, models, and filenames, including when n
   await expect(transcripts).toHaveText([texts[1]]);
   await expect(streaming).toBeDisabled();
   await expect(page.getByRole('tabpanel', { name: 'Streaming', exact: true })).toBeHidden();
+
+  await page.evaluate(() => localStorage.setItem('streaik.language', 'nl'));
+  await page.goto('/transcriptions');
+  await expect(page.getByRole('searchbox', { name: 'Transcripties zoeken', exact: true })).toHaveAttribute('placeholder', 'Zoeken...');
 });
 
 test.describe('Dutch regional settings with English interface', () => {

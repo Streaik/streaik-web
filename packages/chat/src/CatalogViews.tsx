@@ -153,7 +153,8 @@ export function ModelsView({ models, status, refresh, supportsDirect, favorites,
   const matching = results.filter(model => !selectedProvider || model.provider === selectedProvider);
   const groups = groupModelCapabilities(matching);
   groups.set('all', matching);
-  for (const tag of modelTagBadges.keys()) groups.set(tag, matching.filter(model => model.tags.includes(tag)));
+  groups.set('agent', matching.filter(model => model.tags.includes('agent')));
+  groups.set('voice', matching.filter(model => model.type === 'speech' && model.tags.includes('voice')));
   const available = new Set((models ?? []).map(modelType));
   // Keep the realtime tab discoverable even if the current provider has none.
   available.add('realtime');
