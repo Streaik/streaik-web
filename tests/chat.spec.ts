@@ -8344,6 +8344,7 @@ test('model cards play and stop one speech preview without saving a clip', async
   await selectOptionByName(page, settings.getByRole('combobox', { name: 'Language', exact: true }), 'Nederlands');
   await page.getByRole('dialog', { name: 'Instellingen', exact: true }).getByRole('button', { name: 'Sluiten', exact: true }).click();
   await expect(card.getByText('Stem', { exact: true }).locator('svg')).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Stem (3)', exact: true })).toBeVisible();
   await expect(card.getByText('Spraak', { exact: true })).toBeVisible();
 });
 
@@ -11202,6 +11203,44 @@ test('sidebar catalog pins are opt-in, independent of navigation, and saved acro
   await expect(models).toHaveCount(0);
 });
 
+test('Agent and Voice model tabs filter by tags without replacing model types', async ({ page }) => {
+  await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [
+    { id: model, type: 'language', name: 'Plain Model' },
+    { id: 'openai/hosted-fixture', type: 'language', name: 'Hosted Fixture', tags: ['agent'] },
+    { id: 'mistral/voxtral-mini-tts-3-0/alice', type: 'speech', name: 'Spoken Fixture', tags: ['voice', 'voice'] },
+    { id: 'openai/live-fixture', type: 'audio', name: 'Live Fixture', tags: ['agent', 'voice', 'realtime'] },
+  ] } }));
+  await page.goto('/');
+  await showSettings(page); await addKey(page); await closeSettings(page);
+  await openCatalog(page, 'Models');
+
+  const tabs = page.getByRole('tablist', { name: 'Model capabilities' });
+  const results = page.getByRole('tabpanel');
+  const tab = (name: string) => tabs.getByRole('tab', { name, exact: true });
+  const cards = results.getByRole('article');
+  const headings = cards.getByRole('heading');
+  await expect(tab('All (4)')).toHaveAttribute('aria-selected', 'true');
+  await tab('Agent (2)').click();
+  await expect(headings).toHaveText(['Hosted Fixture', 'Live Fixture']);
+  await expect(cards.first().getByText('Agent', { exact: true }).locator('svg')).toBeVisible();
+  await tab('Voice (2)').click();
+  await expect(headings).toHaveText(['Spoken Fixture', 'Live Fixture']);
+  await expect(cards.first().getByText('Voice', { exact: true }).locator('svg')).toBeVisible();
+
+  const provider = page.getByLabel('Provider', { exact: true });
+  await provider.selectOption('openai');
+  await expect(tab('Voice (1)')).toHaveAttribute('aria-selected', 'true');
+  await expect(headings).toHaveText(['Live Fixture']);
+  const search = page.getByRole('searchbox', { name: 'Search models', exact: true });
+  await search.fill('Hosted Fixture');
+  await expect(tab('Voice (0)')).toHaveAttribute('aria-selected', 'true');
+  await expect(cards).toHaveCount(0);
+  await tab('Agent (1)').click();
+  await expect(headings).toHaveText(['Hosted Fixture']);
+  await tab('Language (1)').click();
+  await expect(headings).toHaveText(['Hosted Fixture']);
+});
+
 test.describe('Dutch regional settings with English interface', () => {
   test.use({ locale: 'nl-NL' });
   test.beforeEach(async ({ page }) => {
@@ -11228,9 +11267,11 @@ test.describe('Dutch regional settings with English interface', () => {
     const tabs = page.getByRole('tablist', { name: 'Model capabilities' });
     await expect(tabs.getByRole('tab', { name: 'All (1.234)', exact: true })).toBeVisible();
     const tabIcons = tabs.locator('svg[aria-hidden=true]');
-    await expect(tabIcons).toHaveCount(types.length + 2); // All, each type, and Realtime.
+    await expect(tabIcons).toHaveCount(types.length + 4); // All, each type, and Realtime, Agent, and Voice.
     const glyphs = await tabIcons.evaluateAll(icons => icons.map(icon => icon.innerHTML));
-    expect(new Set(glyphs).size).toBe(glyphs.length);
+    expect(await tabs.getByRole('tab', { name: 'Voice (0)', exact: true }).locator('svg').innerHTML())
+      .toBe(await tabs.getByRole('tab', { name: 'Audio (1)', exact: true }).locator('svg').innerHTML());
+    expect(new Set(glyphs).size).toBe(glyphs.length - 1); // Voice shares the speaker icon with Audio.
 
     const results = page.getByRole('tabpanel');
     const card = (name: string) => results.getByRole('article').filter({ has: page.getByRole('heading', { name, exact: true }) });

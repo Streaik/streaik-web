@@ -1117,7 +1117,7 @@ test('Finished searches transcript text, models, and filenames, including when n
   await expect(tabs.getByRole('tab', { name: 'Finished', exact: true }).locator('svg[aria-hidden="true"]')).toHaveCount(1);
   await expect(streaming.locator('svg[aria-hidden="true"]')).toHaveCount(1);
   await expect(streaming).toBeDisabled();
-  await expect(search).toHaveAttribute('placeholder', 'Search transcriptions…');
+  await expect(search).toHaveAttribute('placeholder', 'Search...');
   await expect(cards.getByRole('heading', { name: batchModel, exact: true })).toBeVisible();
   await expect(cards.locator('.catalog-mark img')).toHaveCount(0);
   await search.fill('budget');

@@ -438,7 +438,7 @@ export default function TranscriptionsView({ gateway, scope, library, storageMod
         <section role="tabpanel" id={`${id}-finished-panel`} aria-labelledby={`${id}-finished`} hidden={activeTab !== 'finished'}>
           {items.length > 0 && <>
             <input type="search" className="ui-input media-library-search" aria-label={t('Search transcriptions')}
-              placeholder={t('Search transcriptions…')} value={query} onChange={event => setQuery(event.currentTarget.value)} />
+              placeholder={t('Search...')} value={query} onChange={event => setQuery(event.currentTarget.value)} />
             {results.length ? <MessageClock><div className="transcription-grid">{results.map(item =>
               <TranscriptCard key={item.id} item={item} showProviderLogo={showProviderLogo} menuContainer={menuContainer} remove={() => void remove(item.id)}
                 onError={() => setError('Could not copy the transcript.')} />)}</div></MessageClock>
