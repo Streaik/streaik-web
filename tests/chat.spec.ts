@@ -9041,9 +9041,9 @@ const candidate = 'anthropic/vendor/claude-example';
 const candidateLabel = 'Claude candidate';
 const decisionModelSummary = `${model}, vendor/claude-example`;
 
-async function prepareModelDecisions(page: Page) {
+async function prepareModelDecisions(page: Page, primaryModel = model) {
   await page.route('**/gateway/v1/models', (route) => route.fulfill({ json: { data: [
-    { id: model, name: 'GPT Mini', pricing: { input: ' ', output: 1 } },
+    { id: primaryModel, name: 'GPT Mini', pricing: { input: ' ', output: 1 } },
     { id: candidate, name: 'A non-chat entry', type: 'image', description: 'Not the selected chat model.', pricing: { input: 1, output: 1 } },
     { id: candidate, name: candidateLabel, type: 'language', description: 'A candidate for this request.',
       tags: ['Streaming'], context_window: 8192, max_tokens: 1024,
@@ -9059,14 +9059,14 @@ async function prepareModelDecisions(page: Page) {
   await page.keyboard.press('Escape');
 }
 
-async function selectTwoModels(page: Page) {
+async function selectTwoModels(page: Page, expectedSummary = decisionModelSummary) {
   await chooseModel(page, 'GPT Mini');
   await modelPicker(page).click();
   await page.getByRole('option', { name: candidateLabel, exact: true }).click();
   await expect(page.getByRole('option', { selected: true })).toHaveText([candidateLabel, 'GPT Mini']);
   await expect(page.getByRole('option', { name: 'Groq Mini', exact: true })).toHaveAttribute('aria-selected', 'false');
   await page.keyboard.press('Escape');
-  await expect(modelPicker(page)).toHaveText(decisionModelSummary);
+  await expect(modelPicker(page)).toHaveText(expectedSummary);
 }
 
 test('Route decision uses the model winner, catalog hint and overridden Select Route instructions', async ({ page }) => {
@@ -9490,6 +9490,10 @@ test('long shadcn conversations scroll without moving the composer or the page',
 });
 
 test('BYOK chooses between chat models through the selected Decisions route, or bypasses it when Off', async ({ page }) => {
+  const pricedModel = 'openai/gpt-5.4-mini';
+  const pricedSummary = 'gpt-5.4-mini, vendor/claude-example';
+  const bundled = directory.providers.find(({ id }) => id === 'openai')?.tokenPricing?.[pricedModel];
+  expect(bundled, `${pricedModel} must have bundled pricing to exercise the fallback`).toBeDefined();
   const calls: string[] = [];
   for (const endpoint of ['/v1/decisions', '/api/decisions']) {
     await page.route(`**/gateway${endpoint}`, async (route) => {
@@ -9505,25 +9509,23 @@ test('BYOK chooses between chat models through the selected Decisions route, or 
       const criteria: Record<string, string> = openAI
         ? Object.fromEntries(question.choices.map(({ value, description }: { value: string; description: string }) => [value, description]))
         : question.criteria;
-      expect(Object.keys(criteria)).toEqual([model, candidate]);
-      const bundled = directory.providers.find(({ id }) => id === 'openai')?.tokenPricing?.[model];
-      expect(bundled).toBeDefined();
-      expect(JSON.parse(criteria[model])).toStrictEqual({ name: 'GPT Mini', provider: 'openai', tags: [], pricing: bundled });
+      expect(Object.keys(criteria)).toEqual([pricedModel, candidate]);
+      expect(JSON.parse(criteria[pricedModel])).toStrictEqual({ name: 'GPT Mini', provider: 'openai', tags: [], pricing: bundled });
       expect(JSON.parse(criteria[candidate])).toStrictEqual({ name: candidateLabel, provider: 'anthropic', description: 'A candidate for this request.',
         tags: ['streaming'], contextWindow: 8192, maxTokens: 1024,
         pricing: { input: 0.000003, output: 0.000015, cacheRead: 0, cacheWrite: 0.000004 } });
       expect((openAI ? JSON.parse(body.input) : body.state[0].value).at(-1)).toEqual({ role: 'user', text: `Send through ${endpoint}` });
       const answer = { type: 'choice', choice: candidate };
       await route.fulfill({ json: { answers: openAI ? [{ ...answer, name: 'chat_model', confidence: 0.85,
-        probabilities: [{ value: model, probability: 0.22 }, { value: candidate, probability: 0.78 }] }]
-        : { chat_model: { ...answer, probabilities: { [model]: 0.33, [candidate]: 0.67 } } } } });
+        probabilities: [{ value: pricedModel, probability: 0.22 }, { value: candidate, probability: 0.78 }] }]
+        : { chat_model: { ...answer, probabilities: { [pricedModel]: 0.33, [candidate]: 0.67 } } } } });
     });
   }
   await page.route('**/gateway/api/chat', async (route) => {
     const body = route.request().postDataJSON();
     expect(JSON.stringify(body.messages)).not.toContain('streaik_client_model_decision');
     const routed = /Send through/.test(body.messages.at(-1).parts[0].text);
-    const winner = routed ? candidate : model;
+    const winner = routed ? candidate : pricedModel;
     expect(body).toMatchObject({ model: winner, reasoning: 'medium' });
     expect(body.decision).toBeUndefined();
     expect(await route.request().headerValue('x-openai-key')).toBe(routed ? null : fakeKey);
@@ -9531,7 +9533,7 @@ test('BYOK chooses between chat models through the selected Decisions route, or 
     const turn = calls.length + (routed ? 0 : calls.length ? 10 : 0);
     await route.fulfill({ contentType: 'text/event-stream', headers: { 'x-vercel-ai-ui-message-stream': 'v1' }, body: sse(`Reply ${turn}`, turn, winner) });
   });
-  await prepareModelDecisions(page);
+  await prepareModelDecisions(page, pricedModel);
   const send = async (text: string, turn: number) => {
     const composer = page.getByRole('textbox', { name: 'Message', exact: true });
     await composer.fill(text); await composer.press('Enter');
@@ -9548,7 +9550,7 @@ test('BYOK chooses between chat models through the selected Decisions route, or 
   expect(calls).toEqual([]);
   const decisions = page.getByText('Decision', { exact: true });
   await expect(decisions).toHaveCount(0);
-  await selectTwoModels(page);
+  await selectTwoModels(page, pricedSummary);
   await send('Send through /v1/decisions', 1);
   await expect(decisions).toHaveCount(0);
   const outputSettings = await showSettings(page, 'Chat');
@@ -9599,7 +9601,7 @@ test('BYOK chooses between chat models through the selected Decisions route, or 
   const savedAgents = origins.flatMap(({ localStorage }) => localStorage).find(({ name }) => name.startsWith('streaik.agents.v1:'));
   expect(savedAgents && JSON.parse(savedAgents.value).assignments).toEqual({});
   await closeSettings(page);
-  await expect(modelPicker(page)).toHaveText(decisionModelSummary);
+  await expect(modelPicker(page)).toHaveText(pricedSummary);
   await openRoute(page, 'Decisions');
   await page.getByRole('menuitemradio', { name: 'Off', exact: true }).click();
   await expect(modelPicker(page)).toHaveText('GPT Mini');
