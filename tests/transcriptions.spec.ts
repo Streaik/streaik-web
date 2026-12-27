@@ -3,6 +3,7 @@ import { expect, test } from '@playwright/test';
 import type { Locator, Page, WebSocketRoute } from '@playwright/test';
 import { iconResponse, openAiFavicon } from './icon-fixtures';
 import { selectKeyProvider } from './provider-key-picker';
+import { selectDropdown } from './settings-dropdown';
 
 const batchModel = 'openai/gpt-4o-transcribe';
 const liveModel = 'openai/gpt-realtime-transcribe';
@@ -107,13 +108,17 @@ test('batch timestamps persist separately from native and streaming transcriptio
   await expect(dialog.getByRole('switch', { name: 'Split large audio files' })).toHaveCount(0);
   await dialog.getByLabel('Transcription prompt').fill('Spell Streaik exactly.');
   await dialog.getByRole('tab', { name: 'General', exact: true }).click();
-  await dialog.getByRole('switch', { name: 'Word timestamps' }).check();
-  await dialog.getByRole('switch', { name: 'Segment timestamps' }).check();
+  const general = dialog.getByRole('tabpanel', { name: 'General', exact: true });
+  await expect(general.getByRole('heading', { name: 'Timestamps', exact: true })).toBeVisible();
+  await expect(general.getByRole('switch').nth(0)).toHaveAccessibleName('Words');
+  await expect(general.getByRole('switch').nth(1)).toHaveAccessibleName('Segments');
+  await general.getByRole('switch', { name: 'Words', exact: true }).check();
+  await general.getByRole('switch', { name: 'Segments', exact: true }).check();
   await dialog.getByRole('button', { name: 'Save', exact: true }).click();
   dialog = await transcriptionSettings(page);
   await dialog.getByRole('tab', { name: 'General', exact: true }).click();
-  await expect(dialog.getByRole('switch', { name: 'Word timestamps' })).toBeChecked();
-  await expect(dialog.getByRole('switch', { name: 'Segment timestamps' })).toBeChecked();
+  await expect(dialog.getByRole('switch', { name: 'Words', exact: true })).toBeChecked();
+  await expect(dialog.getByRole('switch', { name: 'Segments', exact: true })).toBeChecked();
   await dialog.getByRole('button', { name: 'Cancel' }).click();
 
   await chooseRoute(page, '/api/transcriptions/stream');
@@ -154,7 +159,7 @@ test('batch General is available without a provider form; other routes are uncha
   await chooseModel(page, modelWithoutForm);
   const general = await transcriptionSettings(page);
   await expect(general.getByRole('tab', { name: 'General', selected: true })).toBeVisible();
-  await expect(general.getByRole('switch', { name: 'Word timestamps' })).toBeVisible();
+  await expect(general.getByRole('switch', { name: 'Words', exact: true })).toBeVisible();
   await general.getByRole('button', { name: 'Cancel', exact: true }).click();
 
   await chooseModel(page, googleBatchModel);
@@ -166,7 +171,19 @@ test('batch General is available without a provider form; other routes are uncha
   await expect(button).toBeDisabled();
 
   await chooseModel(page, googleModel);
-  await expect(await transcriptionSettings(page)).toHaveText(/Language codes/);
+  const live = await transcriptionSettings(page);
+  await expect(live).toHaveText(/Language codes/);
+  await live.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await chooseRoute(page, '/api/transcriptions');
+  await chooseModel(page, modelWithoutForm);
+  const preferences = await appSettings(page, 'General');
+  await selectDropdown(page, preferences.getByRole('combobox', { name: 'Language', exact: true }), 'Nederlands');
+  await page.getByRole('dialog', { name: 'Instellingen', exact: true }).getByRole('button', { name: 'Sluiten', exact: true }).click();
+  await page.getByRole('button', { name: 'Transcriptie-instellingen', exact: true }).click();
+  const dutch = page.getByRole('dialog', { name: 'Instellingen', exact: true });
+  await expect(dutch.getByRole('heading', { name: 'Tijdstempels', exact: true })).toBeVisible();
+  await expect(dutch.getByRole('switch').nth(0)).toHaveAccessibleName('Woorden');
+  await expect(dutch.getByRole('switch').nth(1)).toHaveAccessibleName('Segmenten');
 });
 
 test('settings split a 100 MB WAV in the browser and save one merged transcript', async ({ page }) => {
@@ -789,7 +806,7 @@ test('all file routes, drag and drop, interrupted SSE, and scoped finished cards
     if (path === '/api/transcriptions') {
       expect(request.postDataJSON().mediaType).toBe('audio/wav');
       return route.fulfill({ json: { text: 'JSON transcript', language: 'en', segments: [{ text: 'JSON transcript', startSecond: 0, endSecond: 1 }],
-        providerMetadata: { openai: { segments: [{ text: 'JSON transcript', start: 0, end: 1, speaker: 'A' }] } },
+        providerMetadata: { gateway: { cost: 0 }, openai: { segments: [{ text: 'JSON transcript', start: 0, end: 1, speaker: 'A' }] } },
         request: { body: '{"input":"original-request"}' }, response: { modelId: batchModel, timestamp: '2026-01-02T03:04:00Z',
           headers: { 'x-request-id': 'fixture-id' }, body: 'original response text' } } });
     }
@@ -798,12 +815,18 @@ test('all file routes, drag and drop, interrupted SSE, and scoped finished cards
     return route.fulfill({ contentType: 'text/event-stream', body: 'data: {"type":"transcript-delta","delta":"Incoming transcript"}\r\n\r\n' +
       (++streamingAttempt > 1 ? [
         { type: 'response-metadata', modelId: batchModel, headers: { 'x-request-id': 'stream-fixture-id', 'set-cookie': 'not-for-details' } },
-        { type: 'finish', text: finalText, providerMetadata: { openai: { future: 'native-terminal-metadata' }, gateway: { cost: 0.0001875 } } },
+        { type: 'finish', text: finalText, words: [{ text: 'fixture-word', startSecond: 0, endSecond: 1 }],
+          usage: { type: 'duration', counters: { original_provider_key: 91, billable: false } },
+          providerMetadata: { openai: { future: 'native-terminal-metadata' }, gateway: { cost: 0.0001875 } } },
       ].map(part => `data: ${JSON.stringify(part)}\n\n`).join('') : '') });
   });
   await openTranscriptions(page);
   await page.clock.setFixedTime(new Date('2026-01-02T03:04:00Z'));
   const composer = page.getByRole('form', { name: 'Transcription composer' });
+  const streaming = page.getByRole('tab', { name: 'Streaming', exact: true });
+  await expect(streaming).toBeVisible();
+  await expect(streaming).toBeDisabled();
+  await expect(streaming).toHaveCSS('opacity', '0.6');
   await expectIconOnly(composer.getByRole('button', { name: 'Dictate', exact: true }));
   await expectIconOnly(start(page));
   const send = composer.getByRole('button', { name: 'Send' });
@@ -813,9 +836,12 @@ test('all file routes, drag and drop, interrupted SSE, and scoped finished cards
   const metadata = page.getByRole('tabpanel', { name: 'Finished' }).locator('.audio-card-badges');
   await expect(metadata.getByText('en', { exact: true })).toBeVisible();
   await expect(metadata.locator('time')).toBeVisible();
+  await expect(metadata.getByRole('img', { name: 'Estimated cost: 0.00' })).toBeVisible();
   await page.getByRole('button', { name: `Details: ${file.name}` }).click();
   const dialog = page.getByRole('dialog', { name: 'Transcriptions', exact: true });
-  await dialog.getByText('Segments', { exact: true }).click();
+  await expect(dialog.getByRole('tab', { name: 'Words', exact: true })).toHaveCount(0);
+  await expect(dialog.getByRole('tab', { name: 'Usage', exact: true })).toHaveCount(0);
+  await dialog.getByRole('tab', { name: 'Segments', exact: true }).click();
   await expect(dialog.getByText('0.0–1.0 s · Speaker A')).toBeVisible();
   await dialog.getByRole('tab', { name: 'Request', exact: true }).click();
   await expect(dialog.getByRole('tabpanel', { name: 'Request' })).toContainText('original-request');
@@ -853,6 +879,9 @@ test('all file routes, drag and drop, interrupted SSE, and scoped finished cards
   const cards = page.getByRole('tabpanel', { name: 'Finished' }).getByRole('article');
   await expect(cards).toHaveCount(3);
   const card = cards.filter({ hasText: 'Final stream transcript' });
+  const estimatedCost = 'Estimated cost: 0.0001875';
+  await expect(card.getByRole('img', { name: estimatedCost })).toBeVisible();
+  await expect(cards.filter({ hasText: 'Multipart transcript' }).getByRole('img', { name: /^Estimated cost:/ })).toHaveCount(0);
   const heading = card.getByRole('heading', { name: 'gpt-4o-transcribe', exact: true });
   await expect(heading).toBeVisible();
   await expect(card.locator('header .catalog-mark img')).toBeVisible();
@@ -862,7 +891,20 @@ test('all file routes, drag and drop, interrupted SSE, and scoped finished cards
   await expect(card.locator('.audio-card-preview')).toHaveCSS('-webkit-line-clamp', '3');
   await expect(card.locator('audio')).toHaveCount(0);
   await card.getByRole('button', { name: `Details: ${file.name}` }).click();
-  await expect(dialog.locator('[title="Gateway cost"]')).toHaveText('0.0001875');
+  const textPanel = dialog.getByRole('tabpanel', { name: 'Text', exact: true });
+  await expect(textPanel.getByRole('img', { name: estimatedCost })).toBeVisible();
+  await expect(textPanel.locator('time')).toHaveText('5 minutes ago');
+  await expect(textPanel.locator('.chat-speaker')).toHaveText('gpt-4o-transcribe');
+  await expect(textPanel.locator('.chat-speaker img')).toBeVisible();
+  await expect(dialog.getByRole('tab', { name: 'Gateway', exact: true })).toHaveCount(0);
+  await dialog.getByRole('tab', { name: 'Words', exact: true }).click();
+  const wordsPanel = dialog.getByRole('tabpanel', { name: 'Words', exact: true });
+  await wordsPanel.getByRole('button', { name: 'Expand all' }).click();
+  await expect(wordsPanel).toContainText('fixture-word');
+  await dialog.getByRole('tab', { name: 'Usage', exact: true }).click();
+  const usagePanel = dialog.getByRole('tabpanel', { name: 'Usage', exact: true });
+  await usagePanel.getByRole('button', { name: 'Expand all' }).click();
+  await expect(usagePanel).toContainText('original_provider_key');
   await dialog.getByRole('tab', { name: 'Headers', exact: true }).click();
   await expect(dialog.getByRole('tabpanel', { name: 'Headers' })).toContainText('stream-fixture-id');
   await expect(dialog.getByRole('tabpanel', { name: 'Headers' })).not.toContainText('not-for-details');
@@ -1025,7 +1067,7 @@ test.describe('Dutch regional settings with English interface', () => {
     const card = page.getByRole('tabpanel', { name: 'Finished' }).getByRole('article');
     await expect(card).toContainText('1.234 s');
     await card.getByRole('button', { name: /^Details:/ }).click();
-    await page.getByRole('dialog', { name: 'Transcriptions', exact: true }).getByText('Segments', { exact: true }).click();
+    await page.getByRole('dialog', { name: 'Transcriptions', exact: true }).getByRole('tab', { name: 'Segments', exact: true }).click();
     await expect(card.getByText('1.233,5–1.234,0 s', { exact: true })).toBeVisible();
   });
 });

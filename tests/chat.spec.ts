@@ -11236,7 +11236,7 @@ for (const [host, url] of [['BYOK', '/'], ['Entra', 'http://localhost:15174']] a
     const region = page.getByLabel('AI region');
     await country.selectOption('US');
     await region.selectOption('World');
-    const matching = directory.providers.filter(p => p.country === 'US' && p.regions?.includes('World')).length;
+    const matching = directory.providers.filter(p => p.country === 'US' && (!p.regions?.length || p.regions.includes('World'))).length;
     await expect(all).toHaveAccessibleName(`All (${matching})`);
     await expect(cards).toHaveCount(Math.min(48, matching));
     const search = page.getByRole('searchbox', { name: 'Search providers' });
@@ -11282,6 +11282,14 @@ for (const [host, url] of [['BYOK', '/'], ['Entra', 'http://localhost:15174']] a
     await region.selectOption('');
     await search.fill('Pyrois');
     await expect(cards.getByRole('heading', { name: 'Pyrois', exact: true })).toBeVisible();
+    expect(directory.providers.find(provider => provider.id === 'pyrois')?.regions?.length ?? 0).toBe(0);
+    await region.selectOption('World');
+    const pyrois = cards.filter({ has: page.getByRole('heading', { name: 'Pyrois', exact: true }) });
+    await expect(pyrois.locator('.catalog-region-badge')).toHaveText('World');
+    await expect(pyrois.locator('.catalog-region-badge svg')).toBeVisible();
+    await region.selectOption('Europe');
+    await expect(pyrois).toHaveCount(0);
+    await region.selectOption('');
     await search.fill('');
     await enabled.click();
     await expect(page.getByRole('tabpanel', { name: 'Enabled (0)', exact: true })).toContainText('No providers have available models.');
@@ -11312,7 +11320,8 @@ test('provider category tabs count the filtered directory and share icons with b
 
   await page.getByLabel('Country of origin').selectOption('US');
   await page.getByLabel('AI region', { exact: true }).selectOption('World');
-  await expect(allTabs).toHaveText(expectedTabs(directory.providers.filter(provider => provider.country === 'US' && provider.regions?.includes('World'))));
+  await expect(allTabs).toHaveText(expectedTabs(directory.providers.filter(provider => provider.country === 'US'
+    && (!provider.regions?.length || provider.regions.includes('World')))));
   const search = page.getByRole('searchbox', { name: 'Search providers' });
   await search.fill('valuab artific');
   const builders = tabs.getByRole('tab', { name: 'Model builder (1)', exact: true });

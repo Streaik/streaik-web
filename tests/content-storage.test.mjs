@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createCloudContentStorage } from '../packages/chat/src/cloudContentStorage.ts';
 import { worldOutput, worldTool } from '../packages/chat/src/worldActivity.ts';
+import { readTranscript, transcriptionDetails } from '../packages/gateway/src/transcriptions.ts';
 
 const config = { base: new URL('https://content.example.test/prefix'), headers: async () => ({ Authorization: 'Bearer content-test' }) };
 
@@ -215,4 +216,25 @@ test('cloud failures are surfaced and aborting a read while acquiring headers pr
   controller.abort();
   release({ Authorization: 'Bearer unused' });
   await assert.rejects(read, { name: 'AbortError' });
+});
+
+test('cloud transcripts keep provider usage and words from current and older responses', async () => {
+  const { send } = contentApi();
+  const { transcriptions } = createCloudContentStorage(config, send);
+  const words = [{ word: 'hello', start: 0, end: 0.5 }];
+  const usage = { type: 'duration', counts: { seconds: 0, raw: [null, false, '01'] } };
+  const wire = { text: 'hello', words, usage };
+  for (const [id, transcript] of [
+    ['new-gateway', readTranscript(wire)],
+    ['new-native', readTranscript(wire, true, 'example/model')],
+    ['legacy-native', { text: 'hello', segments: [], transcriptionResponse: { response: { body: wire } } }],
+  ]) await transcriptions.save({ id, name: id, model: 'example/model', timestamp: 0, transcript });
+
+  const reopened = await createCloudContentStorage(config, send).transcriptions.list();
+  assert.equal(reopened.length, 3);
+  for (const { id, transcript } of reopened) {
+    assert.deepEqual(transcriptionDetails(transcript), { words, usage });
+    if (id.startsWith('new-')) assert.deepEqual(transcript.usage, usage);
+  }
+  assert.deepEqual(transcriptionDetails(readTranscript({ text: '', words: [], usage: null })), { words: undefined, usage: undefined });
 });
