@@ -1,5 +1,5 @@
 {
-  "sourceManifestSha256": "0fd95a95cab754c15bd85e38cf7280b0aaa0d3a04fbe431d0b5815215176f772",
+  "sourceManifestSha256": "6694b37a85332ed0ca444d8d6cd4d77be38f31ce4fed859cfe21c4b030070570",
   "providers": [
     {
       "id": "openai",
@@ -15030,21 +15030,6 @@
         "pricing": "https://meetwave.io/pricing",
         "privacyPolicy": "https://meetwave.io/privacy",
         "termsOfService": "https://meetwave.io/terms"
-      }
-    },
-    {
-      "id": "sataves",
-      "name": "Sataves",
-      "description": "Unified AI gateway with OpenAI- and Anthropic-compatible model endpoints plus AI studio and tool APIs.",
-      "category": "gateway_router",
-      "country": "IR",
-      "urls": {
-        "homepage": "https://sataveslabs.com/en",
-        "docs": "https://sataveslabs.com/en/developers",
-        "pricing": "https://sataveslabs.com/en/pricing",
-        "termsOfService": "https://sataveslabs.com/en/legal",
-        "privacyPolicy": "https://sataveslabs.com/en/legal",
-        "console": "https://sataveslabs.com/account?tab=api"
       }
     },
     {
