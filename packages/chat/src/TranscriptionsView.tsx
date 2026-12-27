@@ -1,4 +1,4 @@
-import { GatewayError, isLiveTranscriptionModel, supportsFileTranscription, transcriptionFileAccept, transcriptionMediaType, transcriptionResult, transcriptionUploadLimit, usesTranscriptionWebSocket } from '@streaik/gateway';
+import { GatewayError, isLiveTranscriptionModel, supportsFileTranscription, transcriptionDetails, transcriptionFileAccept, transcriptionMediaType, transcriptionResult, transcriptionUploadLimit, usesTranscriptionWebSocket } from '@streaik/gateway';
 import type { CatalogModel, Gateway, GatewayTranscriptionEndpoint, Transcript } from '@streaik/gateway';
 import { Button, JsonViewer, TabList, Tooltip } from '@streaik/themes';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
@@ -12,8 +12,9 @@ import { useFileLibrary } from './FileLibraryProvider';
 import { FilePicker } from './FilePicker';
 import { ComposerAttachmentMenu } from './ComposerAttachmentMenu';
 import { isRemoteFile } from './fileLibrary';
+import { CostBadge } from './MessageActions';
 import { MessageClock } from './MessageTime';
-import { MediaDetails, MediaDetailsButton } from './MediaDetails';
+import { mediaCost, MediaDetails, MediaDetailsButton } from './MediaDetails';
 import { ModelPicker } from './ModelPicker';
 import type { ModelFavorites } from './ModelPicker';
 import { defaultAgentModelIds } from './modelSelection';
@@ -50,6 +51,7 @@ function TranscriptCard({ item, showProviderLogo, menuContainer, remove, onError
 }) {
   const { t } = useAppTranslation();
   const { transcript, name, model, timestamp } = item;
+  const cost = mediaCost(transcript) ?? mediaCost(transcript.transcriptionResponse);
   const [details, setDetails] = useState(false);
   const copyLabel = t('Copy');
   const downloadLabel = t('Download');
@@ -61,11 +63,6 @@ function TranscriptCard({ item, showProviderLogo, menuContainer, remove, onError
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
-  const segments = transcript.segments.length > 0 && <details><summary>{t('Segments')}</summary><ol className="transcription-segments">
-      {transcript.segments.map((segment, index) => <li key={index}>
-        <strong>{segmentSeconds.format(segment.startSecond)}–{segmentSeconds.format(segment.endSecond)} s{segment.speaker ? ` · ${t('Speaker')} ${segment.speaker}` : ''}</strong> {segment.text}
-      </li>)}
-    </ol></details>;
   const actions = <>
       <button type="button" className="chat-row-button" aria-label={copyLabel} title={copyLabel} onClick={() => {
         if (!navigator.clipboard) { onError(); return; }
@@ -81,6 +78,7 @@ function TranscriptCard({ item, showProviderLogo, menuContainer, remove, onError
       menuContainer={menuContainer} onDelete={remove} badges={<>
         {transcript.language?.trim() && <span className="chat-badge" title={t('Language')}>{transcript.language}</span>}
         {transcript.durationInSeconds !== undefined && <span className="chat-badge">{wholeSeconds.format(transcript.durationInSeconds)} s</span>}
+        <CostBadge cost={cost} />
       </>} />
     <div className="audio-card-preview">{text}</div>
     <footer className="catalog-card-footer media-card-footer"><MediaDetailsButton name={name} onClick={() => setDetails(true)} />{actions}</footer>
@@ -90,12 +88,23 @@ function TranscriptCard({ item, showProviderLogo, menuContainer, remove, onError
   function renderDetails() {
     const warnings = transcript.transcriptionResponse?.warnings;
     const sources = transcript.sourceResponses;
+    const { words, usage } = transcriptionDetails(transcript);
     const extra = [];
+    if (transcript.segments.length) extra.push({ id: 'segments', label: t('Segments'), content: <ol className="transcription-segments">
+      {transcript.segments.map((segment, index) => <li key={index}>
+        <strong>{segmentSeconds.format(segment.startSecond)}–{segmentSeconds.format(segment.endSecond)} s{segment.speaker ? ` · ${t('Speaker')} ${segment.speaker}` : ''}</strong> {segment.text}
+      </li>)}
+    </ol> });
+    if (words) extra.push({ id: 'words', label: t('Words'), content: <JsonViewer value={words} label={t('Words')} /> });
+    if (usage) {
+      const label = t('Usage', { context: 'transcription' });
+      extra.push({ id: 'usage', label, content: <JsonViewer value={usage} label={label} /> });
+    }
     if (Array.isArray(warnings) && warnings.length) extra.push({ id: 'warnings', label: t('Warnings'), content: <JsonViewer value={warnings} /> });
     if (sources?.length) extra.push({ id: 'sources', label: t('Sources'), content: <JsonViewer value={sources} /> });
-    return <MediaDetails title={t('Transcriptions')} model={model} timestamp={timestamp} cost={transcript.providerMetadata?.gateway?.cost}
+    return <MediaDetails title={t('Transcriptions')} model={model} timestamp={timestamp} cost={cost} transcription={{ showProviderLogo }}
       result={transcript.transcriptionResponse ?? transcript} action={actions} onClose={() => setDetails(false)} extra={extra}
-      primary={{ id: 'text', label: t('Text'), content: <><pre className="media-details-text">{text}</pre>{segments}</> }} />;
+      primary={{ id: 'text', label: t('Text'), content: <pre className="media-details-text">{text}</pre> }} />;
   }
 }
 
@@ -418,8 +427,8 @@ export default function TranscriptionsView({ gateway, scope, library, storageMod
       </>)}
       {error && <p className="chat-attachment-notice" role="alert">{t(error)}</p>}
       {libraryError && <p className="chat-attachment-notice" role="alert">{t(libraryError)}</p>}
-      {(items.length > 0 || streamingAvailable) && <section className="images-library" aria-label={t('Transcription results')}>
-        <TabList className="catalog-tabs" label={t('Transcription results')} moreLabel={t('More tabs')} value={activeTab} onValueChange={setTab}
+      <section className="images-library" aria-label={t('Transcription results')}>
+        <TabList className="catalog-tabs transcription-tabs" label={t('Transcription results')} moreLabel={t('More tabs')} value={activeTab} onValueChange={setTab}
           items={options.map(key => ({ value: key, id: `${id}-${key}`, panelId: `${id}-${key}-panel`,
             disabled: key === 'streaming' && !streamingAvailable,
             label: t(key === 'finished' ? 'Finished' : 'Streaming'), icon: <ChatIcon name={key === 'finished' ? 'check' : 'realtime'} /> }))} />
@@ -441,7 +450,7 @@ export default function TranscriptionsView({ gateway, scope, library, storageMod
             </span></div>
           </article>}
         </section>
-      </section>}
+      </section>
     </div>
     {browseFiles && filePicker && <FilePicker accepts={file => !isRemoteFile(file) && (file.mediaType.startsWith('audio/')
       || audioExtensions.some(ext => file.name.toLowerCase().endsWith(ext)))}

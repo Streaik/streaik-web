@@ -15,3 +15,10 @@
 .transcription-segments { overflow: auto; max-height: 16rem; padding-inline-start: 1.5rem; overflow-wrap: anywhere; }
 .transcription-card-actions { display: flex; flex-wrap: wrap; gap: .4rem; }
 .transcription-fields select { min-width: 0; max-width: 100%; }
+.transcription-tabs [role=tab]:is(:disabled, [aria-disabled=true]) {
+  opacity: .6;
+  cursor: not-allowed;
+}
+@media (forced-colors: active) {
+  .transcription-tabs [role=tab]:is(:disabled, [aria-disabled=true]) { color: GrayText; opacity: 1; }
+}

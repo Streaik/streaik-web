@@ -484,7 +484,7 @@ body { margin: 0; }
 .catalog-description { margin: 0; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .catalog-badges { display: flex; flex-wrap: wrap; gap: .35rem; }
 .catalog-badges span { font-size: .78rem; padding: .22rem .5rem; border-radius: 1rem; background: var(--soft); }
-.catalog-type-badge, .catalog-token-badge { display: inline-flex; align-items: center; gap: .3rem; }
+.catalog-type-badge, .catalog-region-badge, .catalog-token-badge { display: inline-flex; align-items: center; gap: .3rem; }
 .catalog-badges .chat-icon { width: .875rem; height: .875rem; }
 .catalog-token-badge:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .catalog-badges [data-realtime] { box-shadow: inset 0 0 0 1px currentColor; font-weight: 650; }

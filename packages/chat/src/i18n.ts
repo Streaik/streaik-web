@@ -13,6 +13,7 @@ const englishOverrides: Record<string, string> = {
   Decisions_settings: 'Decisions',
   Preview_speech: 'Preview',
   Search_providerCategory: 'Search',
+  Usage_transcription: 'Usage',
   '{{count, number}} MCP tools enabled_one': '{{count, number}} MCP tool enabled',
   '{{count, number}} providers_one': '{{count, number}} provider',
   '{{count, number}} skills_one': '{{count, number}} skill',

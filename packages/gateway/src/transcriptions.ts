@@ -12,6 +12,8 @@ import { mediaResponseDetails } from './mediaResponse.ts';
 
 export type TranscriptSegment = { text: string; startSecond: number; endSecond: number; speaker?: string };
 export type Transcript = { text: string; segments: TranscriptSegment[]; durationInSeconds?: number; language?: string;
+  words?: readonly unknown[];
+  usage?: Record<string, unknown>;
   providerMetadata?: { gateway?: { cost: number }; google?: Record<string, unknown>; openai?: Record<string, unknown>; addisai?: Record<string, unknown>;
     aircapsai?: Record<string, unknown>; giggy?: Record<string, unknown>; modulate?: Record<string, unknown>;
     morph?: { turns: { item_id: string; usage: Record<string, unknown> }[] } };
@@ -307,17 +309,32 @@ export function readTranscript(payload: unknown, native = false, model?: string)
     ...(Object.keys(giggy).length && { giggy }), ...(Object.keys(modulate).length && { modulate }) };
   const seconds = duration ?? whissle.duration_seconds ?? readaloudai.audio_duration_secs ?? pyai.duration_seconds;
   const locale = language ?? readaloudai.language_code;
+  const rawWords = [wire.words, scribe.words, readaloudai.words, moses.words, pyai.words].find(Array.isArray);
+  const usage = usageObject(wire.usage);
   const result: Transcript = { text, segments: providerSegments.length ? providerSegments : segments(raw, native && (whissle !== wire || whissle.diarized === true)),
     durationInSeconds: typeof seconds === 'number' ? seconds : undefined, language: typeof locale === 'string' ? locale : undefined,
+    ...(rawWords && { words: rawWords }), ...(usage && { usage }),
     ...(Object.keys(saved).length && { providerMetadata: saved }) };
   return { ...result, transcriptionResponse: native
     ? transcriptionResult(result, model, new Date().toISOString(), payload)
     : wire.response && typeof wire.response === 'object' ? { ...wire, response: mediaResponseDetails(object(wire.response)) } : wire };
 }
 
-export function transcriptionResult({ text, segments, language, durationInSeconds, providerMetadata }: Transcript,
+const usageObject = (value: unknown) => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
+
+/** Older library entries may have these fields only in the retained response. */
+export function transcriptionDetails(transcript: Transcript) {
+  const result = transcript.transcriptionResponse;
+  const body = object(object(result?.response).body);
+  return {
+    words: [transcript.words, result?.words, body.words].find((value): value is readonly unknown[] => Array.isArray(value) && value.length > 0),
+    usage: usageObject(transcript.usage) ?? usageObject(result?.usage) ?? usageObject(body.usage),
+  };
+}
+
+export function transcriptionResult({ text, segments, words, usage, language, durationInSeconds, providerMetadata }: Transcript,
   model?: string, timestamp?: string, body?: unknown): Record<string, unknown> {
-  return { text, segments, language, durationInSeconds, providerMetadata, warnings: [],
+  return { text, segments, ...(words && { words }), ...(usage && { usage }), language, durationInSeconds, providerMetadata, warnings: [],
     response: { modelId: model, timestamp, body } };
 }
 

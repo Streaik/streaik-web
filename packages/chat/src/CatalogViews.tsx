@@ -51,7 +51,9 @@ function groupModelCapabilities(models: readonly CatalogModel[]) {
 }
 const sortedValues = (values: string[], label = (value: string) => value, language?: string) =>
   [...new Set(values.filter(Boolean))].sort((a, b) => label(a).localeCompare(label(b), language));
-const regionOptions = sortedValues(directoryProviders.flatMap(p => p.regions ?? []));
+const worldRegion = ['World'] as const;
+const providerRegions = ({ regions }: CatalogProvider) => regions?.length ? regions : worldRegion;
+const regionOptions = sortedValues(directoryProviders.flatMap(providerRegions));
 
 function Search({ label, value, change }: { label: string; value: string; change: (value: string) => void }) {
   const { t } = useAppTranslation();
@@ -203,10 +205,11 @@ function publicLink(value: string | undefined) {
 function ProviderBadges({ provider }: { provider: CatalogProvider }) {
   const { t } = useAppTranslation();
   const category = providerCategories.get(provider.category ?? '');
-  if (!category && !provider.regions?.length) return null;
   return <div className="catalog-badges">
     {category && <span className="catalog-type-badge"><ChatIcon name={category.icon} />{t(category.label, { context: 'providerCategory' })}</span>}
-    {provider.regions?.map(area => <Tooltip key={area} content={t('AI region')}><span>{t(area)}</span></Tooltip>)}
+    {providerRegions(provider).map(area => <Tooltip key={area} content={t('AI region')}>
+      <span className="catalog-region-badge"><ChatIcon name="website" />{t(area)}</span>
+    </Tooltip>)}
   </div>;
 }
 
@@ -271,7 +274,7 @@ export function ProvidersView({ models, status }: { models: readonly CatalogMode
   const [details, setDetails] = useState<CatalogProvider>();
   const { results, message: searchMessage } = useCatalogSearch(directoryProviders, search, providerSearchDocument);
   const availableIds = new Set(models.map(model => model.provider.toLowerCase()));
-  const matching = results.filter(provider => (!country || provider.country === country) && (!region || provider.regions?.includes(region)));
+  const matching = results.filter(provider => (!country || provider.country === country) && (!region || providerRegions(provider).includes(region)));
   const enabled = matching.filter(provider => availableIds.has(provider.id));
   const byCategory = new Map<string, CatalogProvider[]>();
   for (const provider of matching) {

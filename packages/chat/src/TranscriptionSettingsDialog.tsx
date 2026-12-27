@@ -256,9 +256,9 @@ export function TranscriptionSettingsDialog({ initial, onSave, onClose, route, f
         const provider = key === 'general' && nativeGeneral ? 'openai' : key;
         return <div key={key} role="tabpanel" id={`${id}-${key}-panel`} aria-labelledby={`${id}-${key}-tab`} hidden={active !== key} onInvalid={() => setTab(key)}>
           {key === 'general' && batch && <section className="chat-tool-card">
-            <h3>{t('Timestamp granularity')}</h3>
+            <h3>{t('Timestamps')}</h3>
             <div className="chat-tool-switches">
-              {transcriptionTimestampGranularities.map(kind => f.toggle(kind === 'word' ? 'Word timestamps' : 'Segment timestamps',
+              {transcriptionTimestampGranularities.map(kind => f.toggle(kind === 'word' ? 'Words' : 'Segments',
                 value.timestampGranularities?.includes(kind), checked => setValue(current => ({ ...current,
                   timestampGranularities: transcriptionTimestampGranularities.filter(item => item === kind ? checked : current.timestampGranularities?.includes(item)),
                 }))))}
