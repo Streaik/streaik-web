@@ -801,6 +801,7 @@ export const chatMessages = {
   'Reranking': ['Rangschikken', 'Reordenación'],
   'Realtime': ['Realtime', 'Tiempo real'],
   'Speech': ['Spraak', 'Voz'],
+  'Speech_modelType': ['Spraak', 'Síntesis de voz'],
   'Show Voice Models': ['Stemmodellen tonen', 'Mostrar modelos de voz'],
   'Hello, this is what my voice sounds like. How can I help you today?': ['Hallo, zo klinkt mijn stem. Hoe kan ik je vandaag helpen?', 'Hola, así suena mi voz. ¿En qué puedo ayudarte hoy?'],
   'Play preview of {{model}}': ['Voorbeeld van {{model}} afspelen', 'Reproducir muestra de {{model}}'],
