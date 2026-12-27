@@ -47,6 +47,20 @@ test('BYOK sends the canonical credentials and never sends retired keys', () => 
   assert.deepEqual([...agentProviderHeaders(keys, ['spacexsi/grok-4.7', 'xai/grok-4', 'spacexai/grok-4'])], [['x-spacexsi-key', 'fixture-spacexsi']]);
 });
 
+test('OpenCode Console and Go use separate Gateway credentials', () => {
+  const former = 'opencode' + 'zen';
+  const byId = new Map(directory.providers.map(provider => [provider.id, provider]));
+  assert.equal(byId.get('opencodeconsole').name, 'OpenCode Console');
+  assert.equal(byId.get('opencodego').name, 'OpenCode Go');
+  assert.equal(byId.get('opencodeconsole').apiBaseUrl, undefined);
+  assert.equal(byId.get('opencodego').apiBaseUrl, undefined);
+  assert.equal(byId.has(former), false);
+  const keys = { opencodeconsole: 'console-key', opencodego: 'go-key' };
+  assert.deepEqual(Object.fromEntries(providerHeaders(keys, { kind: 'models' })), {
+    'x-opencodeconsole-key': 'console-key', 'x-opencodego-key': 'go-key',
+  });
+});
+
 test('BYOK sends only catalog-declared settings with their eligible provider key', () => {
   const keys = { cloudflare: 'fixture-cloudflare', byteplus: 'fixture-byteplus', speechmatics: 'legacy-key' };
   const settings = { cloudflare: { AccountId: '0123456789abcdef0123456789abcdef', Unknown: 'never-send' },
