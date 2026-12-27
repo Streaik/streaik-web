@@ -11248,9 +11248,12 @@ test('Agent and Voice model tabs filter by tags, with Voice limited to speech mo
   await page.getByRole('dialog', { name: 'Configuración', exact: true }).getByRole('button', { name: 'Cerrar', exact: true }).click();
   await page.getByRole('button', { name: 'Más páginas', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Modelos', exact: true }).click();
+  await page.getByRole('searchbox', { name: 'Buscar modelos', exact: true }).clear();
+  await page.getByLabel('Proveedor', { exact: true }).selectOption('');
   await page.getByRole('tab', { name: 'Agente (2)', exact: true }).click();
   await expect(cards.first().getByText('Agente', { exact: true }).locator('svg')).toBeVisible();
   await expect(page.getByRole('tab', { name: 'Voz (1)', exact: true })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Síntesis de voz (1)', exact: true })).toBeVisible();
 });
 
 test.describe('Dutch regional settings with English interface', () => {
