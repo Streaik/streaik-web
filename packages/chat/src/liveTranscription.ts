@@ -69,7 +69,8 @@ export async function runMicrophone(gateway: Gateway, model: string, options: Pa
       return credential;
     }, callbacks, guardedTurns);
     const config = provider === 'gladia' && turns ? { ...(typeof options === 'string' ? { language: options } : options), chatTurns: true } : options;
-    const credential = await gateway.liveTranscriptionCredential(model, config, AbortSignal.any([signal, AbortSignal.timeout(20_000)]));
+    const credential = await gateway.liveTranscriptionCredential(model, config, AbortSignal.any([signal, AbortSignal.timeout(20_000),
+      ...(provider === 'speechall' ? [callbacks.stop] : [])]));
     signal.throwIfAborted();
     const events: Capture = { ...callbacks, turnEvent: guardedTurns && chatTranscriptionTurns(credential.provider, guardedTurns),
       ready: () => callbacks.ready(muted => {
@@ -78,7 +79,9 @@ export async function runMicrophone(gateway: Gateway, model: string, options: Pa
         for (const track of stream.getAudioTracks()) track.enabled = !muted;
       }) };
     if (credential.provider === 'openai' || credential.provider === 'morph' || credential.provider === 'together') throw new GatewayError('Unexpected microphone session provider.');
-    if (credential.provider === 'ticketed-binary') {
+    if (credential.provider === 'speechall') {
+      await speechallSocket(stream, credential.url, credential.secret, events);
+    } else if (credential.provider === 'ticketed-binary') {
       await ticketedBinarySocket(stream, credential.url, events);
     } else if (credential.provider === 'addisai') {
       await runAddisScribe(stream, credential, events);
@@ -113,7 +116,48 @@ export async function runMicrophone(gateway: Gateway, model: string, options: Pa
   } finally { signal.removeEventListener('abort', release); release(); }
 }
 
-export async function capturePcm(stream: MediaStream, rate: number, signal: AbortSignal, setup: AbortSignal, write: (bytes: ArrayBuffer) => void, frameSamples?: number) {
+async function speechallSocket(stream: MediaStream, url: string, token: string, events: Stop) {
+  const disconnected = new AbortController();
+  const signal = AbortSignal.any([events.signal, events.stop, disconnected.signal]);
+  const startup = AbortSignal.any([signal, AbortSignal.timeout(25_000)]);
+  const failure = () => new GatewayError('Speechall microphone transcription disconnected or failed.');
+  let socket: WebSocket;
+  try { socket = new WebSocket(url, ['speechall.streaming.v1', `sa-stream.${token}`]); } catch { throw failure(); }
+  let capture: Awaited<ReturnType<typeof capturePcm>> | undefined;
+  const fail = () => disconnected.abort(failure());
+  const message = (event: MessageEvent) => {
+    if (signal.aborted || typeof event.data !== 'string') return;
+    if (event.data.length > 1_000_000) { fail(); return; }
+    let value: unknown;
+    try { value = JSON.parse(event.data); } catch { value = { text: event.data }; }
+    const text = record(value).text;
+    if (typeof text === 'string') events.update({ text: '', segments: [] }, text);
+  };
+  socket.addEventListener('message', message);
+  socket.addEventListener('close', fail);
+  socket.addEventListener('error', fail);
+  try {
+    await wait(socket, 'open', startup, () => socket.readyState === WebSocket.OPEN);
+    capture = await capturePcm(stream, 16000, signal, startup, bytes => {
+      if (socket.readyState !== WebSocket.OPEN || socket.bufferedAmount + bytes.byteLength > 128_000) { fail(); return; }
+      try { socket.send(bytes); } catch { fail(); }
+    }, 1600, true);
+    events.ready();
+    await untilStop(events.stop, signal);
+  } catch (error) {
+    if (disconnected.signal.aborted) throw disconnected.signal.reason;
+    if (!events.stop.aborted || events.signal.aborted) throw error;
+  } finally {
+    capture?.close();
+    socket.removeEventListener('message', message);
+    socket.removeEventListener('close', fail);
+    socket.removeEventListener('error', fail);
+    socket.close();
+  }
+}
+
+export async function capturePcm(stream: MediaStream, rate: number, signal: AbortSignal, setup: AbortSignal, write: (bytes: ArrayBuffer) => void,
+  frameSamples?: number, requireExactRate = false) {
   const audio = new AudioContext({ sampleRate: rate });
   const ready = new EventTarget();
   let source: MediaStreamAudioSourceNode | undefined;
@@ -127,6 +171,7 @@ export async function capturePcm(stream: MediaStream, rate: number, signal: Abor
     if (audio.state !== 'closed') void audio.close().catch(() => {});
   }
   try {
+    if (requireExactRate && audio.sampleRate !== rate) throw new GatewayError(`Microphone capture requires ${rate} Hz audio.`);
     // Closing the context aborts capture setup as well as a running worklet.
     setup.addEventListener('abort', close, { once: true });
     setup.throwIfAborted();

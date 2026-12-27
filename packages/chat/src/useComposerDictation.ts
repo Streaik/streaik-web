@@ -52,7 +52,7 @@ export function useComposerDictation(config: ComposerDictation, blocked: boolean
       setView(view => ({ ...view, phase: 'capturing' }));
     };
     const preview = (text: string) => { if (isCurrent()) setView(view => ({ ...view, preview: text })); };
-    let final = '', error = '';
+    let final = '', error = '', snapshot = '';
     try {
       if (config.mode === 'realtime') {
         const { runMicrophone } = await import('./liveTranscription');
@@ -61,8 +61,10 @@ export function useComposerDictation(config: ComposerDictation, blocked: boolean
         await runMicrophone(config.gateway, config.model, dictationLiveOptions(config.scope, config.model), { signal, stop, ready,
           update(transcript, partial) {
             final = transcript.text;
+            if (config.model.startsWith('speechall/')) snapshot = partial;
             preview(appendDictation(final, partial));
           } });
+        if (config.model.startsWith('speechall/') && stop.aborted) final = snapshot;
       } else {
         const file = await recordDictation(signal, stop, transcriptionUploadLimit(composerDictationRoute), ready);
         signal.throwIfAborted();

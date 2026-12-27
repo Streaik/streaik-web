@@ -11,6 +11,32 @@ const assemblyAI = 'assemblyai/assemblyai-stt-3-7-realtime';
 const deepgramUrl = 'wss://api.deepgram.com/v1/listen?model=nova-3';
 const assemblyAIUrl = 'wss://streaming.assemblyai.com/v3/ws?sample_rate=16000&speech_model=assemblyai-stt-3-7-realtime';
 
+test('Speechall uses a fresh Gateway lease for dictation, never a voice-chat transcriber', async () => {
+  const model = 'speechall/assemblyai.universal-3-5-pro';
+  const url = 'wss://api.speechall.com/v1/transcribe?model=assemblyai.universal-3-5-pro&language=nl&output_format=json';
+  const expiresAt = Math.floor(Date.now() / 1000) + 60;
+  let issued = 0;
+  const gateway = createGateway(new URL('https://gateway.test/'), scope => {
+    assert.deepEqual(scope, { kind: 'realtime', provider: 'speechall' });
+    return { authorization: 'Bearer app-session' };
+  }, async (target, init) => {
+    assert.equal(target, `https://gateway.test/api/realtime/token/${model}`);
+    assert.equal(init.cache, 'no-store');
+    assert.equal(init.headers.get('x-speechall-key'), null);
+    assert.deepEqual(JSON.parse(init.body), { sessionConfig: { providerOptions: { speechall: { language: 'nl' } } } });
+    return Response.json({ url, token: `ephemeral-${++issued}`, expiresAt });
+  });
+  for (const secret of ['ephemeral-1', 'ephemeral-2']) {
+    assert.deepEqual(await gateway.liveTranscriptionCredential(model, { language: 'nl' }, AbortSignal.timeout(1000)), { provider: 'speechall', url, secret });
+  }
+  for (const unsafe of [`${url}&api_key=leaked`, url.replace('api.speechall.com', 'other.test'), url.replace('language=nl', 'language=en')])
+    assert.throws(() => readLiveTranscriptionCredential(model, { url: unsafe, token: 'ephemeral', expiresAt }, 'nl'), /valid microphone session credential/);
+  const catalog = [{ id: model, type: 'transcription', tags: ['realtime'] }];
+  const capture = { socket: true, peer: true };
+  assert.equal(usesTranscriptionWebSocket(model), true);
+  assert.equal(chatVoiceTranscription(catalog, capture, { transcription: { id: model } }), undefined);
+});
+
 test('Morph uses the same native broker in BYOK and Entra and only accepts a fresh ephemeral secret', async () => {
   const secret = 'ek_0123456789abcdef0123456789abcdef';
   const expires_at = Math.floor(Date.now() / 1000) + 60;

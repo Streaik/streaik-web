@@ -21,6 +21,96 @@ const mute = (page: Page) => page.getByRole('button', { name: 'Mute microphone',
 const unmute = (page: Page) => page.getByRole('button', { name: 'Unmute microphone', exact: true });
 const preview = (page: Page) => page.getByRole('article', { name: 'Streaming transcript' });
 
+test('Speechall sends PCM directly and replaces the unsaved live snapshot', async ({ page }) => {
+  const model = 'speechall/assemblyai.universal-3-5-pro';
+  const url = 'wss://api.speechall.com/v1/transcribe?model=assemblyai.universal-3-5-pro&language=en&output_format=json';
+  await mockAudio(page);
+  const frames: (string | Buffer)[] = [];
+  let connection: WebSocketRoute | undefined;
+  let leases = 0;
+  await page.route(`**/gateway/api/realtime/token/${model}`, route => route.fulfill({ json: {
+    url, token: `speechall-lease-${++leases}`, expiresAt: Math.floor(Date.now() / 1000) + 60,
+  } }));
+  await page.routeWebSocket(target => target.href === url, ws => { connection = ws; ws.onMessage(frame => frames.push(frame)); });
+  await openTranscriptions(page, 'Speechall', [{ id: model, type: 'transcription', tags: ['realtime'] }]);
+  await page.evaluate(() => {
+    const Native = WebSocket;
+    window.WebSocket = class extends Native {
+      constructor(url: string | URL, protocols?: string | string[]) {
+        super(url, protocols);
+        if (String(url).startsWith('wss://api.speechall.com/'))
+          document.documentElement.dataset.speechallProtocols = JSON.stringify(protocols);
+      }
+    };
+  });
+  await chooseModel(page, model);
+  await start(page).click();
+  await expect(mute(page)).toBeVisible();
+  await expect.poll(() => frames.length).toBeGreaterThan(0);
+  expect(Buffer.isBuffer(frames[0]) && frames[0].length).toBe(3200);
+  await expect(page.locator('html')).toHaveAttribute('data-speechall-protocols', '["speechall.streaming.v1","sa-stream.speechall-lease-1"]');
+  connection!.send('{"text":"first wording"}');
+  await expect(preview(page)).toContainText('first wording');
+  connection!.send('{"type":"status"}');
+  connection!.send('revised wording');
+  await expect(preview(page)).toContainText('revised wording');
+  await expect(preview(page)).not.toContainText('first wording');
+  await stop(page).click();
+  await expect(page.locator('html')).toHaveAttribute('data-track', 'stopped');
+  await expect(preview(page)).toContainText('revised wording');
+  expect(frames.every(Buffer.isBuffer)).toBe(true);
+  await page.getByRole('tab', { name: 'Finished', exact: true }).click();
+  await expect(page.getByRole('tabpanel', { name: 'Finished', exact: true }).getByRole('article')).toHaveCount(0);
+
+  await start(page).click();
+  await expect(mute(page)).toBeVisible();
+  expect(leases).toBe(2);
+  await connection!.close({ code: 1011 });
+  await expect(page.locator('html')).toHaveAttribute('data-track', 'stopped');
+  await expect(page.getByText('Speechall microphone transcription disconnected or failed.')).toBeVisible();
+});
+
+test('Speechall chat dictation inserts the latest snapshot only on Stop', async ({ page }) => {
+  const model = 'speechall/assemblyai.universal-3-5-pro';
+  const url = 'wss://api.speechall.com/v1/transcribe?model=assemblyai.universal-3-5-pro&language=en&output_format=json';
+  await mockAudio(page);
+  let connection: WebSocketRoute | undefined;
+  let chatRequests = 0;
+  await page.route('**/gateway/api/chat', async route => { chatRequests++; await route.abort(); });
+  await page.route(`**/gateway/api/realtime/token/${model}`, route => route.fulfill({ json: {
+    url, token: 'speechall-lease', expiresAt: Math.floor(Date.now() / 1000) + 60,
+  } }));
+  await page.routeWebSocket(target => target.href === url, ws => { connection = ws; });
+  await connectFixture(page, 'Speechall', [...composerCatalog, { id: model, type: 'transcription', tags: ['realtime'] }]);
+  await saveFixtureKey(page, 'OpenAI');
+  await page.getByRole('button', { name: 'Agents', exact: true }).click();
+  await page.getByRole('article', { name: 'TranscriptionAgent', exact: true }).getByRole('button', { name: 'Edit', exact: true }).click();
+  const editor = page.getByRole('dialog', { name: 'Agent', exact: true });
+  await editor.getByRole('tab', { name: 'Models', exact: true }).click();
+  await editor.getByRole('button', { name: 'Add model', exact: true }).click();
+  await editor.getByRole('option', { name: /universal-3-5-pro/ }).click();
+  await editor.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.getByRole('button', { name: 'New chat', exact: true }).click();
+  const composer = chatComposer(page), input = composer.getByRole('textbox');
+  await input.fill('Draft');
+  await dictateButton(composer).click();
+  await expect(stopDictate(composer)).toBeVisible();
+  connection!.send('{"text":"discard this"}');
+  await expect(input).toHaveValue('Draft discard this');
+  await connection!.close({ code: 1011 });
+  await expect(input).toHaveValue('Draft');
+  await dictateButton(composer).click();
+  await expect(stopDictate(composer)).toBeVisible();
+  connection!.send('{"text":"old wording"}');
+  await expect(input).toHaveValue('Draft old wording');
+  connection!.send('{"text":"new wording"}');
+  await expect(input).toHaveValue('Draft new wording');
+  await stopDictate(composer).click();
+  await expect(input).toBeEditable();
+  await expect(input).toHaveValue('Draft new wording');
+  expect(chatRequests).toBe(0);
+});
+
 async function expectIconOnly(control: Locator) {
   await expect(control).toHaveText('');
   await expect(control.locator('svg')).toBeVisible();

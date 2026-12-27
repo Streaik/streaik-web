@@ -749,7 +749,8 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
       const addis = provider === 'addisai' ? { ...native, request_id: addisRequestId(native?.request_id) } : undefined;
       const nativeSecret = provider === 'openai' || provider === 'morph';
       const path = nativeSecret || provider === 'together' ? 'v1/realtime/client_secrets' : `api/realtime/token/${model.split('/').map(encodeURIComponent).join('/')}`;
-      const body = !knownProvider ? { sessionConfig: { inputAudioTranscription: language && language !== 'auto' ? { language } : undefined,
+      const body = provider === 'speechall' ? { sessionConfig: { providerOptions: { speechall: { language: language?.trim() || 'en' } } } }
+        : !knownProvider ? { sessionConfig: { inputAudioTranscription: language && language !== 'auto' ? { language } : undefined,
         providerOptions: { [provider]: native ?? {} } } }
         : nativeSecret ? { session: openAITranscriptionSession(model, language, native),
         ...(provider === 'morph' ? { expires_after: { anchor: 'created_at', seconds: 60 } } : {}) }

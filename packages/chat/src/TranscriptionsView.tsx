@@ -315,6 +315,8 @@ export default function TranscriptionsView({ gateway, scope, library, storageMod
     operation.current = current;
     const name = t('Microphone transcription');
     const model = liveModel.id;
+    const snapshotOnly = model.startsWith('speechall/');
+    let snapshot = '';
     let final: Transcript = { text: '', segments: [] };
     setError(''); setMuted(false); setTab('streaming'); setPreview({ model, text: '' }); setPhase('connecting');
     try {
@@ -327,6 +329,7 @@ export default function TranscriptionsView({ gateway, scope, library, storageMod
         update(transcript, partial) {
           if (abort.signal.aborted) return;
           final = transcript;
+          if (snapshotOnly) snapshot = partial;
           setPreview({ model, text: final.text, partial });
         } }, undefined, liveModel.pricing);
     } catch (error) {
@@ -334,8 +337,8 @@ export default function TranscriptionsView({ gateway, scope, library, storageMod
     } finally {
       current.setMuted = undefined;
       if (!abort.signal.aborted) {
-        setPreview({ model, text: final.text });
-        if (final.text.trim()) {
+        setPreview(snapshotOnly ? { model, text: '', partial: snapshot } : { model, text: final.text });
+        if (!snapshotOnly && final.text.trim()) {
           setPhase('finishing');
           await store(name, model, final);
         }

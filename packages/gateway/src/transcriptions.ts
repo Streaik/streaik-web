@@ -37,6 +37,7 @@ export type TogetherTranscriptionCredential = { provider: 'together'; model: str
 export type LiveTranscriptionCredential = { provider: 'openai'; secret: string }
   | { provider: 'ticketed-binary'; url: string }
   | { provider: 'morph'; secret: string; url: string }
+  | { provider: 'speechall'; secret: string; url: string }
   | { provider: 'addisai'; session: AddisScribeSession; speakers: boolean }
   | { provider: 'gladia' | 'google' | 'assemblyai'; url: string }
   | { provider: 'deepgram' | 'giggy'; url: string; secret: string }
@@ -84,6 +85,7 @@ export function isLiveTranscriptionModel(model: string, catalogRealtime = false)
 }
 
 export function liveTranscriptionProvider(model: string) {
+  if (/^speechall\/[\w.-]+\.[\w.-]+$/.test(model)) return 'speechall';
   if (addisScribeModel.test(model)) return 'addisai';
   if (model === 'giggy/giggy-stt') return 'giggy';
   if (model === openAIDualTranscription || openAITranscriptionSocket(model) || openAILegacyLive.test(model)) return 'openai';
@@ -410,6 +412,14 @@ export function readLiveTranscriptionCredential(model: string, payload: unknown,
       language: addisScribeModel.exec(model)?.[1] as AddisScribeLanguage } };
   const { value, url, token, expires_at, expiresAt = expires_at } = object(payload);
   if (typeof expiresAt === 'number' && expiresAt * 1000 <= Date.now()) throw new GatewayError('The microphone session credential expired. Start again.');
+  if (provider === 'speechall' && typeof url === 'string' && typeof token === 'string' && /^[!#$%&'*+.\w^`|~-]{1,4096}$/.test(token)
+      && typeof expiresAt === 'number' && Number.isSafeInteger(expiresAt) && expiresAt <= Date.now() / 1000 + 65) {
+    const target = new URL('wss://api.speechall.com/v1/transcribe');
+    target.searchParams.set('model', model.slice('speechall/'.length));
+    target.searchParams.set('language', language?.trim() || 'en');
+    target.searchParams.set('output_format', 'json');
+    if (url === target.href) return { provider, url, secret: token };
+  }
   if (!provider && catalogRealtime && typeof url === 'string' && typeof token === 'string' && /^\S{1,4096}$/.test(token)
       && typeof expiresAt === 'number' && Number.isSafeInteger(expiresAt) && expiresAt <= Date.now() / 1000 + 65) {
     let target: URL | undefined;
