@@ -97,8 +97,8 @@ export default function ImagesView({ gateway, scope, library, route, toolbar, me
       if (decision) {
         const { endpoint, ...agent } = decision;
         // Route on the prompt and request shape, not reference URLs or file contents.
-        const input = JSON.stringify({ prompt, operation: edit ? 'edit' : 'generate', route, references, mask: !!settings.mask,
-          size: general.size, aspectRatio: vercel ? settings.aspectRatio : undefined, count });
+        const input = { prompt, operation: edit ? 'edit' : 'generate', route, references, mask: !!settings.mask,
+          size: general.size, aspectRatio: vercel ? settings.aspectRatio : undefined, count };
         const choices = candidates.map(({ id, name, provider, description, tags }) => ({ value: id,
           description: JSON.stringify({ name, provider, description, tags, supportsEditing: canEditImage(route, id) }) }));
         const winner = await gateway.decideChoice(endpoint, { ...agent, input, choices }, controller.signal);

@@ -140,7 +140,7 @@ export default function SpeechView({ gateway, scope, library, routeOverride, too
         const { endpoint, ...agent } = decision;
         const { voice, instructions, language, outputFormat, speed } = route === '/v1/audio/speech' ? { ...settings.native, language: undefined } : settings.general;
         const decisionRoute = selected.every(model => resolveSpeechRoute(routeOverride, model) === route) ? route : undefined;
-        const input = JSON.stringify({ text, route: decisionRoute, voice, instructions, language, outputFormat, speed });
+        const input = { text, route: decisionRoute, voice, instructions, language, outputFormat, speed };
         const choices = selected.map(({ id, name, provider, description, tags }) => ({ value: id,
           description: JSON.stringify({ name, provider, description, tags }) }));
         const winner = await gateway.decideChoice(endpoint, { ...agent, input, choices }, signal);

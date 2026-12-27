@@ -1,10 +1,12 @@
+import type { JSONValue } from 'ai';
 import { asRecord } from './directMetrics.ts';
+import { decisionInputText, decisionState } from './decisionChoice.ts';
 import type { GatewayDecisionEndpoint } from './decisionChoice.ts';
 
-export function decisionSearchBody(endpoint: GatewayDecisionEndpoint, model: string, input: string, predicates: readonly string[]) {
+export function decisionSearchBody(endpoint: GatewayDecisionEndpoint, model: string, input: JSONValue, predicates: readonly string[]) {
   const questions = predicates.map((instructions, index) => ({ name: `item_${index}`, instructions }));
-  return endpoint === '/v1/decisions' ? { model, input, questions: questions.map(question => ({ type: 'predicate', ...question })) }
-    : { model, state: input, questions: Object.fromEntries(questions.map(({ name, instructions }) => [name, { type: 'boolean', instructions }])) };
+  return endpoint === '/v1/decisions' ? { model, input: decisionInputText(input), questions: questions.map(question => ({ type: 'predicate', ...question })) }
+    : { model, state: decisionState(input), questions: Object.fromEntries(questions.map(({ name, instructions }) => [name, { type: 'boolean', instructions }])) };
 }
 
 export function readDecisionSearch(endpoint: GatewayDecisionEndpoint, payload: unknown, count: number) {

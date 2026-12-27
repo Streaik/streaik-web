@@ -3,7 +3,7 @@ export type GatewayDecisionEndpoint = typeof gatewayDecisionEndpoints[number];
 
 export type DecisionChoice = {
   model: string;
-  input: string;
+  input: JSONValue;
   instructions: string;
   choices: readonly { value: string; description: string }[];
 };
@@ -16,10 +16,15 @@ export type DecisionChoiceResult = {
 
 const question = 'chat_model';
 
+export const decisionInputText = (input: JSONValue) => typeof input === 'string' ? input : JSON.stringify(input);
+export const decisionState = (input: JSONValue) => [typeof input === 'string'
+  ? { type: 'text' as const, text: input }
+  : { type: 'json' as const, value: input }];
+
 export function decisionChoiceBody(endpoint: GatewayDecisionEndpoint, { model, input, instructions, choices }: DecisionChoice) {
   return endpoint === '/v1/decisions'
-    ? { model, input, questions: [{ type: 'choice', name: question, instructions, choices }] }
-    : { model, state: input, questions: { [question]: {
+    ? { model, input: decisionInputText(input), questions: [{ type: 'choice', name: question, instructions, choices }] }
+    : { model, state: decisionState(input), questions: { [question]: {
       type: 'choice', instructions, criteria: Object.fromEntries(choices.map(({ value, description }) => [value, description])),
     } } };
 }
@@ -59,6 +64,7 @@ export function readDecisionChoice(endpoint: GatewayDecisionEndpoint, payload: u
   } else if (endpoint === '/api/decisions') {
     for (const [value, score] of Object.entries(record(scoresPayload) ?? {})) addScore(value, score);
   }
-  return { choice: answer.choice, ...(probability(answer.confidence) && { confidence: answer.confidence }),
+  return { choice: answer.choice, ...(endpoint === '/v1/decisions' && probability(answer.confidence) && { confidence: answer.confidence }),
     ...(scores.size > 0 && { probabilities: Array.from(scores, ([value, probability]) => ({ value, probability })) }) };
 }
+import type { JSONValue } from 'ai';

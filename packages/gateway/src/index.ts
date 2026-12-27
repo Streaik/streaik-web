@@ -3,7 +3,7 @@ import { asRecord } from './directMetrics.ts';
 import { prepareVideoAttachments, videoReadMode } from './videoRead.ts';
 export { clientVideoCall, localVideoSource, videoCallName, videoReadMode } from './videoRead.ts';
 import { sendGatewayChat, type ChatRetryOptions, type ChatRetryProgress } from './chatRetry.ts';
-import type { UIMessage } from 'ai';
+import type { JSONValue, UIMessage } from 'ai';
 import { readGatewayError, sanitizeChatErrors } from './errorDetails.ts';
 import { nativeChatTransport } from './nativeChat.ts';
 import { compatibilityAnthropicStream, isResumable, maxAnthropicResumptions, withAnthropicResumptionBeta } from './anthropicResumption.ts';
@@ -780,7 +780,7 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
       return readLiveTranscriptionCredential(model, payload, language, speechmatics?.region, addis, catalogRealtime);
     },
     decideChoiceResult,
-    async decideSearch(endpoint: GatewayDecisionEndpoint, model: string, input: string, predicates: readonly string[], signal: AbortSignal) {
+    async decideSearch(endpoint: GatewayDecisionEndpoint, model: string, input: JSONValue, predicates: readonly string[], signal: AbortSignal) {
       const provider = /^([a-z0-9-]+)\/.+$/u.exec(model)?.[1];
       if (!provider || !gatewayDecisionEndpoints.includes(endpoint) || !predicates.length || predicates.length > 32)
         throw new GatewayError('Invalid Decisions search request.');

@@ -51,8 +51,8 @@ export async function decideGatewayChatRoute(gateway: Gateway, { endpoint, ...ro
   const profile = providers.find(provider => provider.id === model.split('/')[0]);
   const hints = profile?.apiBaseUrl ? providerLanguageEndpoints(profile) : [];
   const nativeEndpointHints = gatewayChatEndpoints.filter(value => value !== '/api/chat' && hints.includes(value));
-  const input = JSON.stringify({ model, currentRoute, nativeEndpointHints, browserTools: tools.length > 0,
-    conversation: chatDecisionConversation(messages) });
+  const input = { model, currentRoute, nativeEndpointHints, browserTools: tools.length > 0,
+    conversation: chatDecisionConversation(messages) };
   const decision = { endpoint, ...router, choices, currentRoute };
   let result: DecisionChoiceResult | undefined;
   try {

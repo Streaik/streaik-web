@@ -50,7 +50,7 @@ export function appDecisionRouter(store: ReturnType<typeof useAgents>, catalog: 
 
 export function chatDecisionInput(messages: ChatMessage[], agent?: DecisionAgentContext) {
   const conversation = chatDecisionConversation(messages);
-  return JSON.stringify(agent ? { agent: { name: agent.name, description: agent.description, instructions: agent.instructions }, conversation } : conversation);
+  return agent ? { agent: { name: agent.name, description: agent.description, instructions: agent.instructions }, conversation } : conversation;
 }
 
 export function chatDecisionConversation(messages: ChatMessage[]) {
