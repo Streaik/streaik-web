@@ -1,4 +1,4 @@
-import { deepgramTranscriptionSwitches, openAITranscriptionFormats, usesTranscriptionWebSocket } from '@streaik/gateway';
+import { deepgramTranscriptionSwitches, openAITranscriptionFormats, transcriptionTimestampGranularities, usesTranscriptionWebSocket } from '@streaik/gateway';
 import type { GatewayTranscriptionEndpoint, TranscriptionConfig } from '@streaik/gateway';
 import { Button, Switch } from '@streaik/themes';
 import { useId, useLayoutEffect, useRef, useState } from 'react';
@@ -210,7 +210,8 @@ function transcriptionForm(route: string, model?: string) {
 }
 
 export function hasTranscriptionSettings(route: GatewayTranscriptionEndpoint, fileModel?: string, liveModel?: string) {
-  return !!(transcriptionForm(liveModel && !usesTranscriptionWebSocket(liveModel) ? 'webrtc' : 'websocket', liveModel) || transcriptionForm(route, fileModel));
+  return !!(route === '/api/transcriptions' && fileModel
+    || transcriptionForm(liveModel && !usesTranscriptionWebSocket(liveModel) ? 'webrtc' : 'websocket', liveModel) || transcriptionForm(route, fileModel));
 }
 
 export function TranscriptionSettingsDialog({ initial, onSave, onClose, route, fileModel, liveModel }: {
@@ -223,19 +224,20 @@ export function TranscriptionSettingsDialog({ initial, onSave, onClose, route, f
   const dialog = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => { if (dialog.current && !dialog.current.open) dialog.current.showModal(); }, []);
   const [value, setValue] = useState(initial);
-  const [tab, setTab] = useState('general');
+  const [tab, setTab] = useState<string>();
   const [reset, setReset] = useState(0);
   const fileProvider = fileModel?.split('/')[0];
   const liveProvider = liveModel?.split('/')[0];
   const native = route === '/v1/audio/transcriptions';
+  const batch = route === '/api/transcriptions' && !!fileModel;
   const fileForm = transcriptionForm(route, fileModel);
   const liveForm = transcriptionForm(liveModel && !usesTranscriptionWebSocket(liveModel) ? 'webrtc' : 'websocket', liveModel);
   const Override = fileForm && fileOverrides[fileForm.id];
   const panels = [...new Set([fileForm && fileProvider, liveForm && liveProvider].filter((provider): provider is string => !!provider))];
-  const general = native && panels.includes('openai');
-  const tabs = [...(general ? [['general', t('General'), 'settings'] as const] : []), ...panels.filter(provider => !(general && provider === 'openai'))
+  const nativeGeneral = native && panels.includes('openai');
+  const tabs = [...(batch || nativeGeneral ? [['general', t('General'), 'settings'] as const] : []), ...panels.filter(provider => !(nativeGeneral && provider === 'openai'))
     .map(provider => [provider, providerName(provider)] as const)];
-  const active = tabs.some(([key]) => key === tab) ? tab : tabs[0]?.[0];
+  const active = tabs.some(([key]) => key === tab) ? tab : nativeGeneral ? 'general' : panels[0] ?? tabs[0]?.[0];
   const liveDraft = liveModel ? liveTranscriptionDraft(liveModel, value) : {};
   const googleLive = configObject(liveDraft.inputAudioTranscription);
   const updateLive = (options: TranscriptionConfig) => {
@@ -251,8 +253,17 @@ export function TranscriptionSettingsDialog({ initial, onSave, onClose, route, f
       {!!tabs.length && <DialogTabs id={id} label={t('Transcription settings sections')} tabs={tabs} value={active ?? ''} onChange={setTab} />}
       {!tabs.length && <p role="status">{t('No settings for this model and route.')}</p>}
       {tabs.map(([key]) => {
-        const provider = key === 'general' ? 'openai' : key;
+        const provider = key === 'general' && nativeGeneral ? 'openai' : key;
         return <div key={key} role="tabpanel" id={`${id}-${key}-panel`} aria-labelledby={`${id}-${key}-tab`} hidden={active !== key} onInvalid={() => setTab(key)}>
+          {key === 'general' && batch && <section className="chat-tool-card">
+            <h3>{t('Timestamp granularity')}</h3>
+            <div className="chat-tool-switches">
+              {transcriptionTimestampGranularities.map(kind => f.toggle(kind === 'word' ? 'Word timestamps' : 'Segment timestamps',
+                value.timestampGranularities?.includes(kind), checked => setValue(current => ({ ...current,
+                  timestampGranularities: transcriptionTimestampGranularities.filter(item => item === kind ? checked : current.timestampGranularities?.includes(item)),
+                }))))}
+            </div>
+          </section>}
           {fileModel && fileForm && provider === fileProvider && <section className="chat-tool-card">
             <h3>{key === 'general' ? providerName(provider) : t(provider === 'openai' || provider === 'google' ? 'General' : 'File transcription')}</h3>
             <div className="image-settings-fields">{Override ? <Override key={reset} model={fileModel} route={route} options={value.providerOptions[provider] ?? {}}
@@ -276,7 +287,10 @@ export function TranscriptionSettingsDialog({ initial, onSave, onClose, route, f
         </div>;
       })}
       <footer className="chat-tool-footer">
-        {!!tabs.length && <Button type="button" variant="subtle" onClick={() => { setValue(defaultTranscriptionProviders); setTab('general'); setReset(value => value + 1); }}>{t('Restore defaults')}</Button>}
+        {!!tabs.length && <Button type="button" variant="subtle" onClick={() => {
+          setValue(current => ({ ...defaultTranscriptionProviders, timestampGranularities: batch ? undefined : current.timestampGranularities }));
+          setTab('general'); setReset(value => value + 1);
+        }}>{t('Restore defaults')}</Button>}
         <Button type="button" variant="subtle" onClick={() => dialog.current?.close()}>{t('Cancel')}</Button>
         {!!tabs.length && <Button type="submit" variant="primary">{t('Save')}</Button>}
       </footer>

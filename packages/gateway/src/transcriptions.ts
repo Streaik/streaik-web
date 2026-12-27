@@ -21,7 +21,10 @@ export type Transcript = { text: string; segments: TranscriptSegment[]; duration
   realtimeUsage?: { source: 'browser'; finalAudioMs?: number; totalAudioMs?: number; billedAudioMs?: number } };
 type TranscriptionValue = string | number | boolean | null | TranscriptionConfig | readonly TranscriptionValue[];
 export type TranscriptionConfig = { [key: string]: TranscriptionValue | undefined };
-export type TranscriptionOptions = { providerOptions?: Readonly<Record<string, TranscriptionConfig>>; language?: string; prompt?: string; diarization?: boolean };
+export const transcriptionTimestampGranularities = ['word', 'segment'] as const;
+export type TranscriptionTimestampGranularity = typeof transcriptionTimestampGranularities[number];
+export type TranscriptionOptions = { providerOptions?: Readonly<Record<string, TranscriptionConfig>>; language?: string; prompt?: string;
+  diarization?: boolean; timestampGranularities?: readonly TranscriptionTimestampGranularity[] };
 export type GoogleLiveTranscriptionConfig = { languageCodes?: string[]; customVocabulary?: string[]; mode?: 'VERBATIM' | 'SMART'; sourceText?: string };
 export type LiveTranscriptionOptions = { language?: string; google?: GoogleLiveTranscriptionConfig; speechmatics?: { region?: string }; chatTurns?: boolean; native?: TranscriptionConfig; catalogRealtime?: boolean };
 export type NativeSocketTranscriptionProvider = 'elevenlabs' | 'soniox' | 'mistral' | 'deepl' | 'palabraai' | 'fishaudio' | 'voicemaker' | 'aircapsai';
@@ -166,8 +169,8 @@ function fileOptions(route: GatewayTranscriptionEndpoint, model: string, setting
   const options: TranscriptionConfig = Object.fromEntries(Object.entries(config).filter(([key, value]) => value !== undefined && !owned.has(key.toLowerCase())));
   if (options.language === undefined && settings.language?.trim()) options.language = settings.language.trim();
   if (typeof options.language === 'string') options.language = options.language.trim() || undefined;
-  // The compatibility endpoints always return the SDK response, not a native response format.
-  if (!native) delete options.response_format;
+  // OpenRouter's batch response format controls timing detail upstream; the gateway still returns the SDK shape.
+  if (!native && !(batch && provider === 'openrouter')) delete options.response_format;
   if (provider === 'openai') {
     const diarized = model.includes('transcribe-diarize');
     if (!diarized) {
@@ -244,7 +247,8 @@ export async function transcriptionBody(route: GatewayTranscriptionEndpoint, mod
   }
   const stream = route === '/api/transcriptions/stream';
   return {
-    body: JSON.stringify({ model, audio: await base64(file), ...(stream ? { inputAudioFormat: { type: mediaType } } : { mediaType }),
+    body: JSON.stringify({ model, audio: await base64(file), ...(stream ? { inputAudioFormat: { type: mediaType } } : { mediaType,
+      ...(settings.timestampGranularities?.length && { timestampGranularities: settings.timestampGranularities }) }),
       ...(Object.keys(options).length ? { providerOptions: { [provider]: options } } : {}) }),
     headers: { 'content-type': 'application/json', accept: stream ? 'text/event-stream' : 'application/json' },
   };

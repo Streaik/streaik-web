@@ -211,7 +211,9 @@ export default function TranscriptionsView({ gateway, scope, library, storageMod
     const streaming = target.route === '/api/transcriptions/stream';
     if (streaming) setPreview({ model: target.model, text: '' });
     try {
-      const send = (part: File, before = '') => gateway.transcribe(target.route, target.model, part, { providerOptions: settings.providerOptions }, signal,
+      const send = (part: File, before = '') => gateway.transcribe(target.route, target.model, part, {
+        providerOptions: settings.providerOptions, timestampGranularities: settings.timestampGranularities,
+      }, signal,
         chunk => setPreview({ model: target.model, text: [before, chunk].filter(Boolean).join(' ') }));
       let transcript: Transcript;
       const limit = Math.min(transcriptionUploadLimit(target.route), splitting.maxChunkSizeMb * 1024 * 1024);

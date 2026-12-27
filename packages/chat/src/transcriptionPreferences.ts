@@ -1,5 +1,5 @@
-import { gatewayTranscriptionEndpoints, isTranscriptionEndpoint, supportsFileTranscription } from '@streaik/gateway';
-import type { CatalogModel, GatewayTranscriptionEndpoint, GoogleLiveTranscriptionConfig, LiveTranscriptionOptions, TranscriptionConfig } from '@streaik/gateway';
+import { gatewayTranscriptionEndpoints, isTranscriptionEndpoint, supportsFileTranscription, transcriptionTimestampGranularities } from '@streaik/gateway';
+import type { CatalogModel, GatewayTranscriptionEndpoint, GoogleLiveTranscriptionConfig, LiveTranscriptionOptions, TranscriptionConfig, TranscriptionTimestampGranularity } from '@streaik/gateway';
 import { useState } from 'react';
 import { transcriptionSettingsKey } from './transcriptionSplitPreferences.ts';
 
@@ -8,6 +8,7 @@ export const transcriptionPickerModels = (catalog: readonly CatalogModel[], rout
   catalog.filter(model => supportsFileTranscription(route, model));
 export type TranscriptionProviderPreferences = {
   providerOptions: Record<string, TranscriptionConfig>;
+  timestampGranularities?: readonly TranscriptionTimestampGranularity[];
   googleLive: GoogleLiveTranscriptionConfig;
   speechmaticsRegion?: string;
   liveLanguages: Record<string, string | undefined>;
@@ -89,7 +90,9 @@ export function useTranscriptionPreferences(scope?: string) {
           language_config: provider === 'gladia' && language ? { languages: [language] } : undefined } } : {}),
         ...(provider === 'deepgram' && language ? { deepgram: { language } } : {}),
       };
+      const savedTimestamps: unknown = data.timestampGranularities;
       return { model, providerOptions: data.providerOptions ?? legacyOptions,
+        timestampGranularities: Array.isArray(savedTimestamps) ? transcriptionTimestampGranularities.filter(value => savedTimestamps.includes(value)) : undefined,
         googleLive: data.googleLive ?? (provider === 'google' && language ? { languageCodes: [language] } : {}),
         speechmaticsRegion: ['global', 'eu', 'us', 'au'].includes(data.speechmaticsRegion) ? data.speechmaticsRegion : undefined,
         liveLanguages: data.liveLanguages ?? (provider !== 'google' && language ? { [provider]: language } : {}),

@@ -44,6 +44,8 @@ export { deepgramTranscriptionSwitches, deepLTargetLanguage, gatewayTranscriptio
 export type { BinaryNativeTranscriptionCredential, BreadTranscriptionCredential, GatewayTranscriptionEndpoint, GoogleLiveTranscriptionConfig, LiveTranscriptionOptions, NativeSocketTranscriptionCredential, TogetherTranscriptionCredential, Transcript, TranscriptSegment, TranscriptionConfig, TranscriptionOptions } from './transcriptions.ts';
 export { giggyProtocols, giggyUuid } from './giggy.ts';
 export { transcriptionResult } from './transcriptions.ts';
+export { transcriptionTimestampGranularities } from './transcriptions.ts';
+export type { TranscriptionTimestampGranularity } from './transcriptions.ts';
 export { isMediaHeader } from './mediaResponse.ts';
 import { readTokenPricing } from './tokenPricing.ts';
 import { providerVoiceForModel, readProviderVoiceCredential } from './providerVoice.ts';

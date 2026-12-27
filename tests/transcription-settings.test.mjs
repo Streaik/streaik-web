@@ -7,6 +7,21 @@ import { transcriptionSettingsKey } from '../packages/chat/src/transcriptionSpli
 
 const audio = new File(['audio'], 'test.wav', { type: 'audio/wav' });
 
+test('only batch transcription serializes the generic timestamp granularities', async () => {
+  const model = 'openrouter/listener';
+  const settings = { timestampGranularities: ['word', 'segment'], providerOptions: { openrouter: { language: 'nl', response_format: 'json' } } };
+  const batch = JSON.parse((await transcriptionBody('/api/transcriptions', model, audio, settings)).body);
+  assert.deepEqual(batch.timestampGranularities, ['word', 'segment']);
+  assert.deepEqual(batch.providerOptions, settings.providerOptions);
+  const stream = JSON.parse((await transcriptionBody('/api/transcriptions/stream', model, audio, settings)).body);
+  assert.equal(stream.timestampGranularities, undefined);
+  assert.equal(stream.providerOptions.openrouter.response_format, undefined);
+  const native = (await transcriptionBody('/v1/audio/transcriptions', model, audio, settings)).body;
+  assert.equal(native.has('timestampGranularities'), false);
+  assert.equal(native.has('timestamp_granularities[]'), false);
+  assert.equal(JSON.parse((await transcriptionBody('/api/transcriptions', model, audio, { timestampGranularities: [] })).body).timestampGranularities, undefined);
+});
+
 test('Vercel routes send selected native options without accepting request controls', async () => {
   const settings = { providerOptions: {
     openai: { language: '  en ', prompt: 'Terms', temperature: 0, response_format: 'text' },

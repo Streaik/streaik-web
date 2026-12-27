@@ -97,21 +97,29 @@ test('a discovered SonexLabs transcription model uploads through the existing BY
   await expect(start(page)).toBeDisabled();
 });
 
-test('only the native OpenAI route uses General; Vercel routes keep provider settings separate', { tag: '@provider-forms' }, async ({ page }) => {
+test('batch timestamps persist separately from native and streaming transcription settings', { tag: '@provider-forms' }, async ({ page }) => {
   await openTranscriptions(page);
   let dialog = await transcriptionSettings(page);
   await expect(dialog.getByRole('tab', { name: 'OpenAI', selected: true })).toBeVisible();
   await expect(dialog.getByText('Native options', { exact: true })).toHaveCount(0);
-  await expect(dialog.getByRole('tab', { name: 'General' })).toHaveCount(0);
   await expect(dialog.getByRole('heading', { name: 'General', exact: true })).toBeVisible();
   await expect(dialog.getByLabel('Response format')).toHaveCount(0);
   await expect(dialog.getByRole('switch', { name: 'Split large audio files' })).toHaveCount(0);
   await dialog.getByLabel('Transcription prompt').fill('Spell Streaik exactly.');
+  await dialog.getByRole('tab', { name: 'General', exact: true }).click();
+  await dialog.getByRole('switch', { name: 'Word timestamps' }).check();
+  await dialog.getByRole('switch', { name: 'Segment timestamps' }).check();
   await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+  dialog = await transcriptionSettings(page);
+  await dialog.getByRole('tab', { name: 'General', exact: true }).click();
+  await expect(dialog.getByRole('switch', { name: 'Word timestamps' })).toBeChecked();
+  await expect(dialog.getByRole('switch', { name: 'Segment timestamps' })).toBeChecked();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
 
   await chooseRoute(page, '/api/transcriptions/stream');
   dialog = await transcriptionSettings(page);
   await expect(dialog.getByRole('tab', { name: 'OpenAI', selected: true })).toBeVisible();
+  await expect(dialog.getByRole('tab', { name: 'General', exact: true })).toHaveCount(0);
   await expect(dialog.getByLabel('Transcription prompt')).toHaveValue('Spell Streaik exactly.');
   await expect(dialog.getByLabel('Response format')).toHaveCount(0);
   await dialog.getByRole('button', { name: 'Cancel' }).click();
@@ -133,7 +141,7 @@ test('only the native OpenAI route uses General; Vercel routes keep provider set
   await expect(page.getByText('Plain text transcript', { exact: true })).toBeVisible();
 });
 
-test('transcription settings are disabled without a form for the selected model and route', { tag: '@provider-forms' }, async ({ page }) => {
+test('batch General is available without a provider form; other routes are unchanged', { tag: '@provider-forms' }, async ({ page }) => {
   const googleBatchModel = 'google/gemini-2.5-flash';
   const modelWithoutForm = 'openrouter/transcription-model';
   await openTranscriptions(page, 'Google', [
@@ -144,7 +152,10 @@ test('transcription settings are disabled without a form for the selected model 
   const button = transcriptionSettingsButton(page);
   await expect(button).toBeDisabled();
   await chooseModel(page, modelWithoutForm);
-  await expect(button).toBeDisabled();
+  const general = await transcriptionSettings(page);
+  await expect(general.getByRole('tab', { name: 'General', selected: true })).toBeVisible();
+  await expect(general.getByRole('switch', { name: 'Word timestamps' })).toBeVisible();
+  await general.getByRole('button', { name: 'Cancel', exact: true }).click();
 
   await chooseModel(page, googleBatchModel);
   const dialog = await transcriptionSettings(page);
