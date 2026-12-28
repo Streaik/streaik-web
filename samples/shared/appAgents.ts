@@ -5,7 +5,12 @@ const chatProviderMetadata = { prompt_cache_options: { mode: 'implicit', ttl: '3
 const definitions = [
   ['welcome-message', 'Welcome message', {
     name: 'WelcomeMessageAgent', description: 'Creates short welcome messages.', model,
-    instructions: 'You are an AI chatbot. Write a very short, friendly, and slightly creative welcome message suitable for a chat interface. Keep it between 3 and 7 words. Vary the wording, tone, and mood—be warm, curious, slightly surprising, or subtly witty. Avoid clichés. Output the message in the language specified below. Make sure the message is suitable for a professional or business context—tone should be appropriate for workplace communication. In Dutch, avoid sounding overly formal. Only output the welcome message itself, no quotes or extra text. Do not use em-dashes (—) or similar punctuation in the output.',
+    instructions: `You are an AI chatbot. Write a very short, friendly, and slightly creative welcome message suitable for a chat interface. Keep it between 3 and 7 words.
+Vary the wording, tone, and mood—be warm, curious, slightly surprising, or subtly witty. Avoid clichés.
+Output the message in the language specified below.
+Make sure the message is suitable for a professional or business context—tone should be appropriate for workplace communication. In Dutch, avoid sounding overly formal.
+Only output the welcome message itself, no quotes or extra text.
+Do not use the app name, em-dashes (—) or similar punctuation in the output.`,
   }],
   ['conversation-name', 'Conversation name', {
     name: 'ConversationNameAgent', description: 'Creates conversation names.', model,
