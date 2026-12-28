@@ -46,7 +46,7 @@ export function createChatVoiceOutput(gateway: Gateway, target: ChatVoiceSpeech,
       }
     }
     signal.throwIfAborted();
-    if (!clip && realtimeOnly) throw new GatewayError('This speech model requires Direct WebSocket.');
+    if (!clip && realtimeOnly) throw new GatewayError('This speech model requires WebSocket.');
     const audio = new Audio();
     let progressive: ReturnType<typeof progressiveSpeech>;
     let pcm: ReturnType<typeof pcmSpeechPlayback>;

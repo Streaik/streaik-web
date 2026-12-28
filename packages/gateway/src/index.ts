@@ -545,7 +545,7 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
       if (!root) throw new GatewayError('No gateway is configured.');
       const match = /^([a-z0-9-]+)\/(\S+)$/.exec(speech.model);
       if (!match) throw new GatewayError('Choose a valid speech model.');
-      if (isRealtimeOnlySpeechModel(speech.model)) throw new GatewayError('This speech model requires Direct WebSocket. Switch routes or choose an HTTP speech model.');
+      if (isRealtimeOnlySpeechModel(speech.model)) throw new GatewayError('This speech model requires WebSocket. Switch routes or choose an HTTP speech model.');
       if (!speech.text.trim()) throw new GatewayError('Enter text to generate speech.');
       const body = speechRequestBody(endpoint, speech, match[1]);
       const accept = endpoint === '/api/speech' ? 'application/json' : endpoint === '/api/speech/stream' || speech.streamFormat === 'sse'
@@ -557,7 +557,7 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
     },
     async generateRealtimeSpeech(speech: SpeechRequest, signal: AbortSignal, onPcm?: SpeechPcm) {
       const provider = realtimeSpeechProvider(speech.model);
-      if (!provider) throw new GatewayError('This speech model does not support Direct WebSocket. Choose a Gateway route or a compatible model.');
+      if (!provider) throw new GatewayError('This speech model does not support WebSocket. Choose an HTTP speech route or a compatible model.');
       if (!root) throw new GatewayError('No gateway is configured.');
       const path = speech.model.split('/').map(encodeURIComponent).join('/');
       let billableSpeechAttempt = false;

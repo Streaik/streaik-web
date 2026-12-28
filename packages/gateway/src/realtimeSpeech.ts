@@ -188,7 +188,7 @@ function openAIProtocol(localModel: string, request: SpeechRequest, output: Spee
 function protocolFor(request: SpeechRequest, output: SpeechPcm): Protocol {
   const { model, text, voice, speed, language, outputFormat, instructions, streamFormat, providerOptions } = request;
   const provider = realtimeSpeechProvider(model);
-  if (!provider) throw new GatewayError('This speech model does not support Direct WebSocket. Choose a Gateway route or a compatible model.');
+  if (!provider) throw new GatewayError('This speech model does not support WebSocket. Choose an HTTP speech route or a compatible model.');
   if (!text.trim() || text.length > 100_000) throw new GatewayError('Enter between 1 and 100,000 characters for WebSocket speech.');
   if (outputFormat && outputFormat !== 'wav') throw invalidSetting('The selected output format');
   if (instructions && provider !== 'openai') throw invalidSetting('Instructions');

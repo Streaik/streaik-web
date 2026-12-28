@@ -430,7 +430,7 @@ export const chatMessages = {
   'Add speaker': ['Spreker toevoegen', 'Añadir hablante'],
   'Remove speaker': ['Spreker verwijderen', 'Quitar hablante'],
   'Enter a different name for each speaker.': ['Voer voor elke spreker een andere naam in.', 'Introduce un nombre distinto para cada hablante.'],
-  'Choose a Google speech model and a Gateway route for this transcript.': ['Kies een Google-spraakmodel en een gatewayroute voor dit transcript.', 'Elige un modelo de voz de Google y una ruta de la pasarela para esta transcripción.'],
+  'Choose a Google speech model and an HTTP speech route for this transcript.': ['Kies een Google-spraakmodel en een HTTP-spraakroute voor dit transcript.', 'Elige un modelo de voz de Google y una ruta HTTP de voz para esta transcripción.'],
   'The transcript must contain turns for two speakers.': ['Het transcript moet tekst van twee sprekers bevatten.', 'La transcripción debe incluir intervenciones de dos hablantes.'],
   'In Google speech settings, assign a voice to each speaker using the exact names in the transcript.': ['Wijs in de spraakinstellingen van Google een stem toe aan elke spreker. Gebruik de exacte namen uit het transcript.', 'En los ajustes de voz de Google, asigna una voz a cada hablante usando los nombres exactos de la transcripción.'],
   'Import one Google speaker transcript at a time.': ['Importeer één Google-sprekerstranscript tegelijk.', 'Importa una sola transcripción de Google a la vez.'],

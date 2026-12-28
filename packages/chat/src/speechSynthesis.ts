@@ -15,7 +15,7 @@ export function synthesizeSpeech(gateway: Gateway, route: SpeechRoute, model: Ca
   const transcript = parseGoogleTranscript(text);
   if (transcript) {
     if (!model.id.startsWith('google/') || route === 'websocket')
-      throw new GatewayError('Choose a Google speech model and a Gateway route for this transcript.');
+      throw new GatewayError('Choose a Google speech model and an HTTP speech route for this transcript.');
     const names = transcriptSpeakers(transcript[0].content);
     const speakers = settings.googleSpeakers ?? [];
     if (names.length !== 2) throw new GatewayError('The transcript must contain turns for two speakers.');
@@ -30,7 +30,7 @@ export function synthesizeSpeech(gateway: Gateway, route: SpeechRoute, model: Ca
     if (speech_config) putGoogleSpeech(speech_config);
   }
   if (route !== 'websocket') return gateway.generateSpeech(route, request, signal, callbacks?.audio);
-  if (!supportsRealtimeSpeech(model)) throw new GatewayError('This speech model does not support Direct WebSocket. Choose a Gateway route or a compatible model.');
+  if (!supportsRealtimeSpeech(model)) throw new GatewayError('This speech model does not support WebSocket. Choose an HTTP speech route or a compatible model.');
   if (!callbacks?.automatic || !['evomlabs', 'zeligate', 'addisai'].includes(model.provider))
     return gateway.generateRealtimeSpeech(request, signal, callbacks?.pcm);
   return (async () => {

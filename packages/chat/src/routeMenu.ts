@@ -3,7 +3,7 @@ import type { ChatRoute, NativeChatEndpoint } from '@streaik/gateway';
 import type { ChatView } from './ChatNavigation';
 import type { ImageRouteSetting } from './imageRoute';
 import type { TranscriptionRouteSetting } from './transcriptionPreferences';
-import type { SpeechRouteSetting } from './speechPreferences';
+import type { SpeechRoute, SpeechRouteSetting } from './speechPreferences';
 import type { DecisionRoute } from './modelDecisions';
 import type { AgentChatRoute } from './agentChat';
 
@@ -28,7 +28,7 @@ export function pageRouteMenu(view: ChatView, { chat, agents, decisions, images,
   decisions?: { selected: DecisionRoute; onSelect: (route: DecisionRoute) => void };
   images?: ImageRouteSetting;
   transcriptions?: TranscriptionRouteSetting;
-  speech?: SpeechRouteSetting & { direct: boolean };
+  speech?: SpeechRouteSetting;
 }): RouteMenu | undefined {
   const decisionGroup = decisions && choices('decisions', decisions.selected, ['off', ...gatewayDecisionEndpoints] as const,
     decisions.onSelect, { label: 'Decisions' }, endpoint => endpoint === 'off' ? 'Off' : endpoint);
@@ -69,8 +69,8 @@ export function pageRouteMenu(view: ChatView, { chat, agents, decisions, images,
       break;
     case 'speech': {
       if (!speech) return;
-      const groups = [choices('gateway', speech.selected ?? '', gatewaySpeechEndpoints, speech.onSelect, { label: 'Gateway' })];
-      if (speech.direct) groups.push(choices('direct', speech.selected ?? '', ['websocket'] as const, speech.onSelect, { label: 'Direct' }, () => 'WebSocket'));
+      const groups = [choices<SpeechRoute>('gateway', speech.selected ?? '', [...gatewaySpeechEndpoints, 'websocket'], speech.onSelect,
+        { label: 'Gateway' }, endpoint => endpoint === 'websocket' ? 'WebSocket' : endpoint)];
       if (decisionGroup) groups.push(decisionGroup);
       return { groups };
     }

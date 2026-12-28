@@ -79,6 +79,16 @@ function SpeechClip({ item, showProviderLogo, menuContainer, onDelete, onPlay }:
   }
 }
 
+function PendingSpeechClip({ model, showProviderLogo }: { model: string; showProviderLogo: boolean }) {
+  // Measure with the same header and responsive audio controls, without loading any audio.
+  return <li className="catalog-card speech-clip speech-clip-pending image-shimmer" aria-hidden="true" inert>
+    <AudioCardHeader model={model} timestamp={Date.now()} name="" showProviderLogo={showProviderLogo} menuContainer={null} onDelete={() => {}} />
+    <AudioPlayer preload="none" aria-label="" />
+    <p className="speech-clip-preview">&nbsp;</p>
+    <footer className="catalog-card-footer media-card-footer"><span className="chat-row-button" /></footer>
+  </li>;
+}
+
 export default function SpeechView({ gateway, scope, library, routeOverride, toolbar, menuContainer, models, selected, onSelect, loading: loadingModels, router, status, blocked, dictation, launch, favorites, showProviderLogo }: {
   gateway: Gateway; scope?: string; library?: ContentStorage['speech']; routeOverride?: SpeechRoute; toolbar: HTMLDivElement | null;
   models: readonly CatalogModel[]; selected: CatalogModel[]; onSelect: (ids: string[]) => void;
@@ -100,7 +110,9 @@ export default function SpeechView({ gateway, scope, library, routeOverride, too
   const [historyError, setHistoryError] = useState('');
   const [error, setError] = useState('');
   const [warnings, setWarnings] = useState<string[]>([]);
-  const [phase, setPhase] = useState<'choosing' | 'generating'>();
+  const [phase, setPhase] = useState<'choosing' | 'generating' | 'finishing'>();
+  const [pendingModel, setPendingModel] = useState('');
+  const pending = phase === 'choosing' || phase === 'generating';
   const [preview, setPreview] = useState(false);
   const audio = useRef<HTMLAudioElement>(null);
   const playback = useRef<ReturnType<typeof progressiveSpeech>>(undefined);
@@ -142,6 +154,7 @@ export default function SpeechView({ gateway, scope, library, routeOverride, too
     // Prepare audio during Send even if Decisions must pick a winner asynchronously.
     const live = selected.some(model => resolveSpeechRoute(routeOverride, model) === 'websocket') ? pcmSpeechPlayback() : undefined;
     pcmPlayback.current = live;
+    setPendingModel(selected[0].id);
     setPhase(decision ? 'choosing' : 'generating');
     setError('');
     setWarnings([]);
@@ -159,6 +172,7 @@ export default function SpeechView({ gateway, scope, library, routeOverride, too
         const chosen = selected.find(({ id }) => id === winner);
         if (!chosen) throw new GatewayError('Decisions did not return one of the selected models.');
         model = chosen;
+        setPendingModel(model.id);
         setPhase('generating');
       }
       const actualRoute = resolveSpeechRoute(routeOverride, model);
@@ -184,6 +198,7 @@ export default function SpeechView({ gateway, scope, library, routeOverride, too
         title: Array.from(title.trim().replace(/\s+/g, ' ')).slice(0, 72).join('') };
       setWarnings(warnings);
       setItems(current => [item, ...current]);
+      setPhase('finishing');
       setDraft('');
       if (library) try { await library.save(item); } catch (error) {
         if (!signal.aborted) setError(contentStorageMessage(error, 'Could not save the generated speech.'));
@@ -225,21 +240,22 @@ export default function SpeechView({ gateway, scope, library, routeOverride, too
         speech={{ text: draft, onChange: setDraft, onSettings: () => setShowSettings(true), onSend: () => { void generate(); } }} />
       {status && <p className="chat-attachment-notice" role="status">{status}</p>}
       {!blocked && modelNotice && <p className="chat-attachment-notice" role="status">{t(modelNotice)}</p>}
-      {phase && <p className="chat-attachment-notice" role="status">{t(phase === 'choosing' ? 'Choosing a model…' : 'Generating speech…')}</p>}
+      <div className="images-progress" role="status">{pending ? t(phase === 'choosing' ? 'Choosing a model…' : 'Generating speech…') : ''}</div>
       {error && <p className="chat-attachment-notice" role="alert">{t(error)}</p>}
       {warnings.map(message => <p key={message} className="chat-attachment-notice" role="status">{t(message)}</p>)}
       <AudioPlayer className="speech-live" ref={audio} hidden={!preview} preload="auto" aria-label={t('Live speech playback')} translate={t} />
       <section className="images-library" aria-label={t('My speech')}>
         {loading && <p className="chat-attachment-notice" role="status">{t('Loading speech…')}</p>}
         {historyError && <p className="chat-attachment-notice" role="alert">{t(historyError)}</p>}
-        {items.length > 0 && <>
-          <input type="search" className="ui-input media-library-search" aria-label={t('Search speech')} placeholder={t('Search...')}
-            value={query} onChange={event => setQuery(event.currentTarget.value)} />
-          {results.length ? <MessageClock><ul className="speech-clips">{results.map(item =>
+        {items.length > 0 && <input type="search" className="ui-input media-library-search" aria-label={t('Search speech')} placeholder={t('Search...')}
+          value={query} onChange={event => setQuery(event.currentTarget.value)} />}
+        {(pending || results.length > 0) && <MessageClock><ul className="speech-clips">
+          {pending && <PendingSpeechClip key="pending" model={pendingModel} showProviderLogo={showProviderLogo} />}
+          {results.map(item =>
             <SpeechClip key={item.id} item={item} showProviderLogo={showProviderLogo} menuContainer={menuContainer}
-              onDelete={() => remove(item)} onPlay={() => { playback.current?.close(); pcmPlayback.current?.close(); }} />)}</ul></MessageClock>
-            : <p role="status">{t('No matches found.')}</p>}
-        </>}
+              onDelete={() => remove(item)} onPlay={() => { playback.current?.close(); pcmPlayback.current?.close(); }} />)}
+        </ul></MessageClock>}
+        {!pending && items.length > 0 && results.length === 0 && <p role="status">{t('No matches found.')}</p>}
       </section>
     </div>
     {showSettings && <SpeechSettingsDialog initial={settings} models={selected} route={route}

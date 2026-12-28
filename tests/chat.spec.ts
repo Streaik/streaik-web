@@ -8557,7 +8557,7 @@ for (const { id, url, token } of speechSockets) {
     });
 
     await prepareRealtimeSpeech(page, id, alias ? ['realtime', 'voice'] : ['realtime']);
-    await openRoute(page, 'Direct');
+    await openRoute(page, 'Gateway');
     await expect(page.getByRole('menuitemradio', { name: 'WebSocket', exact: true })).toHaveAttribute('aria-checked', 'true');
     await page.keyboard.press('Escape');
     await page.getByRole('heading', { name: 'Speech', exact: true }).click();
@@ -8645,7 +8645,7 @@ test('Speech persists explicit Gateway and WebSocket overrides and never retries
   await expect(page.getByRole('link', { name: 'Download' })).toHaveCount(1);
   expect([http, tokens]).toEqual([1, 0]);
 
-  await openRoute(page, 'Direct');
+  await openRoute(page, 'Gateway');
   await page.getByRole('menuitemradio', { name: 'WebSocket', exact: true }).click();
   await page.reload();
   await showSettings(page); await addKey(page); await addKey(page, 'Deepgram', 'test-deepgram-key'); await closeSettings(page);
@@ -8666,8 +8666,72 @@ test('Speech persists explicit Gateway and WebSocket overrides and never retries
   await page.getByRole('option', { name: 'Realtime Speech Fixture', exact: true }).click();
   await page.keyboard.press('Escape');
   await submit();
-  await expect(page.getByRole('alert')).toContainText('This speech model does not support Direct WebSocket.');
+  await expect(page.getByRole('alert')).toContainText('This speech model does not support WebSocket.');
   expect([http, tokens]).toEqual([1, 1]);
+});
+
+test('Entra Speech uses the Gateway WebSocket route and a short-lived provider credential', async ({ page }) => {
+  const site = 'http://localhost:15174';
+  const { id, url, token } = speechSockets.find(({ id }) => id.startsWith('deepgram/'))!;
+  await page.route(href => href.origin === site && href.pathname === '/src/auth.ts', route => route.fulfill({
+    contentType: 'application/javascript', body: `export const readMcpScopes = () => undefined;
+    export async function createEntraAuth() { return {
+      getAccount: () => ({ homeAccountId: 'speech-fixture', tenantId: 'test', name: 'Test User' }),
+      headers: () => ({ Authorization: 'Bearer gateway-fixture-token' }),
+    }; }`,
+  }));
+  await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [
+    { id, name: 'Realtime Speech Fixture', type: 'speech', tags: ['realtime'] },
+  ] } }));
+  await page.route('**/gateway/v1/skills?*', route => route.fulfill({ json: { data: [], has_more: false } }));
+  let credentials = 0;
+  await page.route(`**/gateway/api/realtime/token/${id}`, async route => {
+    credentials++;
+    expect(await route.request().headerValue('authorization')).toBe('Bearer gateway-fixture-token');
+    expect(await route.request().headerValue('x-deepgram-key')).toBeNull();
+    await route.fulfill({ json: { url, token, expiresAt: Math.floor(Date.now() / 1000) + 60 } });
+  });
+  await page.routeWebSocket(`${url}*`, socket => socket.onMessage(message => {
+    const event = JSON.parse(String(message));
+    if (event.type === 'Speak') expect(event.text).toBe('Speech using Entra.');
+    if (event.type === 'Flush') {
+      socket.send(speechWav().subarray(44));
+      socket.send(JSON.stringify({ type: 'Flushed' }));
+    }
+  }));
+  await page.addInitScript(() => {
+    window.WebSocket = new Proxy(WebSocket, { construct(target, args) {
+      if (String(args[0]).startsWith('wss://api.deepgram.com/'))
+        document.documentElement.dataset.speechSocketProtocols = JSON.stringify(args[1]);
+      return Reflect.construct(target, args);
+    } });
+  });
+  await page.goto(`${site}/speech`);
+  async function selectSpeechModel() {
+    await modelPicker(page).click();
+    await page.getByRole('option', { name: 'Realtime Speech Fixture', exact: true }).click();
+    await expect(modelPicker(page)).toHaveText('Realtime Speech Fixture');
+  }
+  await selectSpeechModel();
+  const webSocket = page.getByRole('menuitemradio', { name: 'WebSocket', exact: true });
+  await openRoute(page, 'Gateway');
+  await expect(webSocket).toHaveAttribute('aria-checked', 'true'); // Inferred from the model with no saved route.
+  await page.getByRole('menuitemradio', { name: '/api/speech', exact: true }).click();
+  await openRoute(page, 'Gateway');
+  await expect(webSocket).toHaveAttribute('aria-checked', 'false');
+  await webSocket.click();
+  await page.reload();
+  await openRoute(page, 'Gateway');
+  await expect(webSocket).toHaveAttribute('aria-checked', 'true');
+  await page.keyboard.press('Escape');
+  await page.getByRole('heading', { name: 'Speech', exact: true }).click();
+  await selectSpeechModel();
+  const composer = page.getByRole('form', { name: 'Speech composer' });
+  await composer.getByRole('textbox', { name: 'Speech text' }).fill('Speech using Entra.');
+  await composer.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(page.getByRole('link', { name: 'Download' })).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('data-speech-socket-protocols', JSON.stringify(['bearer', token]));
+  expect(credentials).toBe(1);
 });
 
 test('chat Read aloud stays visible but disabled without a model from the Speech agent', async ({ page }) => {
@@ -8857,6 +8921,20 @@ test('Speech imports local text, routes via Decisions, and saves playable histor
   const settings = page.getByRole('dialog', { name: 'Speech settings' });
   await composer.getByRole('button', { name: 'Speech settings' }).click();
   await expect(settings.getByRole('tab', { name: 'General' })).toHaveAttribute('aria-selected', 'true');
+  const general = settings.getByRole('tabpanel', { name: 'General' });
+  async function equalRow(left: string, right: string) {
+    const [a, b] = await Promise.all([left, right].map(name => {
+      const byName = { name, exact: true };
+      return general.getByRole('textbox', byName).or(general.getByRole('spinbutton', byName))
+        .or(general.getByRole('combobox', byName)).boundingBox();
+    }));
+    expect(Math.abs(a!.y - b!.y)).toBeLessThan(2);
+    expect(Math.abs(a!.width - b!.width)).toBeLessThan(2);
+    expect(a!.x).toBeLessThan(b!.x);
+    return a!;
+  }
+  const speed = await equalRow('Speed', 'Format');
+  expect((await equalRow('Voice', 'Language')).y).toBeGreaterThan(speed.y);
   await settings.getByRole('tab', { name: 'Google' }).click();
   await expect(settings.getByRole('button', { name: 'Add speaker' })).toBeVisible();
   await expect(settings.getByLabel('Temperature')).toHaveCount(0);
@@ -8900,15 +8978,14 @@ test('Speech imports local text, routes via Decisions, and saves playable histor
   await openRoute(page, 'Gateway');
   await page.getByRole('menuitemradio', { name: '/v1/audio/speech', exact: true }).click();
   await composer.getByRole('button', { name: 'Speech settings' }).click();
-  const general = settings.getByRole('tabpanel', { name: 'General' });
   await expect(general.getByRole('combobox', { name: 'Voice', exact: true })).toHaveValue('cedar');
   await expect(general.getByRole('combobox', { name: 'Format', exact: true })).toHaveValue('wav');
-  await expect(general.getByRole('combobox', { name: 'Stream format', exact: true })).toBeVisible();
+  await expect(general.getByRole('combobox', { name: 'Stream format', exact: true })).toHaveCount(0);
+  const nativeSpeed = await equalRow('Speed', 'Format');
   const voice = general.getByRole('combobox', { name: 'Voice', exact: true });
+  expect(Math.abs((await voice.boundingBox())!.width - nativeSpeed.width)).toBeLessThan(2);
   await voice.selectOption('custom');
-  const voiceY = (await voice.boundingBox())!.y;
-  expect(Math.abs(voiceY - (await general.getByRole('textbox', { name: 'Custom voice', exact: true }).boundingBox())!.y)).toBeLessThan(2);
-  expect(voiceY).toBeGreaterThan((await general.getByRole('combobox', { name: 'Stream format', exact: true }).boundingBox())!.y);
+  expect((await equalRow('Voice', 'Custom voice')).y).toBeGreaterThan(nativeSpeed.y);
   await expect(settings.getByRole('tab', { name: 'OpenAI', exact: true })).toHaveCount(0);
   await settings.getByRole('button', { name: 'Cancel', exact: true }).click();
   await page.reload();
@@ -8928,6 +9005,61 @@ test('Speech imports local text, routes via Decisions, and saves playable histor
   await expect(search).toHaveCount(0);
   await page.reload();
   await expect(page.getByRole('link', { name: 'Download' })).toHaveCount(0);
+});
+
+test('Speech shimmer matches the completed card and clears on success, cancellation, and failure', async ({ page }) => {
+  const wav = speechWav();
+  const success = Promise.withResolvers<void>();
+  const failure = Promise.withResolvers<void>();
+  const cancelled = Promise.withResolvers<void>();
+  await page.route('**/gateway/api/speech', async route => {
+    switch (route.request().postDataJSON().text) {
+      case 'First speech clip':
+        await success.promise;
+        return route.fulfill({ json: { audio: { base64: wav.toString('base64'), format: 'wav', mediaType: 'audio/wav' } } });
+      case 'Cancel speech': await cancelled.promise; return route.abort();
+      default: await failure.promise; return route.fulfill({ status: 503 });
+    }
+  });
+  await prepareSpeech(page);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const library = page.getByRole('region', { name: 'My speech' });
+  const composer = page.getByRole('form', { name: 'Speech composer' });
+  const pending = library.locator('.speech-clip-pending');
+  const clip = library.locator('.speech-clip:not(.speech-clip-pending)');
+  async function send(text: string) {
+    await composer.getByRole('textbox', { name: 'Speech text' }).fill(text);
+    await composer.getByRole('button', { name: 'Send', exact: true }).click();
+    await expect(pending).toBeVisible();
+  }
+  try {
+    await send('First speech clip');
+    await expect(library.getByRole('searchbox')).toHaveCount(0);
+    await expect(library.getByRole('listitem')).toHaveCount(0);
+    await expect(page.getByRole('status').filter({ hasText: 'Generating speech…' })).toHaveCSS('clip-path', 'inset(50%)');
+    expect(await pending.evaluate(node => getComputedStyle(node, '::after').animationName)).toBe('none');
+    const before = (await pending.boundingBox())!;
+    success.resolve();
+    await expect(pending).toHaveCount(0);
+    await expect(clip.getByRole('link', { name: 'Download' })).toBeVisible();
+    await expect.poll(async () => Math.abs((await clip.boundingBox())!.height - before.height)).toBeLessThan(2);
+    expect(Math.abs((await clip.boundingBox())!.width - before.width)).toBeLessThan(2);
+
+    await send('Cancel speech');
+    await expect(library.locator('.speech-clips > :first-child')).toHaveClass(/speech-clip-pending/);
+    await composer.getByRole('button', { name: 'Stop', exact: true }).click();
+    await expect(pending).toHaveCount(0);
+    cancelled.resolve();
+    await expect(clip).toHaveCount(1);
+
+    await send('Failed speech');
+    failure.resolve();
+    await expect(page.getByRole('alert')).toContainText('HTTP 503');
+    await expect(pending).toHaveCount(0);
+    await expect(clip).toHaveCount(1);
+  } finally {
+    success.resolve(); cancelled.resolve(); failure.resolve();
+  }
 });
 
 test('Speech drops a Google transcript as a standalone draft and remembers edited speaker voices', async ({ page }) => {

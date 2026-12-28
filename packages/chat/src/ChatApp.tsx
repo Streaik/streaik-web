@@ -2393,7 +2393,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const { models: speechPickerModels, selected: selectedSpeech, setSelectedIds: setSpeechSelection } = useModelPickerSelection(
     view === 'speech' ? speechModels : [], !!mediaRouter, preferences.showVoiceModels, speechModelIds, view === 'speech' ? launch : undefined);
   useEffect(() => { if (view !== 'speech') setSpeechSelection(undefined); }, [view]);
-  const speechOverride = direct || speech.selected && speech.selected !== 'websocket' ? speech.selected : resolveSpeechRoute();
+  const speechOverride = speech.selected;
   const inferredSpeechRoute = resolveSpeechRoute(speechOverride, selectedSpeech[0]);
   // A mixed Decisions selection has no effective default until a model wins.
   const menuSpeechRoute = selectedSpeech.every(model => resolveSpeechRoute(speechOverride, model) === inferredSpeechRoute) ? inferredSpeechRoute : undefined;
@@ -3105,7 +3105,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     decisions: connection.account && hasGateway && hasDecisions ? decisions : undefined,
     images: hasGateway ? images : undefined,
     transcriptions: hasGateway ? transcriptions : undefined,
-    speech: hasGateway ? { ...speech, selected: menuSpeechRoute, direct: !!direct } : undefined,
+    speech: hasGateway ? { ...speech, selected: menuSpeechRoute } : undefined,
   });
   const modelsLoading = connection.ready && !result;
   const showModelPickerSkeleton = !agentMode && !messages.length && modelsLoading;
