@@ -196,11 +196,11 @@ async function exerciseChat(page: Page, approve: boolean, manual = false, reject
   await selectServer(page, manual ? 'Manual images' : 'OpenAI Images');
   await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Create a tiny landscape.');
   await page.getByRole('button', { name: 'Send', exact: false }).click();
-  const review = page.getByRole('dialog', { name: 'Approve tool execution' });
+  const review = page.getByRole('dialog', { name: 'Tool', exact: true });
   await expect(review.getByRole('tabpanel', { name: 'Input' })).toContainText(prompt);
   expect(calls).toEqual([]);
   expect(chatRequests).toBe(1);
-  await review.getByRole('button', { name: approve ? 'Approve and run' : 'Decline', exact: true }).click();
+  await review.getByRole('button', { name: approve ? 'Approve' : 'Decline', exact: true }).click();
   await expect(page.getByText('Chat continued after MCP.')).toBeVisible();
   if (approve && !rejectUpstream) {
     const activity = page.getByRole('region', { name: 'Assistant activity' });
@@ -276,7 +276,7 @@ for (const approve of [true, false]) {
     await page.getByRole('menuitem', { name: 'Gateway', exact: true }).press('ArrowRight');
     await page.getByRole('menuitemradio', { name: '/v1/chat/completions', exact: true }).click();
     await selectServer(page, 'Native images');
-    const review = page.getByRole('dialog', { name: 'Approve tool execution' });
+    const review = page.getByRole('dialog', { name: 'Tool', exact: true });
     const composer = page.getByRole('textbox', { name: 'Message', exact: true });
     try {
       await composer.fill('Test the native tool.');
@@ -284,7 +284,7 @@ for (const approve of [true, false]) {
       await expect(review).toBeVisible();
       expect(toolCalls).toBe(0);
       expect(chatCalls).toBe(1);
-      await review.getByRole('button', { name: approve ? 'Approve and run' : 'Decline', exact: true }).click();
+      await review.getByRole('button', { name: approve ? 'Approve' : 'Decline', exact: true }).click();
       if (approve) await expect.poll(() => toolCalls).toBe(1);
     } finally { release(); }
     await expect(page.getByText('Native chat continued.')).toBeVisible();
@@ -350,11 +350,11 @@ test('approved REST Countries structured data reaches the next chat request', as
   await selectServer(page, 'GitHub RESTCountries.NET');
   await page.getByRole('textbox', { name: 'Message', exact: true }).fill('What is the capital of Poland?');
   await page.getByRole('button', { name: 'Send', exact: false }).click();
-  const review = page.getByRole('dialog', { name: 'Approve tool execution' });
+  const review = page.getByRole('dialog', { name: 'Tool', exact: true });
   await expect(review).toContainText('Poland');
   expect(chats).toBe(1);
   expect(calls).toBe(0);
-  await review.getByRole('button', { name: 'Approve and run', exact: true }).click();
+  await review.getByRole('button', { name: 'Approve', exact: true }).click();
   await expect(page.getByText('Warsaw is the capital of Poland.')).toBeVisible();
   expect(calls).toBe(1);
   expect(chats).toBe(2);

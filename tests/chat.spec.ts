@@ -162,7 +162,7 @@ test('Chat History deletes another chat with approval but cannot delete its own 
   const composer = page.getByRole('textbox', { name: 'Message', exact: true });
   const send = async (text: string) => { await composer.fill(text); await composer.press('Enter'); };
   const path = () => new URL(page.url()).pathname;
-  const approve = page.getByRole('button', { name: 'Approve and run' });
+  const approve = page.getByRole('button', { name: 'Approve', exact: true });
   await send('old-chatter unique phrase');
   await expect(page.getByText('Saved prior conversation.', { exact: true })).toBeVisible();
   await expect.poll(path).not.toBe('/');
@@ -247,7 +247,7 @@ test('Files uses standard tool approval and only mutates the current profile’s
   }), seed);
   expect(await uploadKeys(true)).toEqual(['foreign']);
   const composer = page.getByRole('textbox', { name: 'Message', exact: true });
-  const approve = page.getByRole('button', { name: 'Approve and run' });
+  const approve = page.getByRole('button', { name: 'Approve', exact: true });
   const send = async (text: string) => { await composer.fill(text); await composer.press('Enter'); await expect(approve).toBeVisible(); };
   await send('Create notes.');
   expect(await uploadKeys()).toEqual(['foreign']);
@@ -295,7 +295,7 @@ test('Files tools search Office and Outlook text, leave ZIP contents unindexed, 
   const send = async (text: string) => {
     await composer.fill(text);
     await composer.press('Enter');
-    await page.getByRole('button', { name: 'Approve and run', exact: true }).click();
+    await page.getByRole('button', { name: 'Approve', exact: true }).click();
   };
   await send('Find planning files.');
   await expect(page.getByText('Documents found.', { exact: true })).toBeVisible();
@@ -373,7 +373,7 @@ test('client Skill Discovery activates local and Gateway skills for one turn thr
   await settings.getByRole('button', { name: 'Close', exact: true }).click();
   const composer = page.getByRole('textbox', { name: 'Message', exact: true });
   const send = async (text: string) => { await composer.fill(text); await composer.press('Enter'); };
-  const approve = page.getByRole('button', { name: 'Approve and run' });
+  const approve = page.getByRole('button', { name: 'Approve', exact: true });
   await send('Create my inventory skill.');
   await approve.click();
   await expect(page.getByText('Local skill created.', { exact: true })).toBeVisible();
@@ -457,7 +457,7 @@ test('Google Multi Speaker edits one downloadable transcript and saves its rende
   await composer.press('Enter');
   for (const request of [1, 2, 3, 4]) {
     await expect.poll(() => round).toBe(request);
-    await page.getByRole('button', { name: 'Approve and run' }).click();
+    await page.getByRole('button', { name: 'Approve', exact: true }).click();
   }
   await expect(page.getByText('Transcript saved.', { exact: true })).toBeVisible();
 
@@ -929,18 +929,18 @@ test('chat location: only approved tool calls read coordinates, never the system
   expect(requests[1].tools).toEqual(expect.arrayContaining([expect.objectContaining({ name })]));
   expect(await locationLookups(page)).toEqual([]);
 
-  const review = page.getByRole('dialog', { name: 'Approve tool execution' });
+  const review = page.getByRole('dialog', { name: 'Tool', exact: true });
   await send(3);
   await expect(review).toContainText(name);
   expect(await locationLookups(page)).toEqual([]);
-  await review.getByRole('button', { name: 'Approve and run' }).click();
+  await review.getByRole('button', { name: 'Approve', exact: true }).click();
   await respondToLocation(page, 0, firstFix);
   await reply(4);
   const output = (n: number) => requests[n].messages.at(-1)?.parts.find(part => part.toolCallId)?.output;
   expect(output(3)).toEqual({ content: [], structuredContent: firstFix });
 
   await send(5);
-  await review.getByRole('button', { name: 'Approve and run' }).click();
+  await review.getByRole('button', { name: 'Approve', exact: true }).click();
   await respondToLocation(page, 1, 1);
   await reply(6);
   expect(output(5)).toEqual({ isError: true, content: [{ type: 'text', text: expect.stringContaining('Location permission was denied.') }] });
@@ -1580,7 +1580,7 @@ for (const enabled of [true, false]) test(`OpperAI realtime respects MCP elicita
     await dialog.getByRole('button', { name: 'Accept', exact: true }).click();
   }
   await expect.poll(() => voiceResults.length).toBe(1);
-  await expect(page.getByRole('dialog', { name: 'Approve tool execution' })).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: 'Tool', exact: true })).toHaveCount(0);
   await expect(dialog).toHaveCount(0);
   expect(calls).toBe(enabled ? 2 : 1);
   if (enabled) expect(JSON.stringify(voiceResults)).toContain('Report ready');
@@ -2254,8 +2254,8 @@ for (const policy of ['unlimited', 'maximum', 'stop tool'] as const) {
         expect(requests).toHaveLength(1);
       } finally { releaseTools.resolve(); }
     }
-    const approval = page.getByRole('dialog', { name: 'Approve tool execution', exact: true })
-      .getByRole('button', { name: 'Approve and run', exact: true });
+    const approval = page.getByRole('dialog', { name: 'Tool', exact: true })
+      .getByRole('button', { name: 'Approve', exact: true });
     for (let index = 0; index < callCount; index++) await approval.click();
     await expect(page.getByText('Tool batch complete.', { exact: true })).toBeVisible();
     expect(requests.map(request => request.toolChoice)).toEqual(policy === 'unlimited' ? [undefined, undefined] : ['required', 'none']);
@@ -2321,7 +2321,7 @@ test('Gemini API Chat round-trips browser history tool results and native replay
   await settings.getByRole('button', { name: 'Close', exact: true }).click();
   const composer = page.getByRole('textbox', { name: 'Message', exact: true });
   await composer.fill('List my conversations.'); await composer.press('Enter');
-  await page.getByRole('dialog', { name: 'Approve tool execution', exact: true }).getByRole('button', { name: 'Approve and run' }).click();
+  await page.getByRole('dialog', { name: 'Tool', exact: true }).getByRole('button', { name: 'Approve', exact: true }).click();
   await expect(page.getByText('Browser history received.', { exact: true })).toBeVisible();
   await composer.fill('What else?'); await composer.press('Enter');
   await expect(page.getByText('Follow-up complete.', { exact: true })).toBeVisible();
@@ -2376,7 +2376,7 @@ test('Google Client tool search approves retrieval and then the discovered brows
   await settings.getByRole('button', { name: 'Save', exact: true }).click();
   const composer = page.getByRole('textbox', { name: 'Message', exact: true });
   await composer.fill('Find the conversation listing tool.'); await composer.press('Enter');
-  const approve = page.getByRole('dialog', { name: 'Approve tool execution', exact: true }).getByRole('button', { name: 'Approve and run' });
+  const approve = page.getByRole('dialog', { name: 'Tool', exact: true }).getByRole('button', { name: 'Approve', exact: true });
   await expect(approve).toBeVisible();
   expect(requests).toHaveLength(1);
   await approve.click();
@@ -2422,10 +2422,10 @@ for (const outcome of ['completed', 'unknown'] as const) {
     await chooseChatModel(page);
     const composer = page.getByRole('textbox', { name: 'Message', exact: true });
     await composer.fill('Look up the SKU'); await composer.press('Enter');
-    const approval = page.getByRole('dialog', { name: 'Approve tool execution' });
+    const approval = page.getByRole('dialog', { name: 'Tool', exact: true });
     await expect(approval).toContainText('sku-1');
     expect(requests).toHaveLength(1);
-    await approval.getByRole('button', { name: 'Approve and run' }).click();
+    await approval.getByRole('button', { name: 'Approve', exact: true }).click();
     if (outcome === 'completed') await expect(page.getByText('Lookup completed', { exact: true })).toBeVisible();
     else await expect(page.getByText(/The MCP tool may have run/)).toBeVisible();
     expect(requests).toHaveLength(2);
@@ -3026,7 +3026,7 @@ test('local Skills tabs persist versions and chat progressively discloses approv
   const composer = page.getByRole('textbox', { name: 'Message', exact: true });
   await page.clock.setFixedTime(new Date(utcNow));
   await composer.fill('Please write a digest.'); await composer.press('Enter');
-  const approve = page.getByRole('button', { name: 'Approve and run' });
+  const approve = page.getByRole('button', { name: 'Approve', exact: true });
   await expect(approve).toBeVisible(); expect(requests).toHaveLength(1);
   expect(JSON.parse(requests[0].messages[0].parts[0].text).skills[0].skill_id).toBe(displayedSkillId);
   await page.clock.setFixedTime(new Date('2026-12-01T18:32:00Z'));
@@ -3322,7 +3322,7 @@ test('chat settings list and remember remote skills without downloading until th
 
   const composer = page.getByRole('textbox', { name: 'Message', exact: true });
   await composer.fill('Prepare a digest.'); await composer.press('Enter');
-  const approve = page.getByRole('button', { name: 'Approve and run' });
+  const approve = page.getByRole('button', { name: 'Approve', exact: true });
   await expect(approve).toBeVisible();
   expect(downloads).toBe(0);
   await approve.click();
@@ -3756,6 +3756,7 @@ test('welcome rows give the heading a little more room without changing the comp
   const attachments = dock.getByRole('list', { name: 'Attachments', exact: true });
   const input = dock.getByRole('textbox', { name: 'Message', exact: true });
   const actions = dock.locator('.chat-composer-actions');
+  await expect(heading).toHaveCSS('padding-bottom', '22px');
   async function checkRows(...aboveInput: Locator[]) {
     const rows = [...aboveInput, input, actions];
     for (const row of rows) await expect(row).toBeVisible();
@@ -4995,12 +4996,12 @@ test('Provider Model Context sends authenticated MCP upstream without browser di
   await settings.getByRole('button', { name: 'Close', exact: true }).click();
   const composer = page.getByRole('textbox', { name: 'Message', exact: true });
   await composer.fill('Call provider MCP'); await composer.press('Enter');
-  const approval = page.getByRole('dialog', { name: 'Approve tool execution', exact: true });
+  const approval = page.getByRole('dialog', { name: 'Tool', exact: true });
   await expect(approval).toBeVisible();
   const replies = page.getByRole('article', { name: 'Assistant', exact: true });
   const firstBody = replies.first().locator('.chat-message-body > *');
   await expect(firstBody).toHaveText(['I will look that up.', /Run MCP tool: lookup/]);
-  await approval.getByRole('button', { name: 'Approve and run', exact: true }).click();
+  await approval.getByRole('button', { name: 'Approve', exact: true }).click();
   await expect(replies).toHaveCount(2);
   await expect(replies.last().getByText('Provider MCP reply', { exact: true })).toBeVisible();
   await expect(firstBody).toHaveText(['I will look that up.', /Run MCP tool: lookup/]);
@@ -5696,7 +5697,7 @@ test('chat Model Context opts into Gateway-hosted MCP and preserves per-route ap
   await expect(mcpCard.getByRole('tree', { name: 'JSON' })).not.toContainText('headers');
   await requestContext.getByRole('button', { name: 'Close', exact: true }).click();
   await composer.fill('Use hosted execution'); await composer.press('Enter');
-  const review = page.getByRole('dialog', { name: 'Approve tool execution', exact: true });
+  const review = page.getByRole('dialog', { name: 'Tool', exact: true });
   await expect(review).toContainText('abc');
   expect(requests).toHaveLength(3);
   const descriptor = { server_label: 'Inventory fixture', server_url: endpoint, allowed_tools: { read_only: true, tool_names: ['lookup'] }, allowed_callers: ['direct'],
@@ -5707,7 +5708,7 @@ test('chat Model Context opts into Gateway-hosted MCP and preserves per-route ap
     ...searches.map(({ type: name, ...options }) => ({ name, inputSchema: { type: 'object', [name]: options } }))];
   expect(requests[2].tools).toEqual(expectedTools);
   expect(requests[2].id).toBeTruthy();
-  await review.getByRole('button', { name: 'Approve and run', exact: true }).click();
+  await review.getByRole('button', { name: 'Approve', exact: true }).click();
   await expect(page.getByText('MCP reply 4', { exact: true })).toBeVisible();
   expect(requests[3].tools).toEqual(expectedTools);
   expect(requests[3].id).toBe(requests[2].id);
@@ -5718,13 +5719,13 @@ test('chat Model Context opts into Gateway-hosted MCP and preserves per-route ap
   await openRoute(page, 'Gateway');
   await page.getByRole('menuitemradio', { name: '/v1/responses', exact: true }).click();
   await composer.fill('Use hosted Responses with approval'); await composer.press('Enter');
-  const run = page.getByRole('dialog', { name: 'Approve tool execution', exact: true });
+  const run = page.getByRole('dialog', { name: 'Tool', exact: true });
   await expect(run).toBeVisible();
   await expect(run.getByRole('tab', { name: 'Input' })).toBeVisible();
-  await expect(run.getByRole('button', { name: 'Approve and run' })).toBeVisible();
+  await expect(run.getByRole('button', { name: 'Approve', exact: true })).toBeVisible();
   await expect(run.getByRole('button', { name: 'Decline', exact: true })).toBeVisible();
   expect(responsesRequests).toHaveLength(1);
-  await run.getByRole('button', { name: 'Approve and run' }).click();
+  await run.getByRole('button', { name: 'Approve', exact: true }).click();
   const hostedReply = page.getByRole('article', { name: 'Assistant' }).filter({ hasText: 'Responses hosted reply' });
   await expect(hostedReply).toBeVisible();
   const hostedActivities = hostedReply.getByRole('region', { name: 'Assistant activity' });
@@ -6041,8 +6042,8 @@ test('chat charts preview with the plugin off and follow the active theme', asyn
   await openTools(); await htmlPlugin.check();
   await settings.getByRole('button', { name: 'Close', exact: true }).click();
   await send('Get the chart format');
-  const review = page.getByRole('dialog', { name: 'Approve tool execution', exact: true });
-  await review.getByRole('button', { name: 'Approve and run', exact: true }).click();
+  const review = page.getByRole('dialog', { name: 'Tool', exact: true });
+  await review.getByRole('button', { name: 'Approve', exact: true }).click();
   await expect(page.getByText('Chart instructions received.', { exact: true })).toBeVisible();
   expect(requests[1].tools?.map(tool => tool.name)).toEqual([toolName]);
   expect(requests[2].messages.flatMap(message => message.parts).find(part => part.output)).toMatchObject({
@@ -6134,8 +6135,8 @@ test('chat previews CSV independently of the local instructions tool switch', as
 
   await openTools(); await plugin.check(); await closeTools();
   await send('Get the CSV format');
-  await page.getByRole('dialog', { name: 'Approve tool execution', exact: true })
-    .getByRole('button', { name: 'Approve and run', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Tool', exact: true })
+    .getByRole('button', { name: 'Approve', exact: true }).click();
   await expect(page.getByText('CSV instructions received.', { exact: true })).toBeVisible();
   expect(requests[1].tools?.map(tool => tool.name)).toEqual([toolName]);
   expect(requests[2].messages.flatMap(message => message.parts).find(part => part.output)).toMatchObject({
@@ -6327,7 +6328,7 @@ test('MCP Tool output preferences filter approved requests and replay without ch
   await context.getByRole('button', { name: 'Close', exact: true }).click();
   const composer = page.getByRole('textbox', { name: 'Message', exact: true });
   await composer.fill('Run the MCP fixture'); await composer.press('Enter');
-  const review = page.getByRole('dialog', { name: 'Approve tool execution' });
+  const review = page.getByRole('dialog', { name: 'Tool', exact: true });
   const activity = page.getByRole('region', { name: 'Assistant activity' });
   const price = activity.getByRole('img', { name: /^Gateway cost:/ });
   const shield = activity.getByRole('img', { name: 'Approval signature' });
@@ -6337,7 +6338,7 @@ test('MCP Tool output preferences filter approved requests and replay without ch
   await expect(shield).toHaveCount(0);
   await expect(price).toHaveCount(0);
   expect(requests).toHaveLength(1);
-  await review.getByRole('button', { name: 'Approve and run', exact: true }).click();
+  await review.getByRole('button', { name: 'Approve', exact: true }).click();
   await expect(page.getByText('MCP fixture reply 2', { exact: true })).toBeVisible();
   const toolResult = (index: number) => requests[index].messages.flatMap(message => message.parts).find(part => part.toolCallId === 'lookup-fixture');
   const approval = { id: 'review-fixture', approved: true, signature };
@@ -6439,6 +6440,7 @@ test('Model Context settings localize, persist and leave URL and extensions off'
 
 for (const theme of ['html', 'fluent', 'bootstrap', 'shadcn']) test(`MCP execution approval comes before themed elicitation and the tool continuation (${theme})`, async ({ page }) => {
   await page.addInitScript(value => localStorage.setItem('streaik.theme', value), theme);
+  await withoutDefaultClock(page);
   await mockModels(page);
   let toolCalls = 0;
   let chatCalls = 0;
@@ -6508,13 +6510,15 @@ for (const theme of ['html', 'fluent', 'bootstrap', 'shadcn']) test(`MCP executi
   await context.getByRole('button', { name: 'Close', exact: true }).click();
   const composer = page.getByRole('textbox', { name: 'Message', exact: true });
   await composer.fill('Run the elicitation fixture'); await composer.press('Enter');
-  const review = page.getByRole('dialog', { name: 'Approve tool execution' });
+  const review = page.getByRole('dialog', { name: 'Tool', exact: true });
   await expect(review).toBeVisible();
+  await expect(review.locator('footer').getByRole('button')).toHaveText(['Stop', 'Decline', 'Approve']);
   expect(toolCalls).toBe(0);
-  await review.getByRole('button', { name: 'Approve and run', exact: true }).click();
+  await review.getByRole('button', { name: 'Approve', exact: true }).click();
 
   const dialog = page.getByRole('dialog', { name: 'Elicitation', exact: true });
   await expect(dialog.getByText('First request', { exact: true })).toBeVisible();
+  await expect(dialog.locator('footer').getByRole('button')).toHaveText(['Cancel', 'Decline', 'Accept']);
   await expect(dialog.getByText(/Requested by Elicitation fixture/)).toHaveCount(0);
   await expect(dialog.getByText('Only share information you want to send to this server.', { exact: true })).toHaveCount(0);
   await expect(dialog.getByText('Second request', { exact: true })).toHaveCount(0);
@@ -6745,12 +6749,12 @@ for (const approved of [true, false]) test(`MCP composer discovers resources and
   await prompts.getByRole('button', { name: /Topic prompt/ }).click();
   await prompts.getByRole('textbox', { name: 'topic', exact: true }).fill('waterfalls');
   await prompts.getByRole('button', { name: 'Run prompt', exact: true }).click();
-  const review = page.getByRole('dialog', { name: 'Approve tool execution' });
+  const review = page.getByRole('dialog', { name: 'Tool', exact: true });
   await expect(review).toContainText(assistantUri);
   await expect(review).not.toContainText(privateText);
   expect(requests).toBe(1);
   expect(reads).toEqual(['fixture://project/road%20map']);
-  await review.getByRole('button', { name: approved ? 'Approve and run' : 'Decline', exact: true }).click();
+  await review.getByRole('button', { name: approved ? 'Approve' : 'Decline', exact: true }).click();
   await expect(page.getByText('Resource turn complete.', { exact: true })).toBeVisible();
   expect(reads).toEqual(approved ? ['fixture://project/road%20map', assistantUri] : ['fixture://project/road%20map']);
   const markdownTab = page.getByRole('tab', { name: 'assistant.md', exact: true });
@@ -7314,7 +7318,7 @@ test('Gateway chat shares context, keeps composer reasoning through approval, an
   await context.getByRole('button', { name: 'Close' }).click();
   await chooseReasoning('Medium');
   await send('Find earlier conversations and current models.');
-  const review = page.getByRole('dialog', { name: 'Approve tool execution' });
+  const review = page.getByRole('dialog', { name: 'Tool', exact: true });
   await expect(review).toBeVisible();
   await expect(review).not.toContainText('imagerouter/a/b');
   expect(requests.length).toBe(2);
@@ -7323,12 +7327,12 @@ test('Gateway chat shares context, keeps composer reasoning through approval, an
   expect(JSON.stringify(requests[1])).not.toContain(privateText);
   expect(requests[1].messages.filter(message => message.role === 'system')).toHaveLength(1);
   expect(requests[1].messages[0].parts.map(part => part.text)).toEqual(contextParts);
-  await review.getByRole('button', { name: 'Approve and run' }).click();
+  await review.getByRole('button', { name: 'Approve', exact: true }).click();
   await expect(review).toContainText(historyTool);
   await expect(review).not.toContainText(privateText);
   expect(requests).toHaveLength(2);
   await expect(review).toContainText('archiv, gard');
-  await review.getByRole('button', { name: 'Approve and run' }).click();
+  await review.getByRole('button', { name: 'Approve', exact: true }).click();
   await expect(page.getByText('Chat reply 3', { exact: true })).toBeVisible();
   expect(requests).toHaveLength(3);
   expect(requests[2].reasoning).toBe('medium');
@@ -9524,7 +9528,7 @@ test('Route decision can choose API Chat or native with tools enabled and pins e
   await openRoute(page, 'Gateway');
   await page.getByRole('menuitemradio', { name: '/v1/chat/completions', exact: true }).click();
   await composer.fill('Search for models and ask me to approve'); await composer.press('Enter');
-  const approve = page.getByRole('button', { name: 'Approve and run', exact: true });
+  const approve = page.getByRole('button', { name: 'Approve', exact: true });
   await expect(approve).toBeVisible();
   expect(apiCalls).toBe(1);
   await approve.click();
@@ -9650,7 +9654,7 @@ test('Hosted Decisions is opt-in and an API Chat continuation uses the selected 
   await enableLocalPlugins(page, 'Artificial Intelligence');
   await composer.fill('Use the model search');
   await composer.press('Enter');
-  await page.getByRole('button', { name: 'Approve and run' }).click();
+  await page.getByRole('button', { name: 'Approve', exact: true }).click();
   await expect(page.getByText('Hosted continuation complete.', { exact: true })).toBeVisible();
   expect(chatCalls).toBe(3);
   expect(decisionCalls).toBe(1);
@@ -9913,7 +9917,7 @@ for (const [provider, keyLabel, name] of [
     await chooseModel(page, title);
     const composer = page.getByRole('textbox', { name: 'Message', exact: true });
     await composer.fill('Save notes in Files.'); await composer.press('Enter');
-    const approve = page.getByRole('dialog', { name: 'Approve tool execution' }).getByRole('button', { name: 'Approve and run' });
+    const approve = page.getByRole('dialog', { name: 'Tool', exact: true }).getByRole('button', { name: 'Approve', exact: true });
     await expect(approve).toBeVisible();
     expect(requests).toHaveLength(1);
     expect(requests[0].tools?.map(tool => tool.name)).toEqual(expect.arrayContaining([
@@ -10067,7 +10071,7 @@ for (const [endpoint, direct] of [['/api/chat', false], ['/v1/messages', false],
     await chooseModel(page, title);
     if (!api) { await openRoute(page, direct ? 'Direct' : 'Gateway'); await page.getByRole('menuitemradio', { name: endpoint, exact: true }).click(); }
     const composer = page.getByRole('textbox', { name: 'Message', exact: true });
-    const approve = page.getByRole('dialog', { name: 'Approve tool execution' }).getByRole('button', { name: 'Approve and run' });
+    const approve = page.getByRole('dialog', { name: 'Tool', exact: true }).getByRole('button', { name: 'Approve', exact: true });
     for (const [prompt, done] of [['Save this preference.', 'Memory write done'], ['Read that preference.', 'Memory read done']]) {
       await composer.fill(prompt); await composer.press('Enter');
       if (api) await approve.click();
@@ -10337,7 +10341,7 @@ test('mixed Anthropic programmatic tools use API Chat and replay hosted history 
   await settings.getByRole('button', { name: 'Close', exact: true }).click();
   const composer = page.getByRole('textbox', { name: 'Message', exact: true });
   await composer.fill('Run a hosted and a browser tool.'); await composer.press('Enter');
-  const approve = page.getByRole('dialog', { name: 'Approve tool execution' }).getByRole('button', { name: 'Approve and run' });
+  const approve = page.getByRole('dialog', { name: 'Tool', exact: true }).getByRole('button', { name: 'Approve', exact: true });
   await expect(approve).toBeVisible();
   expect(requests).toHaveLength(1);
   expect(requests[0].tools).toEqual(expect.arrayContaining([
@@ -10669,10 +10673,10 @@ test('direct Responses approves native MCP inline and does not retry an uncertai
   await chooseModel(page, nativeModel);
   const composer = page.getByRole('textbox', { name: 'Message', exact: true });
   await composer.fill('Look up A1'); await composer.press('Enter');
-  const dialog = page.getByRole('dialog', { name: 'Approve tool execution' });
+  const dialog = page.getByRole('dialog', { name: 'Tool', exact: true });
   await expect(dialog.getByRole('tabpanel', { name: 'Input' })).toContainText('A1');
   expect(bodies).toHaveLength(1);
-  await dialog.getByRole('button', { name: 'Approve and run' }).click();
+  await dialog.getByRole('button', { name: 'Approve', exact: true }).click();
   await expect(page.getByText('The MCP tool may have run, but no result was received.', { exact: false })).toBeVisible();
   expect(bodies).toHaveLength(2);
   expect(bodies[1].input).toEqual(expect.arrayContaining([approval,
@@ -10903,7 +10907,7 @@ for (const { mode, endpoint } of browserToolRoutes) test(`${mode} ${endpoint} ru
   const composer = page.getByRole('textbox', { name: 'Message', exact: true });
   await composer.fill('Run my enabled tools.'); await composer.press('Enter');
   await expect(page.getByText('Browser tool round complete.', { exact: true })).toBeVisible();
-  await expect(page.getByRole('dialog', { name: /Review tool result|Approve tool execution/ })).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: /^(Review tool result|Tool)$/ })).toHaveCount(0);
   expect(requests).toHaveLength(2);
   const followup = requests[1] as { input: unknown[]; messages: { role: string; content: unknown }[] };
   const history = expect.stringContaining('"conversations"');

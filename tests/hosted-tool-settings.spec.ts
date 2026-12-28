@@ -63,12 +63,12 @@ test('client Wait is in API Chat context and joins a browser job without a secon
   const composer = page.getByRole('textbox', { name: 'Message' });
   await composer.fill('Run the browser clock.');
   await composer.press('Enter');
-  const approval = page.getByRole('dialog', { name: 'Approve tool execution' });
+  const approval = page.getByRole('dialog', { name: 'Tool', exact: true });
   await expect(approval).toBeVisible();
   expect(requests).toHaveLength(1);
   expect(requests[0].tools.find(tool => tool.name === name)?.async).toBe(true);
   expect(requests[0].tools.find(tool => tool.name === waitName)?.async).toBeUndefined();
-  await approval.getByRole('button', { name: 'Approve and run' }).click();
+  await approval.getByRole('button', { name: 'Approve', exact: true }).click();
   await expect(page.getByText('Browser clock received.', { exact: true })).toBeVisible();
   expect(requests).toHaveLength(2);
   const replay = requests[1].messages.at(-1)?.metadata?.streaikNativeAsyncReplay as { items: { type: string; call_id: string }[] };

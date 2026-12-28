@@ -520,7 +520,7 @@ export function ToolApprovalDialog({ review, onAnswer, onStop }: {
   return <dialog ref={dialog} className="chat-settings chat-tools-dialog chat-approval-dialog" aria-labelledby={`${id}-title`}
     onCancel={event => { event.preventDefault(); if (!review.disabled) { if (approveOnly) onStop(); else onAnswer(false); } }}>
     <header className="chat-settings-header">
-      <h2 id={`${id}-title`}>{t(review.kind === 'result' ? 'Review tool result' : 'Approve tool execution')}</h2>
+      <h2 id={`${id}-title`}>{t(review.kind === 'result' ? 'Review tool result' : 'Tool')}</h2>
     </header>
     <div className="chat-approval-name"><ChatIcon name="tool" /><strong>{review.name}</strong></div>
     {(!approveOnly || review.input != null) && <ToolDetails input={review.input} result={result} mode={review.kind} />}
@@ -528,7 +528,7 @@ export function ToolApprovalDialog({ review, onAnswer, onStop }: {
       {!approveOnly && <Button type="button" variant="subtle" onClick={onStop}>{t('Stop')}</Button>}
       {!approveOnly && <Button type="button" disabled={review.disabled} onClick={() => onAnswer(false)}>{t('Decline')}</Button>}
       <Button type="button" variant="primary" disabled={review.disabled} onClick={() => onAnswer(true)}>
-        {t(review.kind === 'result' ? 'Approve and share' : 'Approve and run')}
+        {t(review.kind === 'result' ? 'Approve and share' : 'Approve')}
       </Button>
     </footer>
   </dialog>;

@@ -666,11 +666,11 @@ test('Plugin MCP discovers on enable, uses model-safe aliases, and keeps credent
   const composer = page.getByRole('textbox', { name: 'Message', exact: true });
   await composer.fill('Look up the quarterly report');
   await composer.press('Enter');
-  const approval = page.getByRole('dialog', { name: 'Approve tool execution', exact: true });
+  const approval = page.getByRole('dialog', { name: 'Tool', exact: true });
   await expect(approval).toContainText('quarterly');
   const calls = () => seen.filter(entry => entry.method === 'tools/call');
   expect(calls()).toHaveLength(0);
-  await approval.getByRole('button', { name: 'Approve and run', exact: true }).click();
+  await approval.getByRole('button', { name: 'Approve', exact: true }).click();
   await expect(page.getByText(answer, { exact: true })).toBeVisible();
   expect(calls().map(call => call.params)).toMatchObject([{ name: reportToolName, arguments: input }]);
 

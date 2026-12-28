@@ -737,7 +737,7 @@ test('SelectAgent routing runs in the browser and sends only the hosted winner, 
   await settings.getByRole('button', { name: 'Close', exact: true }).click();
   await pickAgents(page, remote.name);
   await send(page, 'Route to the specialist');
-  await page.getByRole('dialog', { name: 'Approve tool execution' }).getByRole('button', { name: 'Approve and run', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Tool', exact: true }).getByRole('button', { name: 'Approve', exact: true }).click();
   await expect(page.getByText('Specialist reply', { exact: true })).toBeVisible();
   expect(sequence).toEqual(['single', 'browser decision', 'winner', 'winner continuation']);
 });
@@ -808,10 +808,10 @@ test('Agents API Chat replays successive local approvals once alongside hosted s
   await page.getByRole('menuitemradio', { name: '/api/chat', exact: true }).click();
   await pickAgents(page, name);
   await send(page, 'Use the planning skill and check two things in local history.');
-  const review = page.getByRole('dialog', { name: 'Approve tool execution' });
-  await review.getByRole('button', { name: 'Approve and run', exact: true }).click();
+  const review = page.getByRole('dialog', { name: 'Tool', exact: true });
+  await review.getByRole('button', { name: 'Approve', exact: true }).click();
   await expect(review.getByRole('tabpanel', { name: 'Input' })).toContainText('planning');
-  await review.getByRole('button', { name: 'Approve and run', exact: true }).click();
+  await review.getByRole('button', { name: 'Approve', exact: true }).click();
   const reply = page.getByRole('article', { name: 'Assistant', exact: true });
   await expect(reply.getByText('Finished using both local results.', { exact: true })).toBeVisible();
   await expect(reply).toHaveCount(1);
@@ -884,11 +884,11 @@ for (const endpoint of ['/api/chat', ...directToolRoutes] as const) test(`single
   await expect(settings.getByRole('tab', { name: 'Configuration', exact: true })).toBeEnabled();
   await settings.getByRole('button', { name: 'Close', exact: true }).click();
   await send(page, 'Use the chart tool.');
-  const review = page.getByRole('dialog', { name: 'Approve tool execution' });
+  const review = page.getByRole('dialog', { name: 'Tool', exact: true });
   if (endpoint === '/api/chat') {
     await expect(review).toBeVisible();
     expect(calls).toBe(1);
-    await review.getByRole('button', { name: 'Approve and run', exact: true }).click();
+    await review.getByRole('button', { name: 'Approve', exact: true }).click();
   }
   await expect(page.getByText('Hosted tool round complete.', { exact: true })).toBeVisible();
   await expect(review).toHaveCount(0);
@@ -933,7 +933,7 @@ test('Agents API Chat does not run a local tool without a backend approval', asy
   await settings.getByRole('button', { name: 'Close', exact: true }).click();
   await send(page, 'Use the chart tool.');
   await expect(page.getByText('The gateway did not return an approval for this client tool.', { exact: true })).toBeVisible();
-  await expect(page.getByRole('dialog', { name: 'Approve tool execution' })).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: 'Tool', exact: true })).toHaveCount(0);
   expect(calls).toBe(1);
 });
 
@@ -967,11 +967,11 @@ for (const approve of [true, false]) test(`Agents Responses submits the backend 
   await routeGroup(page, 'Agents');
   await page.getByRole('menuitemradio', { name: endpoint, exact: true }).click();
   await send(page, 'Look up A1.');
-  const review = page.getByRole('dialog', { name: 'Approve tool execution' });
+  const review = page.getByRole('dialog', { name: 'Tool', exact: true });
   await expect(review.getByRole('tabpanel', { name: 'Input' })).toContainText('A1');
   await expect(review).toHaveCount(1);
   expect(calls).toBe(1);
-  await review.getByRole('button', { name: approve ? 'Approve and run' : 'Decline', exact: true }).click();
+  await review.getByRole('button', { name: approve ? 'Approve' : 'Decline', exact: true }).click();
   await expect(page.getByText('MCP decision received.', { exact: true })).toBeVisible();
   await expect(review).toHaveCount(0);
   await send(page, 'Follow up on the lookup.');
@@ -1430,7 +1430,7 @@ test('agent auto-connect uses catalog MCPs without installing and prompts only f
   await expect(retry).toBeHidden();
   await expect(manualNotice).toBeVisible();
   await send(page, 'Use catalog tools');
-  await page.getByRole('dialog', { name: 'Approve tool execution' }).getByRole('button', { name: 'Approve and run' }).click();
+  await page.getByRole('dialog', { name: 'Tool', exact: true }).getByRole('button', { name: 'Approve', exact: true }).click();
   await expect(page.getByText('Catalog reply', { exact: true })).toBeVisible();
   expect(toolCalls).toBe(1);
   expect(entraRequests).toEqual([null, 'Bearer gateway-catalog-fixture', 'Bearer gateway-catalog-fixture']);
@@ -1516,7 +1516,7 @@ test('browser Gateway agents route dual-use IDs once per turn and keep the winni
   await settings.getByRole('switch', { name: 'Chat History', exact: true }).check();
   await settings.getByRole('button', { name: 'Close', exact: true }).click();
   await send(page, 'Route this agent turn');
-  await page.getByRole('dialog', { name: 'Approve tool execution' }).getByRole('button', { name: 'Approve and run', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Tool', exact: true }).getByRole('button', { name: 'Approve', exact: true }).click();
   await expect(page.getByText('Routed reply', { exact: true })).toBeVisible();
   const activity = page.getByRole('article').filter({ hasText: 'Routed reply' }).getByRole('region', { name: 'Assistant activity' });
   await expect(activity).toHaveCount(1);
@@ -1874,7 +1874,7 @@ for (const { mode, endpoint, missingApproval } of [
   await expect(page.getByText(warmup, { exact: true })).toBeVisible();
   await pickAgents(page, name);
   await send(page, prompt);
-  const approve = page.getByRole('button', { name: 'Approve and run', exact: true });
+  const approve = page.getByRole('button', { name: 'Approve', exact: true });
   if (api) await approve.click();
   if (missingApproval) {
     await expect(page.getByRole('alert')).toContainText('Could not continue: a browser skill result could not be replayed.');

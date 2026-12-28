@@ -276,8 +276,8 @@ test('the chat Structure tool saves an object directly and JSON fences use the s
   const composer = page.getByRole('textbox', { name: 'Message', exact: true });
   await composer.fill('Create an invoice structure');
   await composer.press('Enter');
-  const review = page.getByRole('dialog', { name: 'Approve tool execution', exact: true });
-  await review.getByRole('button', { name: 'Approve and run', exact: true }).click();
+  const review = page.getByRole('dialog', { name: 'Tool', exact: true });
+  await review.getByRole('button', { name: 'Approve', exact: true }).click();
   await expect(page.getByText('Saved the invoice structure.', { exact: true })).toBeVisible();
   expect(requests[0].tools?.find(tool => tool.name === name)?.inputSchema).toMatchObject({ properties: { schema: { type: 'object' } } });
   expect(requests[1].messages.flatMap(message => message.parts).find(part => part.output)?.output).toMatchObject({
