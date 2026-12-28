@@ -1,8 +1,7 @@
-import { Choice, FieldGrid, Integer, ListField, setOption, Text, Toggle } from '../fields';
+import { Choice, FieldGrid, Integer, ListField, setOption, Text, Toggle, ToolMethod } from '../fields';
 import type { OptionsEditor } from '../fields';
 import type { NativeOptions } from '../settings';
 import { array, BooleanChoice, cacheTtls, edit, JsonField, object, OptionalCard, section } from './fields';
-import { useAppTranslation } from '../../i18n';
 
 const versions = {
   web_search: ['web_search_20260318', 'web_search_20260209', 'web_search_20250305'],
@@ -101,20 +100,20 @@ export function AnthropicToolCards(editor: OptionsEditor) {
       ...(id === 'web_fetch' && { citations: { enabled: true } }),
     } : undefined)}>
       {id === 'advisor' ? <>
-        <Choice label="Advisor model" choices={advisorModels} value={tool.model} onChange={model => edit(toolEditor, 'model')(model ?? advisorModels[0])} />
+        <Choice label="Model" choices={advisorModels} value={tool.model} onChange={model => edit(toolEditor, 'model')(model ?? advisorModels[0])} />
         <FieldGrid>
           <Integer label="Maximum uses" min={1} value={tool.max_uses} onChange={edit(toolEditor, 'max_uses')} />
-          <Integer label="Advisor maximum tokens" min={1024} value={tool.max_tokens} onChange={edit(toolEditor, 'max_tokens')} />
+          <Integer label="Maximum tokens" min={1024} value={tool.max_tokens} onChange={edit(toolEditor, 'max_tokens')} />
         </FieldGrid>
-        <ToolCache editor={toolEditor} field="caching" label="Advisor caching" />
+        <ToolCache editor={toolEditor} field="caching" label="Cache" />
       </> : <>
-        <Choice label="Tool version" value={tool.type} choices={versions[id]} onChange={changeVersion} />
-        <AllowedCallers editor={toolEditor} />
+        <Choice label="Version" value={tool.type} choices={versions[id]} onChange={changeVersion} />
+        <ToolMethod value={tool.allowed_callers} callers={['direct', ...versions.code_execution]} onChange={edit(toolEditor, 'allowed_callers')} />
         <FieldGrid>
-          <BooleanChoice label="Deferred loading" value={tool.defer_loading} onChange={edit(toolEditor, 'defer_loading')} />
-          <BooleanChoice label="Strict validation" value={tool.strict} onChange={edit(toolEditor, 'strict')} />
+          <Toggle label="Search" checked={tool.defer_loading === true} onChange={on => edit(toolEditor, 'defer_loading')(on || undefined)} />
+          <Toggle label="Strict" checked={tool.strict === true} onChange={on => edit(toolEditor, 'strict')(on || undefined)} />
         </FieldGrid>
-        <ToolCache editor={toolEditor} field="cache_control" label="Tool cache control" />
+        <ToolCache editor={toolEditor} field="cache_control" label="Cache" />
         {(id === 'memory' || id === 'text_editor') &&
           <JsonField label="Input examples" value={tool.input_examples} shape="array" onChange={edit(toolEditor, 'input_examples')} />}
         {id === 'text_editor' && tool.type === 'text_editor_20250728' &&
@@ -123,16 +122,4 @@ export function AnthropicToolCards(editor: OptionsEditor) {
       </>}
     </OptionalCard>;
   })}</>;
-}
-
-function AllowedCallers({ editor }: { editor: OptionsEditor }) {
-  const { t } = useAppTranslation();
-  const selected = array(editor.value.allowed_callers);
-  return <fieldset className="chat-tool-switches"><legend>{t('Allowed callers')}</legend>
-    {['direct', ...versions.code_execution].map(caller => <Toggle key={caller} label={caller} checked={selected.includes(caller)}
-      onChange={enabled => {
-        const next = enabled ? [...selected, caller] : selected.filter(value => value !== caller);
-        edit(editor, 'allowed_callers')(next.length ? next : undefined);
-      }} />)}
-  </fieldset>;
 }

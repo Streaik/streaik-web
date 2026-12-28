@@ -113,7 +113,7 @@ for (const theme of themes) {
 
     await openTab('OpenAI');
     const provider = chatSettings.getByRole('tabpanel', { name: 'OpenAI', exact: true });
-    const reasoning = provider.getByRole(role, { name: 'Include encrypted reasoning', exact: true });
+    const reasoning = provider.getByRole(role, { name: 'Include encrypted content', exact: true });
     await expectThemedSwitch(reasoning, theme);
     await expect(reasoning).toBeChecked();
     await reasoning.press('Space');

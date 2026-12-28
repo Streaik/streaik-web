@@ -180,6 +180,95 @@ test('localizes the API key editor labels for adding and replacing keys', async 
   await expect(save).toBeVisible();
 });
 
+test('localizes provider card titles and compact labels in Dutch', { tag: '@provider-forms' }, async ({ page }) => {
+  const models = [
+    { id: 'openai/gpt-5.4-mini', name: 'GPT Fixture', type: 'language' },
+    { id: 'anthropic/claude-example', name: 'Claude Fixture', type: 'language' },
+    { id: 'google/gemini-3.8-flash', name: 'Gemini Fixture', type: 'language' },
+  ];
+  await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: models } }));
+  await page.addInitScript(() => {
+    localStorage.setItem('streaik.color-mode', 'dark');
+    const scope = JSON.stringify([new URL('/gateway/api/chat', location.href).href, 'byok']);
+    localStorage.setItem(`streaik-chat-preferences:${scope}`, JSON.stringify({
+      providerSettings: { anthropic: { container: 'container_fixture',
+        output_config: { effort: 'medium', format: { type: 'json_schema', schema: { type: 'object' } } } } },
+    }));
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Accountmenu', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Instellingen', exact: true }).click();
+  await page.getByRole('tab', { name: 'API-sleutels', exact: true }).click();
+  const keys = page.getByRole('tabpanel', { name: 'API-sleutels', exact: true });
+  for (const provider of ['OpenAI', 'Anthropic', 'Google']) {
+    await keys.getByRole('button', { name: 'API-sleutel toevoegen', exact: true }).click();
+    await keys.getByRole('button', { name: 'Provider', exact: true }).click();
+    await keys.getByRole('combobox', { name: 'Providers zoeken', exact: true }).fill(provider);
+    await keys.getByRole('option', { name: provider, exact: true }).click();
+    const input = keys.getByLabel('API-sleutel', { exact: true });
+    await input.fill(`test-${provider.toLowerCase()}-key`);
+    await keys.getByRole('button', { name: 'Opslaan', exact: true }).click();
+    await expect(input).toHaveCount(0);
+  }
+  const settings = page.getByRole('dialog', { name: 'Instellingen', exact: true });
+  const close = () => settings.getByRole('button', { name: 'Sluiten', exact: true }).click();
+  await close();
+
+  async function open(provider: string, model: string) {
+    await page.getByRole('button', { name: 'Model', exact: true }).click();
+    const option = page.getByRole('option', { name: model, exact: true });
+    if (await option.getAttribute('aria-selected') !== 'true') await option.click();
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Chatinstellingen', exact: true }).click();
+    await settings.getByRole('tab', { name: provider, exact: true }).click();
+    return settings.getByRole('tabpanel', { name: provider, exact: true });
+  }
+
+  const openai = await open('OpenAI', 'GPT Fixture');
+  await openai.getByRole('switch', { name: 'Redenering', exact: true }).check();
+  for (const label of ['Inspanning', 'Samenvatting', 'Context', 'Modus']) await expect(openai.getByLabel(label, { exact: true })).toBeVisible();
+  for (const title of ['Web doorzoeken', 'Afbeeldingen maken', 'Tools via code', 'Code uitvoeren', 'Teksteditor', 'Klok', 'Contextbeheer']) {
+    await expect(openai.getByRole('heading', { name: title, exact: true })).toBeVisible();
+  }
+  const images = openai.getByRole('region', { name: 'Afbeeldingen maken', exact: true });
+  await images.getByRole('switch', { name: 'Afbeeldingen maken', exact: true }).check();
+  for (const label of ['Model', 'Actie', 'Kwaliteit', 'Moderatie', 'Achtergrond', 'Grootte', 'Formaat', 'Tussenbeelden', 'Compressie', 'Complexiteit']) {
+    await expect(images.getByLabel(label, { exact: true })).toBeVisible();
+  }
+  await settings.getByRole('button', { name: 'Annuleren', exact: true }).click();
+
+  const anthropic = await open('Anthropic', 'Claude Fixture');
+  await expect(anthropic.getByRole('heading', { name: 'Context comprimeren', exact: true })).toBeVisible();
+  await anthropic.getByRole('switch', { name: 'Nadenken', exact: true }).check();
+  await expect(anthropic.getByLabel('Weergave', { exact: true })).toBeVisible();
+  const output = anthropic.getByRole('region', { name: 'Uitvoer', exact: true });
+  await expect(output.getByLabel('Uitvoerformaat', { exact: true })).toHaveCount(0);
+  await output.getByLabel('Taakbudget', { exact: true }).fill('5000');
+  const container = anthropic.getByRole('region', { name: 'Container', exact: true });
+  await expect(container.getByRole('switch', { name: 'Container', exact: true })).toBeChecked();
+  await expect(container.getByLabel('Container ID', { exact: true })).toHaveCount(0);
+  await container.getByRole('switch', { name: 'PDF', exact: true }).check();
+  await anthropic.getByRole('switch', { name: 'Web lezen', exact: true }).check();
+  const fetch = anthropic.getByRole('region', { name: 'Web lezen', exact: true });
+  await expect(fetch.getByLabel('Versie', { exact: true })).toBeVisible();
+  await expect(fetch.getByRole('button', { name: 'Methode', exact: true })).toBeVisible();
+  for (const flag of ['Zoeken', 'Strikt']) await expect(fetch.getByRole('switch', { name: flag, exact: true })).not.toBeChecked();
+  await settings.getByRole('button', { name: 'Opslaan', exact: true }).click();
+  await expect.poll(() => page.evaluate(() => {
+    const scope = JSON.stringify([new URL('/gateway/api/chat', location.href).href, 'byok']);
+    return JSON.parse(localStorage.getItem(`streaik-chat-preferences:${scope}`) ?? '{}').providerSettings?.anthropic;
+  })).toMatchObject({ container: { id: 'container_fixture', skills: [{ type: 'anthropic', skill_id: 'pdf', version: 'latest' }] },
+    output_config: { format: { type: 'json_schema', schema: { type: 'object' } }, task_budget: { type: 'tokens', total: 5000 } } });
+
+  const google = await open('Google', 'Gemini Fixture');
+  await google.getByRole('switch', { name: 'Nadenken', exact: true }).check();
+  await expect(google.getByLabel('Niveau', { exact: true })).toBeVisible();
+  await expect(google.getByLabel('Samenvatting', { exact: true })).toBeVisible();
+  await google.getByRole('switch', { name: 'Google Search', exact: true }).check();
+  await expect(google.getByRole('switch', { name: 'Web doorzoeken', exact: true })).toBeChecked();
+  await expect(google.getByRole('heading', { name: 'Code uitvoeren', exact: true })).toBeVisible();
+});
+
 test('localizes the MCP overview tabs and uses matching cards for registry and installed servers', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   const description = 'Published server description';

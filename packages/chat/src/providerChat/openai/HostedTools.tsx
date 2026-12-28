@@ -66,19 +66,19 @@ export function ImageGeneration(props: OptionsEditor) {
     {image && <>
       <FieldGrid>
         {([
-          ['model', 'Image model', ['gpt-image-2.6-sunburst', 'gpt-image-2.6-flare', 'gpt-image-2.5-sunburst', 'gpt-image-2.5-flare', 'gpt-image-2']],
-          ['action', 'Image action', ['auto', 'generate', 'edit']],
-          ['quality', 'Image quality', ['auto', 'low', 'medium', 'high', 'xhigh', 'max']],
-          ['moderation', 'Image moderation', ['auto', 'low']],
-          ['background', 'Image background', ['auto', 'transparent', 'opaque']],
-          ['size', 'Image size', ['auto', '1024x1024', '1024x1536', '1536x1024']],
-          ['output_format', 'Image output format', ['png', 'jpeg', 'webp', 'gif', 'svg']],
+          ['model', 'Model', ['gpt-image-2.6-sunburst', 'gpt-image-2.6-flare', 'gpt-image-2.5-sunburst', 'gpt-image-2.5-flare', 'gpt-image-2']],
+          ['action', 'Action', ['auto', 'generate', 'edit']],
+          ['quality', 'Quality', ['auto', 'low', 'medium', 'high', 'xhigh', 'max']],
+          ['moderation', 'Moderation', ['auto', 'low']],
+          ['background', 'Background', ['auto', 'transparent', 'opaque']],
+          ['size', 'Size', ['auto', '1024x1024', '1024x1536', '1536x1024']],
+          ['output_format', 'Format', ['png', 'jpeg', 'webp', 'gif', 'svg']],
         ] as const).map(([key, label, choices]) => <Choice key={key} label={label} value={image[key]} choices={choices}
           onChange={next => patch(key, next)} />)}
         <Integer label="Partial images" value={image.partial_images} min={0} max={3} onChange={next => patch('partial_images', next)} />
-        <Integer label="Image output compression" value={image.output_compression} min={0} max={100}
+        <Integer label="Compression" value={image.output_compression} min={0} max={100}
           onChange={next => patch('output_compression', next)} />
-        <Choice label="Image complexity" value={image.complexity} choices={['low', 'medium', 'high']}
+        <Choice label="Complexity" value={image.complexity} choices={['low', 'medium', 'high']}
           onChange={next => patch('complexity', next)} />
       </FieldGrid>
       {image.output_format === 'gif' && <FieldGrid>
@@ -86,10 +86,10 @@ export function ImageGeneration(props: OptionsEditor) {
         <Integer label="Frame duration (ms)" value={image.frame_duration_ms} min={1}
           onChange={next => patch('frame_duration_ms', next)} />
       </FieldGrid>}
-      <Toggle label="Configure SVG generation" checked={!!image.svg} onChange={on => patch('svg', on ? {} : undefined)} />
+      <Toggle label="SVG" checked={!!image.svg} onChange={on => patch('svg', on ? {} : undefined)} />
       {!!image.svg && <FieldGrid>
         <Text label="SVG model" value={svg.model} onChange={next => patch('svg', setOption(svg, 'model', next))} />
-        <Choice label="SVG reasoning effort" value={object(svg.reasoning).effort} choices={efforts}
+        <Choice label="SVG effort" value={object(svg.reasoning).effort} choices={efforts}
           onChange={effort => patch('svg', setOption(svg, 'reasoning',
             effort ? { ...object(svg.reasoning), effort } : undefined))} />
       </FieldGrid>}

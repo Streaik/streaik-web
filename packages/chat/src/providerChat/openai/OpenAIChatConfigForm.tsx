@@ -59,15 +59,15 @@ export function OpenAIChatConfigForm({ value, onChange, shellSkills }: ProviderF
   return <>
     <Card title="Reasoning" toggle={{ checked: !!value.reasoning, onChange: on => set('reasoning', on ? defaultReasoning : undefined) }}>
       {!!value.reasoning && <FieldGrid>
-        <Choice label="Reasoning effort" value={persistent ? 'persistent' : reasoning.effort}
+        <Choice label="Effort" value={persistent ? 'persistent' : reasoning.effort}
           choices={{ ...Object.fromEntries(efforts.map(effort => [effort, effort])), persistent: 'Persistent' }}
           onChange={next => onChange(setOpenAIReasoningChoice(value, next))} />
-        <Choice label="Reasoning summary" value={reasoning.summary} choices={summaries} onChange={next => merge('reasoning', 'summary', next)} />
-        <Choice label="Reasoning context" value={reasoning.context} choices={['auto', 'current_turn', 'all_turns']}
+        <Choice label="Summary" value={reasoning.summary} choices={summaries} onChange={next => merge('reasoning', 'summary', next)} />
+        <Choice label="Context" value={reasoning.context} choices={['auto', 'current_turn', 'all_turns']}
           onChange={next => merge('reasoning', 'context', next)} />
-        <Choice label="Reasoning mode" value={reasoning.mode} choices={['standard', 'pro']} onChange={next => merge('reasoning', 'mode', next)} />
+        <Choice label="Mode" value={reasoning.mode} choices={['standard', 'pro']} onChange={next => merge('reasoning', 'mode', next)} />
       </FieldGrid>}
-      <ResponseInclude value={value} onChange={onChange} name={encryptedReasoningInclude} label="Include encrypted reasoning" />
+      <ResponseInclude value={value} onChange={onChange} name={encryptedReasoningInclude} label="Include encrypted content" />
     </Card>
     <WebSearch {...props} />
     <ImageGeneration {...props} />

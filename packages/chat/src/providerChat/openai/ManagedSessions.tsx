@@ -69,7 +69,7 @@ export function ManagedSessions({ value, onChange }: OptionsEditor) {
           onChange={next => setAgent('multi_agent', setOption(multi, 'max_concurrent_subagents', next))} />}
         <FieldGrid>
           {([['computer_use', 'Computer use'], ['web_search', 'Web search'],
-            ['programmatic_tool_calling', 'Programmatic tool calling'], ['tool_search', 'Tool search']] as const).map(([type, label]) =>
+            ['programmatic_tool_calling', 'Tools by code'], ['tool_search', 'Tool search']] as const).map(([type, label]) =>
             <Toggle key={type} label={label} checked={!!tool(type)} onChange={on => saveTool(type, on ? {} : undefined)} />)}
           {computer && <Toggle label="Include screenshots" checked={computer.include_screenshots === true}
             onChange={on => updateTool('computer_use', 'include_screenshots', on)} />}

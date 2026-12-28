@@ -2372,7 +2372,7 @@ test('Google Client tool search approves retrieval and then the discovered brows
   await settings.getByRole('switch', { name: `Search for ${browserTool}`, exact: true }).check();
   await settings.getByRole('tab', { name: 'Google', exact: true }).click();
   await settings.getByRole('switch', { name: 'Tool search', exact: true }).check();
-  await settings.getByLabel('Tool search execution', { exact: true }).selectOption('client');
+  await settings.getByRole('region', { name: 'Tool search', exact: true }).getByLabel('Execution', { exact: true }).selectOption('client');
   await settings.getByRole('button', { name: 'Save', exact: true }).click();
   const composer = page.getByRole('textbox', { name: 'Message', exact: true });
   await composer.fill('Find the conversation listing tool.'); await composer.press('Enter');
@@ -6903,7 +6903,7 @@ test('OpenAI chat settings pair fields when wide and persist native include togg
 
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
   const openAI = settings.getByRole('tabpanel', { name: 'OpenAI', exact: true });
-  const encrypted = openAI.getByRole('switch', { name: 'Include encrypted reasoning', exact: true });
+  const encrypted = openAI.getByRole('switch', { name: 'Include encrypted content', exact: true });
   const video = openAI.locator('section').filter({ has: page.getByRole('heading', { name: 'Video read', exact: true }) });
   const videoToggle = video.getByRole('switch', { name: 'Video read', exact: true });
   const videoExecution = video.getByLabel('Execution', { exact: true });
@@ -6917,8 +6917,8 @@ test('OpenAI chat settings pair fields when wide and persist native include togg
   await expect(encrypted).toBeChecked();
   await expect(encrypted).toBeEnabled();
   await expect(openAI.getByRole('heading')).toHaveText([
-    'Reasoning', 'Web search', 'Image generation', 'Tool search', 'Video read', 'Programmatic tool calling', 'Code interpreter',
-    'Shell', 'Apply Patch', 'Clock', 'Multi-agent', 'File search', 'Prompt caching', 'Context management', 'Moderation',
+    'Reasoning', 'Web search', 'Image generation', 'Tool search', 'Video read', 'Tools by code', 'Code interpreter',
+    'Shell', 'Text editor', 'Clock', 'Multi-agent', 'File search', 'Prompt caching', 'Context management', 'Moderation',
     'Agent', 'Environment', 'Other',
   ]);
   await expect(videoToggle).not.toBeChecked();
@@ -6928,14 +6928,14 @@ test('OpenAI chat settings pair fields when wide and persist native include togg
   expect(switchBox!.x).toBeGreaterThan(titleBox!.x + titleBox!.width);
   expect(switchBox!.y + switchBox!.height / 2).toBeCloseTo(titleBox!.y + titleBox!.height / 2, 0);
   await expect(videoExecution).toHaveCount(0);
-  for (const title of ['Reasoning', 'Apply Patch', 'Agent', 'Environment']) {
+  for (const title of ['Reasoning', 'Text editor', 'Agent', 'Environment']) {
     const card = openAI.locator('section').filter({ has: page.getByRole('heading', { name: title, exact: true }) });
     await expect(card.locator('p')).toHaveCount(0);
   }
 
   await openAI.getByRole('switch', { name: 'Reasoning', exact: true }).check();
   await openAI.getByRole('switch', { name: 'Image generation', exact: true }).check();
-  const pairs = [['Reasoning effort', 'Reasoning summary'], ['Image model', 'Image action'], ['Service tier', 'Text verbosity']];
+  const pairs = [['Effort', 'Summary'], ['Context', 'Mode'], ['Model', 'Action'], ['Service tier', 'Text verbosity']];
   for (const [first, second] of pairs) {
     const left = (await openAI.getByLabel(first, { exact: true }).boundingBox())!;
     const right = (await openAI.getByLabel(second, { exact: true }).boundingBox())!;
@@ -7263,8 +7263,8 @@ test('Gateway chat shares context, keeps composer reasoning through approval, an
   await settings.getByRole('tab', { name: 'OpenAI', exact: true }).click();
   await settings.getByLabel('Service tier', { exact: true }).selectOption('flex');
   await settings.getByRole('switch', { name: 'Reasoning', exact: true }).check();
-  await settings.getByLabel('Reasoning effort', { exact: true }).selectOption('xhigh');
-  await settings.getByLabel('Reasoning context', { exact: true }).selectOption('all_turns');
+  await settings.getByLabel('Effort', { exact: true }).selectOption('xhigh');
+  await settings.getByLabel('Context', { exact: true }).selectOption('all_turns');
   await settings.getByRole('button', { name: 'Add compaction rule', exact: true }).click();
   await settings.getByRole('spinbutton', { name: 'Compaction threshold', exact: true }).fill('4096');
   await settings.getByRole('switch', { name: 'Multi-agent', exact: true }).check();
@@ -7287,7 +7287,7 @@ test('Gateway chat shares context, keeps composer reasoning through approval, an
   expect(archiveRequests).toEqual([`/gateway/v1/skills/${inlineId}/content`]);
   await expect(settings.getByLabel('OpenAI skill ID', { exact: true })).toHaveCount(0);
   await expect(settings.getByLabel('Inline Shell skill ZIP', { exact: true })).toHaveCount(0);
-  await settings.getByRole('switch', { name: 'Apply Patch', exact: true }).check();
+  await settings.getByRole('switch', { name: 'Text editor', exact: true }).check();
   await settings.getByRole('button', { name: 'Save', exact: true }).click();
   const badges = page.getByRole('list', { name: 'Active chat context' });
   await expect(badges.getByText('Artificial Intelligence', { exact: true })).toBeVisible();
@@ -10213,7 +10213,15 @@ test('Anthropic chat settings send native fields and headers, persist edits, and
   const beta = 'cache-diagnosis-2026-04-07';
   const betaSwitch = settings.getByRole('switch', { name: beta, exact: true });
   const save = settings.getByRole('button', { name: 'Save', exact: true });
+  const anthropic = settings.getByRole('tabpanel', { name: 'Anthropic', exact: true });
+  const fetch = anthropic.getByRole('region', { name: 'Web fetch', exact: true });
+  const search = fetch.getByRole('switch', { name: 'Search', exact: true });
+  const strict = fetch.getByRole('switch', { name: 'Strict', exact: true });
   await open();
+  await expect(anthropic.getByRole('heading')).toHaveText([
+    'Cache', 'Context compaction', 'Thinking', 'Output', 'Container', 'Web search', 'Web fetch', 'Code execution', 'Text editor',
+    'Memory', 'Advisor', 'Tool search (BM25)', 'Tool search (regex)', 'Context management', 'Session budget', 'Resumption', 'Other', 'Headers',
+  ]);
   await expect(settings.getByRole('heading', { name: 'Headers', exact: true })).toHaveCount(1);
   await expect(settings.getByRole('heading', { name: 'Anthropic beta headers', exact: true })).toHaveCount(0);
   await expect(settings.getByRole('heading', { name: 'Other', exact: true })).toBeVisible();
@@ -10230,13 +10238,22 @@ test('Anthropic chat settings send native fields and headers, persist edits, and
   await settings.getByRole('switch', { name: 'Cache', exact: true }).check();
   await settings.getByLabel('Cache duration', { exact: true }).selectOption('1h');
   await settings.getByRole('switch', { name: 'Web fetch', exact: true }).check();
+  await expect(fetch.getByLabel('Version', { exact: true })).toHaveValue('web_fetch_20260318');
+  const method = fetch.getByRole('button', { name: 'Method', exact: true });
+  await method.click();
+  await expect(page.getByRole('option', { name: 'Direct', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await page.getByRole('option', { name: 'Code (20260521)', exact: true }).click();
+  await page.keyboard.press('Escape');
+  await search.check();
+  await strict.check();
   await betaSwitch.check();
   await save.click();
   await send(2);
   expect(requests[1].headers['anthropic-version']).toBe('2023-06-01');
   expect(requests[1].headers['anthropic-beta']).toBe(beta);
   expect(requests[1].metadata).toEqual({ anthropic: { max_tokens: 2048, cache_control: { type: 'ephemeral', ttl: '1h' },
-    tools: [{ type: 'web_fetch_20260318', name: 'web_fetch', max_uses: 5, allowed_callers: ['direct'], citations: { enabled: true } }] } });
+    tools: [{ type: 'web_fetch_20260318', name: 'web_fetch', max_uses: 5, allowed_callers: ['direct', 'code_execution_20260521'],
+      citations: { enabled: true }, defer_loading: true, strict: true }] } });
   assertFormOutput({ provider: 'anthropic', type: 'language', model: claude, route: '/api/chat' }, {
     ...requests[1].metadata.anthropic,
     'anthropic-version': requests[1].headers['anthropic-version'],
@@ -10250,15 +10267,27 @@ test('Anthropic chat settings send native fields and headers, persist edits, and
   await expect(limit).toHaveValue('2048');
   await expect(version).toHaveValue('2023-06-01');
   await expect(betaSwitch).toBeChecked();
+  await expect(search).toBeChecked();
+  await expect(strict).toBeChecked();
+  await search.uncheck();
+  await strict.uncheck();
+  await save.click();
+  await send(3);
+  const [tool] = requests[2].metadata.anthropic.tools as Record<string, unknown>[];
+  expect(tool.allowed_callers).toEqual(['direct', 'code_execution_20260521']);
+  expect(tool).not.toHaveProperty('defer_loading');
+  expect(tool).not.toHaveProperty('strict');
+
+  await open();
   await settings.getByRole('button', { name: 'Reset provider settings', exact: true }).click();
   await expect(limit).toHaveValue('128000');
   await expect(version).toHaveValue('2026-10-21');
   await expect(betaSwitch).not.toBeChecked();
   await save.click();
-  await send(3);
-  expect(requests[2].headers['anthropic-version']).toBe('2026-10-21');
-  expect(requests[2].headers['anthropic-beta']).toBeUndefined();
-  expect(requests[2].metadata).toEqual({ anthropic: { max_tokens: 128000 } });
+  await send(4);
+  expect(requests[3].headers['anthropic-version']).toBe('2026-10-21');
+  expect(requests[3].headers['anthropic-beta']).toBeUndefined();
+  expect(requests[3].metadata).toEqual({ anthropic: { max_tokens: 128000 } });
 });
 
 test('mixed Anthropic programmatic tools use API Chat and replay hosted history from the UI', async ({ page }) => {
@@ -10459,13 +10488,13 @@ test('Google settings and composer tool badges persist native values and clear i
   await expect(toggle('Enable Service tier')).toHaveCount(0);
   await expect(toggle('Google Search')).not.toBeChecked();
   await toggle('Thinking').check();
-  await expect(dialog.getByLabel('Thinking level', { exact: true })).toHaveValue('');
+  await expect(dialog.getByLabel('Level', { exact: true })).toHaveValue('');
   await dialog.getByRole('button', { name: 'Close', exact: true }).click();
   expect(await send(1)).toBeUndefined();
 
   await openGoogle();
   await toggle('Thinking').check();
-  await dialog.getByLabel('Thinking level', { exact: true }).selectOption('low');
+  await dialog.getByLabel('Level', { exact: true }).selectOption('low');
   await dialog.getByLabel('Service tier', { exact: true }).selectOption('priority');
   for (const type of ['Text', 'Image', 'Video', 'Audio']) await toggle(type).check();
   await expect(dialog.getByLabel(/delivery/i)).toHaveCount(0);
@@ -10485,7 +10514,7 @@ test('Google settings and composer tool badges persist native values and clear i
   await dialog.getByRole('spinbutton', { name: 'Longitude', exact: true }).fill('4.8');
   await toggle('URL context').check();
   await toggle('Tool search').check();
-  const searchExecution = dialog.getByLabel('Tool search execution', { exact: true });
+  const searchExecution = dialog.getByRole('region', { name: 'Tool search', exact: true }).getByLabel('Execution', { exact: true });
   await expect(searchExecution).toHaveValue('hosted');
   await save.click();
   const search = { type: 'google_search', search_types: ['web_search', 'image_search'] };
@@ -10531,7 +10560,7 @@ test('Google settings and composer tool badges persist native values and clear i
   await page.reload();
   await addGoogleKey();
   await openGoogle();
-  await expect(dialog.getByLabel('Thinking level', { exact: true })).toHaveValue('low');
+  await expect(dialog.getByLabel('Level', { exact: true })).toHaveValue('low');
   await expect(dialog.getByRole('spinbutton', { name: 'Longitude', exact: true })).toHaveValue('4.8');
   await expect(dialog.getByLabel('Audio MIME type', { exact: true })).toHaveValue('audio/mp3');
   await expect(dialog.getByLabel('Service tier', { exact: true })).toHaveValue('priority');

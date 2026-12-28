@@ -24,9 +24,9 @@ function Thinking({ value, onChange }: OptionsEditor) {
   return <DraftCard title="Thinking" configured={thinkingFields.some(key => generation[key] !== undefined)}
     clear={() => onChange(updateGoogleGeneration(value, { thinking_level: undefined, thinking_summaries: undefined }))}>
     <FieldGrid>
-      <Choice label="Thinking level" choices={thinkingLevels} value={generation.thinking_level}
+      <Choice label="Level" choices={thinkingLevels} value={generation.thinking_level}
         onChange={thinking_level => onChange(updateGoogleGeneration(value, { thinking_level }))} />
-      <Choice label="Thinking summaries" choices={{ auto: 'Automatic', none: 'None' }} value={generation.thinking_summaries}
+      <Choice label="Summary" choices={{ auto: 'Automatic', none: 'None' }} value={generation.thinking_summaries}
         onChange={thinking_summaries => onChange(updateGoogleGeneration(value, { thinking_summaries }))} />
     </FieldGrid>
   </DraftCard>;
@@ -95,7 +95,7 @@ export function GoogleChatConfigForm({ value, onChange, models }: ProviderFormPr
     <ToolCard value={value} onChange={onChange} title="Code execution" type="code_execution" />
     <FileSearch value={value} onChange={onChange} />
     <ToolCard value={value} onChange={onChange} title="Tool search" type="tool_search">{(tool, write) =>
-      <Choice label="Tool search execution" choices={{ hosted: 'Hosted', client: 'Client' }}
+      <Choice label="Execution" choices={{ hosted: 'Hosted', client: 'Client' }}
         value={tool.execution === 'client' ? 'client' : 'hosted'}
         onChange={mode => write(mode === 'client' ? googleClientSearch : {})} />
     }</ToolCard>

@@ -1,9 +1,9 @@
 import { Button } from '@streaik/themes';
 import { useAppTranslation } from '../../i18n';
-import { Card, Choice, FieldGrid, ListField, Text, Toggle, setOption } from '../fields';
+import { Card, Choice, FieldGrid, ListField, Text, ToolMethod, setOption } from '../fields';
 import type { OptionsEditor } from '../fields';
 import type { NativeOptions, NativeValue } from '../settings';
-import { list, object, toggleInclude, typedItem, updateTypedItem } from './options';
+import { list, object, typedItem, updateTypedItem } from './options';
 import { ResponseInclude } from './ResponseInclude';
 import { ShellSkillPicker } from './ShellSkillPicker';
 import type { ShellSkillCatalog } from './ShellSkillPicker';
@@ -59,15 +59,9 @@ export function ExecutionTools({ value, onChange, shellSkills }: OptionsEditor &
   const video = tool('video_read');
   const environment = object(shell?.environment);
   const useContainerId = typeof code?.container === 'string';
-  const callers = (kind: string, current: NativeOptions) => programmatic && <fieldset><legend>{t('Allowed callers')}</legend>
-    <FieldGrid>
-      {(['direct', 'programmatic'] as const).map(caller => <Toggle key={caller} label={caller === 'direct' ? 'Direct calls' : 'Programmatic calls'}
-        checked={list(current.allowed_callers).includes(caller)} onChange={on => {
-          const next = toggleInclude(current.allowed_callers, caller, on);
-          setTool(kind, setOption(current, 'allowed_callers', next));
-        }} />)}
-    </FieldGrid>
-  </fieldset>;
+  const callers = (kind: string, current: NativeOptions) => programmatic &&
+    <ToolMethod value={current.allowed_callers} callers={['direct', 'programmatic']}
+      onChange={next => setTool(kind, setOption(current, 'allowed_callers', next))} />;
   const setProgrammatic = (on: boolean) => {
     let tools = updateTypedItem(value.tools, 'programmatic_tool_calling', on ? {} : undefined);
     for (const kind of ['shell', 'code_interpreter']) {
@@ -88,7 +82,7 @@ export function ExecutionTools({ value, onChange, shellSkills }: OptionsEditor &
       {video && <Choice label="Execution" choices={{ server: 'Server', client: 'Client' }} value={video.execution ?? 'server'}
         onChange={execution => setTool('video_read', { ...video, execution: execution ?? 'server' })} />}
     </Card>
-    <Card title="Programmatic tool calling" toggle={{ checked: programmatic, onChange: setProgrammatic }} />
+    <Card title="Tools by code" toggle={{ checked: programmatic, onChange: setProgrammatic }} />
     <Card title="Code interpreter" toggle={{ checked: !!code, onChange: on => setTool('code_interpreter', on ? {
       container: { type: 'auto' }, ...(programmatic && { allowed_callers: ['direct', 'programmatic'] }),
     } : undefined) }}>
@@ -126,6 +120,6 @@ export function ExecutionTools({ value, onChange, shellSkills }: OptionsEditor &
           </>}
       </>}
     </Card>
-    <Card title="Apply Patch" toggle={{ checked: !!tool('apply_patch'), onChange: on => setTool('apply_patch', on ? {} : undefined) }} />
+    <Card title="Text editor" toggle={{ checked: !!tool('apply_patch'), onChange: on => setTool('apply_patch', on ? {} : undefined) }} />
   </>;
 }

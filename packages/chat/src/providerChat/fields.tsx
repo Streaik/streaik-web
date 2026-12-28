@@ -1,5 +1,5 @@
 import type { ChatModel } from '@streaik/gateway';
-import { Input, Switch } from '@streaik/themes';
+import { Input, Select, Switch } from '@streaik/themes';
 import { useId, useState } from 'react';
 import type { ReactNode } from 'react';
 import { ChatToolCard } from '../ChatToolCard';
@@ -47,6 +47,23 @@ export function Toggle({ label, checked, onChange, disabled }: {
 }) {
   const { t } = useAppTranslation();
   return <Switch label={t(label)} checked={checked} disabled={disabled} onCheckedChange={onChange} />;
+}
+
+export function ToolMethod({ value, callers, onChange }: {
+  value?: NativeValue; callers: readonly string[]; onChange: (value?: readonly string[]) => void;
+}) {
+  const { t } = useAppTranslation();
+  const id = useId();
+  const selected = Array.isArray(value) ? value.filter(item => typeof item === 'string') : [];
+  const options = [...new Set([...callers, ...selected])].map(value => ({ value,
+    label: value === 'direct' ? t('Direct') : value === 'programmatic' ? t('Code')
+      : /^code_execution_\d{8}$/.test(value) ? `${t('Code')} (${value.slice('code_execution_'.length)})` : value,
+  }));
+  const label = t('Method');
+  return <div className="chat-provider-select"><label htmlFor={id}>{label}</label>
+    <Select id={id} multiple label={label} value={selected} options={options} placeholder="" search={false}
+      onValueChange={next => onChange(next.length ? next : undefined)} />
+  </div>;
 }
 
 export function OptionalCard({ title, enabled, onToggle, children, disabled }: {

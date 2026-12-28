@@ -3,8 +3,7 @@ import { Card, Choice, FieldGrid, Integer, ListField, Text, Toggle } from '../fi
 import type { OptionsEditor, ProviderFormProps } from '../fields';
 import type { NativeOptions } from '../settings';
 import { anthropicBetas, anthropicChatHeaders, anthropicDefaults, anthropicSelectedBetas, maxAnthropicResumptions } from './options';
-import { useAppTranslation } from '../../i18n';
-import { array, CacheFields, edit, JsonField, object, OptionalCard, section } from './fields';
+import { array, CacheFields, edit, object, OptionalCard, section } from './fields';
 import { AnthropicToolCards } from './tools';
 import { AnthropicContextManagement } from './ContextManagement';
 
@@ -25,7 +24,7 @@ function Thinking(editor: OptionsEditor) {
   const type = thinking.value.type;
   return <OptionalCard title="Thinking" enabled={!!editor.value.thinking}
     onToggle={enabled => edit(editor, 'thinking')(enabled ? { type: 'adaptive' } : undefined)}>
-    <Choice label="Thinking mode" choices={thinkingChoices} value={type} onChange={(next = 'adaptive') => {
+    <Choice label="Mode" choices={thinkingChoices} value={type} onChange={(next = 'adaptive') => {
       const { budget_tokens, display, block_binding, ...rest } = thinking.value;
       thinking.onChange({ ...rest, type: next,
         ...(next === 'enabled' && { budget_tokens: budget_tokens ?? 1024 }),
@@ -34,11 +33,11 @@ function Thinking(editor: OptionsEditor) {
       });
     }} />
     <FieldGrid>
-      {type !== 'disabled' && <Choice label="Thinking display" value={thinking.value.display}
+      {type !== 'disabled' && <Choice label="Display" value={thinking.value.display}
         choices={{ summarized: 'Summarized', omitted: 'Omitted', updates: 'Updates', titles: 'Titles' }} onChange={edit(thinking, 'display')} />}
-      {(type === 'enabled' || type === 'adaptive') && <Choice label="Thinking block prefix mismatch" value={binding.value.prefix_mismatch_behavior}
+      {(type === 'enabled' || type === 'adaptive') && <Choice label="Block prefix mismatch" value={binding.value.prefix_mismatch_behavior}
         choices={{ error: 'Error', drop_block: 'Drop block' }} onChange={edit(binding, 'prefix_mismatch_behavior')} />}
-      {type === 'enabled' && <Integer label="Thinking budget" min={1024} value={thinking.value.budget_tokens}
+      {type === 'enabled' && <Integer label="Budget" min={1024} value={thinking.value.budget_tokens}
         onChange={value => edit(thinking, 'budget_tokens')(value ?? 1024)} />}
     </FieldGrid>
   </OptionalCard>;
@@ -55,7 +54,6 @@ function Output(editor: OptionsEditor) {
       <Integer label="Task budget" min={1} value={budget.total}
         onChange={total => edit(output, 'task_budget')(total === undefined ? undefined : { ...budget, type: 'tokens', total })} />
     </FieldGrid>
-    <JsonField label="Output format" value={output.value.format} shape="object" onChange={edit(output, 'format')} />
   </OptionalCard>;
 }
 
@@ -66,7 +64,6 @@ function Container(editor: OptionsEditor) {
   const updateSkills = (next: typeof skills) => update({ ...container, skills: next.length ? next : undefined });
   return <OptionalCard title="Container" enabled={editor.value.container != null}
     onToggle={enabled => edit(editor, 'container')(enabled ? {} : undefined)}>
-    <Text label="Container ID" value={container.id} onChange={id => update({ ...container, id })} />
     <ListField label="Custom skill IDs" value={skills.filter(raw => object(raw).type === 'custom').map(raw => object(raw).skill_id ?? '')}
       onChange={ids => updateSkills([
         ...skills.filter(raw => object(raw).type !== 'custom'),
@@ -128,8 +125,6 @@ function Headers(editor: OptionsEditor) {
 }
 
 export function AnthropicChatConfigForm({ value, onChange }: ProviderFormProps) {
-  const { i18n } = useAppTranslation();
-  const dutch = (i18n.resolvedLanguage ?? i18n.language ?? 'en').split('-')[0] === 'nl';
   const editor = { value, onChange };
   const compaction = object(value.compaction);
   const contextEdits = array(object(value.context_management).edits);
@@ -138,11 +133,6 @@ export function AnthropicChatConfigForm({ value, onChange }: ProviderFormProps) 
     <Integer label="Maximum output tokens" value={value.max_tokens ?? anthropicDefaults.max_tokens} min={1} max={2147483647}
       onChange={edit(editor, 'max_tokens')} />
     <CacheFields {...editor} title="Cache" />
-    <OptionalCard title={dutch ? 'Hervatten' : 'Resumption'} enabled={object(value.resumption).type === 'enabled'}
-      onToggle={enabled => edit(editor, 'resumption')(enabled ? { type: 'enabled' } : undefined)}>
-      <Integer label={dutch ? 'Maximaal aantal hervattingen' : 'Maximum resumptions'} min={0} max={2147483647}
-        value={maxAnthropicResumptions(value.max_resumptions)} onChange={edit(editor, 'max_resumptions')} />
-    </OptionalCard>
     <OptionalCard title="Context compaction" enabled={compaction.type === 'summarize'} disabled={contextEdits.length > 0}
       onToggle={enabled => onChange({ ...value, compaction: enabled ? { ...compaction, type: 'summarize' } : undefined,
         ...(!enabled && { 'anthropic-beta': splitBetas(betas).filter(beta => beta !== anthropicBetas.compaction).join(',') || undefined }),
@@ -155,6 +145,11 @@ export function AnthropicChatConfigForm({ value, onChange }: ProviderFormProps) 
     <AnthropicToolCards {...editor} />
     <AnthropicContextManagement {...editor} />
     <SessionBudget {...editor} />
+    <OptionalCard title="Resumption" enabled={object(value.resumption).type === 'enabled'}
+      onToggle={enabled => edit(editor, 'resumption')(enabled ? { type: 'enabled' } : undefined)}>
+      <Integer label="Maximum resumptions" min={0} max={2147483647}
+        value={maxAnthropicResumptions(value.max_resumptions)} onChange={edit(editor, 'max_resumptions')} />
+    </OptionalCard>
     <Card title="Other">
       <FieldGrid>
         <Choice label="Speed" choices={{ standard: 'Standard', fast: 'Fast' }} value={value.speed} onChange={edit(editor, 'speed')} />
