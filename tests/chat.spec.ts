@@ -6918,8 +6918,8 @@ test('OpenAI chat settings pair fields when wide and persist native include togg
   await expect(encrypted).toBeEnabled();
   await expect(openAI.getByRole('heading')).toHaveText([
     'Reasoning', 'Web search', 'Image generation', 'Tool search', 'Video read', 'Tools by code', 'Code interpreter',
-    'Shell', 'Text editor', 'Clock', 'Multi-agent', 'File search', 'Prompt caching', 'Context management', 'Moderation',
-    'Agent', 'Environment', 'Other',
+    'Shell', 'Text editor', 'Multi-agent', 'File search', 'Prompt caching', 'Context management', 'Moderation',
+    'Agent', 'Environment', 'Clock', 'Other',
   ]);
   await expect(videoToggle).not.toBeChecked();
   const videoTitle = video.getByRole('heading', { name: 'Video read', exact: true });
@@ -10236,7 +10236,7 @@ test('Anthropic chat settings send native fields and headers, persist edits, and
   await limit.fill('2048');
   await version.selectOption('2023-06-01');
   await settings.getByRole('switch', { name: 'Cache', exact: true }).check();
-  await settings.getByLabel('Cache duration', { exact: true }).selectOption('1h');
+  await anthropic.getByRole('region', { name: 'Cache', exact: true }).getByLabel('Duration', { exact: true }).selectOption('1h');
   await settings.getByRole('switch', { name: 'Web fetch', exact: true }).check();
   await expect(fetch.getByLabel('Version', { exact: true })).toHaveValue('web_fetch_20260318');
   const method = fetch.getByRole('button', { name: 'Method', exact: true });
@@ -10508,11 +10508,11 @@ test('Google settings and composer tool badges persist native values and clear i
   await toggle('Google Search').check();
   await toggle('Image search').check();
   await toggle('Google Maps').check();
-  await toggle('Enable Maps widget').check();
-  await toggle('Enable Maps widget').uncheck();
+  await toggle('Widget').check();
+  await toggle('Widget').uncheck();
   await dialog.getByRole('spinbutton', { name: 'Latitude', exact: true }).fill('0');
   await dialog.getByRole('spinbutton', { name: 'Longitude', exact: true }).fill('4.8');
-  await toggle('URL context').check();
+  await toggle('Web fetch').check();
   await toggle('Tool search').check();
   const searchExecution = dialog.getByRole('region', { name: 'Tool search', exact: true }).getByLabel('Execution', { exact: true });
   await expect(searchExecution).toHaveValue('hosted');
@@ -10567,7 +10567,7 @@ test('Google settings and composer tool badges persist native values and clear i
   await dialog.getByLabel('Service tier', { exact: true }).selectOption('');
   for (const type of ['Text', 'Image', 'Audio', 'Video']) await toggle(type).uncheck();
   await expect(dialog.getByLabel('Image size', { exact: true })).toHaveCount(0);
-  await expect(toggle('URL context')).not.toBeChecked();
+  await expect(toggle('Web fetch')).not.toBeChecked();
   await toggle('Thinking').uncheck();
   await toggle('Google Maps').uncheck();
   await searchExecution.selectOption('client');
@@ -10578,7 +10578,7 @@ test('Google settings and composer tool badges persist native values and clear i
       parameters: { type: 'object', properties: { query: { type: 'string', description: 'The tool name or capability to look for.' } }, required: ['query'] } }] } });
 
   await openGoogle();
-  await toggle('URL context').check();
+  await toggle('Web fetch').check();
   await save.click();
   await expect(urlBadge).toBeVisible();
 

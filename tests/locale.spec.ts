@@ -248,6 +248,17 @@ test('localizes provider card titles and compact labels in Dutch', { tag: '@prov
   await expect(container.getByRole('switch', { name: 'Container', exact: true })).toBeChecked();
   await expect(container.getByLabel('Container ID', { exact: true })).toHaveCount(0);
   await container.getByRole('switch', { name: 'PDF', exact: true }).check();
+  const skillId = container.getByRole('textbox', { name: 'Aangepaste skill-ID’s', exact: true });
+  const addSkill = container.getByRole('button', { name: 'Skill toevoegen', exact: true });
+  await expect(addSkill).toBeDisabled();
+  await skillId.fill('skill_keep');
+  await skillId.press('Enter');
+  await skillId.fill('skill_keep');
+  await expect(addSkill).toBeDisabled();
+  await skillId.fill('skill_remove');
+  await addSkill.click();
+  await container.getByRole('button', { name: 'Skill skill_remove verwijderen', exact: true }).click();
+  await expect(container.getByRole('listitem')).toHaveText(['skill_keep']);
   await anthropic.getByRole('switch', { name: 'Web lezen', exact: true }).check();
   const fetch = anthropic.getByRole('region', { name: 'Web lezen', exact: true });
   await expect(fetch.getByLabel('Versie', { exact: true })).toBeVisible();
@@ -257,7 +268,9 @@ test('localizes provider card titles and compact labels in Dutch', { tag: '@prov
   await expect.poll(() => page.evaluate(() => {
     const scope = JSON.stringify([new URL('/gateway/api/chat', location.href).href, 'byok']);
     return JSON.parse(localStorage.getItem(`streaik-chat-preferences:${scope}`) ?? '{}').providerSettings?.anthropic;
-  })).toMatchObject({ container: { id: 'container_fixture', skills: [{ type: 'anthropic', skill_id: 'pdf', version: 'latest' }] },
+  })).toMatchObject({ container: { id: 'container_fixture', skills: [
+    { type: 'anthropic', skill_id: 'pdf', version: 'latest' }, { type: 'custom', skill_id: 'skill_keep' },
+  ] },
     output_config: { format: { type: 'json_schema', schema: { type: 'object' } }, task_budget: { type: 'tokens', total: 5000 } } });
 
   const google = await open('Google', 'Gemini Fixture');
@@ -267,6 +280,9 @@ test('localizes provider card titles and compact labels in Dutch', { tag: '@prov
   await google.getByRole('switch', { name: 'Google Search', exact: true }).check();
   await expect(google.getByRole('switch', { name: 'Web doorzoeken', exact: true })).toBeChecked();
   await expect(google.getByRole('heading', { name: 'Code uitvoeren', exact: true })).toBeVisible();
+  await google.getByRole('switch', { name: 'Google Maps', exact: true }).check();
+  await expect(google.getByRole('switch', { name: 'Widget', exact: true })).toBeVisible();
+  await expect(google.getByRole('switch', { name: 'Web lezen', exact: true })).toBeVisible();
 });
 
 test('localizes the MCP overview tabs and uses matching cards for registry and installed servers', async ({ page, context }) => {

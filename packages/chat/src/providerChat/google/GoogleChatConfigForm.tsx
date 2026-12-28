@@ -56,7 +56,7 @@ function Search(editor: OptionsEditor) {
 
 function Maps(editor: OptionsEditor) {
   return <ToolCard {...editor} title="Google Maps" type="google_maps">{(tool, write) => <>
-    <Toggle label="Enable Maps widget" checked={tool.enable_widget === true} onChange={enable_widget => write({ ...tool, enable_widget })} />
+    <Toggle label="Widget" checked={tool.enable_widget === true} onChange={enable_widget => write({ ...tool, enable_widget })} />
     <FieldGrid>
       <Decimal label="Latitude" min={-90} max={90} value={tool.latitude} onChange={latitude => write(setOption(tool, 'latitude', latitude))} />
       <Decimal label="Longitude" min={-180} max={180} value={tool.longitude} onChange={longitude => write(setOption(tool, 'longitude', longitude))} />
@@ -91,7 +91,7 @@ export function GoogleChatConfigForm({ value, onChange, models }: ProviderFormPr
     <Thinking value={value} onChange={onChange} />
     <Search value={value} onChange={onChange} />
     <Maps value={value} onChange={onChange} />
-    <ToolCard value={value} onChange={onChange} title="URL context" type="url_context" />
+    <ToolCard value={value} onChange={onChange} title="Web fetch" type="url_context" />
     <ToolCard value={value} onChange={onChange} title="Code execution" type="code_execution" />
     <FileSearch value={value} onChange={onChange} />
     <ToolCard value={value} onChange={onChange} title="Tool search" type="tool_search">{(tool, write) =>

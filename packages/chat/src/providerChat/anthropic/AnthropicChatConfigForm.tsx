@@ -1,5 +1,8 @@
-import { useState } from 'react';
-import { Card, Choice, FieldGrid, Integer, ListField, Text, Toggle } from '../fields';
+import { useId, useRef, useState } from 'react';
+import { Button } from '@streaik/themes';
+import { ChatIcon } from '../../ChatIcon';
+import { useAppTranslation } from '../../i18n';
+import { Card, Choice, FieldGrid, Integer, Text, Toggle } from '../fields';
 import type { OptionsEditor, ProviderFormProps } from '../fields';
 import type { NativeOptions } from '../settings';
 import { anthropicBetas, anthropicChatHeaders, anthropicDefaults, anthropicSelectedBetas, maxAnthropicResumptions } from './options';
@@ -58,18 +61,47 @@ function Output(editor: OptionsEditor) {
 }
 
 function Container(editor: OptionsEditor) {
+  const { t } = useAppTranslation();
+  const inputId = useId();
+  const input = useRef<HTMLInputElement>(null);
+  const [draft, setDraft] = useState('');
   const container = typeof editor.value.container === 'string' ? { id: editor.value.container } : object(editor.value.container);
   const skills = array(container.skills);
   const update = (next: NativeOptions) => edit(editor, 'container')(next);
   const updateSkills = (next: typeof skills) => update({ ...container, skills: next.length ? next : undefined });
+  const customSkills = skills.flatMap((raw, index) => {
+    const skill = object(raw);
+    return skill.type === 'custom' && typeof skill.skill_id === 'string' ? [{ id: skill.skill_id, index }] : [];
+  });
+  const id = draft.trim();
+  const canAdd = id.length > 0 && !customSkills.some(skill => skill.id === id);
+  const addLabel = t('Add skill');
+  const add = () => {
+    if (!canAdd) return;
+    updateSkills([...skills, { type: 'custom', skill_id: id }]);
+    setDraft('');
+    input.current?.focus();
+  };
   return <OptionalCard title="Container" enabled={editor.value.container != null}
-    onToggle={enabled => edit(editor, 'container')(enabled ? {} : undefined)}>
-    <ListField label="Custom skill IDs" value={skills.filter(raw => object(raw).type === 'custom').map(raw => object(raw).skill_id ?? '')}
-      onChange={ids => updateSkills([
-        ...skills.filter(raw => object(raw).type !== 'custom'),
-        ...(ids ?? []).map(skill_id => skills.find(raw => object(raw).type === 'custom' && object(raw).skill_id === skill_id)
-          ?? { type: 'custom', skill_id }),
-      ])} />
+    onToggle={enabled => { setDraft(''); edit(editor, 'container')(enabled ? {} : undefined); }}>
+    <label htmlFor={inputId}>{t('Custom skill IDs')}</label>
+    <div className="chat-provider-item-entry">
+      <input id={inputId} ref={input} value={draft} onChange={event => setDraft(event.currentTarget.value)} onKeyDown={event => {
+        if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); add(); }
+      }} />
+      <Button type="button" variant="subtle" aria-label={addLabel} title={addLabel} disabled={!canAdd} onClick={add}><ChatIcon name="add" /></Button>
+    </div>
+    {customSkills.length > 0 && <ul className="chat-provider-item-list">
+      {customSkills.map(({ id, index }) => {
+        const label = t('Remove skill {{name}}', { name: id });
+        return <li key={index}><span>{id}</span>
+          <Button type="button" variant="subtle" aria-label={label} title={label} onClick={() => {
+            updateSkills(skills.filter((_, i) => i !== index));
+            input.current?.focus();
+          }}><ChatIcon name="close" /></Button>
+        </li>;
+      })}
+    </ul>}
     <div className="chat-tool-switches">
       {Object.entries({ pptx: 'PowerPoint', xlsx: 'Excel', docx: 'Word', pdf: 'PDF' }).map(([id, label]) => {
         const match = (raw: unknown) => object(raw).type === 'anthropic' && object(raw).skill_id === id;
@@ -137,7 +169,7 @@ export function AnthropicChatConfigForm({ value, onChange }: ProviderFormProps) 
       onToggle={enabled => onChange({ ...value, compaction: enabled ? { ...compaction, type: 'summarize' } : undefined,
         ...(!enabled && { 'anthropic-beta': splitBetas(betas).filter(beta => beta !== anthropicBetas.compaction).join(',') || undefined }),
       })}>
-      <Text label="Compaction instructions" multiline value={compaction.instructions} onChange={edit(section(editor, 'compaction'), 'instructions')} />
+      <Text label="Instructions" multiline value={compaction.instructions} onChange={edit(section(editor, 'compaction'), 'instructions')} />
     </OptionalCard>
     <Thinking {...editor} />
     <Output {...editor} />

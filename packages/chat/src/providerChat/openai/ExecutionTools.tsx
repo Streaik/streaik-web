@@ -16,13 +16,13 @@ function ContainerOptions({ value, onChange }: OptionsEditor) {
   const setSecrets = (rows: readonly NativeValue[]) => setNetwork(setOption(network, 'domain_secrets', rows.length ? rows : undefined));
   return <>
     <FieldGrid>
-      <Choice label="Container memory limit" value={value.memory_limit} choices={['1g', '4g', '16g', '64g']}
+      <Choice label="Memory limit" value={value.memory_limit} choices={['1g', '4g', '16g', '64g']}
         onChange={next => onChange(setOption(value, 'memory_limit', next))} />
-      <Choice label="Container network policy" value={network.type} choices={['disabled', 'allowlist']}
+      <Choice label="Network policy" value={network.type} choices={['disabled', 'allowlist']}
         onChange={type => setNetwork(type === 'allowlist' ? { ...network, type } : type ? { type } : undefined)} />
     </FieldGrid>
     {network.type === 'allowlist' && <>
-      <ListField label="Allowed container domains" value={network.allowed_domains} onChange={next => setNetwork(setOption(network, 'allowed_domains', next))} />
+      <ListField label="Allowed domains" value={network.allowed_domains} onChange={next => setNetwork(setOption(network, 'allowed_domains', next))} />
       <p>{t('Domain secret values are sent to OpenAI for the configured domains and are never saved to browser storage.')}</p>
       {secrets.map((item, index) => {
         const secret = object(item);
@@ -73,7 +73,7 @@ export function ExecutionTools({ value, onChange, shellSkills }: OptionsEditor &
   return <>
     <Card title="Tool search" toggle={{ checked: !!search, onChange: on => setTool('tool_search', on ? {} : undefined) }}>
       {search && <>
-        <Choice label="Tool search execution" choices={{ hosted: 'Hosted', client: 'Client' }} value={search.execution ?? 'hosted'}
+        <Choice label="Execution" choices={{ hosted: 'Hosted', client: 'Client' }} value={search.execution ?? 'hosted'}
           onChange={mode => setTool('tool_search', mode === 'client' ? { ...search, ...clientSearch }
             : setOption(setOption(setOption(search, 'execution'), 'parameters'), 'description'))} />
       </>}
@@ -89,14 +89,14 @@ export function ExecutionTools({ value, onChange, shellSkills }: OptionsEditor &
       {code && <>
         {callers('code_interpreter', code)}
         <FieldGrid>
-          <Choice label="Code interpreter container" choices={{ auto: 'Automatic', reference: 'Existing container' }} value={useContainerId ? 'reference' : 'auto'}
+          <Choice label="Container" choices={{ auto: 'Automatic', reference: 'Existing container' }} value={useContainerId ? 'reference' : 'auto'}
             onChange={mode => setTool('code_interpreter', { ...code, container: mode === 'reference' ? '' : { type: 'auto' } })} />
-          {useContainerId && <Text label="Code interpreter container ID" value={code.container}
+          {useContainerId && <Text label="Container ID" value={code.container}
             onChange={next => setTool('code_interpreter', { ...code, container: next ?? '' })} />}
         </FieldGrid>
         {useContainerId ? <p>{t('Use an existing container only on gateways that allow native container IDs. Shared-key gateways require signed references.')}</p>
           : <ContainerOptions value={object(code.container)} onChange={container => setTool('code_interpreter', { ...code, container })} />}
-        <ResponseInclude value={value} onChange={onChange} name="code_interpreter_call.outputs" label="Include Code Interpreter outputs" />
+        <ResponseInclude value={value} onChange={onChange} name="code_interpreter_call.outputs" label="Outputs" />
       </>}
     </Card>
     <Card title="Shell" toggle={{ checked: !!shell, onChange: on => setTool('shell', on ? {
@@ -105,10 +105,10 @@ export function ExecutionTools({ value, onChange, shellSkills }: OptionsEditor &
       {shell && <>
         {callers('shell', shell)}
         <FieldGrid>
-          <Choice label="Shell environment" value={environment.type} choices={{ container_auto: 'Automatic container',
+          <Choice label="Environment" value={environment.type} choices={{ container_auto: 'Automatic container',
             container_reference: 'Existing container', local: 'Local' }} onChange={type => setTool('shell', { ...shell,
             environment: { type: type ?? 'container_auto', ...(type !== 'local' && environment.skills && { skills: environment.skills }) } })} />
-          {environment.type === 'container_reference' && <Text label="Shell container ID" value={environment.container_id}
+          {environment.type === 'container_reference' && <Text label="Container ID" value={environment.container_id}
             onChange={next => setTool('shell', { ...shell, environment: setOption(environment, 'container_id', next) })} />}
         </FieldGrid>
         {environment.type === 'local' ? <p role="status">{t('Local Shell is saved but not sent. Default Chat does not run commands on your device.')}</p>

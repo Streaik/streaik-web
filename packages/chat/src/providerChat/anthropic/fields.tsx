@@ -26,7 +26,7 @@ export function CacheFields({ value, onChange, title, initial = {} }: OptionsEdi
   const cache = nativeObject(value.cache_control);
   return <OptionalCard title={title} enabled={!!cache} onToggle={enabled => onChange(setOption(value, 'cache_control',
     enabled ? { ...initial, type: 'ephemeral' } : undefined))}>
-    <Choice label="Cache duration" value={cache?.ttl} choices={cacheTtls}
+    <Choice label="Duration" value={cache?.ttl} choices={cacheTtls}
       onChange={ttl => onChange(setOption(value, 'cache_control', setOption({ type: 'ephemeral', ...cache }, 'ttl', ttl)))} />
   </OptionalCard>;
 }

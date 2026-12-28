@@ -72,8 +72,6 @@ export function OpenAIChatConfigForm({ value, onChange, shellSkills }: ProviderF
     <WebSearch {...props} />
     <ImageGeneration {...props} />
     <ExecutionTools {...props} shellSkills={shellSkills} />
-    <Card title="Clock" toggle={{ checked: persistent || !!typedItem(value.tools, 'clock'), disabled: persistent,
-      onChange: on => set('tools', updateTypedItem(value.tools, 'clock', on ? {} : undefined)) }} />
     <Card title="Multi-agent" toggle={{ checked: multi.enabled === true,
       onChange: on => set('multi_agent', on ? { ...multi, enabled: true, max_concurrent_subagents: multi.max_concurrent_subagents ?? 3 } : undefined) }}>
       {multi.enabled === true && <Integer label="Maximum concurrent subagents" min={1} value={multi.max_concurrent_subagents}
@@ -83,22 +81,24 @@ export function OpenAIChatConfigForm({ value, onChange, shellSkills }: ProviderF
     <Card title="Prompt caching" toggle={{ checked: !!value.prompt_cache_options,
       onChange: on => set('prompt_cache_options', on ? defaultCache : undefined) }}>
       {!!value.prompt_cache_options && <FieldGrid>
-        <Choice label="Cache mode" value={cache.mode} choices={['implicit', 'explicit']} onChange={next => merge('prompt_cache_options', 'mode', next)} />
-        <Choice label="Cache lifetime" value={cache.ttl} choices={['30m', '12h']} onChange={next => merge('prompt_cache_options', 'ttl', next)} />
+        <Choice label="Mode" value={cache.mode} choices={['implicit', 'explicit']} onChange={next => merge('prompt_cache_options', 'mode', next)} />
+        <Choice label="Lifetime" value={cache.ttl} choices={['30m', '12h']} onChange={next => merge('prompt_cache_options', 'ttl', next)} />
       </FieldGrid>}
     </Card>
     <ContextManagement {...props} />
     <Card title="Moderation" toggle={{ checked: !!value.moderation, onChange: on => set('moderation', on ? defaultModeration : undefined) }}>
       {!!value.moderation && <>
-        <Text label="Moderation model" value={moderation.model} onChange={next => merge('moderation', 'model', next)} />
+        <Text label="Model" value={moderation.model} onChange={next => merge('moderation', 'model', next)} />
         <FieldGrid>
-          {(['input', 'output'] as const).map(direction => <Choice key={direction} label={direction === 'input' ? 'Input moderation' : 'Output moderation'}
+          {(['input', 'output'] as const).map(direction => <Choice key={direction} label={direction === 'input' ? 'Input' : 'Output'}
             value={object(policy[direction]).mode} choices={['score', 'block']}
             onChange={mode => merge('moderation', 'policy', setOption(policy, direction, mode ? { ...object(policy[direction]), mode } : undefined))} />)}
         </FieldGrid>
       </>}
     </Card>
     <ManagedSessions {...props} />
+    <Card title="Clock" toggle={{ checked: persistent || !!typedItem(value.tools, 'clock'), disabled: persistent,
+      onChange: on => set('tools', updateTypedItem(value.tools, 'clock', on ? {} : undefined)) }} />
     <Card title="Other">
       <FieldGrid>
         <Choice label="Service tier" value={value.service_tier} choices={tiers} onChange={next => onChange(setOption(value, 'service_tier', next))} />
