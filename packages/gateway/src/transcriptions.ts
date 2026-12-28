@@ -173,8 +173,8 @@ function fileOptions(route: GatewayTranscriptionEndpoint, model: string, setting
   const options: TranscriptionConfig = Object.fromEntries(Object.entries(config).filter(([key, value]) => value !== undefined && !owned.has(key.toLowerCase())));
   if (options.language === undefined && settings.language?.trim()) options.language = settings.language.trim();
   if (typeof options.language === 'string') options.language = options.language.trim() || undefined;
-  // OpenRouter's batch response format controls timing detail upstream; the gateway still returns the SDK shape.
-  if (!native && !(batch && provider === 'openrouter')) delete options.response_format;
+  // These providers use the native format to control upstream timing detail; the gateway still returns the SDK shape.
+  if (!native && !(batch && (provider === 'openrouter' || provider === 'cohere'))) delete options.response_format;
   if (provider === 'openai') {
     const diarized = model.includes('transcribe-diarize');
     if (!diarized) {
@@ -219,7 +219,7 @@ function fileOptions(route: GatewayTranscriptionEndpoint, model: string, setting
   } else if (provider === 'navana' && !Object.hasOwn(config, 'language')) {
     delete options.language;
   }
-  if (native && provider !== 'openai' && provider !== 'breadtts')
+  if (native && provider !== 'openai' && provider !== 'breadtts' && provider !== 'cohere')
     options.response_format ??= provider === 'khayaai' || provider === 'navana' ? 'json' : 'verbose_json';
   return options;
 }

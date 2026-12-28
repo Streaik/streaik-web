@@ -31,8 +31,8 @@ function ListField({ label, value, onChange }: { label: string; value?: readonly
 function useFields() {
   const { t } = useAppTranslation();
   return {
-    text: (label: string, value: TranscriptionConfig[string], set: (value?: string) => void, maxLength = 35) =>
-      <label><span>{t(label)}</span><input maxLength={maxLength} value={typeof value === 'string' ? value : ''}
+    text: (label: string, value: TranscriptionConfig[string], set: (value?: string) => void, maxLength = 35, placeholder?: string) =>
+      <label><span>{t(label)}</span><input maxLength={maxLength} placeholder={placeholder} value={typeof value === 'string' ? value : ''}
         onChange={event => set(event.currentTarget.value || undefined)} /></label>,
     number: (label: string, value: TranscriptionConfig[string], set: (value?: number) => void, min: number, max: number, step: number) =>
       <label><span>{t(label)}</span><input type="number" min={min} max={max} step={step} value={typeof value === 'number' ? value : ''}
@@ -68,6 +68,27 @@ function OpenAIFields({ model, route, options, set }: FileFieldsProps) {
         set('timestamp_granularities[]', next.length ? next : undefined);
       }))}
     </div> : f.choice('Timestamp granularity', timestamps[0], ['segment', 'word'], value => set('timestamp_granularities[]', value ? [value] : undefined), 'segment'))}
+  </>;
+}
+
+function CohereFields({ model, options, set }: FileFieldsProps) {
+  const f = useFields();
+  const major = /^cohere\/cohere-transcribe-(\d+)\.\d+(?:[.-]|$)/i.exec(model)?.[1];
+  const modern = Number(major) >= 2;
+  return <>
+    {f.text('Language', options.language, value => set('language', value), 4, modern ? 'auto' : undefined)}
+    {f.number('Temperature', options.temperature, value => set('temperature', value), 0, 1, 0.01)}
+    {modern && <>
+      {f.choice('Format', options.response_format, ['json', 'verbose_json'], value => {
+        set('response_format', value);
+        if (value === 'json') set('timestamp_granularities', undefined);
+      })}
+      {f.toggle('Word timestamps', listValue(options.timestamp_granularities).includes('word'), enabled => {
+        if (enabled && options.response_format === 'json') set('response_format', 'verbose_json');
+        set('timestamp_granularities', enabled ? ['word'] : undefined);
+      })}
+      {f.choice('Mode', options.transcript_mode, ['verbatim', 'clean'], value => set('transcript_mode', value))}
+    </>}
   </>;
 }
 
@@ -195,6 +216,7 @@ const fileOverrides: Partial<Record<string, React.ComponentType<FileFieldsProps>
   'forms/openai/transcription/model/whisper-1.json': OpenAIFields,
   'forms/openai/transcription/model/gpt-4o-transcribe-diarize.json': OpenAIFields,
   'forms/breadtts/transcription.json': OpenAIFields,
+  'forms/cohere/transcription.json': CohereFields,
   'forms/deepgram/transcription.json': DeepgramFields,
   'forms/gladia/transcription.json': GladiaFields,
   'forms/google/transcription.json': GoogleFields,

@@ -22,6 +22,24 @@ test('only batch transcription serializes the generic timestamp granularities', 
   assert.equal(JSON.parse((await transcriptionBody('/api/transcriptions', model, audio, { timestampGranularities: [] })).body).timestampGranularities, undefined);
 });
 
+test('Cohere sends native options on both file routes without choosing a format for older models', async () => {
+  const file = new File([new Uint8Array([1, 2, 3])], 'test.wav', { type: 'audio/wav' });
+  const cohere = { language: 'auto', temperature: 0, response_format: 'verbose_json', timestamp_granularities: ['word'], transcript_mode: 'clean' };
+  const settings = { providerOptions: { cohere }, timestampGranularities: ['word'] };
+  const model = 'cohere/cohere-transcribe-2.0';
+  const batch = JSON.parse((await transcriptionBody('/api/transcriptions', model, file, settings)).body);
+  assert.deepEqual(batch.providerOptions.cohere, cohere);
+  assert.deepEqual(batch.timestampGranularities, ['word']);
+  const native = (await transcriptionBody('/v1/audio/transcriptions', model, file, settings)).body;
+  assert.equal(native.get('language'), 'auto');
+  assert.equal(native.get('temperature'), '0');
+  assert.equal(native.get('response_format'), 'verbose_json');
+  assert.deepEqual(native.getAll('timestamp_granularities'), ['word']);
+  assert.equal(native.get('transcript_mode'), 'clean');
+  const legacy = (await transcriptionBody('/v1/audio/transcriptions', 'cohere/cohere-transcribe-03-2026', file, {})).body;
+  assert.equal(legacy.has('response_format'), false);
+});
+
 test('Vercel routes send selected native options without accepting request controls', async () => {
   const settings = { providerOptions: {
     openai: { language: '  en ', prompt: 'Terms', temperature: 0, response_format: 'text' },
