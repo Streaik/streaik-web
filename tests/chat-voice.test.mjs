@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { chatVoiceSpeech, chatVoiceTranscription, transcriptionVoiceOptions } from '../packages/chat/src/chatVoiceModels.ts';
 import { chatTranscriptionTurns, commitOnSilence } from '../packages/chat/src/chatTranscriptionTurns.ts';
+import { runMicrophone } from '../packages/chat/src/liveTranscription.ts';
 import { withReplyMetadata } from '../packages/chat/src/messageMetadata.ts';
 
 const model = (id, type, tags = ['realtime']) => ({ id, type, tags, provider: id.split('/')[0] });
@@ -10,6 +11,25 @@ const socket = model('deepgram/nova-3', 'transcription');
 const file = model('openai/gpt-transcribe', 'transcription', []);
 const speech = model('deepgram/aura-2-asteria-en', 'speech');
 const capture = { socket: true, peer: true };
+
+test('only custom chat capture prefers canceling all local playback', async t => {
+  const requests = [];
+  t.mock.getter(globalThis, 'navigator', () => ({ mediaDevices: { async getUserMedia(request) {
+    requests.push(request);
+    return { getTracks: () => [{ stop() {} }] };
+  } } }));
+  const end = new Error('Stop before opening a transcription connection');
+  const gateway = { async liveTranscriptionCredential() { throw end; } };
+  const signal = new AbortController().signal;
+  const callbacks = { signal, stop: signal, ready() {}, update() {} };
+
+  await assert.rejects(runMicrophone(gateway, socket.id, undefined, callbacks, { preview() {}, turn() {} }), end);
+  await assert.rejects(runMicrophone(gateway, socket.id, undefined, callbacks), end);
+  assert.deepEqual(requests, [
+    { audio: { channelCount: 1, echoCancellation: { ideal: 'all' } } },
+    { audio: { channelCount: 1 } },
+  ]);
+});
 
 test('voice uses a supported agent transcription first, and only ordinary fallback agent model entries', () => {
   const catalog = [peer, socket, file];

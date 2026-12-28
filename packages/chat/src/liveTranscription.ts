@@ -51,7 +51,8 @@ export async function runMicrophone(gateway: Gateway, model: string, options: Pa
   callbacks: Omit<Stop, 'ready'> & { ready: (setMuted: (muted: boolean) => void) => void }, turns?: TranscriptionTurns,
   pricing?: { input: number; output: number }) {
   const { signal } = callbacks;
-  const stream = await getMicrophone(signal);
+  // Custom chat plays locally generated speech, not just remote WebRTC audio.
+  const stream = await getMicrophone(signal, turns ? { channelCount: 1, echoCancellation: { ideal: 'all' } } : undefined);
   const release = () => stopTracks(stream);
   signal.addEventListener('abort', release, { once: true });
   try {
