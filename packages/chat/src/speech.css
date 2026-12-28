@@ -8,3 +8,21 @@
 .speech-clip-pending { overflow: hidden; }
 .speech-clip-pending > * { visibility: hidden; }
 .speech-clip-preview { min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jassie-beat-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(6rem, 8rem);
+  gap: .75rem;
+  align-items: start;
+}
+.jassie-beat-tags {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: .5rem;
+}
+.jassie-beat-chips {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: .25rem;
+}

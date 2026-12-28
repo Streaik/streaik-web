@@ -11,8 +11,11 @@ import type { ShellSkillCatalog } from './openai/ShellSkillPicker';
 import { AderraChatForm, DitfaChatForm, SpekoChatForm, ThauraChatForm } from './RouterChatForms';
 import { commonProviderForm } from '../providerForms';
 import { ProviderSchemaEditor } from '../ProviderSchemaEditor';
+import { AbliterationChatForm } from './AbliterationChatForm';
 
 const overrides: Partial<Record<string, ComponentType<ProviderFormProps & { shellSkills?: ShellSkillCatalog }>>> = {
+  'forms/abliteration/language.json': AbliterationChatForm,
+  'forms/abliteration/language/route/v1/messages.json': props => <AbliterationChatForm {...props} messages />,
   'forms/openai/language.json': OpenAIChatConfigForm,
   'forms/openai/language/model/gpt-audio-1.5.json': OpenAIAudioChatForm,
   'forms/aderra/language.json': AderraChatForm,

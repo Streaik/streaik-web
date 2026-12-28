@@ -12,6 +12,7 @@ import { useAppTranslation } from './i18n';
 import { defaultSpeechPreferences, normalizeSpeechPreferences, speechFieldContainer, speechProviderFields } from './speechPreferences';
 import { commonProviderForm } from './providerForms';
 import { ProviderSchemaEditor } from './ProviderSchemaEditor';
+import { JassieBeatSpeechForm } from './JassieBeatSpeechForm';
 import { nativeObject } from './providerChat/settings';
 import type { NativeSpeechOptions, SpeechPreferences, SpeechRoute } from './speechPreferences';
 
@@ -126,7 +127,10 @@ export function SpeechSettingsDialog({ route, models, initial, transcriptNames, 
               <GoogleSpeakerFields speakers={value.googleSpeakers ?? []} names={transcriptNames}
                 onChange={googleSpeakers => { setIssue(''); setValue(current => ({ ...current, googleSpeakers })); }} />
             </div>
-          : Object.hasOwn(speechProviderFields, key) ? <div className="image-settings-fields">{speechProviderFields[key].map(field => {
+           : forms.get(key)?.id === 'forms/jassieai/speech/model/jassie-beat.json'
+             ? <JassieBeatSpeechForm key={reset} value={value.providers[key] ?? {}}
+               onChange={options => setValue(current => ({ ...current, providers: { ...current.providers, [key]: options } }))} />
+           : Object.hasOwn(speechProviderFields, key) ? <div className="image-settings-fields">{speechProviderFields[key].map(field => {
             const branch = speechFieldContainer(key) ?? (key === 'speko' && field.key !== 'workload' ? 'intent' : undefined);
             const properties = forms.get(key)?.schema.properties;
             if (!(branch ? properties?.[branch]?.properties?.[field.key] : properties?.[field.key])) return null;

@@ -10121,6 +10121,81 @@ test('a custom form replaces the generic editor and saves native values', { tag:
   expect(requests[0].providerMetadata).toMatchObject({ openai: { text: { verbosity: 'high' } } });
 });
 
+test('Abliteration custom settings send native search on API Chat and offer fetch only on Messages', { tag: '@provider-forms' }, async ({ page }) => {
+  const model = 'abliteration/arlen-1';
+  const requests: Record<string, unknown>[] = [];
+  await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [{ id: model, name: 'Arlen 1', type: 'language' }] } }));
+  await page.route('**/gateway/api/chat', route => {
+    requests.push(route.request().postDataJSON());
+    return route.fulfill({ contentType: 'text/event-stream', headers: { 'x-vercel-ai-ui-message-stream': 'v1' }, body: sse('Native search saved', 1, model) });
+  });
+  await page.goto('/');
+  await showSettings(page); await addKey(page, 'Abliteration', 'fixture-key'); await closeSettings(page);
+  await chooseModel(page, 'Arlen 1');
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+  const open = async () => {
+    await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
+    await settings.getByRole('tab', { name: 'Abliteration', exact: true }).click();
+  };
+  await open();
+  await expect(settings.getByRole('switch', { name: 'Web fetch' })).toHaveCount(0);
+  await settings.getByRole('switch', { name: 'Web search', exact: true }).click();
+  await settings.getByRole('button', { name: 'Save', exact: true }).click();
+  const message = page.getByRole('textbox', { name: 'Message', exact: true });
+  await message.fill('Test search'); await message.press('Enter');
+  await expect(page.getByText('Native search saved', { exact: true })).toBeVisible();
+  expect(requests[0].providerMetadata).toEqual({ abliteration: { tools: [{ type: 'web_search' }] } });
+
+  await openRoute(page, 'Gateway');
+  await page.getByRole('menuitemradio', { name: '/v1/messages', exact: true }).click();
+  await open();
+  await expect(settings.getByRole('switch', { name: 'Web fetch', exact: true })).toBeVisible();
+  await expect(settings.getByRole('switch', { name: 'Web search', exact: true })).not.toBeChecked();
+});
+
+test('Jassie Beat saves and sends native tags and duration from its custom speech form', { tag: '@provider-forms' }, async ({ page }) => {
+  const model = 'jassieai/jassie-beat';
+  const requests: Record<string, unknown>[] = [];
+  await page.route('**/gateway/api/speech', route => {
+    const body = route.request().postDataJSON();
+    if (body.model === model) requests.push(body);
+    return route.fulfill({ contentType: 'application/json', json: {
+      audio: { base64: speechWav().toString('base64'), format: 'wav', mimeType: 'audio/wav' },
+    } });
+  });
+  await prepareSpeech(page, [{ id: model, type: 'speech', name: 'Jassie Beat', tags: [] }]);
+  await showSettings(page, 'Speech'); await addKey(page, 'JassieAI', 'fixture-key'); await closeSettings(page);
+  await modelPicker(page).click();
+  await page.getByRole('option', { name: 'Jassie Beat', exact: true }).click();
+  await page.getByRole('option', { name: 'gemini-3.8-flash-tts', exact: true }).click();
+  await page.keyboard.press('Escape');
+  const composer = page.getByRole('form', { name: 'Speech composer' });
+  const settings = page.getByRole('dialog', { name: 'Speech settings', exact: true });
+  const open = async () => {
+    await composer.getByRole('button', { name: 'Speech settings', exact: true }).click();
+    await settings.getByRole('tab', { name: 'JassieAI', exact: true }).click();
+  };
+  await open();
+  const tags = settings.getByRole('textbox', { name: 'Tags', exact: true });
+  const duration = settings.getByRole('spinbutton', { name: 'Duration (s)', exact: true });
+  await expect(tags).toHaveJSProperty('tagName', 'INPUT');
+  await expect(duration).toHaveValue('60');
+  await tags.fill('lo-fi'); await tags.press('Enter');
+  await tags.fill('piano, remove-me');
+  await settings.getByRole('button', { name: 'Add', exact: true }).click();
+  await settings.getByRole('button', { name: 'Remove: remove-me', exact: true }).click();
+  await duration.fill('75');
+  await settings.getByRole('button', { name: 'Save', exact: true }).click();
+  await open();
+  await expect(settings.getByRole('button', { name: 'Remove: piano', exact: true })).toBeVisible();
+  await expect(duration).toHaveValue('75');
+  await settings.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await composer.getByRole('textbox', { name: 'Speech text' }).fill('Original lyric');
+  await composer.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect.poll(() => requests[0]?.providerOptions).toEqual({ jassieai: { tags: 'lo-fi, piano', duration: 75 } });
+  await expect(page.getByRole('link', { name: 'Download', exact: true })).toBeVisible();
+});
+
 test('a catalog-only form edits a native value and sends it without a provider override', { tag: '@provider-forms' }, async ({ page }) => {
   const model = 'zerog/form-fixture';
   const requests: Record<string, unknown>[] = [];

@@ -141,6 +141,35 @@ export function withScopedChatOptions(init: RequestInit, provider: string, metad
   return { ...init, body: JSON.stringify({ ...JSON.parse(init.body), [provider]: options }) };
 }
 
+export function abliterationOptions(body: BodyInit | null | undefined, options: Record<string, unknown> | undefined,
+  messages: boolean, direct: boolean, toolsDisabled: boolean) {
+  const tools = !toolsDisabled && Array.isArray(options?.tools) ? options.tools : [];
+  if (typeof body !== 'string' || (!tools.length && !(direct && messages))) return body;
+  const request = asRecord(JSON.parse(body));
+  if (!request) return body;
+  if (tools.length) {
+    const existing = Array.isArray(request.tools) ? request.tools : [];
+    const names = new Set(existing.map(tool => asRecord(tool)?.name).filter(name => typeof name === 'string'));
+    request.tools = [...existing, ...tools.filter(tool => {
+      const name = asRecord(tool)?.name;
+      return typeof name !== 'string' || !names.has(name);
+    })];
+  }
+  if (direct && messages && Array.isArray(request.messages)) {
+    request.messages = request.messages.flatMap(turn => {
+      const message = asRecord(turn);
+      if (message?.role !== 'assistant' || !Array.isArray(message.content)) return [turn];
+      const content = message.content.filter(part => {
+        const block = asRecord(part);
+        return block?.type !== 'web_search_tool_result' && block?.type !== 'web_fetch_tool_result'
+          && !(block?.type === 'server_tool_use' && (block.name === 'web_search' || block.name === 'web_fetch'));
+      });
+      return content.length ? [{ ...message, content }] : [];
+    });
+  }
+  return JSON.stringify(request);
+}
+
 /** Extend only client function definitions; let the SDK own all other protocol fields. */
 export function extendNativeTools(body: BodyInit | null | undefined, definitions: unknown, endpoint: NativeChatEndpoint, model: string) {
   const provider = model.split('/')[0]?.toLowerCase();

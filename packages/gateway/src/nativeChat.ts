@@ -7,7 +7,7 @@ import type { DirectMetricsOptions } from './directMetrics.ts';
 import { chatToolChoice, GatewayError } from './index.ts';
 import type { ChatMessage, ChatMessageMetadata, NativeChatEndpoint } from './index.ts';
 import { earlyStreamError, nativeStreamError, safeMessage } from './errorDetails.ts';
-import { anthropicChatProtocolHeaders, extendNativeTools, mergeAnthropicMessagesOptions, mergeAnthropicResponsesOptions, mergeOpenAIResponsesOptions } from './nativeToolOptions.ts';
+import { abliterationOptions, anthropicChatProtocolHeaders, extendNativeTools, mergeAnthropicMessagesOptions, mergeAnthropicResponsesOptions, mergeOpenAIResponsesOptions } from './nativeToolOptions.ts';
 import { clientToolSearchName, deferredToolReferences } from './toolSearch.ts';
 import { withNativeHostedSkills } from './hostedSkills.ts';
 import type { HostedSkill } from './hostedSkills.ts';
@@ -324,6 +324,8 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
         if (forms) body = forms.body(body, endpoint);
         if (dialect) body = configureNativeAsync(body, definitionsList, dialect);
         body = nativeHistory.prune(body);
+        if (!managed && !target.requestBody && model.startsWith('abliteration/') && (endpoint === '/v1/messages' || endpoint === '/v1/responses'))
+          body = abliterationOptions(body, asRecord(asRecord(providerMetadata)?.abliteration), endpoint === '/v1/messages', !target.gateway, toolChoice === 'none');
         agentOutput?.request(body);
         if (selection) body = withResponsesModelSelection(body, selection);
         if (copilotRequest && typeof body === 'string') body = JSON.stringify({ ...JSON.parse(body), copilot: copilotRequest });
