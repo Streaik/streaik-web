@@ -1716,6 +1716,38 @@ for (const direct of [false, true]) {
   });
 }
 
+test('Gateway Responses renders and replays completed client search without handing it to the browser', async () => {
+  const model = 'openai/gpt-6-luna';
+  const search = { type: 'tool_search', execution: 'client', description: 'Find tools',
+    parameters: { type: 'object', properties: { goal: { type: 'string' } } } };
+  const body = { model, providerMetadata: { openai: { tools: [search] } }, hostedMcp: [{ type: 'tool_search', model },
+    { type: 'mcp', server_label: 'countries', server_url: 'https://countries.example.test/mcp', defer_loading: true }] };
+  const call = { type: 'tool_search_call', id: 'tsc_gateway', call_id: 'call_search', execution: 'client', status: 'completed', arguments: { goal: 'countries' } };
+  const output = { type: 'tool_search_output', call_id: call.call_id, execution: 'client', status: 'completed',
+    tools: [{ type: 'function', name: 'lookup', defer_loading: true, parameters: { type: 'object' } }] };
+  const requests = [];
+  const client = createGateway(root, () => ({}), async (_url, init) => {
+    const request = JSON.parse(init.body);
+    requests.push(request);
+    if (requests.length > 1) return response(responses, request.model);
+    const envelope = { id: 'r1', created_at: 1, model: request.model, usage: { input_tokens: 5, output_tokens: 2, total_tokens: 7 } };
+    return sse([{ type: 'response.created', response: envelope }, ...[call, output].flatMap((item, output_index) => [
+      { type: 'response.output_item.added', output_index, item }, { type: 'response.output_item.done', output_index, item },
+    ]), { type: 'response.completed', response: { ...envelope, output: [call, output] } }]);
+  });
+  const stream = await client.chatTransport(responses).sendMessages({ chatId: 'conversation', messages: [messages[0]], body, trigger: 'submit-message' });
+  const reply = (await Array.fromAsync(readUIMessageStream({ stream, terminateOnError: true }))).at(-1);
+  const parts = reply.parts.filter(part => part.toolName === 'tool_search' || part.type === 'tool-tool_search');
+  assert.equal(parts.length, 1);
+  assert.equal(parts[0].state, 'output-available');
+  assert.equal(parts[0].providerExecuted, true);
+  assert.deepEqual(parts[0].output, { tools: output.tools });
+  assert.deepEqual(requests[0].tools.filter(tool => tool.type === 'tool_search'), [search, { type: 'tool_search', name: 'tool_search', model }]);
+  const chunks = await send(client.chatTransport(responses), model, { body, messages: [messages[0], JSON.parse(JSON.stringify(reply)), messages[2]] });
+  assert.deepEqual(chunks.filter(chunk => chunk.type === 'error'), []);
+  assert.deepEqual(requests[1].input.filter(item => item.type?.startsWith('tool_search_')), [call, output]);
+});
+
 for (const endpoint of nativeChatEndpoints) {
   const provider = endpoint === messagesApi ? 'anthropic' : 'openai';
   const native = provider === 'anthropic' ? 'claude-sonnet-4-6' : 'gpt-5.4-mini';

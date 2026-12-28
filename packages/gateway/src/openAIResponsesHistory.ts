@@ -31,6 +31,10 @@ const nativeHosted = (item: Item) =>
   (typeof item.server_label === 'string' && item.server_label !== 'streaik' &&
     (item.type === 'mcp_list_tools' || item.type === 'mcp_call' && item.approval_request_id == null &&
       !(typeof item.id === 'string' && item.id.startsWith('mcp_streaik_'))));
+const clientSearchItem = (item: Item) => (item.type === 'tool_search_call' || item.type === 'tool_search_output') &&
+  item.execution === 'client' && typeof item.call_id === 'string' && !!item.call_id;
+const gatewayClientSearch = (tools: Item[]) => tools.some(tool => tool.type === 'tool_search' && tool.name === 'tool_search') &&
+  tools.some(tool => tool.type === 'tool_search' && tool.execution === 'client' && tool.name !== 'tool_search');
 const collaboration = new Set(['multi_agent_call', 'multi_agent_call_output', 'agent_message']);
 const needsMultiAgent = (item: Item) => collaboration.has(String(item.type)) || openAIResponseAgent(item) !== '/root';
 const scopedItem = (part: Part) => 'toolCallId' in part ? asRecord(part.callProviderMetadata?.openai?.nativeItem) : undefined;
@@ -78,7 +82,7 @@ export function apiChatResponsesHistory(messages: ChatMessage[], model: unknown,
         if (isOpenAICompaction(part)) return compatible && scope === model ? [part] : [];
         const native = scopedItem(part);
         return compatible && (scope === model || scope == null && multiAgent) &&
-          (multiAgent || !!native && (nativeHosted(native) || programItem(native) || videoItem(native)) && !needsMultiAgent(native)) ? [part] : [];
+          (multiAgent || !!native && (nativeHosted(native) || clientSearchItem(native) || programItem(native) || videoItem(native)) && !needsMultiAgent(native)) ? [part] : [];
       }
       if (videoItem(scopedItem(part)) && (!compatible || (replay?.model ?? message.metadata?.model) !== model)) return [];
       if (legacyProgram(part) && (!compatible || message.metadata?.model !== model)) return [];
@@ -155,6 +159,7 @@ export function openAIResponsesCapture(model: string, multiAgent: boolean, obser
   const compactionStarted = new Set<string>();
   const compactionCompleted = new Set<string>();
   let automaticCompaction = false;
+  let hostedClientSearch = false;
   let fallback: Replay | undefined;
 
   const startCompaction = (item: Item) => {
@@ -230,8 +235,8 @@ export function openAIResponsesCapture(model: string, multiAgent: boolean, obser
     }
   }
 
-  function observeNative(item: Item, finished: boolean, fallbackId?: string) {
-    if (!nativeHosted(item)) return;
+  function observeNative(item: Item, finished: boolean, fallbackId?: string, gatewaySearch = false) {
+    if (!nativeHosted(item) && !gatewaySearch) return;
     const id = typeof item.id === 'string' ? item.id : fallbackId;
     if (!id) return;
     const metadata = { openai: { [hostedKey]: true, model, itemId: id, nativeItem: item } } as unknown as ActivityResult['providerMetadata'];
@@ -313,6 +318,7 @@ export function openAIResponsesCapture(model: string, multiAgent: boolean, obser
     request(value: RequestInit['body']) {
       if (typeof value !== 'string') return;
       const request = JSON.parse(value);
+      hostedClientSearch = Array.isArray(request.tools) && gatewayClientSearch(records(request.tools));
       automaticCompaction = isStateless(request) && Array.isArray(request.context_management) &&
         records(request.context_management).some(rule => rule.type === 'compaction');
     },
@@ -387,8 +393,9 @@ export function openAIResponsesCapture(model: string, multiAgent: boolean, obser
               });
               const compactions = items.filter(compactionItem);
               const results = new Set(items.filter(entry => entry.type === 'multi_agent_call_output').map(entry => entry.call_id));
+              const gatewaySearch = pairedSearchItems(items, new Set<string>(), false, hostedClientSearch);
               for (const [index, item] of items.entries()) {
-                observeNative(item, true, `openai-hosted:${String(response.id ?? model)}:${index}`);
+                observeNative(item, true, `openai-hosted:${String(response.id ?? model)}:${index}`, gatewaySearch.has(item));
                 if (multiAgent) observeTool(item, true, !results.has(item.call_id));
               }
               for (const [output_index, entry] of items.entries()) {
@@ -403,7 +410,7 @@ export function openAIResponsesCapture(model: string, multiAgent: boolean, obser
               if (items.some(programItem)) {
                 const shellCalls = new Set(items.filter(hostedShell).map(item => item.call_id));
                 const containers = asRecord(asRecord(response.metadata)?.streaik)?.containers;
-                const replay = { model, items: items.filter(item => replayableReasoning(item) && (item.type === 'function_call' || replayTypes.has(String(item.type)) || nativeHosted(item) || hidden(item) ||
+                const replay = { model, items: items.filter(item => replayableReasoning(item) && (item.type === 'function_call' || replayTypes.has(String(item.type)) || nativeHosted(item) || gatewaySearch.has(item) || hidden(item) ||
                   hostedShell(item) || item.type === 'shell_call_output' && shellCalls.has(item.call_id) || programInterpreter(item))),
                   ...(Array.isArray(containers) && { containers: records(containers) }),
                   programPending: type === 'response.completed' && !items.some(item => item.type === 'message' && item.role === 'assistant' && !internalMessage(item)),
@@ -412,7 +419,7 @@ export function openAIResponsesCapture(model: string, multiAgent: boolean, obser
                 projectPrograms(replay);
               } else {
                 const replay = { model, items: items.filter(item => replayableReasoning(item) &&
-                  (item.type === 'function_call' || replayTypes.has(String(item.type)) || nativeHosted(item) || hidden(item) || videoItem(item))),
+                  (item.type === 'function_call' || replayTypes.has(String(item.type)) || nativeHosted(item) || gatewaySearch.has(item) || hidden(item) || videoItem(item))),
                   ...(automaticCompaction && compactions.length > 0 && { automaticCompaction: true }) };
                 const anchor = [...tools.values()].findLast(tool => tool.output)?.output;
                 const videoAnchor = projectVideos(replay, type === 'response.completed');
@@ -423,10 +430,12 @@ export function openAIResponsesCapture(model: string, multiAgent: boolean, obser
               // The SDK operates on the visible root transcript. Hosted actions use standard UI tool chunks.
               send(JSON.stringify({ ...frame, response: { ...response,
                  output: items.filter(entry => !isCompactionRecord(entry) && !programItem(entry) && !hidden(entry) && !nativeHosted(entry)
+                   && !(hostedClientSearch && clientSearchItem(entry))
                    && !videoItem(entry) && !timingItem(entry) && !nativeVideoReceipt(entry) && (!multiAgent || !activity(entry) && !internalMessage(entry))) } }), event.event);
               return;
             }
             if (item && (isCompactionRecord(item) || programItem(item) || observeMcp && isHostedMcpExecution(item) || nativeHosted(item)
+              || hostedClientSearch && clientSearchItem(item)
               || videoItem(item) || timingItem(item) || nativeVideoReceipt(item) || multiAgent && (internalMessage(item) || activity(item)))) return;
             if (multiAgent && agent !== '/root' && /^(response\.(output_text|refusal|reasoning|content_part))/.test(type)) return;
             if (streamed !== original) send(JSON.stringify({ ...frame, item: streamed }), event.event);
@@ -509,15 +518,16 @@ function pruneCompaction(input: unknown[], checkpoints: Set<string>) {
   return [...input.slice(0, firstTurn), ...input.slice(boundary)];
 }
 
-function pairedSearchItems(items: Item[], emitted: Set<string>) {
+function pairedSearchItems(items: Item[], emitted: Set<string>, server: boolean, client: boolean) {
   const pairs = new Set<Item>();
-  const pending = new Map<string | null, Item[]>();
+  const pending = new Map<string, Item[]>();
   const ids = new Set(emitted);
   for (const item of items) {
-    if ((item.type !== 'tool_search_call' && item.type !== 'tool_search_output') || !nativeHosted(item) || item.status !== 'completed' ||
+    if ((item.type !== 'tool_search_call' && item.type !== 'tool_search_output') ||
+      !(server && nativeHosted(item) || client && clientSearchItem(item)) || item.status !== 'completed' ||
       typeof item.id === 'string' && ids.has(item.id) || item.call_id != null && typeof item.call_id !== 'string') continue;
     if (typeof item.id === 'string') ids.add(item.id);
-    const id = typeof item.call_id === 'string' ? item.call_id : null;
+    const id = JSON.stringify([item.execution, item.call_id ?? null]);
     const queue = pending.get(id) ?? [];
     if (item.type === 'tool_search_call') { queue.push(item); pending.set(id, queue); }
     else {
@@ -619,7 +629,7 @@ export function prepareOpenAIResponsesHistory(messages: ChatMessage[], model: st
       const shell = configured.find(tool => tool.type === 'shell');
       const clock = configured.some(tool => tool.type === 'clock');
       const append = ({ items, containers, automaticCompaction, videoResults }: Replay) => {
-        const search = hostedSearch ? pairedSearchItems(items, emitted) : new Set<Item>();
+        const search = pairedSearchItems(items, emitted, hostedSearch, gatewayClientSearch(configured));
         const shellResults = new Set(items.filter(item => item.type === 'shell_call_output').map(item => item.call_id));
         const shellCalls = new Set(shell && asRecord(shell.environment)?.type !== 'local'
           ? items.filter(item => hostedShell(item) && shellResults.has(item.call_id)).map(item => item.call_id) : []);

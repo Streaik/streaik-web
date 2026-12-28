@@ -1230,7 +1230,8 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
           const failure = await selectModel(decision);
           if (failure) return failure;
         }
-        const configured = chatProviderRequest(providerSettings, model, clientToolSearch === true, undefined, route?.mode !== 'direct');
+        const gatewayToolSearch = route?.mode === 'gateway' && body.hostedMcp?.some(tool => tool.type === 'tool_search');
+        const configured = chatProviderRequest(providerSettings, model, clientToolSearch === true || gatewayToolSearch === true, undefined, route?.mode !== 'direct');
         if (route?.mode === 'gateway' && model === lyriaChatModel && !hostedModelSelection) {
           const headers = new Headers(request.headers);
           for (const [key, value] of Object.entries(configured?.headers ?? {})) headers.set(key, value);
@@ -2547,7 +2548,8 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   // Badges describe tools the request transport actually forwards, not form availability.
   const providerToolModels = providerModels.filter(model => isApiChat(route) || route.endpoint === '/v1/responses' && model.provider === 'openai' ||
     route.endpoint === '/v1/messages' && model.provider === 'anthropic' || supportsScopedChatOptions(model.provider, route.mode === 'direct' ? route.endpoint : undefined));
-  const providerTools = voiceProtocol ? [] : chatProviderTools(effectiveProviderSettings, providerToolModels, !!toolSearchAgent);
+  const providerTools = voiceProtocol ? [] : chatProviderTools(effectiveProviderSettings, providerToolModels,
+    !!toolSearchAgent || hostedMcp.some(tool => tool.type === 'tool_search'));
   // A plugin and its bundled skills and servers do not count toward saving as a Plugin.
   const standaloneMcp = new Set([...connectedMcp.map(({ record }) => record.endpoint), ...agentHostedServers.map(server => server.server_url),
     ...preferenceMcp.map(server => server.server_url)]);
