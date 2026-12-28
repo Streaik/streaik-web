@@ -124,7 +124,8 @@ body { margin: 0; }
 .chat-dock { --chat-row-gap: .4rem; padding-block: .7rem .25rem; container: chat-dock / inline-size; }
 .chat-main[data-empty=true] > .chat-dock,
 .chat-main[data-empty=true] > .chat-dock > .chat-composer { display: flex; flex-direction: column; gap: var(--chat-row-gap); }
-.chat-main[data-empty=true] > .chat-dock > :is(h1, .chat-notice, .chat-progress, .chat-composer-meta),
+.chat-main[data-empty=true] > .chat-dock > h1 { margin-block: 0 calc(var(--chat-row-gap) / 2); }
+.chat-main[data-empty=true] > .chat-dock > :is(.chat-notice, .chat-progress, .chat-composer-meta),
 .chat-main[data-empty=true] > .chat-dock > .chat-composer > :is(.chat-attachments, .chat-attachment-notice, .chat-composer-actions) { margin-block: 0; }
 /* Keep the live region mounted, but don't leave a gap while it's idle. */
 .chat-main[data-empty=true] > .chat-dock > .chat-progress:empty {
@@ -486,7 +487,6 @@ body { margin: 0; }
 .catalog-type-badge, .catalog-region-badge, .catalog-token-badge { display: inline-flex; align-items: center; gap: .3rem; }
 .catalog-badges .chat-icon { width: .875rem; height: .875rem; }
 .catalog-token-badge:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-.catalog-badges [data-realtime] { box-shadow: inset 0 0 0 1px currentColor; font-weight: 650; }
 .catalog-links { display: flex; flex-wrap: wrap; gap: .25rem; margin-top: auto; border-top: 1px solid var(--border); padding-top: .5rem; }
 .catalog-links:empty { display: none; }
 :is(.catalog-links, .catalog-overview-links) a,

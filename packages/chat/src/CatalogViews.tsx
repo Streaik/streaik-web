@@ -32,11 +32,15 @@ const otherType = ['Other', 'shapes'] as const;
 const types = new Map<string, readonly [label: string, icon: IconName]>([
   ['language', ['Language', 'language']], ['image', ['Image', 'images']], ['decision', ['Decision', 'decision']],
   ['reranking', ['Reranking', 'ranking']], ['realtime', ['Realtime', 'realtime']], ['speech', ['Speech_modelType', 'mic']],
-  ['transcription', ['Transcription', 'transcription']], ['video', ['Video', 'videos']], ['embedding', ['Embedding', 'embedding']],
+  ['transcription', ['Transcription', 'transcription']], ['video', ['Video', 'videos']], ['embedding', ['Retrieval', 'embedding']],
   ['audio', ['Audio', 'audio']], ['moderation', ['Moderation', 'moderation']], ['other', otherType],
 ]);
-const modelTagBadges = new Map<string, readonly [label: string, icon: IconName]>([
+const modelTagTabs = [
   ['agent', ['Agent', 'agents']], ['voice', ['Voice', 'audio']],
+] as const;
+const modelTagBadges = new Map<string, readonly [label: string, icon: IconName]>([
+  ...modelTagTabs,
+  ['realtime', ['Realtime', 'realtime']], ['video', ['Video', 'videos']], ['steering', ['Steering', 'route']],
 ]);
 const modelType = (model: CatalogModel) => model.type && types.has(model.type) ? model.type : 'other';
 function groupModelCapabilities(models: readonly CatalogModel[]) {
@@ -114,7 +118,7 @@ function ModelCard({ model, actions, preview }: {
       {model.tags.map(tag => {
         const badge = modelTagBadges.get(tag);
         return badge ? <span key={tag} className="catalog-type-badge"><ChatIcon name={badge[1]} />{t(badge[0])}</span>
-          : <span key={tag} data-realtime={tag === 'realtime' || undefined}>{tag === 'realtime' ? t('Realtime') : tag}</span>;
+          : <span key={tag}>{tag}</span>;
       })}
       {model.contextWindow ? <TokenBadge icon="contextWindow" count={model.contextWindow}
         label={t('Context window: {{count, number}} tokens', { count: model.contextWindow })} /> : null}
@@ -158,7 +162,7 @@ export function ModelsView({ models, status, refresh, supportsDirect, favorites,
   const available = new Set((models ?? []).map(modelType));
   // Keep the realtime tab discoverable even if the current provider has none.
   available.add('realtime');
-  const tabs = [['all', ['All', 'grid']] as const, ...modelTagBadges, ...[...types].filter(([key]) => available.has(key))];
+  const tabs = [['all', ['All', 'grid']] as const, ...modelTagTabs, ...[...types].filter(([key]) => available.has(key))];
   const selected = tabs.some(([key]) => key === tab) ? tab : 'all';
   return <div className="catalog-content">
     <header className="catalog-overview-header"><h1>{t('Models')}</h1></header>

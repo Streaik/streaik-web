@@ -800,7 +800,7 @@ test('welcome app agent shows a skeleton and falls back to Welcome on failure or
     ]);
     const headingGap = next!.y - heading!.y - heading!.height;
     const toolbarGap = actions!.y - prompt!.y - prompt!.height;
-    expect(Math.abs(headingGap - toolbarGap)).toBeLessThan(1);
+    expect(Math.abs(headingGap - toolbarGap * 1.5)).toBeLessThan(1);
   };
   await page.goto('/');
   await expect(fallback).toBeVisible();

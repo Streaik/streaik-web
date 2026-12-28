@@ -3742,7 +3742,7 @@ test('skill card and detail actions work across the shared themes', async ({ pag
   }
 });
 
-test('welcome rows keep the prompt-to-toolbar gap as notices, badges, and attachments change', async ({ page }) => {
+test('welcome rows give the heading a little more room without changing the composer gaps', async ({ page }) => {
   let unavailable = true;
   await page.route('**/gateway/v1/models', route => unavailable ? route.fulfill({ status: 502 })
     : route.fulfill({ json: { data: [{ id: model }] } }));
@@ -3763,7 +3763,8 @@ test('welcome rows keep the prompt-to-toolbar gap as notices, badges, and attach
     const gaps = rects.slice(1).map((next, index) => next!.y - rects[index]!.y - rects[index]!.height);
     const reference = gaps.at(-1)!;
     expect(reference).toBeGreaterThan(0);
-    for (const gap of gaps) expect(Math.abs(gap - reference)).toBeLessThan(1);
+    expect(Math.abs(gaps[0]! - reference * 1.5)).toBeLessThan(1);
+    for (const gap of gaps.slice(1)) expect(Math.abs(gap - reference)).toBeLessThan(1);
   }
 
   await checkRows(heading, notice, badges);
@@ -3792,6 +3793,8 @@ test('welcome rows keep the prompt-to-toolbar gap as notices, badges, and attach
   await badges.getByRole('button', { name: 'Remove Date time', exact: true }).click();
   await expect(attachments).toBeHidden();
   await expect(badges).toBeHidden();
+  await checkRows(heading);
+  await page.setViewportSize({ width: 390, height: desktop.height });
   await checkRows(heading);
 });
 
@@ -11388,6 +11391,46 @@ test('Agent and Voice model tabs filter by tags, with Voice limited to speech mo
   await expect(page.getByRole('tab', { name: 'Síntesis de voz (1)', exact: true })).toBeVisible();
 });
 
+for (const [locale, retrieval, realtime, video, steering, ui] of [
+  ['en', 'Retrieval', 'Realtime', 'Video', 'Steering', null],
+  ['nl', 'Opzoeken', 'Realtime', 'Video', 'Sturen', ['Nederlands', 'Instellingen', 'Sluiten', 'Meer pagina’s', 'Modellen']],
+  ['es', 'Recuperación', 'Tiempo real', 'Vídeo', 'Control', ['Español', 'Configuración', 'Cerrar', 'Más páginas', 'Modelos']],
+] as const) {
+  test(`model capability badges and Retrieval are localized (${locale})`, async ({ page }) => {
+    await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [
+      { id: model, type: 'language', name: 'Plain Fixture' },
+      { id: 'openai/live-fixture', type: 'audio', name: 'Live Fixture', tags: ['realtime', 'video', 'video'] },
+      { id: 'openai/agent/fixture', type: 'language', name: 'Agent Fixture', tags: ['agent', 'steering'] },
+      { id: 'openai/search-fixture', type: 'embedding', name: 'Search Fixture' },
+    ] } }));
+    await page.goto('/');
+    await showSettings(page); await addKey(page); await closeSettings(page);
+    if (ui) {
+      const [language, dialog, close, more, models] = ui;
+      const settings = await showSettings(page, 'General');
+      await selectOptionByName(page, settings.getByRole('combobox', { name: 'Language', exact: true }), language);
+      await page.getByRole('dialog', { name: dialog, exact: true }).getByRole('button', { name: close, exact: true }).click();
+      await page.getByRole('button', { name: more, exact: true }).click();
+      await page.getByRole('menuitem', { name: models, exact: true }).click();
+    } else await openCatalog(page, 'Models');
+
+    const badges = (name: string) => page.getByRole('article').filter({ has: page.getByRole('heading', { name, exact: true }) })
+      .locator('.catalog-type-badge');
+    const audio = page.getByRole('tabpanel').getByRole('heading', { name: 'Live Fixture', exact: true });
+    await expect(audio).toBeVisible();
+    const liveBadges = badges('Live Fixture');
+    await expect(liveBadges).toHaveText(['Audio', realtime, video]);
+    const liveGlyphs = await liveBadges.locator('svg[aria-hidden=true]').evaluateAll(icons => icons.map(icon => icon.innerHTML));
+    expect(new Set(liveGlyphs).size).toBe(3);
+    await expect(badges('Agent Fixture').filter({ hasText: steering }).locator('svg[aria-hidden=true]')).toBeVisible();
+    await expect(badges('Plain Fixture')).toHaveCount(1);
+    await expect(page.getByRole('tab', { name: `${video} (1)`, exact: true })).toHaveCount(0);
+    await page.getByRole('tab', { name: `${retrieval} (1)`, exact: true }).click();
+    await expect(badges('Search Fixture')).toHaveText([retrieval]);
+    await expect(page.getByRole('tabpanel').getByRole('article')).toHaveCount(1);
+  });
+}
+
 test.describe('Dutch regional settings with English interface', () => {
   test.use({ locale: 'nl-NL' });
   test.beforeEach(async ({ page }) => {
@@ -11397,7 +11440,7 @@ test.describe('Dutch regional settings with English interface', () => {
   test('model badges and tabs show distinct icons and regional counts', async ({ page }) => {
     const types = [
       ['language', 'Language'], ['image', 'Image'], ['decision', 'Decision'], ['reranking', 'Reranking'],
-      ['speech', 'Speech'], ['transcription', 'Transcription'], ['video', 'Video'], ['embedding', 'Embedding'],
+      ['speech', 'Speech'], ['transcription', 'Transcription'], ['video', 'Video'], ['embedding', 'Retrieval'],
       ['audio', 'Audio'], ['moderation', 'Moderation'], ['unrecognized', 'Other'],
     ];
     const data = types.map(([type, name]) => ({ id: `openai/example-${type}`, type, name,
@@ -11425,7 +11468,7 @@ test.describe('Dutch regional settings with English interface', () => {
     for (const [, name] of types) {
       const tab = tabs.getByRole('tab', { name: `${name} (${name === 'Other' ? '1.224' : '1'})`, exact: true });
       await tab.click();
-      const badgeIcon = card(name).locator('.catalog-type-badge svg[aria-hidden=true]');
+      const badgeIcon = card(name).locator('.catalog-type-badge').first().locator('svg[aria-hidden=true]');
       await expect(badgeIcon).toBeVisible();
       expect(await badgeIcon.innerHTML()).toBe(await tab.locator('svg').innerHTML());
     }
