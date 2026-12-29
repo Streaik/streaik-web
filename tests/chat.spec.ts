@@ -2015,12 +2015,16 @@ for (const action of ['accept', 'decline', 'cancel'] as const) {
       type: 'object', properties: fixture.properties, required: fixture.required,
     } };
     const providerMetadata = { relay: { opaqueContinuation: 'must survive' } };
+    const background = action === 'accept' && fixture.model === 'echo/echo-input-required';
+    let release!: () => void;
+    const ready = new Promise<void>(resolve => { release = resolve; });
     const requests: { model: string; messages: { parts: Record<string, unknown>[] }[] }[] = [];
     await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [{ id: fixture.model, name: fixture.name, type: 'language' }] } }));
     await page.route('**/gateway/v1/skills?*', route => route.fulfill({ json: { data: [], has_more: false } }));
     await page.route('**/gateway/api/chat', async route => {
       requests.push(route.request().postDataJSON());
       expect(await route.request().headerValue('x-echo-key')).toBeNull();
+      if (background) await ready;
       const events = [
         { type: 'start', messageId: 'echo-form-reply' }, { type: 'start-step' },
         { type: 'tool-input-available', toolCallId, toolName: 'ai_input_required', input, dynamic: true, providerExecuted: false, providerMetadata },
@@ -2038,6 +2042,14 @@ for (const action of ['accept', 'decline', 'cancel'] as const) {
     const composer = page.getByRole('textbox', { name: 'Message', exact: true });
     await composer.fill('Ask for input'); await composer.press('Enter');
     const form = page.getByRole('dialog', { name: 'Elicitation' });
+    if (background) {
+      await page.getByRole('button', { name: 'New chat', exact: true }).click();
+      await page.getByRole('button', { name: 'Toggle navigation' }).click();
+      release();
+      await expect(page.locator('.chat-history-run[data-phase=input] .chat-icon')).toBeVisible();
+      await expect(form).toHaveCount(0);
+      await page.locator('.chat-history-link').filter({ hasText: 'Ask for input' }).click();
+    }
     await expect(form.getByText(fixture.message)).toBeVisible();
     if (fixture.answer.message) await form.getByRole('textbox', { name: 'Echo message' }).fill(fixture.answer.message);
     else await form.getByLabel('Decision').selectOption({ label: 'approve' });
@@ -2661,10 +2673,8 @@ test('conversation URLs survive reload, switch through browser history, and stay
   const historySearch = page.getByRole('dialog', { name: 'Search chats' });
   const historyQuery = historySearch.getByRole('searchbox');
   await historyQuery.fill('First linked');
-  await expect(historySearch.getByRole('button', { name: 'First linked conversation', exact: true })).toBeDisabled();
+  await expect(historySearch.getByRole('button', { name: 'First linked conversation', exact: true })).toBeEnabled();
   await historyQuery.press('Enter');
-  await expect(historySearch).toBeVisible();
-  await historyQuery.press('Escape');
   await expect(historySearch).not.toBeVisible();
   await toggleHistory.click();
   await page.getByRole('button', { name: 'Images', exact: true }).click();
@@ -7021,14 +7031,17 @@ test('OpenAI chat settings pair fields when wide and persist native include togg
 async function mockActivityStream(page: Page, initialEvents: object[]) {
   const encode = (events: object[]) => events.map(event => `data: ${JSON.stringify(event)}\n\n`).join('');
   await page.addInitScript(firstChunk => {
+    let requests = 0;
     const nativeFetch = window.fetch.bind(window);
     window.fetch = async (input, init) => {
       const path = new URL(input instanceof Request ? input.url : String(input), location.href).pathname;
       if (path !== '/gateway/api/chat') return nativeFetch(input, init);
+      const request = ++requests;
+      document.documentElement.dataset.fixtureRequests = String(requests);
       const body = new ReadableStream<Uint8Array>({ start(controller) {
         const encoder = new TextEncoder();
         const append = (event: Event) => {
-          if (!(event instanceof CustomEvent)) return;
+          if (!(event instanceof CustomEvent) || event.detail.request !== request) return;
           const { chunk, done } = event.detail;
           controller.enqueue(encoder.encode(chunk));
           if (done) {
@@ -7037,15 +7050,94 @@ async function mockActivityStream(page: Page, initialEvents: object[]) {
           }
         };
         window.addEventListener('fixture-activity-chunk', append);
+        init?.signal?.addEventListener('abort', () => {
+          window.removeEventListener('fixture-activity-chunk', append);
+          controller.error(new DOMException('Stopped', 'AbortError'));
+        }, { once: true });
         controller.enqueue(encoder.encode(firstChunk));
       } });
       return new Response(body, { headers: { 'Content-Type': 'text/event-stream', 'x-vercel-ai-ui-message-stream': 'v1' } });
     };
   }, encode([{ type: 'start', messageId: 'activity-reply' }, { type: 'start-step' }, ...initialEvents]));
-  return (events: object[], done = false) => page.evaluate(detail => {
+  return (events: object[], done = false, request = 1) => page.evaluate(detail => {
     window.dispatchEvent(new CustomEvent('fixture-activity-chunk', { detail }));
-  }, { chunk: encode(events) + (done ? 'data: [DONE]\n\n' : ''), done });
+  }, { chunk: encode(events) + (done ? 'data: [DONE]\n\n' : ''), done, request });
 }
+
+test('background conversations reattach without replay and stop independently', async ({ page }) => {
+  await mockModels(page);
+  const append = await mockActivityStream(page, [{ type: 'text-start', id: 't' }]);
+  await page.goto('/');
+  await connectLaunchFixture(page);
+  const send = async (prompt: string) => {
+    await chooseChatModel(page);
+    const composer = page.getByRole('textbox', { name: 'Message', exact: true });
+    await composer.fill(prompt);
+    await composer.press('Enter');
+  };
+  const row = (title: string) => page.locator('.chat-history-row').filter({ hasText: title });
+  const delta = (delta: string) => ({ type: 'text-delta', id: 't', delta });
+  await send('First question');
+  await page.getByRole('button', { name: 'New chat', exact: true }).click();
+  await page.getByRole('button', { name: 'Toggle navigation' }).click();
+  await expect(row('First question').locator('.chat-spinner')).toBeVisible();
+  await send('Second question');
+  await expect(page.locator('.chat-history-run .chat-spinner')).toHaveCount(2);
+  await append([delta('First partial')]);
+  await append([delta('Second partial')], false, 2);
+  await expect(page.locator('.chat-main')).toContainText('Second partial');
+  await expect(page.locator('.chat-main')).not.toContainText('First partial');
+  await row('First question').locator('.chat-history-link').click();
+  await expect(page.locator('.chat-main')).toContainText('First partial');
+  await append([delta(' continued')]);
+  await expect(page.locator('.chat-main')).toContainText('First partial continued');
+  await page.getByRole('button', { name: 'Stop', exact: true }).click();
+  await expect(row('First question').locator('.chat-history-run')).toHaveCount(0);
+  await expect(row('Second question').locator('.chat-spinner')).toBeVisible();
+  await append([delta(' complete'), { type: 'text-end', id: 't' }, { type: 'finish-step' }, { type: 'finish', finishReason: 'stop' }], true, 2);
+  await expect(page.locator('.chat-history-run')).toHaveCount(0);
+  await row('Second question').locator('.chat-history-link').click();
+  await expect(page.locator('.chat-main')).toContainText('Second partial complete');
+  await expect(page.locator('html')).toHaveAttribute('data-fixture-requests', '2');
+  await page.reload();
+  await expect(page.locator('.chat-main')).toContainText('Second partial complete');
+});
+
+test('background approval replaces the spinner and waits for its own conversation', async ({ page }) => {
+  await mockModels(page);
+  let release!: () => void;
+  const ready = new Promise<void>(resolve => { release = resolve; });
+  let calls = 0;
+  await page.route('**/gateway/api/chat', async route => {
+    calls++;
+    await ready;
+    await route.fulfill(calls === 1 ? pluginResponse(1, {
+      name: 'local_conversations_delete_conversation', input: { conversationId: 'missing' },
+    }) : pluginResponse(2, undefined, 'Review handled.'));
+  });
+  await page.goto('/');
+  await connectLaunchFixture(page);
+  await chooseChatModel(page);
+  await enableLocalPlugins(page, 'Chat History');
+  const composer = page.getByRole('textbox', { name: 'Message', exact: true });
+  await composer.fill('Review later');
+  await composer.press('Enter');
+  await page.getByRole('button', { name: 'New chat', exact: true }).click();
+  await page.getByRole('button', { name: 'Toggle navigation' }).click();
+  await expect(page.locator('.chat-history-run .chat-spinner')).toBeVisible();
+  release();
+  await expect(page.locator('.chat-history-run[data-phase=input] .chat-icon')).toBeVisible();
+  await expect(page.locator('.chat-history-run .chat-spinner')).toHaveCount(0);
+  const approve = page.getByRole('button', { name: 'Approve', exact: true });
+  await expect(approve).toHaveCount(0);
+  await page.locator('.chat-history-link').filter({ hasText: 'Review later' }).click();
+  await expect(approve).toBeVisible();
+  expect(calls).toBe(1);
+  await approve.click();
+  await expect(page.locator('.chat-main')).toContainText('Review handled.');
+  await expect(page.locator('.chat-history-run')).toHaveCount(0);
+  expect(calls).toBe(2);
+});
 
 const activityFrames = (type: 'text' | 'reasoning', id: string, delta: string) => [
   { type: `${type}-start`, id }, { type: `${type}-delta`, id, delta }, { type: `${type}-end`, id },
@@ -11371,9 +11463,11 @@ test('model tabs browse the shared catalog without changing the chat picker, dra
     await composer.press('Enter');
     await expect(page.getByRole('button', { name: 'Stop', exact: true })).toBeVisible();
     await models.click();
-    await expect(conversation).toBeDisabled();
+    await expect(conversation).toBeEnabled();
+    await conversation.click();
+    await expect(page.getByRole('button', { name: 'Stop', exact: true })).toBeVisible();
+    expect(turn).toBe(2);
   } finally { release(); }
-  await conversation.click();
   await expect(page.getByText('Reply across views')).toBeVisible();
 });
 

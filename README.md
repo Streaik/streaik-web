@@ -27,7 +27,8 @@ The chat client supports:
 - **Search** with client-side full-text, vector and hybrid search
 - **Files** with a browser-local library of uploads and conversation files, reusable from composers
 - **File editing in chat** use native Anthropic, OpenAI or the Canvas plugin on other providers
-- **Conversation history** with local persistence and full-text search
+- **Conversation history** with Local or Cloud storage and full-text search
+- **Background conversations** with concurrent execution, live progress and interactive approvals.
 - **Speech** with streaming synthesis, downloadable audio and Read aloud
 - **Transcriptions** with realtime transcription, dictation and file processing
 - **Images** with generation and provider-specific options

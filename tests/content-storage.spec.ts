@@ -73,6 +73,12 @@ function cloudFixture({ repeatPages = false } = {}) {
           expect(id).toBeUndefined();
           accountRecords.set(doc.id, doc);
           await route.fulfill({ status: 201, headers, json: doc });
+        } else if (id && request.method() === 'PUT') {
+          expect(await request.headerValue('if-match')).toBe(headers.ETag);
+          const doc: Record = request.postDataJSON();
+          expect(doc.id).toBe(id);
+          accountRecords.set(id, doc);
+          await route.fulfill({ headers, json: doc });
         } else if (id) {
           const doc = accountRecords.get(id);
           await route.fulfill(doc ? { headers, json: doc } : { status: 404, json: {} });
@@ -142,6 +148,42 @@ test('Entra defaults to Central, isolates Local, and reads central history from 
   await expect(page.getByText(local.metadata.name, { exact: true })).toHaveCount(0);
   await storageSettings(page);
   await expect(storage).toHaveText('Central');
+});
+
+test('a detached conversation saves its final reply to the originating cloud account', async ({ page }) => {
+  const api = cloudFixture();
+  await api.connect(page, 'first');
+  const model = 'echo/background';
+  await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [{ id: model, name: 'Background', type: 'language' }] } }));
+  let release!: () => void;
+  const ready = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/gateway/api/chat', async route => {
+    expect(await route.request().headerValue('authorization')).toBe('Bearer gateway-first');
+    await ready;
+    const events = [{ type: 'start', messageId: 'reply' }, { type: 'text-start', id: 't' },
+      { type: 'text-delta', id: 't', delta: 'Cloud reply' }, { type: 'text-end', id: 't' }, { type: 'finish', finishReason: 'stop' }];
+    await route.fulfill({ contentType: 'text/event-stream', headers: { 'x-vercel-ai-ui-message-stream': 'v1' },
+      body: events.map(event => `data: ${JSON.stringify(event)}\n\n`).join('') + 'data: [DONE]\n\n' });
+  });
+  await page.goto(`${entra}/`);
+  const picker = page.getByRole('button', { name: 'Model', exact: true });
+  await expect(picker).toBeEnabled();
+  if (await picker.textContent() !== 'Background') {
+    await picker.click();
+    await page.getByRole('option', { name: 'Background', exact: true }).click();
+    await page.keyboard.press('Escape');
+  }
+  const composer = page.getByRole('textbox', { name: 'Message', exact: true });
+  await composer.fill('Cloud question');
+  await composer.press('Enter');
+  await expect(page).toHaveURL(/\/c\//);
+  const id = page.url().split('/').at(-1)!;
+  await page.getByRole('button', { name: 'New chat', exact: true }).click();
+  await expect(page).toHaveURL(`${entra}/`);
+  release();
+  await expect.poll(() => api.records.get('first')?.get(id)?.messages.map(message => message.parts[0].text))
+    .toEqual(['Cloud question', 'Cloud reply']);
+  await expect(page.locator('.chat-main')).not.toContainText('Cloud reply');
 });
 
 test('cloud history leaves the loading screen when pages repeat with fresh cursors', async ({ page }) => {
