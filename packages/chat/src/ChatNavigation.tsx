@@ -143,14 +143,15 @@ function HistoryRow({ item, active, phase, container, pinButtonId, onOpen, onPin
 }) {
   const { t } = useAppTranslation();
   const title = conversationTitle(item, t('Conversation'));
+  const indicator = phase ?? (item.metadata?.schedule ? 'scheduled' : undefined);
   const pinned = item.metadata?.pinned === true;
   const action = t(pinned ? 'Unpin' : 'Pin');
   const icon = pinned ? 'unpin' : 'pin';
   return <li className="chat-history-row" data-current={active || undefined}>
     <Button variant="subtle" className="chat-history-link" aria-current={active ? 'true' : undefined}
-      title={title} onClick={onOpen}>{title}</Button>
-    {phase && <span className="chat-history-run" aria-hidden="true" data-phase={phase}>
-      {phase === 'input' ? <ChatIcon name="attention" /> : <span className="chat-spinner" />}
+      title={title} aria-description={indicator === 'scheduled' ? t('Scheduled') : undefined} onClick={onOpen}>{title}</Button>
+    {indicator && <span className="chat-history-run" aria-hidden="true" data-phase={indicator}>
+      {indicator === 'running' ? <span className="chat-spinner" /> : <ChatIcon name={indicator === 'input' ? 'attention' : 'timer'} />}
     </span>}
     <div className="chat-row-actions">
       <Tooltip content={action}><button id={pinButtonId} type="button" className="chat-row-button" aria-label={t(pinned ? 'Unpin {{title}}' : 'Pin {{title}}', { title })} onClick={onPin}>

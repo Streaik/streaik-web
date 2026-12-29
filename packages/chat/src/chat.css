@@ -225,6 +225,9 @@ body { margin: 0; }
   background: var(--soft); border-radius: 1rem; color: var(--foreground); font-variant-numeric: tabular-nums; font-weight: 550;
 }
 .chat-badge .chat-icon { width: .85rem; height: .85rem; }
+.chat-badge.chat-schedule-badge { max-width: 100%; padding-block: 0; padding-inline-end: .1rem; }
+.chat-schedule-badge [role=status] { white-space: normal; overflow-wrap: anywhere; }
+.chat-schedule-badge .chat-row-button { width: 1.5rem; height: 1.5rem; padding: 0; flex: none; }
 .chat-message-actions :is(.chat-copy, .chat-queued, .chat-read-aloud, .chat-output-attachments).ui-button { display: inline-grid; place-items: center; width: 2rem; min-height: 2rem; padding: 0; }
 .chat-message-actions .chat-queued.ui-button { cursor: default; }
 .chat-output-menu { max-width: min(22rem, calc(100vw - 1rem)); max-height: min(18rem, var(--radix-dropdown-menu-content-available-height)); overflow: auto; }

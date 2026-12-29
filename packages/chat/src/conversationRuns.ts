@@ -30,6 +30,9 @@ type Run = { runtime: ConversationRuntime; route: ChatRoute; preferences: ChatPr
 // A session-scoped external store. Subscribers see membership and phase changes,
 // never individual tokens. A new turn must acquire its slot before dispatch.
 export class ConversationRuns {
+  // Hold the turn through the asynchronous conditional write, before the SDK
+  // has a submitted status. A failed claim must never reach the transport.
+  private claims = new Map<string, { stopped: boolean }>();
   private active = new Map<string, Run>();
   private listeners = new Set<() => void>();
   private failures = new Map<string, Error>();
@@ -46,11 +49,40 @@ export class ConversationRuns {
     return true;
   }
 
+  claiming(id: string) { return this.claims.has(id); }
+
+  stopClaim(id: string) {
+    const claim = this.claims.get(id);
+    if (!claim) return false;
+    claim.stopped = true;
+    return true;
+  }
+
+  async startScheduled(runtime: ConversationRuntime, route: ChatRoute, preferences: ChatPreferences,
+    save: () => Promise<void>, dispatch: () => void) {
+    const id = runtime.chat.id;
+    if (this.active.has(id)) return;
+    const claim = { stopped: false };
+    this.claims.set(id, claim);
+    this.start(runtime, route, preferences);
+    let submitted = false;
+    try {
+      await save();
+      if (claim.stopped) return;
+      dispatch();
+      submitted = true;
+    } finally {
+      this.claims.delete(id);
+      // Only a dispatched request can publish SDK lifecycle events.
+      if (!submitted) this.update(runtime, route, preferences);
+    }
+  }
+
   update(runtime: ConversationRuntime, route: ChatRoute, preferences: ChatPreferences, phase?: RunPhase) {
     const { chat } = runtime;
     const current = this.active.get(chat.id);
     if (current && current.runtime !== runtime) return;
-    if (!phase && (chat.status === 'submitted' || chat.status === 'streaming')) return;
+    if (!phase && (this.claiming(chat.id) || chat.status === 'submitted' || chat.status === 'streaming')) return;
     if (current?.phase === phase) return;
     this.active = new Map(this.active);
     if (phase) {
@@ -65,5 +97,9 @@ export class ConversationRuns {
 
   failure(id: string) { return this.failures.get(id); }
   forget(id: string) { this.failures.delete(id); }
-  stopAll() { for (const { runtime } of this.active.values()) void runtime.chat.stop(); }
+  stopAll() {
+    for (const { runtime } of this.active.values()) {
+      if (!this.stopClaim(runtime.chat.id)) void runtime.chat.stop();
+    }
+  }
 }

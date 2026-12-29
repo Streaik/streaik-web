@@ -1,4 +1,5 @@
 import { Button, Select, Switch, TabList } from '@streaik/themes';
+import { defaultSchedule, frequencies, type Schedule } from './conversationSchedule';
 import type { CatalogModel, ChatModel, HostedMcpTool } from '@streaik/gateway';
 import { Fragment, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { RefObject } from 'react';
@@ -119,7 +120,8 @@ function ChatToolExecutionCard({ title, value = defaultChatSearch, models, onCha
   </ChatToolCard>;
 }
 
-export function ChatSettingsDialog({ dialog, value, onChange, toolDefaults, providerDefaults, saveConfiguration, hostedSkillsSupported, hostedPluginsSupported, browserToolsSupported, localToolsSupported, localPluginCapabilities, hasHistory, locked, localSkills, remoteSkills, providerModels, providerRoute, decisionModels, searchAvailable, toolRows, hostedConfigTools, hostedPluginMcpKeys, namespaceSupported, toolOptionsSupported, toolUsageSupported, voice: voiceContext, modelContext, workflow, activeCounts, structures }: {
+export function ChatSettingsDialog({ dialog, value, onChange, toolDefaults, providerDefaults, saveConfiguration, hostedSkillsSupported, hostedPluginsSupported, browserToolsSupported, localToolsSupported, localPluginCapabilities, hasHistory, locked, localSkills, remoteSkills, providerModels, providerRoute, decisionModels, searchAvailable, toolRows, hostedConfigTools, hostedPluginMcpKeys, namespaceSupported, toolOptionsSupported, toolUsageSupported, voice: voiceContext, modelContext, workflow, activeCounts, structures, schedule, onSchedule }: {
+  schedule?: Schedule; onSchedule?: (value?: Schedule) => void;
   dialog: DialogRef; value: ChatPreferences; onChange: (preferences: ChatPreferences) => void;
   toolDefaults?: Pick<ChatPreferences, 'dateTime' | 'resourceRead' | 'search'>;
   providerDefaults?: ProviderChatSettings;
@@ -238,6 +240,21 @@ export function ChatSettingsDialog({ dialog, value, onChange, toolDefaults, prov
             onChange={event => onChange({ ...value, delay: event.currentTarget.valueAsNumber })} />
         </section>
         {workflow && <AgentWorkflowCard {...workflow} disabled={locked} />}
+        {onSchedule && <section className="chat-tool-card" aria-labelledby={`${id}-schedule`}>
+          <div className="chat-tool-card-heading">
+            <h3 id={`${id}-schedule`}>{t('Schedule')}</h3>
+            <Switch label={t('Schedule')} hideLabel checked={!!schedule} disabled={locked}
+              onCheckedChange={enabled => onSchedule(enabled ? defaultSchedule() : undefined)} />
+          </div>
+          {schedule && <div className="structure-preferences">
+            <label>{t('Repeat')}<select className="ui-input" value={schedule.frequency} disabled={locked}
+              onChange={event => onSchedule({ ...schedule, frequency: event.currentTarget.value as Schedule['frequency'] })}>
+              {frequencies.map(value => <option key={value} value={value}>{t(value)}</option>)}
+            </select></label>
+            <label>{t('Start')}<input className="ui-input" type="datetime-local" value={schedule.start} disabled={locked}
+              onChange={event => onSchedule({ ...schedule, start: event.currentTarget.value })} /></label>
+          </div>}
+        </section>}
         {open && saveConfiguration && <ChatConfigurationSaveCard {...saveConfiguration} />}
       </div>
     </div>

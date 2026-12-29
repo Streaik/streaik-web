@@ -1,4 +1,5 @@
 import { useChat } from '@ai-sdk/react';
+import { encodeSchedule, occurrence, type Schedule } from './conversationSchedule';
 import { anthropicSandboxContinuation, clientVideoCall, openAIProgramContinuation, videoReadMode } from '@streaik/gateway';
 import { GatewayError, gatewayChatEndpoints, isSpeechCatalogModel, nativeChatEndpoints, realtimeProtocolForModel, pickChatCatalogModels,
   managedAgentProvider, managedSessionReference, scopeManagedHistory, supportsScopedChatOptions } from '@streaik/gateway';
@@ -556,6 +557,32 @@ function HistoryChat({ appName, gateway, connection, scope, contentStorage, stor
   const searchIndex = useRef<Promise<ReturnType<typeof createConversationSearch>>>(undefined);
   const searchHistoryActive = useRef(false);
   const writes = useRef(Promise.resolve());
+  const changingSchedule = useRef(new Set<string>());
+  const retryAfter = useRef(new Map<string, number>());
+  const [wake, setWake] = useState(0);
+  const schedules = useMemo(() => {
+    const result = new Map<string, NonNullable<ReturnType<typeof occurrence>>>();
+    for (const { id, metadata } of history) {
+      const next = occurrence(metadata?.schedule, metadata?.scheduleLast);
+      if (next) result.set(id, next);
+    }
+    return result;
+  }, [history, wake, runs]);
+  useEffect(() => {
+    if (!schedules.size) return;
+    const now = Date.now();
+    let delay = 60000;
+    for (const { at } of schedules.values()) if (at > now) delay = Math.min(delay, at - now);
+    const check = () => setWake(tick => tick + 1);
+    const timer = window.setTimeout(check, delay);
+    window.addEventListener('pageshow', check);
+    document.addEventListener('visibilitychange', check);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('pageshow', check);
+      document.removeEventListener('visibilitychange', check);
+    };
+  }, [schedules]);
   const pendingNames = useRef(new Map<string, AbortController>());
   const deletedIds = useRef(new Set<string>());
   const getSearchIndex = useCallback(() => {
@@ -628,12 +655,31 @@ function HistoryChat({ appName, gateway, connection, scope, contentStorage, stor
       ? 'Could not save this conversation to cloud storage.' : 'Could not save this conversation to this browser.')));
   }
 
+  async function changeSchedule(next: Conversation, expected?: Conversation) {
+    if (!conversations || changingSchedule.current.has(next.id)) throw new Error('Could not save schedule.');
+    changingSchedule.current.add(next.id);
+    const write = writes.current.then(async () => {
+      if (latestHistory.current.find(item => item.id === next.id) !== expected) throw new Error('Conversation changed.');
+      if (expected) await conversations.updateSchedule(expected, next);
+      else if (!await conversations.add(next)) throw new Error('Conversation already exists.');
+      retryAfter.current.delete(next.id);
+      updateHistory([next, ...latestHistory.current.filter(item => item.id !== next.id)].sort(newestFirst));
+    }).finally(() => changingSchedule.current.delete(next.id));
+    writes.current = write.catch(error => {
+      retryAfter.current.set(next.id, Date.now() + 60000);
+      setStorageIssue(contentStorageMessage(error, 'Could not save schedule.'));
+    });
+    await write;
+  }
+
   function persist(conversation: Conversation, nameRequest?: TextAppRequest) {
     // A closing stream may still call onFinish after this conversation was deleted.
     if (deletedIds.current.has(conversation.id)) return;
     const records = latestHistory.current;
     const previous = records.find((item) => item.id === conversation.id);
     const merged = { ...conversation, metadata: { ...conversation.metadata,
+      schedule: previous?.metadata?.schedule, scheduleLast: previous?.metadata?.scheduleLast,
+      scheduleRoute: previous?.metadata?.scheduleRoute,
       name: previous?.metadata?.name ?? conversation.metadata?.name, pinned: previous?.metadata?.pinned } };
     updateHistory([merged, ...records.filter((item) => item.id !== merged.id)]);
     save(merged);
@@ -659,6 +705,7 @@ function HistoryChat({ appName, gateway, connection, scope, contentStorage, stor
   }
 
   function togglePin(id: string) {
+    if (changingSchedule.current.has(id)) return;
     const records = latestHistory.current;
     const record = records.find((item) => item.id === id);
     if (!record) return;
@@ -687,6 +734,10 @@ function HistoryChat({ appName, gateway, connection, scope, contentStorage, stor
         try {
           if (!file.name.toLowerCase().endsWith('.json')) { result.invalid++; continue; }
           record = parseConversation(await file.text());
+          // A portable transcript is not authorization for unattended requests.
+          delete record.metadata?.schedule;
+          delete record.metadata?.scheduleLast;
+          delete record.metadata?.scheduleRoute;
         } catch { result.invalid++; continue; }
 
         const write = writes.current.then(async () => {
@@ -710,7 +761,7 @@ function HistoryChat({ appName, gateway, connection, scope, contentStorage, stor
   }
 
   async function remove(id: string) {
-    if (registry.snapshot().has(id)) throw new Error('Stop this conversation before deleting it.');
+    if (registry.snapshot().has(id) || changingSchedule.current.has(id)) throw new Error('Stop this conversation before deleting it.');
     registry.forget(id);
     const record = latestHistory.current.find(item => item.id === id);
     if (!record) throw new Error('Conversation not found.');
@@ -758,13 +809,19 @@ function HistoryChat({ appName, gateway, connection, scope, contentStorage, stor
   ])].filter(Boolean).join(' ');
   const controllers = [...runs.values()].map(run => run.runtime.conversation);
   if (!runs.has(active.id)) controllers.push(active);
+  const due = (id: string) => connection.ready && (schedules.get(id)?.at ?? Infinity) <= Date.now() &&
+    !runs.has(id) && !changingSchedule.current.has(id) && (retryAfter.current.get(id) ?? 0) <= Date.now();
+  for (const item of history) if (item.id !== active.id && due(item.id)) controllers.push(item);
   return <FileLibraryProvider key={scope} scope={scope} history={history}>{controllers.map(conversation => {
     const selected = conversation.id === active.id;
     const run = runs.get(conversation.id);
+    const record = schedules.has(conversation.id) ? history.find(item => item.id === conversation.id) : undefined;
+    const savedRoute = record?.metadata?.scheduleRoute;
     return <ConversationController key={conversation.id} selected={selected} registry={registry} runs={runs}
+      scheduling={{ record, next: schedules.get(conversation.id), due: due(conversation.id), change: changeSchedule }}
       appName={appName} gateway={gateway} connection={connection} conversation={conversation} history={history}
       searchHistory={searchHistory} searchConversationText={scope ? searchConversationText : undefined} storageIssue={storageIssue} locationIssue={selected ? locationIssue : undefined}
-      launch={selected ? launch : undefined} linkedAgentKey={selected ? linkedAgentKey : undefined} resolvingLaunch={selected && resolvingLaunch}
+      launch={selected ? launch : undefined} linkedAgentKey={savedRoute?.agent ?? (selected ? linkedAgentKey : undefined)} resolvingLaunch={selected && resolvingLaunch}
       nav={nav} view={selected ? view : 'chat'} onView={(next) => {
         if (next !== 'chat' && next !== view) void navigate(pagePaths[next]);
         if (window.matchMedia('(max-width: 42rem)').matches) setNav(false);
@@ -775,7 +832,7 @@ function HistoryChat({ appName, gateway, connection, scope, contentStorage, stor
         if (window.matchMedia('(max-width: 42rem)').matches) setNav(false);
       }} onPin={togglePin} onDelete={id => { void remove(id).catch(() => {}); }} deleteLocalConversation={scope ? remove : undefined}
       transfer={{ onExport: exportChat, onImport: scope ? files => { void importChats(files); } : undefined, importing, notice: transferNotice }}
-      models={models} route={run?.route ?? route} onRoute={onRoute} decisions={decisions} images={images} videos={videos} transcriptions={transcriptions} speech={speech} scope={scope} onSettings={onSettings}
+      models={models} route={run?.route ?? savedRoute ?? route} onRoute={onRoute} decisions={decisions} images={images} videos={videos} transcriptions={transcriptions} speech={speech} scope={scope} onSettings={onSettings}
       contentStorage={contentStorage} storageMode={storageMode}
       preferences={run?.preferences ?? preferences} onPreferences={onPreferences}
       localSkills={localSkills} structures={structures} agentPlugins={agentPlugins} pluginCredentials={pluginCredentials} remoteSkills={remoteSkills} mcpServers={mcpServers}
@@ -852,7 +909,8 @@ async function recordNativeMcpSubmission(conversationId: string, ids: string[]) 
 
 // One headless controller per live conversation, plus the selected idle draft.
 // The view can unmount independently of transport, tools and persistence.
-function ConversationController({ appName, gateway, connection, conversation, history, searchHistory, searchConversationText, storageIssue, locationIssue, launch, linkedAgentKey, resolvingLaunch, nav, view, onView, toggleNav, onPersist, onNew, onSwitch, onPin, onDelete, deleteLocalConversation, transfer, models, route, onRoute, decisions, images, videos, transcriptions, speech, scope, contentStorage, storageMode, onSettings, preferences, onPreferences, localSkills, structures, agentPlugins, pluginCredentials, remoteSkills, mcpServers, readHistory, selected: attached, runs, registry }: {
+function ConversationController({ appName, gateway, connection, conversation, history, searchHistory, searchConversationText, storageIssue, locationIssue, launch, linkedAgentKey, resolvingLaunch, nav, view, onView, toggleNav, onPersist, onNew, onSwitch, onPin, onDelete, deleteLocalConversation, transfer, models, route, onRoute, decisions, images, videos, transcriptions, speech, scope, contentStorage, storageMode, onSettings, preferences, onPreferences, localSkills, structures, agentPlugins, pluginCredentials, remoteSkills, mcpServers, readHistory, selected: attached, runs, registry, scheduling }: {
+  scheduling: { record?: Conversation; next: ReturnType<typeof occurrence>; due: boolean; change: (next: Conversation, expected?: Conversation) => Promise<void> };
   appName: string; gateway: Gateway; connection: RoutedConnection; conversation: Conversation; history: Conversation[]; storageIssue: string;
   searchHistory: SearchHistory;
   searchConversationText?: SearchConversationText;
@@ -896,7 +954,11 @@ function ConversationController({ appName, gateway, connection, conversation, hi
   const [useAgentMode, setAgentMode] = useState(!!linkedAgentKey);
   const agentModeEnabled = !!(agents || connection.agentBackend);
   const agentMode = useAgentMode && agentModeEnabled;
-  const chatActive = view === 'chat' || runs.has(conversation.id);
+  const chatActive = view === 'chat' || runs.has(conversation.id) || scheduling.due;
+  const [schedule, setSchedule] = useState<Schedule>();
+  const [cancelling, setCancelling] = useState(false);
+  const mounted = useRef(false);
+  useLayoutEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const chatLaunch = view === 'chat' ? launch : undefined;
   const [linkedDraft, setLinkedDraft] = useState<string>();
   const [pendingModel, setPendingModel] = useState<string>();
@@ -2312,6 +2374,7 @@ function ConversationController({ appName, gateway, connection, conversation, hi
   }
 
   function stopTurn() {
+    if (registry.stopClaim(conversation.id)) return;
     if (worldRun.current) { void worldRun.current.stop(); return; }
     if (!turn?.hosted && turn?.route.mode === 'gateway' && turn.model === 'scispace/agent' && (status === 'submitted' || status === 'streaming')) {
       if (cancelPending) return;
@@ -2369,7 +2432,7 @@ function ConversationController({ appName, gateway, connection, conversation, hi
     if (tool || editor || isSearch(part) || name === turn.asyncTools?.waitName) return { ...details, kind: 'execution' };
   }
   const review = pendingReview();
-  const busy = status === 'submitted' || status === 'streaming';
+  const busy = status === 'submitted' || status === 'streaming' || registry.claiming(conversation.id);
   const contextTurn = busy || toolParts.length > 0 ? turn : undefined;
   // Ready can also mean waiting for approval or about to submit a tool continuation.
   const latestReplySettled = status === 'ready' && !toolBusy && !toolParts.length && !turn?.asyncTools?.pending && !voiceRun.current;
@@ -2652,9 +2715,43 @@ function ConversationController({ appName, gateway, connection, conversation, hi
   const chatReady = connection.ready && (!!agentSelectionDecision || configReady) &&
     (!agentMode || (!!agentRoute && !agentChat.checking && !agentChat.loadingDefinition)) &&
     (!voiceProtocol || canUseVoice);
-  const canSend = chatReady && !routesLocked && !resolvingLaunch;
+  const canSend = chatReady && !routesLocked && !resolvingLaunch && !cancelling;
+  const canSchedule = !!contentStorage && !messages.length && !realtimeProtocol && !voicePhase && !worldPhase;
+  const draftSchedule = canSchedule ? schedule : undefined;
+  const rule = draftSchedule && encodeSchedule(draftSchedule);
+  const scheduled = rule ? occurrence(rule) : scheduling.next;
+  const invalidTime = !!rule && (!scheduled || scheduled.first <= Date.now());
+
+  async function cancelSchedule() {
+    const record = scheduling.record;
+    if (!record) { setSchedule(undefined); return; }
+    setCancelling(true);
+    try { await scheduling.change({ ...record, metadata: { ...record.metadata, schedule: undefined,
+      scheduleLast: undefined, scheduleRoute: undefined } }, record); }
+    catch { /* The storage notice owns the error. */ }
+    finally { setCancelling(false); }
+  }
+
+  useEffect(() => {
+    const { record, next } = scheduling;
+    if (!scheduling.due || !record || !next || !canSend || !modelId || realtimeProtocol || queue.length ||
+        steered.length || operation.current || registry.snapshot().has(record.id)) return;
+    const opening = record.messages.find(item => item.role === 'user');
+    const agent = record.metadata?.scheduleRoute?.agent;
+    if (!opening || (agent ? !agentMode || agentChat.option?.key !== agent : agentMode || modelId !== record.metadata?.model)) return;
+    const repeat = next.frequency !== 'Once';
+    const claimed = { ...record, metadata: { ...record.metadata, schedule: repeat ? record.metadata?.schedule : undefined,
+      scheduleRoute: repeat ? record.metadata?.scheduleRoute : undefined, scheduleLast: repeat ? next.at : undefined } };
+    void registry.startScheduled(runtime, route, preferences, () => scheduling.change(claimed, record), () => {
+      // The SDK submits its existing last user message when no message is supplied.
+      const reuse = record.metadata?.scheduleLast === undefined && messages.at(-1)?.id === opening.id;
+      void sendMessage(reuse ? undefined : { role: 'user', parts: opening.parts,
+        metadata: { timestamp: new Date().toISOString() } }, { body: beginTurn(modelId) })
+        .catch(() => { /* The transcript owns transport errors. */ });
+    }).catch(() => { /* The storage notice owns claim failures. */ });
+  });
   const textChatActive = connection.ready && !realtimeProtocol && !voicePhase && !worldPhase && !cancelPending && view === 'chat' && !locationIssue;
-  const canSendWhileBusy = textChatActive && routesLocked;
+  const canSendWhileBusy = textChatActive && routesLocked && !registry.claiming(conversation.id);
   const worldAvailable = typeof RTCPeerConnection !== 'undefined' && globalThis.isSecureContext === true;
   const worldReady = attached && worldProtocol && worldAvailable && connection.ready && view === 'chat' && !locationIssue;
   useEffect(() => { if (!worldReady) void worldRun.current?.stop('interrupted'); }, [worldReady, gateway]);
@@ -3277,7 +3374,7 @@ function ConversationController({ appName, gateway, connection, conversation, hi
           {invalidHostedMcp && <p className="chat-notice" role="status">{t('Enter a valid MCP URL for each new or changed server.')}</p>}
            <div className="chat-progress" role="status">{(progress || restoringSkills || connectingMcp) && <><span className="chat-spinner" aria-hidden="true" />
              {progress || (restoringSkills ? t('Loading provider skills…') : t('Connecting to MCP servers…'))}</>}</div>
-          <ChatComposer busy={busy || (status === 'ready' && toolParts.length > 0)} canSend={canSend} canSendWhileBusy={canSendWhileBusy} onStop={stopTurn} linkedDraft={linkedDraft}
+          <ChatComposer scheduling={!!rule} busy={busy || (status === 'ready' && toolParts.length > 0)} canSend={canSend && !invalidTime} canSendWhileBusy={canSendWhileBusy} onStop={stopTurn} linkedDraft={linkedDraft}
             menuContainer={menuContainer} active={view === 'chat' && !locationIssue}
             world={worldProtocol || worldPhase ? { phase: worldPhase, ready: worldReady && (!routesLocked || worldPhase === 'active'),
               submit: submitWorld, stop: stopTurn } : undefined}
@@ -3297,7 +3394,11 @@ function ConversationController({ appName, gateway, connection, conversation, hi
                   chatVoiceRun.current?.setMuted?.(!voiceMuted); setVoiceMuted(!voiceMuted);
                 } : undefined } : undefined}
             convert={preferences.convertAttachmentsToText} attachmentPreferences={preferences.chatAttachments}
-            badges={worldProtocol ? undefined : badges} usage={{ context: contextUsage, cost: totalCost }} dictation={!worldProtocol && dictateChat ? dictation : undefined}
+            badges={worldProtocol ? undefined : badges} usage={{ context: contextUsage, cost: totalCost,
+              schedule: rule || scheduled ? { disabled: routesLocked || cancelling, cancel: cancelSchedule, zone: scheduled?.zone,
+                label: invalidTime || !scheduled ? t('Choose a future time.') : `${t(scheduled.frequency)} · ${new Date(scheduled.at)
+                  .toLocaleString(i18n.language, { dateStyle: 'medium', timeStyle: 'short', timeZone: scheduled.zone })}` } : undefined }}
+            dictation={!worldProtocol && dictateChat ? dictation : undefined}
              mcp={!worldProtocol && view === 'chat' && !hostedRoute && mcpServers.available ? {
                disabled: routesLocked, open: () => setModelContextOpen(true), servers: allBrowserMcp, connect: browserConnection,
                available: availableMcp.map(record => ({ id: record.id, title: record.title, enable: () => mcpSelection.set(record, true),
@@ -3316,6 +3417,14 @@ function ConversationController({ appName, gateway, connection, conversation, hi
               onChange: reasoning => onPreferences({ ...preferences, reasoning }) } : undefined}
             onSend={(parts) => {
               if (!textChatActive || (!canSend && !canSendWhileBusy)) return;
+              if (rule) {
+                if (!modelId || (occurrence(rule)?.first ?? 0) <= Date.now()) return Promise.reject(new Error('Choose a future time.'));
+                const timestamp = new Date().toISOString();
+                return scheduling.change({ ...conversation, messages: [{ id: crypto.randomUUID(), role: 'user', parts, metadata: { timestamp } }],
+                  metadata: { ...conversation.metadata, schedule: rule, updatedAt: timestamp, model: modelId,
+                    scheduleRoute: { ...route, agent: agentMode ? agentChat.option?.key : undefined } } })
+                  .then(() => { if (mounted.current) onNew(); });
+              }
               setVoiceNotice('');
               if (canSend && !queue.length && !steered.length && !steering.current && !dispatching.current) {
                 setQueueNotice('');
@@ -3329,6 +3438,7 @@ function ConversationController({ appName, gateway, connection, conversation, hi
         </div>
       </main>
       <ChatSettingsDialog dialog={chatSettings} value={preferences} onChange={onPreferences} hostedSkillsSupported={hostedSkillsSupported}
+        schedule={draftSchedule} onSchedule={canSchedule ? setSchedule : undefined}
         toolDefaults={agentMode ? undefined : toolDefaults} providerDefaults={providerFallbacks}
         structures={!hostedRoute && !realtimeProtocol ? structures.items : undefined}
         activeCounts={activeSettingsCounts}

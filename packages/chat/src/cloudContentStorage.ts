@@ -155,8 +155,9 @@ export function createCloudContentStorage(config: CloudContentConfig, send: type
         return item;
       }, signal),
       add,
-      async save(item: T) {
+      async save(item: T, existingOnly = false) {
         if (!revisions.has(item.id)) {
+          if (existingOnly) throw new ContentStorageError('This cloud record has changed. Reload before trying again.');
           if (!await add(item)) throw new ContentStorageError('This cloud record has changed. Reload before trying again.');
           return;
         }
@@ -183,6 +184,7 @@ export function createCloudContentStorage(config: CloudContentConfig, send: type
     videos: library('videos', videoCodec),
   };
   return { ...libraries,
+    conversations: { ...libraries.conversations, updateSchedule: (_, next) => libraries.conversations.save(next, true) },
     usageConversations: signal => libraries.conversations.project(doc => doc, signal),
     usageMedia: async (kind, signal) => sumMediaUsage(await libraries[kind].project(doc => mediaUsageRecord(kind, doc), signal)),
   };

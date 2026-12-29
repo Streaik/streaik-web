@@ -1,11 +1,12 @@
-import type { ChatMessage } from '@streaik/gateway';
+import type { ChatMessage, ChatRoute } from '@streaik/gateway';
 import { convertedAttachmentName } from './chatAttachments.ts';
 
 // AI Happey UI conversation shape. The scope is an IndexedDB key, not part of the conversation.
 export type Conversation = {
   id: string;
   messages: ChatMessage[];
-  metadata?: { name?: string; updatedAt?: string; model?: string; pinned?: boolean; [key: string]: unknown };
+  metadata?: { name?: string; updatedAt?: string; model?: string; pinned?: boolean; [key: string]: unknown;
+    schedule?: string; scheduleLast?: number; scheduleRoute?: ChatRoute & { agent?: string } };
 };
 
 export function newConversation(): Conversation {
@@ -49,8 +50,22 @@ export function listConversations(scope: string): Promise<Conversation[]> {
   return transaction('readonly', (store) => store.getAll(IDBKeyRange.bound([scope], [scope, []], false, true)));
 }
 
-export async function saveConversation(scope: string, conversation: Conversation) {
-  await transaction('readwrite', (store) => store.put(conversation, [scope, conversation.id]));
+export async function saveConversation(scope: string, conversation: Conversation, expected = conversation) {
+  const key = [scope, conversation.id];
+  await transaction('readwrite', store => {
+    const read = store.get(key);
+    read.onsuccess = () => {
+      const current: Conversation | undefined = read.result;
+      // Check and write in the same IndexedDB transaction across tabs. Ordinary
+      // transcript saves must not resurrect a cancelled or already claimed rule.
+      if (current?.metadata?.schedule !== expected.metadata?.schedule ||
+          current?.metadata?.scheduleLast !== expected.metadata?.scheduleLast ||
+          (expected !== conversation && JSON.stringify(current) !== JSON.stringify(expected))) {
+        store.transaction.abort();
+      } else store.put(conversation, key);
+    };
+    return read;
+  });
 }
 
 export async function addConversation(scope: string, conversation: Conversation) {

@@ -6,9 +6,12 @@ const compact = browserNumberFormat({ notation: 'compact', maximumFractionDigits
 const integer = browserNumberFormat({ maximumFractionDigits: 0 });
 const costFormat = browserNumberFormat({ minimumFractionDigits: 2, maximumFractionDigits: 8 });
 
-export function ComposerUsage({ context, cost }: { context?: { used: number; window: number; maxOutput?: number }; cost?: number }) {
+export function ComposerUsage({ context, cost, schedule, preparing }: {
+  context?: { used: number; window: number; maxOutput?: number }; cost?: number; preparing?: boolean;
+  schedule?: { label: string; zone?: string; disabled: boolean; cancel: () => void };
+}) {
   const { t } = useAppTranslation();
-  if (!context && cost === undefined) return null;
+  if (!context && cost === undefined && !schedule) return null;
   const contextLabel = context && t('Tokens used: {{usedTokens}} of {{totalTokens}}', {
     usedTokens: integer.format(context.used), totalTokens: integer.format(context.window),
   });
@@ -25,5 +28,10 @@ export function ComposerUsage({ context, cost }: { context?: { used: number; win
     </span></Tooltip>}
     {price !== undefined && <Tooltip content={costLabel} visualOnly><span className="chat-badge" role="img" aria-label={`${costLabel}: ${price}`}>
       <ChatIcon name="cost" />{price}</span></Tooltip>}
+    {schedule && <span className="chat-badge chat-schedule-badge">
+      <ChatIcon name="timer" /><span role="status" title={schedule.zone}>{schedule.label}</span>
+      <Tooltip content={t('Cancel schedule')} visualOnly><button type="button" className="chat-row-button" aria-label={t('Cancel schedule')}
+        disabled={preparing || schedule.disabled} onClick={schedule.cancel}><ChatIcon name="close" /></button></Tooltip>
+    </span>}
   </div>;
 }

@@ -43,7 +43,7 @@ type ComposerShortcuts = { disabled: boolean; available: readonly { id: string; 
 type ComposerContextChoices = ComposerShortcuts & { open: () => void };
 type ComposerMcp = ComposerContextChoices & { servers: readonly ConnectedMcpServer[];
   connect: (record: McpServerRecord) => McpServer | undefined; formElicitation: (record: McpServerRecord) => boolean };
-type ComposerProps = { busy: boolean; canSend: boolean; dictation?: ComposerDictation } & (
+type ComposerProps = { busy: boolean; canSend: boolean; dictation?: ComposerDictation; scheduling?: boolean } & (
   { image?: undefined; video?: undefined; speech?: undefined; convert: boolean; onSend: (parts: AttachmentPart[]) => void; onChatSettings: () => void; onViewContext: () => void; linkedDraft?: string;
     attachmentPreferences: ChatAttachmentPreferences; mcp?: ComposerMcp; skills?: ComposerContextChoices;
     plugins?: ComposerShortcuts; badges?: readonly ComposerBadge[]; usage?: Parameters<typeof ComposerUsage>[0];
@@ -112,7 +112,7 @@ export function ChatComposer(props: ComposerProps) {
   const plugins = !image && !video && !speech ? props.plugins : undefined;
   const badges = !image && !video && !speech ? props.badges : undefined;
   const usage = !image && !video && !speech ? props.usage : undefined;
-  const hasUsage = usage && (!!usage.context || usage.cost !== undefined);
+  const hasUsage = usage && (!!usage.context || usage.cost !== undefined || !!usage.schedule);
   const voice = !image && !video && !speech ? props.voice : undefined;
   const [camera, setCamera] = useState(false);
   const frame = voice?.phase === 'active' && active ? voice.video : undefined;
@@ -145,7 +145,7 @@ export function ChatComposer(props: ComposerProps) {
   const canSendWhileBusy = !image && !video && !speech && props.canSendWhileBusy;
   const hasDraft = !!draft.trim() || !media && fileCount > 0;
   const textAvailable = canSend || !!canSendWhileBusy;
-  const voiceAction = voice && (!voice.emptyOnly || voice.phase || (!draft.trim() && !fileCount && !busy));
+  const voiceAction = voice && !props.scheduling && (!voice.emptyOnly || voice.phase || (!draft.trim() && !fileCount && !busy));
   const capture = !!voice?.emptyOnly && !!voice.phase;
   const embeddedBytes = resources.reduce((sum, item) => sum + item.size, 0);
   const byteCount = attachments.reduce((sum, item) => sum + ('file' in item ? item.file.size : 0), embeddedBytes);
@@ -271,7 +271,7 @@ export function ChatComposer(props: ComposerProps) {
     const mediaComposer = image ?? video ?? speech;
     if (mediaComposer) { setNotice(''); mediaComposer.onSend(); return; }
     try { await sendText(draft); }
-    catch (error) { if (mounted.current && !(error instanceof InvalidChatAttachments)) setNotice('Could not prepare the attachments.'); }
+    catch (error) { if (mounted.current && !(error instanceof InvalidChatAttachments)) setNotice(props.scheduling ? 'Could not save schedule.' : 'Could not prepare the attachments.'); }
   }
 
   async function sendText(text: string, signal?: AbortSignal) {
@@ -291,7 +291,7 @@ export function ChatComposer(props: ComposerProps) {
         throw new Error('The composer is unavailable.');
       }
       validateDraft(current.attachmentPreferences);
-      current.onSend([...parts, ...resources.flatMap(item => item.parts)]);
+      await current.onSend([...parts, ...resources.flatMap(item => item.parts)]);
       // A prompt runs as its own turn; leave any unsent text draft intact.
       if (!signal) setDraft('');
       setAttachments([]);
@@ -332,7 +332,7 @@ export function ChatComposer(props: ComposerProps) {
           </Button>
         </AttachmentChip></li>)}
       </ul>}
-      {hasUsage && <ComposerUsage {...usage} />}
+      {hasUsage && <ComposerUsage {...usage} preparing={preparing} />}
     </div>}
     <form className="chat-composer" onSubmit={submit} aria-label={t(image ? 'Image composer' : video ? 'Video composer' : speech ? 'Speech composer' : 'Message composer')} data-file-drag={allowFileUploads && dragging || undefined}
       onDragEnter={event => {
@@ -477,8 +477,8 @@ export function ChatComposer(props: ComposerProps) {
                 strokeLinecap="round" aria-hidden="true" focusable="false"><path d="M4 10v4m4-7v10m4-14v18m4-14v10m4-7v4" /></svg>}</Button>
           </> : busy && onStop && (!canSendWhileBusy || !hasDraft) ? <Button key="stop" className="chat-send" type="button" aria-label={t('Stop')} title={t('Stop')}
             onClick={onStop}><ChatIcon name="stop" /></Button>
-          : <Button key="send" className="chat-send" type="submit" variant="primary" aria-label={t('Send')} title={t('Send')}
-            disabled={!!draftIssue || busy && !canSendWhileBusy || !textAvailable || preparing || dictating || !hasDraft}><ChatIcon name="send" /></Button>}
+          : <Button key="send" className="chat-send" type="submit" variant="primary" aria-label={t(props.scheduling ? 'Schedule' : 'Send')} title={t(props.scheduling ? 'Schedule' : 'Send')}
+            disabled={!!draftIssue || busy && !canSendWhileBusy || !textAvailable || preparing || dictating || !hasDraft}><ChatIcon name={props.scheduling ? 'timer' : 'send'} /></Button>}
         </div>
       </div>
     </form>

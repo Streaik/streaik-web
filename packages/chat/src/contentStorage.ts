@@ -17,7 +17,8 @@ type Library<T> = { list: (signal?: AbortSignal) => Promise<T[]>; save: (item: T
 type DeletableLibrary<T> = Library<T> & { remove: (id: string) => Promise<void> };
 
 export type ContentStorage = {
-  conversations: DeletableLibrary<Conversation> & { add: (item: Conversation) => Promise<boolean> };
+  conversations: DeletableLibrary<Conversation> & { add: (item: Conversation) => Promise<boolean>;
+    updateSchedule: (expected: Conversation, next: Conversation) => Promise<void> };
   images: Library<ImageItem>;
   speech: DeletableLibrary<SavedSpeech>;
   transcriptions: DeletableLibrary<SavedTranscript>;
@@ -30,6 +31,7 @@ export function createLocalContentStorage(scope: string): ContentStorage {
   const media = { images: listImages, speech: listSpeech, transcriptions: listTranscripts, videos: listVideoJobs };
   return {
     conversations: { list: () => listConversations(scope), save: item => saveConversation(scope, item),
+      updateSchedule: (expected, next) => saveConversation(scope, next, expected),
       add: item => addConversation(scope, item), remove: id => deleteConversation(scope, id) },
     images: { list: () => listImages(scope), save: item => saveImage(scope, item) },
     speech: { list: () => listSpeech(scope), save: async item => { await saveSpeech(scope, item); }, remove: id => deleteSpeech(scope, id) },
