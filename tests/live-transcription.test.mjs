@@ -1,12 +1,127 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { assemblyAITranscript, deepgramTranscript } from '../packages/chat/src/binaryTranscription.ts';
+import { assemblyAITranscript, deepgramTranscript, shihabTranscript } from '../packages/chat/src/binaryTranscription.ts';
 import { chatTranscriptionTurns } from '../packages/chat/src/chatTranscriptionTurns.ts';
+import { runMicrophone } from '../packages/chat/src/liveTranscription.ts';
 import { chatVoiceTranscription } from '../packages/chat/src/chatVoiceModels.ts';
 import { createGateway } from '../packages/gateway/src/index.ts';
 import { isLiveTranscriptionModel, readLiveTranscriptionCredential, supportsFileTranscription, usesTranscriptionWebSocket } from '../packages/gateway/src/transcriptions.ts';
 
 const deepgram = 'deepgram/nova-3';
+
+test('Shihab accepts only fresh scoped grants on the exact native stream, never the generic ticket route', async () => {
+  const model = 'shihab/shihab-asr-v1', url = 'wss://api.shihab.co.uk/v1/listen/stream';
+  const expiresAt = Math.floor(Date.now() / 1000) + 60;
+  const grant = { url, token: 'sht_fixture', expiresAt };
+  let issued = 0;
+  const gateway = createGateway(new URL('https://gateway.test/'), scope => {
+    assert.deepEqual(scope, { kind: 'realtime', provider: 'shihab' });
+    return { authorization: 'Bearer app-session' };
+  }, async (target, init) => {
+    assert.equal(target, `https://gateway.test/api/realtime/token/${model}`);
+    assert.equal(init.cache, 'no-store');
+    assert.deepEqual(JSON.parse(init.body), {});
+    return Response.json({ ...grant, token: `sht_${++issued}` });
+  });
+  for (const secret of ['sht_1', 'sht_2']) {
+    const lease = await gateway.liveTranscriptionCredential(model, { language: 'ar-PS', native: { token: 'ignored' } }, AbortSignal.timeout(1000));
+    assert.equal(lease.secret, secret);
+    assert.equal(lease.url, `${url}?model=shihab-asr-v1&encoding=linear16&sample_rate=16000&channels=1&interim_results=true&language=ar-PS`);
+  }
+  for (const override of [{ token: 'shk_live_never' }, { token: 'sht_' }, { expiresAt: 1 }, { expiresAt: expiresAt + 500 },
+    { url: url + '?token=bad' }, { url: 'wss://elsewhere.test/v1/listen/stream' }])
+    assert.throws(() => readLiveTranscriptionCredential(model, { ...grant, ...override }));
+  const capture = { socket: true, peer: false }, catalog = [{ id: model, type: 'transcription', tags: ['realtime'] }];
+  assert.equal(chatVoiceTranscription(catalog, capture, { transcription: { id: model } }).id, model);
+  for (const id of ['sm/sm-asr-v1', 'sm/sm-asr-v2', 'shihab/shihab-tts-v1']) {
+    assert.equal(isLiveTranscriptionModel(id, true), false);
+    await assert.rejects(gateway.liveTranscriptionCredential(id, { catalogRealtime: true }, AbortSignal.timeout(1000)));
+  }
+});
+
+test('Shihab streams direct PCM, drains usage without committing a stopped draft and cleans up errors', async t => {
+  const replace = (key, value) => {
+    const saved = Object.getOwnPropertyDescriptor(globalThis, key);
+    Object.defineProperty(globalThis, key, { configurable: true, value });
+    t.after(() => saved ? Object.defineProperty(globalThis, key, saved) : delete globalThis[key]);
+  };
+  let socket, port, stopped = false;
+  const model = 'shihab/shihab-asr-v1', url = 'wss://api.shihab.co.uk/v1/listen/stream';
+  const gateway = { liveTranscriptionCredential: async () => readLiveTranscriptionCredential(model, {
+    url, token: 'sht_fixture', expiresAt: Math.floor(Date.now() / 1000) + 60,
+  }) };
+  const node = () => ({ connect: next => next, disconnect() {} });
+  replace('navigator', { mediaDevices: { getUserMedia: async () => ({ getTracks: () => [{ stop() { stopped = true; } }] }) } });
+  replace('AudioContext', class {
+    constructor({ sampleRate }) { this.sampleRate = sampleRate; assert.equal(sampleRate, 16000); }
+    audioWorklet = { async addModule() {} }; createGain = () => ({ ...node(), gain: {} });
+    createMediaStreamSource = node; async resume() {} async close() {}
+  });
+  replace('AudioWorkletNode', class {
+    constructor() { this.port = port = { close() {}, postMessage() { this.onmessage({ data: 'flushed' }); } }; }
+    connect = node().connect; disconnect() {}
+  });
+  replace('WebSocket', class extends EventTarget {
+    static OPEN = 1; readyState = 1; bufferedAmount = 0; sent = [];
+    constructor(target, protocols) { super(); socket = this; this.target = target; this.protocols = protocols; }
+    close() { this.closed = true; }
+    push(data) { this.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(data) })); }
+    send(data) {
+      this.sent.push(data instanceof ArrayBuffer ? data.byteLength : JSON.parse(data).type);
+      if (this.sent.at(-1) === 'CloseStream') {
+        this.push({ type: 'Results', is_final: true, speech_final: true, transcript: 'discard' });
+        this.push({ type: 'Finished', audio_seconds: 1, billed_seconds: 1, cost_usd: '0.0003' });
+      }
+    }
+  });
+  const stop = new AbortController(), samples = [], submitted = [];
+  await runMicrophone(gateway, model, {}, { signal: AbortSignal.timeout(2000), stop: stop.signal, update: assert.fail,
+    ready() { port.onmessage({ data: new ArrayBuffer(640) }); stop.abort(); }, usage: row => samples.push(row),
+  }, { preview() {}, turn: text => submitted.push(text) });
+  assert.deepEqual(socket.protocols, ['token', 'sht_fixture']);
+  assert.ok(socket.target.startsWith(url + '?') && !socket.target.includes('sht_'));
+  assert.equal(new URL(socket.target).searchParams.get('vad_events'), 'true');
+  assert.deepEqual(socket.sent, [640, 'Finalize', 'CloseStream']);
+  assert.deepEqual(submitted, []);
+  assert.equal(samples[0].providerMetadata.gateway.cost, 0.0003);
+  assert.ok(stopped && socket.closed);
+  stopped = false;
+  await assert.rejects(runMicrophone(gateway, model, {}, { signal: AbortSignal.timeout(2000), stop: new AbortController().signal,
+    update: assert.fail, ready() { socket.push({ type: 'Error', code: 'insufficient_credits' }); },
+  }), /disconnected or failed/);
+  assert.ok(stopped && socket.closed);
+});
+
+test('Shihab separates partials, final fragments, native boundaries and terminal usage', () => {
+  const turns = [], previews = [], samples = [], snapshots = [];
+  let started = 0;
+  const chat = shihabTranscript(assert.fail, chatTranscriptionTurns('shihab', {
+    turn: text => turns.push(text), preview: text => previews.push(text), speechStarted: () => started++,
+  }), usage => samples.push(usage));
+  const file = shihabTranscript((result, partial) => snapshots.push({ result, partial }));
+  const send = event => { chat(event); file(event); };
+  send({ type: 'Metadata', request_id: 'req_1' });
+  send({ type: 'SpeechStarted' });
+  const first = { type: 'Results', start: 0, duration: 1, transcript: 'one', is_final: true };
+  send({ ...first, is_final: false, transcript: 'draft' });
+  assert.equal(snapshots.at(-1).partial, 'draft');
+  send(first); send(first);
+  assert.equal(started, 1);
+  assert.deepEqual(turns, []);
+  const second = { ...first, start: 1, transcript: 'two', speech_final: true };
+  send(second); send(second); send({ type: 'UtteranceEnd', last_word_end: 2 });
+  send({ ...first, start: 3 }); send({ type: 'UtteranceEnd', last_word_end: 3.9 });
+  assert.deepEqual(turns, ['one two', 'one']);
+  const terminal = { type: 'Finished', request_id: 'req_1', audio_seconds: 4.1, billed_seconds: 5, cost_usd: '0.0015' };
+  send(terminal); send(terminal);
+  assert.equal(samples.length, 1);
+  assert.equal(samples[0].providerMetadata.gateway.cost, 0.0015);
+  const { result } = snapshots.at(-1);
+  assert.equal(result.text, 'one two one');
+  assert.equal(result.durationInSeconds, 4.1);
+  assert.equal(result.realtimeUsage.billedAudioMs, 5000);
+  assert.deepEqual(result.providerMetadata.shihab.usage, terminal);
+});
 const assemblyAI = 'assemblyai/assemblyai-stt-3-7-realtime';
 const deepgramUrl = 'wss://api.deepgram.com/v1/listen?model=nova-3';
 const assemblyAIUrl = 'wss://streaming.assemblyai.com/v3/ws?sample_rate=16000&speech_model=assemblyai-stt-3-7-realtime';
