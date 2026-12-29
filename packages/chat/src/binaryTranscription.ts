@@ -1,4 +1,4 @@
-import type { Transcript, TranscriptSegment } from '@streaik/gateway';
+import type { ChatMessageMetadata, Transcript, TranscriptSegment } from '@streaik/gateway';
 
 type EventData = Record<string, unknown>;
 type Update = (transcript: Transcript, partial: string) => void;
@@ -25,6 +25,36 @@ function publish(update: Update, pieces: Piece[], partial: string, durationInSec
   update({ text: pieces.map(piece => piece.text).join(' '), segments,
     language: pieces.findLast(piece => piece.language)?.language,
     durationInSeconds: durationInSeconds ?? (segments.length ? segments.reduce((end, segment) => Math.max(end, segment.endSecond), 0) : undefined) }, partial);
+}
+
+export function shihabTranscript(update: Update, turn?: (event: EventData) => void, report?: (metadata: ChatMessageMetadata) => void) {
+  let metadata: EventData | undefined, finished = false;
+  const segments = new Map<number, TranscriptSegment>();
+  return (event: EventData) => {
+    if (finished) return;
+    if (event.type === 'Metadata') { metadata = event; return; }
+    if (event.type === 'Finished') {
+      finished = true;
+      const durationInSeconds = seconds(event.audio_seconds), billed = seconds(event.billed_seconds);
+      const cost = seconds(typeof event.cost_usd === 'string' && event.cost_usd.trim() ? Number(event.cost_usd) : event.cost_usd);
+      const providerMetadata = { shihab: { metadata, usage: event, usageScope: 'transcription', usageFinal: true },
+        ...(cost !== undefined && { gateway: { cost } }) };
+      if (turn) { report?.({ usage: { durationInSeconds }, providerMetadata }); return; }
+      const ordered = [...segments.values()].sort((a, b) => a.startSecond - b.startSecond);
+      update({ text: ordered.map(s => s.text).join(' '), segments: ordered, durationInSeconds, providerMetadata, usage: event,
+        realtimeUsage: { source: 'browser', totalAudioMs: durationInSeconds === undefined ? undefined : durationInSeconds * 1000,
+          billedAudioMs: billed === undefined ? undefined : billed * 1000 } }, '');
+      return;
+    }
+    if (turn) { turn(event); return; }
+    if (event.type !== 'Results') return;
+    const start = seconds(event.start), duration = seconds(event.duration), transcript = text(event.transcript);
+    const final = event.is_final === true || event.speech_final === true;
+    if (final && transcript && start !== undefined && duration !== undefined)
+      segments.set(start, { text: transcript, startSecond: start, endSecond: start + duration });
+    const ordered = [...segments.values()].sort((a, b) => a.startSecond - b.startSecond);
+    update({ text: ordered.map(s => s.text).join(' '), segments: ordered }, final ? '' : transcript);
+  };
 }
 
 export function deepgramTranscript(update: Update) {

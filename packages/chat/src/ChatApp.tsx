@@ -844,7 +844,7 @@ type HostedTurn = { endpoint: GatewayChatEndpoint; selection: HostedAgentSelecti
 const hostedNativeToolScope = ({ endpoint, key, selection }: HostedTurn) =>
   endpoint !== '/api/chat' && !selection.workflow && key ? JSON.stringify([endpoint, key]) : undefined;
 type VoiceRun = { controller: AbortController; session?: VoiceSession };
-type ChatVoiceRun = { controller: AbortController; output?: ReturnType<typeof createChatVoiceOutput>; queue: string[];
+type ChatVoiceRun = { controller: AbortController; finish?: AbortController; output?: ReturnType<typeof createChatVoiceOutput>; queue: string[];
   hearing: boolean; setMuted?: (muted: boolean) => void; reply?: { userId: string; settled: boolean; silent: boolean; interrupted?: boolean } };
 type TurnDecision = { choice: ModelDecision; settings?: ReadonlyMap<string, ProviderChatSettings>; agent?: { context: DecisionAgentContext;
   settings: ReadonlyMap<string, ProviderChatSettings | undefined> } };
@@ -974,6 +974,11 @@ function ConversationController({ appName, gateway, connection, conversation, hi
   useEffect(() => () => { asyncRun?.controller.abort(); }, [asyncRun]);
   const voiceRun = useRef<VoiceRun | undefined>(undefined);
   const chatVoiceRun = useRef<ChatVoiceRun | undefined>(undefined);
+  const drainingVoice = useRef(new Set<ChatVoiceRun>());
+  useEffect(() => {
+    const pending = drainingVoice.current;
+    return () => { for (const run of pending) run.controller.abort(); pending.clear(); };
+  }, [conversation.id]);
   const [voicePhase, setVoicePhase] = useState<'connecting' | 'active' | 'closing'>();
   const worldRun = useRef<WorldRun | undefined>(undefined);
   const [worldPhase, setWorldPhase] = useState<'connecting' | 'active' | 'closing'>();
@@ -2890,7 +2895,8 @@ function ConversationController({ appName, gateway, connection, conversation, hi
     const run = chatVoiceRun.current;
     if (!run) return;
     chatVoiceRun.current = undefined;
-    run.controller.abort();
+    if (run.finish) { drainingVoice.current.add(run); run.finish.abort(); }
+    else run.controller.abort();
     run.output?.close();
     setVoicePhase(undefined);
     setVoicePreview('');
@@ -2906,14 +2912,20 @@ function ConversationController({ appName, gateway, connection, conversation, hi
     setVoiceNotice('');
     setVoiceMuted(false);
     setVoicePhase('connecting');
-    // Stop aborts capture rather than flushing it: an uncompleted draft isn't a user message.
+    // Providers with terminal usage may drain after Stop, but never submit the remaining draft.
+    const finish = new AbortController();
     void runMicrophone(gateway, voiceTranscriber.id, transcriptionVoiceOptions(voiceTranscriber), {
-      signal, stop: signal, ready: setMuted => {
-        if (!signal.aborted) { run.setMuted = setMuted; setVoicePhase('active'); }
+      signal, stop: finish.signal, ready: (setMuted, drainUsage) => {
+        if (!signal.aborted) { if (drainUsage) run.finish = finish; run.setMuted = setMuted; setVoicePhase('active'); }
       }, update: () => {}, usage: metadata => {
-        if (chatVoiceRun.current === run) publishVoice({ id: crypto.randomUUID(), role: 'assistant', parts: [], metadata }, voiceTranscriber.id);
+        if (chatVoiceRun.current === run || drainingVoice.current.has(run)) publishVoice({ id: crypto.randomUUID(), role: 'assistant', parts: [], metadata }, voiceTranscriber.id);
       },
     }, {
+      speechStarted: () => {
+        run.hearing = true;
+        run.output?.interrupt();
+        if (run.reply) run.reply.silent = true;
+      },
       preview: text => {
         run.hearing = !!text;
         if (text) {
@@ -2930,10 +2942,10 @@ function ConversationController({ appName, gateway, connection, conversation, hi
         updateVoiceQueue(count => count + 1);
       },
     }).catch(error => {
-      if (signal.aborted) return;
+      if (signal.aborted || chatVoiceRun.current !== run) return;
       setVoiceNotice(errorMessage(error, 'The voice session ended.'));
       closeChatVoice();
-    });
+    }).finally(() => drainingVoice.current.delete(run));
   }
 
   // This uses the same pending tools/approval state as typed chat, including

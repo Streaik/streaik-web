@@ -744,6 +744,7 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
     async liveTranscriptionCredential(model: string, options: LiveTranscriptionOptions | string | undefined, signal: AbortSignal) {
       const { language, google, speechmatics, chatTurns, native, catalogRealtime } = typeof options === 'string' ? { language: options } : options ?? {};
       const knownProvider = liveTranscriptionProvider(model);
+      if (!knownProvider && /^(sm|shihab)\//.test(model)) throw new GatewayError('Unsupported microphone transcription model.');
       const provider = knownProvider ?? (catalogRealtime ? /^([a-z0-9-]+)\/.+$/u.exec(model)?.[1] : undefined);
       if (!provider) throw new GatewayError('Choose a compatible microphone transcription model.');
       const addis = provider === 'addisai' ? { ...native, request_id: addisRequestId(native?.request_id) } : undefined;

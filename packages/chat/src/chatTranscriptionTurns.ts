@@ -1,5 +1,5 @@
 type EventData = Record<string, unknown>;
-export type TranscriptionTurns = { preview: (text: string) => void; turn: (text: string) => void };
+export type TranscriptionTurns = { preview: (text: string) => void; turn: (text: string) => void; speechStarted?: () => void };
 const object = (input: unknown) => input && typeof input === 'object' ? input as EventData : {};
 const text = (input: unknown) => typeof input === 'string' ? input.trim() : '';
 
@@ -58,7 +58,9 @@ export function chatTranscriptionTurns(provider: string, events: TranscriptionTu
         events.preview([...pending.values()].map(turn => turn.final ?? turn.partial.trim()).filter(Boolean).join(' '));
         break;
       }
+      case 'shihab':
       case 'deepgram': {
+        if (provider === 'shihab' && event.type === 'SpeechStarted') { events.speechStarted?.(); return; }
         if (event.type === 'UtteranceEnd') {
           const end = typeof event.last_word_end === 'number' ? event.last_word_end : fragmentThrough;
           if (end > deepgramThrough && (fragmentThrough < 0 || end >= fragmentThrough)) finishDeepgram(end);
@@ -66,11 +68,12 @@ export function chatTranscriptionTurns(provider: string, events: TranscriptionTu
         }
         if (event.type !== 'Results') return;
         const { alternatives } = object(event.channel);
-        const transcript = text(object(Array.isArray(alternatives) ? alternatives[0] : undefined).transcript);
+        const transcript = provider === 'shihab' ? text(event.transcript) : text(object(Array.isArray(alternatives) ? alternatives[0] : undefined).transcript);
         const end = typeof event.start === 'number' && typeof event.duration === 'number' ? event.start + event.duration : undefined;
         if (end !== undefined && end <= deepgramThrough) return;
         const key = end !== undefined ? `${event.start}:${event.duration}` : undefined;
-        if (event.is_final === true && transcript && first(key)) {
+        const final = event.is_final === true || provider === 'shihab' && event.speech_final === true;
+        if (final && transcript && first(key)) {
           fragments.push(transcript);
           // UtteranceEnd reports the last word, not the end of the final chunk.
           const words = object(Array.isArray(alternatives) ? alternatives[0] : undefined).words;
@@ -79,7 +82,7 @@ export function chatTranscriptionTurns(provider: string, events: TranscriptionTu
         }
         if (event.speech_final === true) {
           finishDeepgram(end ?? fragmentThrough);
-        } else preview(event.is_final === true ? '' : transcript);
+        } else preview(final ? '' : transcript);
         break;
       }
       case 'assemblyai': {

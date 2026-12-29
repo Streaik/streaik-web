@@ -16,7 +16,7 @@ export function transcriptionVoiceOptions(model: AgentModel): LiveTranscriptionO
   const transcription = object(input.transcription);
   const language = text(transcription.language) ?? strings(transcription.languages)?.[0] ?? text(config.language);
   if (provider === 'morph') return { language, native: object(config.session) as TranscriptionConfig };
-  if (provider === 'aircapsai') return { language, native: config as TranscriptionConfig };
+  if (provider === 'aircapsai' || provider === 'shihab') return { language, native: config as TranscriptionConfig };
   if (provider !== 'google') return { language };
   const google = object(object(config.bidiGenerateContentSetup).inputAudioTranscription ??
     object(object(config.liveConnectConstraints).config).inputAudioTranscription);

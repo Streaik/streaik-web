@@ -49,7 +49,7 @@ export function conversationCost(messages: readonly ChatMessage[]): number | und
 
 export function realtimeUsageScope(metadata?: ChatMessageMetadata) {
   const native = metadata?.providerMetadata;
-  return record(native?.openai)?.usageScope ?? record(native?.google)?.usageScope ?? record(native?.suissespeech)?.usageScope;
+  return record(native?.openai)?.usageScope ?? record(native?.google)?.usageScope ?? record(native?.suissespeech)?.usageScope ?? record(native?.shihab)?.usageScope;
 }
 
 export function hasRealtimeUsage(message: ChatMessage) {

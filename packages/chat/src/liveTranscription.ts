@@ -1,7 +1,7 @@
 import { GatewayError, connectAddisScribe, googleLiveTranscriptionSetup, liveTranscriptionProvider, morphTranscriptionAudio, openAITranscriptionSocket } from '@streaik/gateway';
 import { realtimeUsageMetadata, sumRealtimeUsage, usageCount, usageSnapshot } from '@streaik/gateway';
 import type { ChatMessageMetadata, Gateway, Transcript, TranscriptSegment } from '@streaik/gateway';
-import { assemblyAITranscript, deepgramTranscript } from './binaryTranscription';
+import { assemblyAITranscript, deepgramTranscript, shihabTranscript } from './binaryTranscription';
 import { giggyTranscription } from './giggyTranscription';
 import { chatTranscriptionTurns, commitOnSilence } from './chatTranscriptionTurns';
 import type { TranscriptionTurns } from './chatTranscriptionTurns';
@@ -48,7 +48,7 @@ function pcmBase64(bytes: ArrayBuffer) {
 }
 
 export async function runMicrophone(gateway: Gateway, model: string, options: Parameters<Gateway['liveTranscriptionCredential']>[1],
-  callbacks: Omit<Stop, 'ready'> & { ready: (setMuted: (muted: boolean) => void) => void }, turns?: TranscriptionTurns,
+  callbacks: Omit<Stop, 'ready'> & { ready: (setMuted: (muted: boolean) => void, drainUsage?: boolean) => void }, turns?: TranscriptionTurns,
   pricing?: { input: number; output: number }) {
   const { signal } = callbacks;
   // Custom chat plays locally generated speech, not just remote WebRTC audio.
@@ -58,8 +58,9 @@ export async function runMicrophone(gateway: Gateway, model: string, options: Pa
   try {
     signal.throwIfAborted();
     const guardedTurns: TranscriptionTurns | undefined = turns && {
-      preview: text => { if (!signal.aborted) turns.preview(text); },
-      turn: text => { if (!signal.aborted) turns.turn(text); },
+      speechStarted: () => { if (!signal.aborted && !callbacks.stop.aborted) turns.speechStarted?.(); },
+      preview: text => { if (!signal.aborted && !callbacks.stop.aborted) turns.preview(text); },
+      turn: text => { if (!signal.aborted && !callbacks.stop.aborted) turns.turn(text); },
     };
     const provider = liveTranscriptionProvider(model);
     const native = typeof options === 'string' ? undefined : options?.native;
@@ -78,7 +79,7 @@ export async function runMicrophone(gateway: Gateway, model: string, options: Pa
         if (signal.aborted || callbacks.stop.aborted) return;
         // Disabled tracks produce silence for both WebRTC and PCM capture, without disconnecting.
         for (const track of stream.getAudioTracks()) track.enabled = !muted;
-      }) };
+      }, credential.provider === 'shihab') };
     if (credential.provider === 'openai' || credential.provider === 'morph' || credential.provider === 'together') throw new GatewayError('Unexpected microphone session provider.');
     if (credential.provider === 'speechall') {
       await speechallSocket(stream, credential.url, credential.secret, events);
@@ -95,6 +96,24 @@ export async function runMicrophone(gateway: Gateway, model: string, options: Pa
     } else if (credential.provider === 'giggy') {
       const language = typeof options === 'string' ? options : options?.language;
       await nativeSocket(stream, events, giggyTranscription(credential.url, credential.secret, language, native, events.update));
+    } else if (credential.provider === 'shihab') {
+      const url = new URL(credential.url);
+      if (model !== 'shihab/shihab-asr-v1' || url.origin !== 'wss://api.shihab.co.uk' || url.pathname !== '/v1/listen/stream'
+          || url.username || url.password || url.hash || !/^sht_[\w.-]{1,4092}$/.test(credential.secret))
+        throw new GatewayError('Invalid microphone session credential.');
+      const endpointing = native?.endpointing ?? (turns ? 500 : 800);
+      if (typeof endpointing !== 'number' || !Number.isInteger(endpointing) || endpointing < 300 || endpointing > 3000)
+        throw new GatewayError('Endpointing must be 300–3000 ms.');
+      url.searchParams.set('endpointing', String(endpointing));
+      if (turns || native?.vad_events === true) url.searchParams.set('vad_events', 'true');
+      if (native?.numerals === true) url.searchParams.set('numerals', 'true');
+      const tags = Array.isArray(native?.tag) ? native.tag : native?.tag ? [native.tag] : [];
+      if (tags.length > 5 || tags.some(tag => typeof tag !== 'string')) throw new GatewayError('Expected up to five tags.');
+      for (const tag of tags) url.searchParams.append('tag', String(tag));
+      await binarySocket(stream, url.href, events, {
+        name: 'Shihab', subprotocols: ['token', credential.secret], stop: 'CloseStream', terminal: 'Finished', finalize: true, keepAlive: true,
+        message: shihabTranscript(events.update, events.turnEvent, events.usage),
+      });
     } else if (credential.provider === 'deepgram') {
       const url = new URL(credential.url);
       if (turns) url.searchParams.set('endpointing', '500');
@@ -349,6 +368,7 @@ async function nativeSocket(stream: MediaStream, events: Stop, protocol: NativeT
 
 async function binarySocket(stream: MediaStream, url: string, events: Stop, protocol: {
   name: string; subprotocols?: string[]; begin?: string; stop: string; terminal: string; minBytes?: number;
+  finalize?: boolean; keepAlive?: boolean;
   validateBegin?: (event: EventData) => boolean;
   message: (event: EventData) => void;
 }) {
@@ -361,11 +381,12 @@ async function binarySocket(stream: MediaStream, url: string, events: Stop, prot
   try { socket = new WebSocket(url, protocol.subprotocols); } catch { throw problem(); }
   const changes = new EventTarget();
   let begun = !protocol.begin, stopping = false, finished = false;
+  let timer: ReturnType<typeof setInterval> | undefined, lastSent = Date.now();
   let capture: Awaited<ReturnType<typeof capturePcm>> | undefined;
   function send(payload: string | ArrayBuffer) {
     if (signal.aborted) return;
     if (socket.readyState !== WebSocket.OPEN || socket.bufferedAmount > 128_000) { fail(); return; }
-    try { socket.send(payload); } catch { fail(); }
+    try { socket.send(payload); lastSent = Date.now(); } catch { fail(); }
   }
   const stopMessage = JSON.stringify({ type: protocol.stop });
   const closed = () => { if (!finished) fail(); };
@@ -377,7 +398,8 @@ async function binarySocket(stream: MediaStream, url: string, events: Stop, prot
       if (protocol.validateBegin?.(part) === false) { fail(); return; }
       begun = true; changes.dispatchEvent(new Event('begin'));
     }
-    if (!begun || (part.type === protocol.terminal && !stopping)) return;
+    if (!begun) return;
+    if (part.type === protocol.terminal && !stopping) { if (protocol.finalize) fail(); return; }
     protocol.message(part);
     if (part.type === protocol.terminal) { finished = true; changes.dispatchEvent(new Event('finished')); }
   };
@@ -387,6 +409,9 @@ async function binarySocket(stream: MediaStream, url: string, events: Stop, prot
   try {
     await wait(socket, 'open', startup, () => socket.readyState === WebSocket.OPEN);
     if (protocol.begin) await wait(changes, 'begin', startup, () => begun);
+    if (protocol.keepAlive) timer = setInterval(() => {
+      if (!stopping && Date.now() - lastSent >= 5000) send('{"type":"KeepAlive"}');
+    }, 5000);
     capture = await capturePcm(stream, 16000, signal, startup, bytes => {
       if (protocol.minBytes && bytes.byteLength < protocol.minBytes) {
         // A flushed tail can be shorter than AssemblyAI's 20 ms minimum.
@@ -394,7 +419,7 @@ async function binarySocket(stream: MediaStream, url: string, events: Stop, prot
         padded.set(new Uint8Array(bytes));
         send(padded.buffer);
       } else send(bytes);
-    });
+    }, undefined, protocol.finalize);
     startup.throwIfAborted();
     events.ready();
     await untilStop(events.stop, signal);
@@ -404,6 +429,7 @@ async function binarySocket(stream: MediaStream, url: string, events: Stop, prot
     stopTracks(stream);
     signal.throwIfAborted();
     stopping = true;
+    if (protocol.finalize) send('{"type":"Finalize"}');
     send(stopMessage);
     const drain = AbortSignal.timeout(7000);
     await wait(changes, 'finished', AbortSignal.any([signal, drain]), () => finished).catch(error => {
@@ -411,6 +437,7 @@ async function binarySocket(stream: MediaStream, url: string, events: Stop, prot
       throw new GatewayError(`${protocol.name} did not confirm the end of the microphone session.`);
     });
   } finally {
+    clearInterval(timer);
     capture?.close();
     socket.removeEventListener('message', message);
     socket.removeEventListener('close', closed);

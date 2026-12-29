@@ -15,7 +15,7 @@ export type Transcript = { text: string; segments: TranscriptSegment[]; duration
   words?: readonly unknown[];
   usage?: Record<string, unknown>;
   providerMetadata?: { gateway?: { cost: number }; google?: Record<string, unknown>; openai?: Record<string, unknown>; addisai?: Record<string, unknown>;
-    aircapsai?: Record<string, unknown>; giggy?: Record<string, unknown>; modulate?: Record<string, unknown>;
+    aircapsai?: Record<string, unknown>; giggy?: Record<string, unknown>; modulate?: Record<string, unknown>; shihab?: Record<string, unknown>;
     morph?: { turns: { item_id: string; usage: Record<string, unknown> }[] } };
   transcriptionResponse?: Record<string, unknown>;
   sourceResponses?: { offset: number; end: number; result: Record<string, unknown> }[];
@@ -40,7 +40,7 @@ export type LiveTranscriptionCredential = { provider: 'openai'; secret: string }
   | { provider: 'speechall'; secret: string; url: string }
   | { provider: 'addisai'; session: AddisScribeSession; speakers: boolean }
   | { provider: 'gladia' | 'google' | 'assemblyai'; url: string }
-  | { provider: 'deepgram' | 'giggy'; url: string; secret: string }
+  | { provider: 'deepgram' | 'giggy' | 'shihab'; url: string; secret: string }
   | NativeSocketTranscriptionCredential | BinaryNativeTranscriptionCredential | TogetherTranscriptionCredential | BreadTranscriptionCredential;
 
 const mediaTypes: Record<string, string> = {
@@ -81,10 +81,12 @@ function googleLiveTranscription(model: string) {
 }
 
 export function isLiveTranscriptionModel(model: string, catalogRealtime = false) {
+  if (model.startsWith('sm/') || model.startsWith('shihab/')) return model === 'shihab/shihab-asr-v1';
   return !!liveTranscriptionProvider(model) || (catalogRealtime && /^[a-z0-9-]+\/.+$/u.test(model));
 }
 
 export function liveTranscriptionProvider(model: string) {
+  if (model === 'shihab/shihab-asr-v1') return 'shihab';
   if (/^speechall\/[\w.-]+\.[\w.-]+$/.test(model)) return 'speechall';
   if (addisScribeModel.test(model)) return 'addisai';
   if (model === 'giggy/giggy-stt') return 'giggy';
@@ -156,7 +158,7 @@ export function supportsFileTranscription(_route: GatewayTranscriptionEndpoint, 
 }
 
 export function openAITranscriptionFormats(model: string): readonly string[] {
-  if (model === 'openai/whisper-1' || model === 'moses/stt' || model.startsWith('breadtts/')) return ['verbose_json', 'json', 'text', 'srt', 'vtt'];
+  if (model === 'openai/whisper-1' || model === 'moses/stt' || model.startsWith('breadtts/') || /^sm\/sm-asr-v[12]$/.test(model)) return ['verbose_json', 'json', 'text', 'srt', 'vtt'];
   if (model === 'readaloudai/speech-to-text') return ['verbose_json', 'json', 'text'];
   if (model.includes('transcribe-diarize')) return ['diarized_json', 'json', 'text'];
   return ['json', 'text'];
@@ -420,7 +422,15 @@ export function readLiveTranscriptionCredential(model: string, payload: unknown,
     target.searchParams.set('output_format', 'json');
     if (url === target.href) return { provider, url, secret: token };
   }
-  if (!provider && catalogRealtime && typeof url === 'string' && typeof token === 'string' && /^\S{1,4096}$/.test(token)
+  if (provider === 'shihab' && url === 'wss://api.shihab.co.uk/v1/listen/stream' && typeof token === 'string'
+      && /^sht_[\w.-]{1,4092}$/.test(token) && typeof expiresAt === 'number' && Number.isSafeInteger(expiresAt)
+      && expiresAt <= Date.now() / 1000 + 65) {
+    const target = new URL(url);
+    target.search = new URLSearchParams({ model: 'shihab-asr-v1', encoding: 'linear16', sample_rate: '16000', channels: '1',
+      interim_results: 'true', language: language && language !== 'auto' ? language : 'ar' }).toString();
+    return { provider, url: target.href, secret: token };
+  }
+  if (!provider && catalogRealtime && isLiveTranscriptionModel(model, true) && typeof url === 'string' && typeof token === 'string' && /^\S{1,4096}$/.test(token)
       && typeof expiresAt === 'number' && Number.isSafeInteger(expiresAt) && expiresAt <= Date.now() / 1000 + 65) {
     let target: URL | undefined;
     try { target = new URL(url); } catch { /* Invalid broker target. */ }
