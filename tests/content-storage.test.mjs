@@ -51,6 +51,23 @@ function contentApi() {
   return { send, documents };
 }
 
+test('only one cloud client claims an occurrence and a late claim cannot recreate deleted history', async () => {
+  const { send } = contentApi();
+  const first = createCloudContentStorage(config, send).conversations;
+  const second = createCloudContentStorage(config, send).conversations;
+  const chat = { id: 'timer', messages: [{ id: 'opening', role: 'user', parts: [{ type: 'text', text: 'Run this' }] }],
+    metadata: { schedule: 'Hourly|2026-03-22T02:30|UTC', model: 'test' } };
+  assert.equal(await first.add(chat), true);
+  const [copy] = await second.list();
+  const claimed = { ...chat, metadata: { ...chat.metadata, scheduleLast: Date.parse('2026-03-22T02:30Z') } };
+  const outcomes = await Promise.allSettled([first.updateSchedule(chat, claimed), second.updateSchedule(copy, claimed)]);
+  assert.equal(outcomes.filter(result => result.status === 'fulfilled').length, 1);
+  assert.deepEqual(await first.list(), [claimed]);
+  await first.remove(chat.id);
+  await assert.rejects(first.updateSchedule(chat, claimed), /changed/);
+  assert.deepEqual(await second.list(), []);
+});
+
 test('cloud conversation writes preserve UI records, page across summaries, and reject stale changes', async () => {
   const { send } = contentApi();
   const first = createCloudContentStorage(config, send).conversations;

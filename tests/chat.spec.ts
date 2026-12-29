@@ -7064,6 +7064,107 @@ async function mockActivityStream(page: Page, initialEvents: object[]) {
   }, { chunk: encode(events) + (done ? 'data: [DONE]\n\n' : ''), done, request });
 }
 
+test('scheduled conversations catch up once, preserve the draft and wait for an idle turn', async ({ page }) => {
+  await page.clock.install();
+  await mockModels(page);
+  const append = await mockActivityStream(page, [{ type: 'text-start', id: 't' }]);
+  await page.goto('/');
+  await connectLaunchFixture(page);
+  await chooseChatModel(page);
+  const composer = page.getByRole('textbox', { name: 'Message', exact: true });
+  const requests = page.locator('html');
+  await composer.fill('Scheduled check');
+  await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
+  const heading = page.locator('.chat-tool-card-heading').filter({ hasText: 'Schedule' });
+  const toggle = heading.getByRole('switch', { name: 'Schedule' });
+  await toggle.click();
+  expect((await toggle.boundingBox())!.x).toBeGreaterThan((await heading.getByRole('heading').boundingBox())!.x);
+  await page.getByRole('combobox', { name: 'Repeat', exact: true }).selectOption('Hourly');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: 'Schedule', exact: true })).toBeVisible();
+  const cancel = page.locator('.chat-composer-usage').getByRole('button', { name: 'Cancel schedule' });
+  await expect(cancel).toBeVisible();
+  await expect(cancel).toHaveText('');
+  await composer.press('Enter');
+  await expect(composer).toHaveValue('');
+  await expect(page.getByRole('button', { name: 'Cancel schedule' })).toHaveCount(0);
+  await expect(requests).not.toHaveAttribute('data-fixture-requests');
+  const row = page.locator('.chat-history-row').filter({ hasText: 'Scheduled check' });
+  if (!await row.isVisible()) await page.getByRole('button', { name: 'Toggle navigation' }).click();
+  await expect(row.locator('[data-phase=scheduled]')).toBeVisible();
+  await composer.fill('Unrelated draft');
+  await page.clock.fastForward('03:06:00');
+  await expect(requests).toHaveAttribute('data-fixture-requests', '1');
+  await expect(composer).toHaveValue('Unrelated draft');
+  await expect(row.locator('.chat-spinner')).toBeVisible();
+  await page.clock.fastForward('02:00:00');
+  await expect(requests).toHaveAttribute('data-fixture-requests', '1');
+  const finish = (request: number) => append([{ type: 'text-delta', id: 't', delta: `Reply ${request}` },
+    { type: 'text-end', id: 't' }, { type: 'finish-step' }, { type: 'finish' }], true, request);
+  await finish(1);
+  await expect(requests).toHaveAttribute('data-fixture-requests', '2');
+  await finish(2);
+  await expect(row.locator('[data-phase=scheduled]')).toBeVisible();
+  await row.click();
+  await expect(page.getByText('Reply 2', { exact: true })).toBeVisible();
+  await expect(page.locator('main').getByText('Scheduled check', { exact: true })).toHaveCount(2);
+  await composer.fill('Manual follow-up');
+  await composer.press('Enter');
+  await expect(requests).toHaveAttribute('data-fixture-requests', '3');
+  await finish(3);
+  await page.getByRole('button', { name: 'Cancel schedule' }).click();
+  await expect(row.locator('.chat-history-run')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Cancel schedule' })).toHaveCount(0);
+  await page.clock.fastForward('02:00:00');
+  await expect(requests).toHaveAttribute('data-fixture-requests', '3');
+});
+
+test('one-time scheduling preserves the prompt on storage failure and catches up only once on reopen', async ({ page }) => {
+  test.setTimeout(60000);
+  await page.clock.install();
+  await mockModels(page);
+  const append = await mockActivityStream(page, [{ type: 'text-start', id: 't' }]);
+  await page.goto('/');
+  await connectLaunchFixture(page);
+  await chooseChatModel(page);
+  const composer = page.getByRole('textbox', { name: 'Message', exact: true });
+  await composer.fill('Once after reopening');
+  await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
+  await page.getByRole('switch', { name: 'Schedule' }).click();
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => {
+    const add = IDBObjectStore.prototype.add;
+    IDBObjectStore.prototype.add = function (value, key) {
+      if (this.name === 'conversations' && value.metadata?.schedule) {
+        IDBObjectStore.prototype.add = add;
+        throw new DOMException('Full', 'QuotaExceededError');
+      }
+      return add.call(this, value, key);
+    };
+  });
+  const schedule = page.getByRole('button', { name: 'Schedule', exact: true });
+  await schedule.click();
+  await expect(page.getByText('Could not save schedule.').first()).toBeVisible();
+  await expect(composer).toHaveValue('Once after reopening');
+  await schedule.click();
+  await expect(composer).toHaveValue('');
+  await page.goto('about:blank');
+  await page.clock.fastForward('02:00:00');
+  await page.goto('/');
+  // This sample's BYOK credentials are session-only. The schedule must wait for them.
+  await connectLaunchFixture(page);
+  await expect(page.locator('html')).toHaveAttribute('data-fixture-requests', '1');
+  await append([{ type: 'text-delta', id: 't', delta: 'One reply' }, { type: 'text-end', id: 't' },
+    { type: 'finish-step' }, { type: 'finish' }], true);
+  await expect(page.getByText('One reply', { exact: true })).toBeVisible();
+  await expect(page.locator('main').getByText('Once after reopening', { exact: true })).toHaveCount(1);
+  await expect(page.locator('.chat-history-run')).toHaveCount(0);
+  await page.reload();
+  await connectLaunchFixture(page);
+  await expect(page.getByText('One reply', { exact: true })).toBeVisible();
+  await expect(page.locator('html')).not.toHaveAttribute('data-fixture-requests');
+});
+
 test('background conversations reattach without replay and stop independently', async ({ page }) => {
   await mockModels(page);
   const append = await mockActivityStream(page, [{ type: 'text-start', id: 't' }]);
