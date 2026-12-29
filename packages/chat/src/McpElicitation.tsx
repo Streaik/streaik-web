@@ -15,6 +15,13 @@ export function useMcpElicitation() {
 }
 
 export function McpElicitationProvider({ children }: { children: ReactNode }) {
+  const { ask, dialog } = useElicitationQueue();
+  return <ElicitationContext.Provider value={ask}>{children}{dialog}</ElicitationContext.Provider>;
+}
+
+// The queue belongs to the caller, not to the dialog. Detaching a conversation
+// closes its presentation without resolving or declining the outstanding form.
+export function useElicitationQueue() {
   const [queue, setQueue] = useState<Prompt[]>([]);
   const nextId = useRef(0);
   const pending = useRef(new Map<number, () => void>());
@@ -38,10 +45,7 @@ export function McpElicitationProvider({ children }: { children: ReactNode }) {
     setQueue(prompts => [...prompts, { id, request, answer: finish }]);
   }), []);
 
-  return <ElicitationContext.Provider value={ask}>
-    {children}
-    {queue[0] && <ElicitationDialog key={queue[0].id} prompt={queue[0]} />}
-  </ElicitationContext.Provider>;
+  return { ask, dialog: queue[0] && <ElicitationDialog key={queue[0].id} prompt={queue[0]} /> };
 }
 
 function ElicitationDialog({ prompt }: { prompt: Prompt }) {

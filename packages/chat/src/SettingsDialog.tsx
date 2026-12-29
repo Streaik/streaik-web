@@ -113,7 +113,7 @@ export function SettingsDialog({ dialog, selected, onSelect, apiKeySettings, acc
       </div>
       <ColorModeSettings translate={t} />
       {storage && <div className="appearance-row"><label htmlFor={`${id}-storage`}>{t('Storage')}</label>
-        <DropdownSelect id={`${id}-storage`} label={t('Storage')} value={storage.mode} options={[
+        <DropdownSelect id={`${id}-storage`} label={t('Storage')} value={storage.mode} disabled={routeEditsLocked} options={[
           { value: 'cloud', label: t('Central') }, { value: 'local', label: t('Local') },
         ]} onValueChange={value => storage.onChange(value === 'local' ? 'local' : 'cloud')} />
       </div>}

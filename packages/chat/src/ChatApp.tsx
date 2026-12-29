@@ -8,7 +8,8 @@ import { anthropicEditor, anthropicMemory, anthropicMemoryName, applyPatchName, 
 import { isMemoryTool, memoryPluginId, memoryResult, withoutMemoryActivity } from './memoryTools';
 import { runMemory } from './memoryStore';
 import { Button, ThemeRoot, useColorScheme, useThemeName } from '@streaik/themes';
-import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { ConversationRuntime, ConversationRuns } from './conversationRuns';
 import type { ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { AssistantAudio, AssistantImages, AssistantVideo } from './AssistantAttachments';
@@ -151,7 +152,7 @@ import { downloadConversation, parseConversation } from './conversationTransfer'
 import type { createConversationSearch, SearchConversationText, SearchHistory } from './conversationSearch';
 import { callMcpTool, McpDescriptorAuthUnsupported, mcpFailureOutput, readMcpResource } from './mcp';
 import type { McpOptions } from './mcp';
-import { McpElicitationProvider, useMcpElicitation } from './McpElicitation';
+import { McpElicitationProvider, useElicitationQueue } from './McpElicitation';
 import { isHostedInputCall, isProviderInputCall, providerElicitationForm, providerInputTool } from './providerElicitation';
 import { clientReadResourceName, deferredReadResourceTool, hostedMcpContext, mcpContextBlocks, mcpResourceCatalog, readResourceTool, resolveResourceRead } from './mcpChatContext';
 import type { HostedMcpContext } from './mcpChatContext';
@@ -382,7 +383,7 @@ export function ChatApp({ appName = 'Streaik', gateway, connection, agents, prov
   const cloud = storageMode === 'cloud' ? cloudContent : undefined;
   const contentStorage = useMemo(() => cloud ? createCloudContentStorage(cloud) : scope ? createLocalContentStorage(scope) : undefined, [cloud, scope]);
   function changeStorage(mode: StorageMode) {
-    if (!scope || !canUseCloud || mode === storageMode) return;
+    if (!scope || !canUseCloud || mode === storageMode || routeEditsLocked) return;
     saveStorageMode(scope, mode);
     setStorageChoice({ scope, mode });
     if (chatLocation(location.pathname).kind === 'conversation') void navigate('/', { replace: true });
@@ -537,6 +538,10 @@ function HistoryChat({ appName, gateway, connection, scope, contentStorage, stor
     setDraft(newConversation());
   }
   const [retained, setRetained] = useState(draft);
+  const [registry] = useState(() => new ConversationRuns());
+  const runs = useSyncExternalStore(registry.subscribe, registry.snapshot);
+  useEffect(() => () => registry.stopAll(), [registry]);
+  useLayoutEffect(() => onRouteLock(runs.size > 0), [runs.size, onRouteLock]);
   const [history, setHistory] = useState<Conversation[]>([]);
   const [loading, setLoading] = useState(!!conversations);
   const [recentId, setRecentId] = useState<string>();
@@ -705,6 +710,8 @@ function HistoryChat({ appName, gateway, connection, scope, contentStorage, stor
   }
 
   async function remove(id: string) {
+    if (registry.snapshot().has(id)) throw new Error('Stop this conversation before deleting it.');
+    registry.forget(id);
     const record = latestHistory.current.find(item => item.id === id);
     if (!record) throw new Error('Conversation not found.');
     deletedIds.current.add(id);
@@ -749,24 +756,31 @@ function HistoryChat({ appName, gateway, connection, scope, contentStorage, stor
     importResult?.invalid && t('Invalid conversation files: {{count}}.', { count: importResult.invalid }),
     importResult?.failed && t('Conversations that could not be saved: {{count}}.', { count: importResult.failed }),
   ])].filter(Boolean).join(' ');
-  return <FileLibraryProvider key={scope} scope={scope} history={history}><ChatSession key={active.id} appName={appName} gateway={gateway} connection={connection} conversation={active} history={history}
-    searchHistory={searchHistory} searchConversationText={scope ? searchConversationText : undefined} storageIssue={storageIssue} locationIssue={locationIssue}
-    launch={launch} linkedAgentKey={linkedAgentKey} resolvingLaunch={resolvingLaunch}
-    nav={nav} view={view} onView={(next) => {
-      if (next !== 'chat' && next !== view) void navigate(pagePaths[next]);
-      if (window.matchMedia('(max-width: 42rem)').matches) setNav(false);
-    }} toggleNav={() => setNav((open) => !open)} onPersist={persist}
-    onNew={() => startDraft()}
-    onSwitch={(item) => {
-      if (target.kind !== 'conversation' || target.id !== item.id) void navigate(conversationPath(item.id));
-      if (window.matchMedia('(max-width: 42rem)').matches) setNav(false);
-    }} onPin={togglePin} onDelete={id => { void remove(id).catch(() => {}); }} deleteLocalConversation={scope ? remove : undefined}
-    transfer={{ onExport: exportChat, onImport: scope ? files => { void importChats(files); } : undefined, importing, notice: transferNotice }}
-    models={models} route={route} onRoute={onRoute} onRouteLock={onRouteLock} decisions={decisions} images={images} videos={videos} transcriptions={transcriptions} speech={speech} scope={scope} onSettings={onSettings}
-    contentStorage={contentStorage} storageMode={storageMode}
-    preferences={preferences} onPreferences={onPreferences}
-    localSkills={localSkills} structures={structures} agentPlugins={agentPlugins} pluginCredentials={pluginCredentials} remoteSkills={remoteSkills} mcpServers={mcpServers}
-    readHistory={scope ? () => latestHistory.current : undefined} /></FileLibraryProvider>;
+  const controllers = [...runs.values()].map(run => run.runtime.conversation);
+  if (!runs.has(active.id)) controllers.push(active);
+  return <FileLibraryProvider key={scope} scope={scope} history={history}>{controllers.map(conversation => {
+    const selected = conversation.id === active.id;
+    const run = runs.get(conversation.id);
+    return <ConversationController key={conversation.id} selected={selected} registry={registry} runs={runs}
+      appName={appName} gateway={gateway} connection={connection} conversation={conversation} history={history}
+      searchHistory={searchHistory} searchConversationText={scope ? searchConversationText : undefined} storageIssue={storageIssue} locationIssue={selected ? locationIssue : undefined}
+      launch={selected ? launch : undefined} linkedAgentKey={selected ? linkedAgentKey : undefined} resolvingLaunch={selected && resolvingLaunch}
+      nav={nav} view={selected ? view : 'chat'} onView={(next) => {
+        if (next !== 'chat' && next !== view) void navigate(pagePaths[next]);
+        if (window.matchMedia('(max-width: 42rem)').matches) setNav(false);
+      }} toggleNav={() => setNav((open) => !open)} onPersist={persist}
+      onNew={() => startDraft()}
+      onSwitch={(item) => {
+        if (target.kind !== 'conversation' || target.id !== item.id) void navigate(conversationPath(item.id));
+        if (window.matchMedia('(max-width: 42rem)').matches) setNav(false);
+      }} onPin={togglePin} onDelete={id => { void remove(id).catch(() => {}); }} deleteLocalConversation={scope ? remove : undefined}
+      transfer={{ onExport: exportChat, onImport: scope ? files => { void importChats(files); } : undefined, importing, notice: transferNotice }}
+      models={models} route={run?.route ?? route} onRoute={onRoute} decisions={decisions} images={images} videos={videos} transcriptions={transcriptions} speech={speech} scope={scope} onSettings={onSettings}
+      contentStorage={contentStorage} storageMode={storageMode}
+      preferences={run?.preferences ?? preferences} onPreferences={onPreferences}
+      localSkills={localSkills} structures={structures} agentPlugins={agentPlugins} pluginCredentials={pluginCredentials} remoteSkills={remoteSkills} mcpServers={mcpServers}
+      readHistory={scope ? () => latestHistory.current : undefined} />;
+  })}</FileLibraryProvider>;
 }
 
 type HostedTurn = { endpoint: GatewayChatEndpoint; selection: HostedAgentSelection; key?: string };
@@ -836,7 +850,9 @@ async function recordNativeMcpSubmission(conversationId: string, ids: string[]) 
   else record();
 }
 
-function ChatSession({ appName, gateway, connection, conversation, history, searchHistory, searchConversationText, storageIssue, locationIssue, launch, linkedAgentKey, resolvingLaunch, nav, view, onView, toggleNav, onPersist, onNew, onSwitch, onPin, onDelete, deleteLocalConversation, transfer, models, route, onRoute, decisions, images, videos, transcriptions, speech, scope, contentStorage, storageMode, onSettings, preferences, onPreferences, localSkills, structures, agentPlugins, pluginCredentials, remoteSkills, mcpServers, readHistory, onRouteLock }: {
+// One headless controller per live conversation, plus the selected idle draft.
+// The view can unmount independently of transport, tools and persistence.
+function ConversationController({ appName, gateway, connection, conversation, history, searchHistory, searchConversationText, storageIssue, locationIssue, launch, linkedAgentKey, resolvingLaunch, nav, view, onView, toggleNav, onPersist, onNew, onSwitch, onPin, onDelete, deleteLocalConversation, transfer, models, route, onRoute, decisions, images, videos, transcriptions, speech, scope, contentStorage, storageMode, onSettings, preferences, onPreferences, localSkills, structures, agentPlugins, pluginCredentials, remoteSkills, mcpServers, readHistory, selected: attached, runs, registry }: {
   appName: string; gateway: Gateway; connection: RoutedConnection; conversation: Conversation; history: Conversation[]; storageIssue: string;
   searchHistory: SearchHistory;
   searchConversationText?: SearchConversationText;
@@ -850,7 +866,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   transfer: ConversationTransferActions;
   models: ReturnType<typeof useModels>; onSettings: (tab?: 'api-keys') => void;
   route: ChatRoute; onRoute: (route: ChatRoute) => void;
-  onRouteLock: (locked: boolean) => void;
+  selected: boolean; registry: ConversationRuns; runs: ReturnType<ConversationRuns['snapshot']>;
   decisions: ReturnType<typeof useDecisionRoute>;
   images: ImageRouteSetting;
   videos: ReturnType<typeof useVideoJobs>;
@@ -880,6 +896,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const [useAgentMode, setAgentMode] = useState(!!linkedAgentKey);
   const agentModeEnabled = !!(agents || connection.agentBackend);
   const agentMode = useAgentMode && agentModeEnabled;
+  const chatActive = view === 'chat' || runs.has(conversation.id);
   const chatLaunch = view === 'chat' ? launch : undefined;
   const [linkedDraft, setLinkedDraft] = useState<string>();
   const [pendingModel, setPendingModel] = useState<string>();
@@ -946,7 +963,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const selectorAgent = assignedAgent(agents, selectAgentRoleId);
   const agentSelectionModel = selectAgentDecisionModel(selectorAgent, (route.mode === 'direct' ? gatewayModels.result : models.result)?.catalog ?? []);
   const canDecideAgent = !!agentSelectionModel && decisions.selected !== 'off' && hasGateway;
-  const agentChat = useAgentChat({ active: agentMode && view === 'chat', discover: view === 'chat' || view === 'agents', browse: view === 'agents',
+  const agentChat = useAgentChat({ active: agentMode && chatActive, discover: chatActive || view === 'agents', browse: view === 'agents',
     backend: connection.agentBackend, executionEnabled: !!connection.agentExecution, providerIds: connection.agentProviderIds, ready: connection.ready,
     scope, revision, entries: agents?.entries ?? [], gateway: hasGateway, direct: directEndpoints ?? [], supportsDirect: direct?.supports, linkedAgentKey,
     deciding: canDecideAgent, workflow: workflow !== 'none', winner: winnerKey });
@@ -1395,8 +1412,12 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     };
   }, [gateway, direct, connection.agentExecution, preferences.toolOutput]);
   const [evaluatedReply, setEvaluatedReply] = useState<{ id: string; evaluations: NonNullable<ReturnType<typeof evaluateAgentReply>> }>();
-  const { messages, sendMessage, regenerate, setMessages, addToolApprovalResponse, addToolOutput, stop, status, error } = useChat({
-    id: conversation.id, messages: conversation.messages, transport, throttle: preferences.delay || undefined,
+  const [runtime] = useState(() => runs.get(conversation.id)?.runtime ?? new ConversationRuntime(conversation));
+  const { messages, sendMessage, regenerate, setMessages, addToolApprovalResponse, addToolOutput, stop, status, error: sdkError } = useChat({
+    chat: runtime.chat, throttle: preferences.delay || undefined,
+  });
+  const error = sdkError ?? registry.failure(conversation.id);
+  const bindings: ConversationRuntime['bindings'] = { transport,
     onFinish({ message, messages, isAbort, isDisconnect, isError, finishReason }) {
       if (!turn?.agentChecks || turn.hosted || turn.voiceMessage || turn.liveClient || isAbort || isDisconnect || isError
           || finishReason !== 'stop' || message.role !== 'assistant') return;
@@ -1407,7 +1428,8 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
       const evaluations = evaluateAgentReply(turn.agentChecks, messages);
       if (evaluations) setEvaluatedReply({ id: message.id, evaluations });
     },
-  });
+  };
+  useLayoutEffect(() => { runtime.bindings = bindings; });
   useEffect(() => {
     if (!evaluatedReply) return;
     setMessages(current => current.map(message => message.id === evaluatedReply.id
@@ -1416,14 +1438,13 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   }, [evaluatedReply, setMessages]);
   const latestMessages = useRef(messages);
   useLayoutEffect(() => { latestMessages.current = messages; }, [messages]);
-  useEffect(() => () => { void stop(); }, [stop]);
   const [modelContextOpen, setModelContextOpen] = useState(false);
   const [skillsOpen, setSkillsOpen] = useState(false);
   const [mcpEditor, setMcpEditor] = useState<McpEditorTarget>();
   const [toolNotice, setToolNotice] = useState('');
   const [toolBusy, setToolBusy] = useState(false);
   const operation = useRef<AbortController | null>(null);
-  const elicitProvider = useMcpElicitation();
+  const { ask: elicitProvider, dialog: inputDialog } = useElicitationQueue();
   const clientFormElicitation = (record: Parameters<typeof chatMcpSettingsKey>[0]) =>
     chatMcpFormElicitation(preferences.modelContext?.servers?.[chatMcpSettingsKey(record)], preferences.mcp.formElicitation);
   const hasHistory = !!readHistory;
@@ -1441,13 +1462,13 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const worldProtocol = realtimeProtocol === 'world';
   const voiceProtocol = worldProtocol ? undefined : realtimeProtocol;
   const hostedSkillsSupported = gatewayRoute && !agentMode && !realtimeProtocol;
-  const useHostedSkills = view === 'chat' && hostedSkillsSupported && preferences.skillExecution === 'hosted';
-  const mcpRoute = view === 'chat' && hostedSkillsSupported ? hostedMcpRoute(runRoute) : undefined;
+  const useHostedSkills = chatActive && hostedSkillsSupported && preferences.skillExecution === 'hosted';
+  const mcpRoute = chatActive && hostedSkillsSupported ? hostedMcpRoute(runRoute) : undefined;
   const toolDefaults = useMemo(() => agentChatToolDefaults(chatAgent?.tools), [chatAgent]);
   const resourceReadSettings = (!agentMode ? preferences.resourceRead : undefined) ?? toolDefaults.resourceRead;
   const clientResourcesAllowed = allowsResourceRead(resourceReadSettings, 'client');
   const hostedResourcesAllowed = allowsResourceRead(resourceReadSettings, 'hosted');
-  const agentTools = view === 'chat' && !hostedRoute ? chatAgent?.tools : undefined;
+  const agentTools = chatActive && !hostedRoute ? chatAgent?.tools : undefined;
   const gatewayPlugins = gatewayRoute && !realtimeProtocol;
   const pluginExecution = pluginExecutionForRoute(preferences.agentPluginExecution, gatewayPlugins ? 'gateway' : 'direct');
   const embeddedPlugins = useMemo(() => agentPluginArchives(agentTools, gatewayPlugins, 'client'), [agentTools, gatewayPlugins]);
@@ -1455,11 +1476,11 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const embeddedHosted = useEmbeddedAgentPlugins(embeddedPlugins.hosted);
   const loadingPluginAttachments = embeddedBrowser.loading || embeddedHosted.loading;
   const availableAgentPlugins = useMemo(() => {
-    if (view !== 'chat' || hostedRoute || realtimeProtocol || loadingPluginAttachments || agentMode && agentChat.loadingDefinition) return [];
+    if (!chatActive || hostedRoute || realtimeProtocol || loadingPluginAttachments || agentMode && agentChat.loadingDefinition) return [];
     // Reserve the name even when the attachment is disabled locally; the installed copy must not replace it.
     const attachedNames = new Set([...embeddedBrowser.plugins, ...embeddedHosted.plugins].map(plugin => plugin.manifest.name));
     return agentPlugins.items.filter(plugin => !attachedNames.has(plugin.manifest.name));
-  }, [view, hostedRoute, realtimeProtocol, loadingPluginAttachments, agentMode, agentChat.loadingDefinition, embeddedBrowser.plugins, embeddedHosted.plugins, agentPlugins.items]);
+  }, [chatActive, hostedRoute, realtimeProtocol, loadingPluginAttachments, agentMode, agentChat.loadingDefinition, embeddedBrowser.plugins, embeddedHosted.plugins, agentPlugins.items]);
   const activeAgentPlugins = useMemo(() => availableAgentPlugins.filter(plugin => preferences.enabledAgentPluginIds.includes(plugin.id)),
     [availableAgentPlugins, preferences.enabledAgentPluginIds]);
   const browserPluginSelection = useMemo(() => {
@@ -1496,12 +1517,12 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const attachedMcp = mcpSelection.entries.filter(entry => manualSelection(entry) && (entry.state === 'ready' || mcpSelection.mode(entry.record) !== 'client'));
   const connectedMcp = hostedRoute ? [] : [...agentMcp.connected, ...browserConnectedMcp];
   const allBrowserMcp = [...connectedMcp, ...pluginMcp.connected];
-  const availableMcp = view === 'chat' && !hostedRoute ? mcpServers.records.filter(record =>
+  const availableMcp = chatActive && !hostedRoute ? mcpServers.records.filter(record =>
     manualSelection({ record }) && !mcpSelection.selectedRecords.includes(record) &&
     !attachedPluginMcp.some(entry => entry.record.endpoint === record.endpoint) && mcpSelection.ready(record)) : [];
   const mcpArtworkScheme = useColorScheme();
   const { byEndpoint: composerMcpRegistry } = useMcpRegistry(connection.mcp, false,
-    view === 'chat' && !hostedRoute ? [...availableMcp, ...[...attachedMcp, ...allBrowserMcp, ...pluginMcp.remote].map(({ record }) => record)] : undefined,
+    chatActive && !hostedRoute ? [...availableMcp, ...[...attachedMcp, ...allBrowserMcp, ...pluginMcp.remote].map(({ record }) => record)] : undefined,
     backgroundMcpLookupPageLimit);
   const browserConnection = (record: typeof mcpServers.records[number]) => pluginMcp.connection(record) ?? mcpServers.connection(record);
   const contextMcp = [...agentMcp.connected, ...mcpSelection.entries.filter(manualSelection), ...pluginMcp.entries];
@@ -1512,16 +1533,16 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const searchSettings = agentMode ? preferences.search : { ...toolDefaults.search, ...preferences.search };
   const { toolSearch, resourceSearch } = searchSettings;
   const skillDiscovery = agentMode ? toolDefaults.search.skillDiscovery : searchSettings.skillDiscovery;
-  const skillDiscoverySupported = !hostedRoute && view === 'chat' && !realtimeProtocol;
+  const skillDiscoverySupported = !hostedRoute && chatActive && !realtimeProtocol;
   const deviceSkillDiscovery = skillDiscoverySupported && skillDiscovery?.enabled && skillDiscovery.execution === 'client';
   const dateTime = (!agentMode ? preferences.dateTime : undefined) ?? toolDefaults.dateTime;
-  const clockExecution = view === 'chat' && dateTime?.enabled ? dateTime.execution : undefined;
+  const clockExecution = chatActive && dateTime?.enabled ? dateTime.execution : undefined;
   const hostedBuiltInOptions = (kind: 'date_time' | 'resource_search' | 'skill_discovery') =>
     (!agentMode ? preferences.toolRequestConfig[hostedToolConfigurationKey(kind)] : undefined)
       ?? toolOptions(agentBuiltInTool(chatAgent?.tools, kind));
-  const searchable = view === 'chat' && !hostedRoute && !realtimeProtocol;
+  const searchable = chatActive && !hostedRoute && !realtimeProtocol;
   const agentHostedServers = agentHostedMcpRoute ? hostedDeclarations.flatMap(entry => agentHostedMcp(entry) ?? []) : [];
-  const hostedMcpWait = gatewayRoute && !agentMode && !realtimeProtocol && view === 'chat' && preferences.wait?.enabled && preferences.wait.execution === 'hosted';
+  const hostedMcpWait = gatewayRoute && !agentMode && !realtimeProtocol && chatActive && preferences.wait?.enabled && preferences.wait.execution === 'hosted';
   const preferenceMcp = mcpRoute ? chatHostedMcp(preferences.modelContext, attachedMcp, { route: mcpRoute,
     formElicitation: preferences.mcp.formElicitation, hostedWait: hostedMcpWait,
     reservedLabels: agentHostedServers.map(server => server.server_label) }) : [];
@@ -1588,7 +1609,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const { online: skillsOnline, skills: providerSkills, busy: skillsBusy, needsLoad: needsSkills, cursor: skillCursor,
     error: skillCatalogError, load: loadSkills } = remoteSkills;
   const skillMode = hostedRoute ? 'agents' : runRoute.mode;
-  const skillsTool = view === 'chat' ? agentSkillsTool(chatAgent?.tools) : undefined;
+  const skillsTool = chatActive ? agentSkillsTool(chatAgent?.tools) : undefined;
   const attachedSkills = skillsTool?.execution === 'server' ? undefined : skillsTool?.skills;
   const pluginSkillItems = useMemo(() => browserPlugins.flatMap(plugin => embeddedPluginSkills([plugin]).map(skill => ({
     pluginId: plugin.id, pluginName: plugin.manifest.name, skill, name: defaultSkillVersion(skill).metadata.name,
@@ -1613,7 +1634,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
       [...new Set([...(current ?? []), pluginItemKey(kind, name)])]) });
   }
   // Restore saved selections even if the user never opens the Skills picker in this session.
-  const restoringSkills = view === 'chat' && chatSkills.missingCatalog
+  const restoringSkills = chatActive && chatSkills.missingCatalog
     && skillCatalogError === undefined && (skillsBusy || needsSkills || !!skillCursor);
   useEffect(() => {
     if (restoringSkills && !skillsBusy) loadSkills(skillCursor);
@@ -2506,12 +2527,16 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   useEffect(() => {
     // Persist the submitted user turn and the terminal (including manually stopped) transcript.
     // Do not write on every text delta, or save an empty new chat.
-    if (status === 'streaming' || messages === saved.current) return;
+    if (messages === saved.current) return;
+    // A fast stream can publish the first delta before React observes submitted.
+    // Make the user turn reachable from history without committing partial output.
+    const submitted = status === 'streaming' ? messages.findLastIndex(message => message.role === 'user') : -1;
+    if (status === 'streaming' && (submitted < 0 || saved.current?.[submitted]?.id === messages[submitted].id)) return;
     const storable = (message: ChatMessage) => (message.parts.length || hasRealtimeUsage(message)) && !message.metadata?.omnioProvisional;
-    const committed = messages.filter(storable);
+    const committed = (submitted < 0 ? messages : messages.slice(0, submitted + 1)).filter(storable);
     const previous = saved.current?.filter(storable) ?? [];
     if (committed.length === previous.length && previous.every((message, i) => message === committed[i])) return;
-    saved.current = messages;
+    saved.current = submitted < 0 ? messages : committed;
     onPersist({ ...conversation, messages: committed,
       metadata: { ...conversation.metadata, model: pendingModel ?? modelId, updatedAt: new Date().toISOString() } }, nameRequest.current);
   }, [messages, status, conversation, pendingModel, modelId, onPersist]);
@@ -2537,9 +2562,14 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     selected.every(({ id }) => !managedAgentProvider(id))
     ? { model: modelChoice.model, models: modelChoice.choices.map(({ value }) => value) } : undefined;
   const routesLocked = busy || !!voicePhase || !!worldPhase || toolBusy || cancelPending || turn?.asyncTools?.pending === true || (status === 'ready' && toolParts.length > 0);
-  useLayoutEffect(() => {
-    onRouteLock(routesLocked);
-  }, [onRouteLock, routesLocked]);
+  const awaitingInput = !!inputDialog || !!review || (status === 'ready' && !!pending && isProviderInputCall(pending.part));
+  const continuing = status === 'ready' && turn && !turn.voiceMessage && (openAIProgramContinuation(
+    parts.slice(parts.findLastIndex(part => part.type === 'step-start') + 1), turn.model) || !!evaluatedReply);
+  const phase = awaitingInput ? 'input' : routesLocked || continuing || steered.length || queue.length && !queuePaused && status !== 'error'
+    ? 'running' : undefined;
+  // Publish after the persistence effect, so the final transcript is committed
+  // before the registry drops a detached controller.
+  useEffect(() => { registry.update(runtime, route, preferences, phase); }, [registry, runtime, route, preferences, phase, status, messages]);
   const toolCapabilities = hostedRoute ? { namespaces: false, options: false } : chatToolCapabilities(runRoute, modelId);
   const providerModels = agentMode ? [] : selected.filter(model => !realtimeProtocolForModel(model));
   const providerFallbacks = Object.assign({}, ...Array.from(activeChatProviders(providerModels).values(), models =>
@@ -2626,7 +2656,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   const textChatActive = connection.ready && !realtimeProtocol && !voicePhase && !worldPhase && !cancelPending && view === 'chat' && !locationIssue;
   const canSendWhileBusy = textChatActive && routesLocked;
   const worldAvailable = typeof RTCPeerConnection !== 'undefined' && globalThis.isSecureContext === true;
-  const worldReady = worldProtocol && worldAvailable && connection.ready && view === 'chat' && !locationIssue;
+  const worldReady = attached && worldProtocol && worldAvailable && connection.ready && view === 'chat' && !locationIssue;
   useEffect(() => { if (!worldReady) void worldRun.current?.stop('interrupted'); }, [worldReady, gateway]);
 
   function submitWorld(text: string): string | undefined {
@@ -2671,6 +2701,8 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
 
   function submitChat(parts: ChatMessage['parts'], id?: string) {
     if ((!modelId && !agentSelectionDecision) || realtimeProtocol) return;
+    // Spoken replies already belong to the foreground voice session.
+    if (!chatVoiceRun.current && !registry.start(runtime, route, preferences)) return;
     if (!latestMessages.current.length && !agentMode) prepareName();
     return sendMessage({ id, role: 'user', parts, metadata: { timestamp: new Date().toISOString() } }, { body: beginTurn(modelId) });
   }
@@ -2811,7 +2843,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   // continuations. Keep queued speech out of history until actually submitted.
   useEffect(() => {
     const run = chatVoiceRun.current;
-    if (!run || voicePhase !== 'active' || view !== 'chat' || locationIssue || !connection.ready) return;
+    if (!attached || !run || voicePhase !== 'active' || view !== 'chat' || locationIssue || !connection.ready) return;
     const reply = run.reply;
     if (busy) {
       // Interrupt only when tools are explicitly disabled. A hosted/approved
@@ -3087,10 +3119,10 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
   }
 
   useEffect(() => {
-    if (!voicePhase || view === 'chat' && !locationIssue && connection.ready) return;
+    if (!voicePhase || attached && view === 'chat' && !locationIssue && connection.ready) return;
     voiceRun.current?.controller.abort();
     if (chatVoiceRun.current) stopTurn();
-  }, [voicePhase, view, locationIssue, connection.ready]);
+  }, [voicePhase, attached, view, locationIssue, connection.ready]);
 
   useEffect(() => {
     if (status !== 'error' || !turn?.liveClient || turn.liveClient.finished) return;
@@ -3147,8 +3179,9 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
     ? { label: t('Unlock vault'), icon: 'lock' as const, busy: vaultUnlock.busy, open: vaultUnlock.open }
     : providerKeyRequired ? { label: t('Add provider key'), icon: 'providers' as const, busy: false, open: () => onSettings('api-keys') }
     : undefined);
+  if (!attached) return null;
   return <div ref={setMenuContainer} className="chat-shell" data-nav={nav ? 'expanded' : 'collapsed'} data-view={view}>
-      <ChatNavigation appName={appName} expanded={nav} history={history} active={view === 'chat' && !locationIssue ? conversation.id : ''} busy={busy || toolBusy}
+    <ChatNavigation appName={appName} expanded={nav} history={history} active={view === 'chat' && !locationIssue ? conversation.id : ''} runs={runs}
         searchHistory={searchHistory} account={connection.account} container={menuContainer} view={view} onView={onView}
         pinnedViews={preferences.pinnedViews} onToggleViewPin={(key) => onPreferences({ ...preferences,
           pinnedViews: preferences.pinnedViews.includes(key) ? preferences.pinnedViews.filter(view => view !== key) : [...preferences.pinnedViews, key] })}
@@ -3212,7 +3245,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
           {agentMode && agentChat.hostedUnavailable && agentRoute && <p className="chat-notice" role="status">{t('Agent backend unavailable. Using a browser route.')}</p>}
           {error && !realtimeProtocol && <div className="chat-notice chat-error" role="alert">
             {t(errorMessage(error, 'The reply was interrupted. You can retry or send another message.'))}
-            <Button disabled={!canSend} onClick={() => { if (canSend) void regenerate({ body: beginTurn(modelId, true) }); }}>{t('Retry')}</Button>
+            <Button disabled={!canSend} onClick={() => { if (canSend && registry.start(runtime, route, preferences)) void regenerate({ body: beginTurn(modelId, true) }); }}>{t('Retry')}</Button>
           </div>}
           {toolNotice && <p className="chat-notice" role="status">{t(toolNotice)}</p>}
           {queueNotice && <p className="chat-notice" role="status">{t(queueNotice)}</p>}
@@ -3328,7 +3361,7 @@ function ChatSession({ appName, gateway, connection, conversation, history, sear
           : modelId ? planClientTools(modelId).wait : undefined}
         hostedSkills={(contextTurn ? contextTurn.hostedSkills : selectedHostedSkills())?.preview}
         hostedPlugins={(contextTurn ? contextTurn.hostedPlugins : selectedPlugins)?.preview} />}
-      {review && <ToolApprovalDialog key={`${review.id}:${review.kind}`} review={review} onAnswer={answerTool} onStop={stopTurn} />}
+      {chatPicker && (inputDialog ?? (review && <ToolApprovalDialog key={`${review.id}:${review.kind}`} review={review} onAnswer={answerTool} onStop={stopTurn} />))}
       {view === 'chat' && mcpServers.available && modelContextOpen && <ModelContextDialog store={mcpServers} options={connection.mcp}
         selection={mcpSelection} locked={routesLocked} onEdit={setMcpEditor} close={() => setModelContextOpen(false)} />}
       {canPickSkills && skillsOpen && <ChatSkillsPicker {...skillChoices} local={localSkills} locked={routesLocked}

@@ -50,11 +50,17 @@ body { margin: 0; }
   text-align: start; font-size: .875rem;
 }
 .chat-history-row :focus-visible { outline-offset: -2px; }
+.chat-history-run { display: grid; place-items: center; color: var(--muted); pointer-events: none; }
+.chat-history-run .chat-spinner, .chat-history-run .chat-icon { width: .9rem; height: .9rem; }
 .chat-row-actions { display: flex; gap: .125rem; padding-inline-end: .2rem; }
 .chat-row-button { width: 1.875rem; height: 1.875rem; }
 .chat-row-button .chat-icon { width: 1rem; height: 1rem; }
 @media (hover: hover) and (pointer: fine) {
   .chat-row-actions { opacity: 0; pointer-events: none; }
+  .chat-history-row { position: relative; }
+  .chat-history-row:not(:hover, :focus-within, :has(.chat-menu-trigger[data-state=open])) .chat-history-run {
+    position: absolute; inset-inline-end: .7rem;
+  }
   .chat-history-row:is(:hover, :focus-within, :has(.chat-menu-trigger[data-state=open])) .chat-row-actions {
     opacity: 1; pointer-events: auto;
   }

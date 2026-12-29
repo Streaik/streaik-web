@@ -137,8 +137,8 @@ function AccountMenu({ account, onSettings, container, routes, providers }: {
   </Menu.Root>;
 }
 
-function HistoryRow({ item, active, busy, container, pinButtonId, onOpen, onPin, onDelete, onExport }: {
-  item: Conversation; active: boolean; busy: boolean; container: HTMLDivElement | null; pinButtonId: string;
+function HistoryRow({ item, active, phase, container, pinButtonId, onOpen, onPin, onDelete, onExport }: {
+  item: Conversation; active: boolean; phase?: 'running' | 'input'; container: HTMLDivElement | null; pinButtonId: string;
   onOpen: () => void; onPin: () => void; onDelete: () => void; onExport: () => void;
 }) {
   const { t } = useAppTranslation();
@@ -147,8 +147,11 @@ function HistoryRow({ item, active, busy, container, pinButtonId, onOpen, onPin,
   const action = t(pinned ? 'Unpin' : 'Pin');
   const icon = pinned ? 'unpin' : 'pin';
   return <li className="chat-history-row" data-current={active || undefined}>
-    <Button variant="subtle" className="chat-history-link" disabled={busy} aria-current={active ? 'true' : undefined}
+    <Button variant="subtle" className="chat-history-link" aria-current={active ? 'true' : undefined}
       title={title} onClick={onOpen}>{title}</Button>
+    {phase && <span className="chat-history-run" aria-hidden="true" data-phase={phase}>
+      {phase === 'input' ? <ChatIcon name="attention" /> : <span className="chat-spinner" />}
+    </span>}
     <div className="chat-row-actions">
       <Tooltip content={action}><button id={pinButtonId} type="button" className="chat-row-button" aria-label={t(pinned ? 'Unpin {{title}}' : 'Pin {{title}}', { title })} onClick={onPin}>
         <ChatIcon name={icon} />
@@ -161,7 +164,7 @@ function HistoryRow({ item, active, busy, container, pinButtonId, onOpen, onPin,
           <Menu.Content className="chat-menu" align="end" sideOffset={4} collisionPadding={8} hideWhenDetached>
             <Menu.Item className="chat-menu-item" onSelect={onExport}><ChatIcon name="download" /> {t('Export')}</Menu.Item>
             <Menu.Item className="chat-menu-item" onSelect={onPin}><ChatIcon name={icon} /> {action}</Menu.Item>
-            <Menu.Item className="chat-menu-item" data-danger disabled={busy} onSelect={onDelete}><ChatIcon name="trash" /> {t('Delete')}</Menu.Item>
+            <Menu.Item className="chat-menu-item" data-danger disabled={!!phase} onSelect={onDelete}><ChatIcon name="trash" /> {t('Delete')}</Menu.Item>
           </Menu.Content>
         </Menu.Portal>}
       </Menu.Root>
@@ -169,8 +172,9 @@ function HistoryRow({ item, active, busy, container, pinButtonId, onOpen, onPin,
   </li>;
 }
 
-export function ChatNavigation({ appName, expanded, history, searchHistory, active, busy, account, container, view, onView, pinnedViews, onToggleViewPin, toggle, onNew, onOpen, onPin, onDelete, onSettings, routes, providers, transfer }: {
-  appName: string; expanded: boolean; history: Conversation[]; active: string; busy: boolean; account?: ChatAccount; container: HTMLDivElement | null;
+export function ChatNavigation({ appName, expanded, history, searchHistory, active, runs, account, container, view, onView, pinnedViews, onToggleViewPin, toggle, onNew, onOpen, onPin, onDelete, onSettings, routes, providers, transfer }: {
+  appName: string; expanded: boolean; history: Conversation[]; active: string; account?: ChatAccount; container: HTMLDivElement | null;
+  runs: ReadonlyMap<string, { phase: 'running' | 'input' }>;
   searchHistory: SearchHistory;
   view: ChatView; onView: (view: ChatView) => void;
   pinnedViews: readonly PinnableView[]; onToggleViewPin: (view: PinnableView) => void;
@@ -203,7 +207,7 @@ export function ChatNavigation({ appName, expanded, history, searchHistory, acti
       <ul aria-label={label}>
         {records.map((item) => {
           const pinButtonId = `${panelId}-pin-${item.id}`;
-          return <HistoryRow key={item.id} item={item} active={item.id === active} busy={busy} container={container}
+          return <HistoryRow key={item.id} item={item} active={item.id === active} phase={runs.get(item.id)?.phase} container={container}
             pinButtonId={pinButtonId} onOpen={() => onOpen(item)} onExport={() => transfer.onExport(item.id)} onPin={() => {
               pendingFocus.current = pinButtonId;
               onPin(item.id);
@@ -219,7 +223,7 @@ export function ChatNavigation({ appName, expanded, history, searchHistory, acti
         aria-controls={panelId} onClick={toggle}>
         <ChatIcon name="sidebar" />
       </button></Tooltip>
-      <Tooltip content={t('New chat')}><button type="button" className="chat-rail-button" aria-label={t('New chat')} disabled={busy} onClick={onNew}>
+      <Tooltip content={t('New chat')}><button type="button" className="chat-rail-button" aria-label={t('New chat')} onClick={onNew}>
         <ChatIcon name="compose" />
       </button></Tooltip>
       {([['images', 'Images', 'images'], ['videos', 'Videos', 'videos'], ['transcriptions', 'Transcriptions', 'mic'], ['speech', 'Speech', 'audio'],
@@ -279,7 +283,7 @@ export function ChatNavigation({ appName, expanded, history, searchHistory, acti
         {!history.length && <p>{t('No conversations yet.')}</p>}
       </div>
     </aside>
-    {searchOpen && <ChatHistorySearch id={searchId} history={history} active={active} busy={busy} search={searchHistory}
+    {searchOpen && <ChatHistorySearch id={searchId} history={history} active={active} search={searchHistory}
       onOpen={onOpen} onClose={() => setSearchOpen(false)} />}
   </>;
 }

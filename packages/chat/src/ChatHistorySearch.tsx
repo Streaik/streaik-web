@@ -8,8 +8,8 @@ import { useAppTranslation } from './i18n';
 
 type Response = { term: string; history: readonly Conversation[]; hits?: Awaited<ReturnType<SearchHistory>> };
 
-export function ChatHistorySearch({ id, history, active, busy, search, onOpen, onClose }: {
-  id: string; history: readonly Conversation[]; active: string; busy: boolean; search: SearchHistory;
+export function ChatHistorySearch({ id, history, active, search, onOpen, onClose }: {
+  id: string; history: readonly Conversation[]; active: string; search: SearchHistory;
   onOpen: (conversation: Conversation) => void; onClose: () => void;
 }) {
   const { t } = useAppTranslation();
@@ -52,7 +52,6 @@ export function ChatHistorySearch({ id, history, active, busy, search, onOpen, o
     : !entries.length ? t('No matches found.') : '';
 
   function open(item: Conversation) {
-    if (busy) return;
     dialog.current?.close();
     onOpen(item);
   }
@@ -91,7 +90,7 @@ export function ChatHistorySearch({ id, history, active, busy, search, onOpen, o
             const title = conversationTitle(item, t('Conversation'));
             const excerptId = `${id}-excerpt-${index}`;
             return <li key={item.id}>
-              <Button type="button" variant="subtle" disabled={busy} aria-current={item.id === active ? 'true' : undefined}
+              <Button type="button" variant="subtle" aria-current={item.id === active ? 'true' : undefined}
                 aria-label={title} aria-describedby={excerpt ? excerptId : undefined} onClick={() => open(item)}>
                 <span className="chat-history-search-title" title={title}>{title}</span>
                 {excerpt && <span id={excerptId} className="chat-history-search-excerpt">{excerpt}</span>}
