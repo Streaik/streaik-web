@@ -34,7 +34,7 @@
     "@radix-ui/react-tabs": "^1.2.1",
     "@radix-ui/react-tooltip": "^1.4.1",
     "@tanstack/react-table": "^9.3.1",
-    "@uiw/react-json-view": "2.0.0-alpha.46",
+    "@uiw/react-json-view": "^2.0.0-alpha.46",
     "antd": "^6.7.4",
     "bootstrap": "5.3",
     "chart.js": "^4.6.2",
