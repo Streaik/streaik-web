@@ -1,5 +1,5 @@
 {
-  "sourceManifestSha256": "618f72044489de515aa6558be1f10ebc5f57e2240909f7bf90fdda07263dc63f",
+  "sourceManifestSha256": "ef7b215bba9e231c21138281b452bed61f75391064644a79e301a85ffd53b7c9",
   "providers": [
     {
       "id": "openai",
@@ -419,7 +419,9 @@
         "homepage": "https://ai.google.dev",
         "docs": "https://ai.google.dev/gemini-api/docs",
         "pricing": "https://ai.google.dev/gemini-api/docs/pricing",
-        "console": "https://aistudio.google.com"
+        "console": "https://aistudio.google.com",
+        "privacyPolicy": "https://policies.google.com/privacy",
+        "termsOfService": "https://ai.google.dev/gemini-api/terms"
       }
     },
     {
@@ -9884,7 +9886,8 @@
         "console": "https://chat.arcee.ai",
         "docs": "https://docs.arcee.ai",
         "pricing": "https://docs.arcee.ai/get-started/pricing",
-        "termsOfService": "https://www.arcee.ai/terms-and-conditions"
+        "termsOfService": "https://www.arcee.ai/terms-and-conditions",
+        "privacyPolicy": "https://www.arcee.ai/privacy-policy"
       }
     },
     {
@@ -12437,12 +12440,15 @@
       "name": "getimg",
       "description": "Generate and edit images and videos with AI models using getimg.ai's creative platform.",
       "category": "media_voice",
+      "country": "PL",
       "regions": [
         "World"
       ],
       "urls": {
         "homepage": "https://getimg.ai",
-        "docs": "https://docs.getimg.ai/"
+        "docs": "https://docs.getimg.ai/",
+        "privacyPolicy": "https://getimg.ai/legal/privacy-policy",
+        "termsOfService": "https://getimg.ai/legal/terms-of-service"
       }
     },
     {
