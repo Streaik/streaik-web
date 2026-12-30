@@ -83,6 +83,7 @@ test('saves a portable plugin, warns about omitted execution settings, and keeps
   await save.click();
   await expect(card.getByRole('status')).toHaveText('Saved plain.');
   await dialog.getByRole('tab', { name: /^Tools(?: \(\d+\))?$/ }).click();
+  await dialog.getByRole('tab', { name: 'Extensions', exact: true }).click();
   await dialog.getByRole('region', { name: 'Plugins', exact: true }).getByRole('combobox', { name: 'Execution' }).click();
   await page.getByRole('option', { name: 'Hosted', exact: true }).click();
   await general.click();
@@ -136,7 +137,7 @@ test('saves a local agent and rejects a duplicate name case-insensitively', asyn
   await page.goto('/');
   const { dialog, card, kind, name, save } = await openSave(page);
   const general = dialog.getByRole('tabpanel', { name: 'General', exact: true });
-  await expect(general.getByRole('heading', { level: 3 })).toHaveText(['Artificial Intelligence', 'Chat']);
+  await expect(general.getByRole('heading', { level: 3 })).toHaveText(['Artificial Intelligence', 'Chat', 'Schedule']);
   const ai = general.getByRole('region', { name: 'Artificial Intelligence', exact: true });
   const chat = general.getByRole('region', { name: 'Chat', exact: true });
   await expect(ai.getByRole('combobox', { name: 'Structure', exact: true })).toBeVisible();

@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { selectKeyProvider } from './provider-key-picker';
 
-test('hosted Extraction follows Skill Discovery and persists its three rows independently of the local plugin', async ({ page }) => {
+test('hosted Extraction follows File read and persists its three rows independently of the local plugin', async ({ page }) => {
   await page.route('**/gateway/v1/models*', route => route.fulfill({ json: { data: [{ id: 'openai/test', type: 'language' }] } }));
   await page.goto('/');
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
@@ -12,7 +12,8 @@ test('hosted Extraction follows Skill Discovery and persists its three rows inde
   await open();
   const card = settings.getByRole('region', { name: 'Extraction', exact: true });
   await expect(card).toBeVisible();
-  expect(await card.evaluate(node => node.previousElementSibling?.querySelector('h3')?.textContent)).toBe('Skill Discovery');
+  expect(await card.evaluate(node => node.previousElementSibling?.querySelector('h3')?.textContent)).toBe('File read');
+  await expect(settings.getByRole('switch', { name: 'File read', exact: true })).not.toBeChecked();
   await expect(card.getByRole('switch')).toBeDisabled();
   await expect(card.locator('.agent-field')).toHaveCount(0);
   await page.goto('/structure');
@@ -209,10 +210,11 @@ test('hosted Skill Discovery fields share a desktop row and fit on mobile', asyn
   const hosted = sections.getByRole('tab', { name: 'Hosted', exact: true });
   const local = sections.getByRole('tab', { name: 'Local', exact: true });
   await expect(sections).toHaveAttribute('aria-orientation', 'vertical');
-  await expect(sections.getByRole('tab')).toHaveText(['Hosted', 'Local', 'Choice']);
-  await expect(sections.locator('[role="tab"] svg[aria-hidden="true"]')).toHaveCount(3);
+  await expect(sections.getByRole('tab')).toHaveText(['Hosted', 'Local', 'Choice', 'Extensions']);
+  await expect(sections.locator('[role="tab"] svg[aria-hidden="true"]')).toHaveCount(4);
   await expect(hosted).toHaveAttribute('aria-selected', 'true');
   await hosted.press('End');
+  await sections.getByRole('tab', { name: 'Extensions' }).press('ArrowUp');
   const choice = sections.getByRole('tab', { name: 'Choice', exact: true });
   await expect(choice).toBeFocused();
   const policy = settings.getByRole('tabpanel', { name: 'Choice', exact: true });
@@ -225,7 +227,15 @@ test('hosted Skill Discovery fields share a desktop row and fit on mobile', asyn
   await choice.press('Home');
   const hostedPanel = settings.getByRole('tabpanel', { name: 'Hosted', exact: true });
   const localPanel = settings.getByRole('tabpanel', { name: 'Local', exact: true });
-  await expect(hostedPanel.getByRole('heading', { level: 3 })).toHaveText(['Date time', 'Wait', 'Tool search', 'Read resources', 'Resource search', 'Skill Discovery', 'Skills', 'Plugins']);
+  await expect(hostedPanel.getByRole('heading', { level: 3 })).toHaveText(['Date time', 'Wait', 'Tool search', 'Read resources', 'Resource search', 'Skill Discovery', 'File read', 'Extraction']);
+  const fileRead = hostedPanel.getByRole('region', { name: 'File read', exact: true });
+  await fileRead.getByLabel('File read').check();
+  await expect(fileRead.getByRole('combobox')).toHaveCount(1);
+  await expect(fileRead.getByRole('option')).toHaveText(['Client', 'Server']);
+  await fileRead.getByLabel('File read').uncheck();
+  await sections.getByRole('tab', { name: 'Extensions', exact: true }).click();
+  await expect(settings.getByRole('tabpanel', { name: 'Extensions' }).getByRole('heading', { level: 3 })).toHaveText(['Skills', 'Plugins']);
+  await hosted.click();
   const read = hostedPanel.getByRole('region', { name: 'Read resources', exact: true });
   const resourceToggle = read.getByLabel('Read resources', { exact: true });
   const resourceExecution = read.getByRole('combobox', { name: 'Execution', exact: true });
@@ -317,7 +327,7 @@ test('hosted Skill Discovery fields share a desktop row and fit on mobile', asyn
   await expect(hostedPanel).toHaveCount(0);
   const ai = localPanel.getByRole('switch', { name: 'Artificial Intelligence', exact: true });
   await ai.check();
-  await expect(sections.getByRole('tab')).toHaveText(['Hosted', 'Local', 'Choice']);
+  await expect(sections.getByRole('tab')).toHaveText(['Hosted', 'Local', 'Choice', 'Extensions']);
   await expect(tools).toHaveAccessibleName('Tools (3)');
   await local.press('ArrowUp');
   await expect(hosted).toBeFocused();

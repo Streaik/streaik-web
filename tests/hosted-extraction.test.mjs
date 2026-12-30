@@ -3,8 +3,9 @@ import test from 'node:test';
 import { createGateway } from '../packages/gateway/src/index.ts';
 import { apiChatHostedMcp, withNativeHostedMcp } from '../packages/gateway/src/hostedMcp.ts';
 import { prepareExtractionAttachments, withNativeAttachments } from '../packages/gateway/src/nativeAttachments.ts';
-import { agentExtraction, extractionSettings, extractionStructures, extractionTurn } from '../packages/chat/src/chatExtraction.ts';
+import { agentExtraction, agentFileRead, fileReadSettings, extractionSettings, extractionStructures, extractionTurn } from '../packages/chat/src/chatExtraction.ts';
 import { normalizeChatPreferences } from '../packages/chat/src/chatPreferences.ts';
+import { createAgentDraft, saveAgentDraft } from '../packages/chat/src/agentDraft.ts';
 import { extractionFields } from '../packages/chat/src/extractionPlugin.ts';
 
 const fields = extractionFields({ type: 'object', properties: { Total: { type: 'number', description: 'Invoice total' } } });
@@ -12,6 +13,66 @@ const file = { type: 'file', filename: 'invoice.pdf', mediaType: 'application/pd
 const history = [{ role: 'user', parts: [file] }, { role: 'assistant', parts: [file] },
   { role: 'user', parts: [{ type: 'text', text: 'Read' }, file, { ...file, filename: 'other.pdf' }] }];
 const settings = { enabled: true, execution: 'client', fields, referenceDate: '2024-02-29', reasoning: 'low', maxOutputTokens: 123 };
+
+const read = { enabled: true, execution: 'client' };
+const note = { type: 'file', filename: 'note.txt', mediaType: 'text/plain', url: 'data:text/plain;base64,cHJpdmF0ZQ==' };
+const notes = [{ role: 'user', parts: [note, note] }, history[1]];
+
+test('File read migrates legacy preferences, preserves explicit settings and uses non-callable hosted envelopes', async () => {
+  for (const saved of [undefined, {}, { convertAttachmentsToText: false }, { fileRead: { type: 'file_read' } }])
+    assert.equal(!!normalizeChatPreferences(saved).fileRead?.enabled, false);
+  assert.deepEqual(normalizeChatPreferences({ convertAttachmentsToText: true }).fileRead, read);
+  const server = { ...read, execution: 'hosted' };
+  assert.deepEqual(fileReadSettings(agentFileRead(server)), server);
+  const draft = { ...createAgentDraft(), name: 'Reader', description: 'Read files', instructions: 'Read',
+    tools: [agentFileRead(server), agentExtraction(settings)] };
+  assert.throws(() => saveAgentDraft(draft), /same execution/);
+  draft.tools[0] = agentFileRead(read);
+  assert.deepEqual(saveAgentDraft(draft).tools, draft.tools);
+  assert.deepEqual(normalizeChatPreferences({ convertAttachmentsToText: true, fileRead: { ...server, enabled: false } }).fileRead,
+    { ...server, enabled: false });
+  const prepare = extractionTurn({ ...settings, execution: 'hosted' }, assert.fail, server);
+  const prepared = await prepare(notes, 'fixture/chat', true);
+  assert.equal(prepared.messages, notes);
+  assert.equal(prepared.serverRead, true);
+  assert.equal(prepared.server.type, 'extraction');
+  assert.deepEqual(apiChatHostedMcp({ type: 'file_read' }).inputSchema.file_read, {});
+  await assert.rejects(prepare(notes, 'fixture/chat', false), /Gateway/);
+  await assert.rejects(extractionTurn(settings, assert.fail, server)(notes, 'fixture/chat', true), /same execution/);
+});
+
+test('File read only transforms outgoing user files and sends text to Extraction once per turn', async () => {
+  const original = structuredClone(notes);
+  assert.equal((await extractionTurn(undefined, assert.fail, { ...read, enabled: false })(notes, undefined, true)).messages, notes);
+  const standalone = await extractionTurn(undefined, assert.fail, read)(notes, undefined, false);
+  assert.match(standalone.messages[0].parts[0].text, /note.txt.*\nprivate/);
+  assert.equal(standalone.messages[1], notes[1]);
+  let count = 0;
+  const prepare = extractionTurn(settings, async (_model, _fields, state) => {
+    count++;
+    assert.deepEqual(state, [{ type: 'text', text: 'private' }]);
+    return { answers: { Total: { type: 'number', value: 7 } } };
+  }, read);
+  for (let i = 0; i < 2; i++) {
+    const { messages } = await prepare(notes, 'fixture/chat', true);
+    assert.deepEqual(messages[0].parts, Array(2).fill({ type: 'text', text: 'note.txt\n{"Total":7}' }));
+  }
+  assert.equal(count, 1);
+  assert.deepEqual(notes, original);
+});
+
+test('standalone passes unsupported inputs and links through, never unreadable supported documents', async () => {
+  const parts = [{ ...note, url: 'https://example.test/a.txt' }, { ...note, filename: 'a.bin', mediaType: 'application/octet-stream', url: 'data:application/octet-stream;base64,AQID' }];
+  const standalone = extractionTurn(undefined, assert.fail, read);
+  for (const part of parts) {
+    const input = [{ role: 'user', parts: [part] }];
+    assert.equal((await standalone(input, undefined, true)).messages[0].parts[0], part);
+    await assert.rejects(extractionTurn(settings, assert.fail, read)(input, 'fixture/chat', true));
+  }
+  await assert.rejects(standalone([{ role: 'user', parts: [{ ...note, url: 'data:text/plain;base64,IA==' }] }], undefined, true), /complete document/);
+  await assert.rejects(standalone([{ role: 'user', parts: [file] }], undefined, true));
+  await assert.rejects(standalone(notes, undefined, true, AbortSignal.abort()), { name: 'AbortError' });
+});
 
 test('only compatible Structures make the hosted toggle available', () => {
   const invoice = { id: '1', format: { name: 'Invoice', schema: { type: 'object', properties: {

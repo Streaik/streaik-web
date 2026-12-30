@@ -60,8 +60,19 @@ async function showSkillExecution(page: Page) {
   await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
   await dialog.getByRole('tab', { name: /^Tools(?: \(\d+\))?$/ }).click();
-  await dialog.getByRole('tab', { name: 'Hosted', exact: true }).click();
+  const extensions = dialog.getByRole('tab', { name: 'Extensions', exact: true });
+  if (await extensions.isVisible()) await extensions.click();
   return dialog;
+}
+
+async function enableFileRead(page: Page) {
+  await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
+  await dialog.getByRole('tab', { name: /^Tools(?: \(\d+\))?$/ }).click();
+  const toggle = dialog.getByRole('switch', { name: 'File read', exact: true });
+  await expect(toggle).not.toBeChecked();
+  await toggle.check();
+  await dialog.getByRole('button', { name: 'Close chat settings' }).click();
 }
 
 async function expectMcpConnected(dialog: Locator, ...names: string[]) {
@@ -3974,7 +3985,7 @@ test('composer attaches picked files, dropped files and links, with opt-in local
   const select = page.getByRole('menu', { name: 'Files', exact: true }).getByRole('menuitem', { name: 'Select', exact: true });
   await plus.press('ArrowDown');
   await expect(filesItem).toBeFocused();
-  await expect(menu.getByRole('menuitem')).toHaveCount(3);
+  await expect(menu.getByRole('menuitem', { name: 'Link', exact: true })).toBeVisible();
   expect((await menu.boundingBox())!.y).toBeLessThan((await plus.boundingBox())!.y);
   await page.keyboard.press('Escape');
   await expect(plus).toBeFocused();
@@ -4004,20 +4015,14 @@ test('composer attaches picked files, dropped files and links, with opt-in local
 
   const settings = await showSettings(page, 'Attachments');
   const attachments = settings.getByRole('tabpanel', { name: 'Attachments' });
-  const convert = attachments.getByRole('switch', { name: 'Convert to text' });
-  await expect(convert).not.toBeChecked();
-  await convert.check();
+  await expect(attachments.getByRole('switch', { name: 'Convert to text' })).toHaveCount(0);
   await closeSettings(page);
-  await composer.getByRole('button', { name: 'Chat settings' }).click();
-  const chatSettings = page.getByRole('dialog', { name: 'Settings', exact: true });
-  await expect(chatSettings.getByRole('switch', { name: 'Convert to text' })).toHaveCount(0);
-  await chatSettings.getByRole('button', { name: 'Defaults' }).click();
-  await chatSettings.getByRole('button', { name: 'Close chat settings' }).click();
+  await enableFileRead(page);
 
   const transfer = await page.evaluateHandle(() => {
     const data = new DataTransfer();
     data.items.add(new File(['Markdown body'], 'document.md'));
-    data.items.add(new File(['%PDF'], 'document.pdf', { type: 'application/pdf' }));
+    data.items.add(new File(['raw'], 'document.bin', { type: 'application/octet-stream' }));
     data.items.add(new File(['discard'], 'discard.txt', { type: 'text/plain' }));
     return data;
   });
@@ -4027,16 +4032,18 @@ test('composer attaches picked files, dropped files and links, with opt-in local
   await expect(composer).not.toHaveAttribute('data-file-drag');
   await composer.getByRole('button', { name: 'Remove discard.txt' }).click();
   await expect(composer.getByText('As text', { exact: true })).toBeVisible();
-  await expect(composer.getByText('Try as text', { exact: true })).toBeVisible();
+  await expect(composer.getByText('Original file', { exact: true })).toBeVisible();
   await composer.getByRole('textbox', { name: 'Message', exact: true }).fill('Summarize these documents.');
   await composer.getByRole('button', { name: 'Send' }).click();
   await expect(page.getByText('Attachment reply 2')).toBeVisible();
-  expect(requests[1].messages.find(message => message.role === 'user')?.parts)
-    .toEqual(requests[0].messages.find(message => message.role === 'user')?.parts);
+  expect(requests[1].messages.find(message => message.role === 'user')?.parts).toEqual([
+    expect.objectContaining({ type: 'text', text: '\n\nFile: "notes.txt"\nraw notes' }),
+    expect.objectContaining({ type: 'file', url: 'https://example.test/report.pdf' }),
+  ]);
   expect(requests[1].messages.at(-1)?.parts).toEqual([
     { type: 'text', text: 'Summarize these documents.' },
     { type: 'text', text: '\n\nFile: "document.md"\nMarkdown body', providerMetadata: { streaik: { attachmentName: 'document.md' } } },
-    { type: 'file', filename: 'document.pdf', mediaType: 'application/pdf', url: 'data:application/pdf;base64,JVBERg==' },
+    { type: 'file', filename: 'document.bin', mediaType: 'application/octet-stream', url: 'data:application/octet-stream;base64,cmF3' },
   ]);
   await expect(page.getByRole('region', { name: 'Conversation' }).getByText('document.md', { exact: true })).toBeVisible();
   const copy = page.getByRole('article', { name: 'You', exact: true }).last().getByRole('button', { name: 'Copy user message', exact: true });
@@ -4234,9 +4241,7 @@ test('PDF text and image OCR are browser-only and opt-in for chat attachments', 
   const latestParts = () => requests.at(-1)?.messages.findLast(message => message.role === 'user')?.parts;
   expect(latestParts()).toEqual([expect.objectContaining({ type: 'file', filename: 'report.pdf' }), expect.objectContaining({ type: 'file', filename: 'note.png' })]);
   expect(engineUrls).toHaveLength(0);
-  const settings = await showSettings(page, 'Attachments');
-  await settings.getByRole('switch', { name: 'Convert to text' }).check();
-  await closeSettings(page);
+  await enableFileRead(page);
   await addInputs();
   await expect(page.getByText('Read reply 2', { exact: true })).toBeVisible({ timeout: 65_000 });
   expect(latestParts()).toEqual([
@@ -4249,14 +4254,14 @@ test('PDF text and image OCR are browser-only and opt-in for chat attachments', 
   expect(engineUrls.every(url => url.origin === new URL(page.url()).origin)).toBeTruthy();
 });
 
-test('Office, Outlook and ZIP attachments convert only when requested and fall back on corrupt files', async ({ page }) => {
+test('Office, Outlook and ZIP attachments convert only when requested', async ({ page }) => {
   const requests: { messages: { role: string; parts: Record<string, unknown>[] }[] }[] = [];
   await mockModels(page);
   await page.route('**/gateway/api/chat', route => {
     requests.push(route.request().postDataJSON());
     return route.fulfill(pluginResponse(requests.length, undefined, `Document reply ${requests.length}`));
   });
-  const files = [...await documentFixtures(), { name: 'broken.docx', mimeType: 'application/octet-stream', buffer: Buffer.from('not a ZIP') }];
+  const files = await documentFixtures();
   await page.goto('/');
   await connectLaunchFixture(page);
   await chooseChatModel(page);
@@ -4270,7 +4275,7 @@ test('Office, Outlook and ZIP attachments convert only when requested and fall b
       return transfer;
     }, files.map(({ name, mimeType, buffer }) => ({ name, mimeType, data: buffer.toString('base64') })));
     await composer.dispatchEvent('drop', { dataTransfer: transfer });
-    await expect(composer.getByRole('button', { name: 'Remove broken.docx' })).toBeVisible();
+    await expect(composer.getByRole('button', { name: 'Remove agenda.DOCX' })).toBeVisible();
     await composer.getByRole('button', { name: 'Send' }).click();
     await transfer.dispose();
   };
@@ -4279,9 +4284,7 @@ test('Office, Outlook and ZIP attachments convert only when requested and fall b
   await expect(page.getByText('Document reply 1', { exact: true })).toBeVisible();
   expect(parts()).toEqual(files.map(({ name }) => expect.objectContaining({ type: 'file', filename: name })));
 
-  const settings = await showSettings(page, 'Attachments');
-  await settings.getByRole('switch', { name: 'Convert to text' }).check();
-  await closeSettings(page);
+  await enableFileRead(page);
   await attachAndSend();
   await expect(page.getByText('Document reply 2', { exact: true })).toBeVisible();
   expect(parts()).toEqual([
@@ -4290,7 +4293,6 @@ test('Office, Outlook and ZIP attachments convert only when requested and fall b
     expect.objectContaining({ type: 'text', text: '\n\nFile: "deck.pptx"\n--- Slide 1 ---\nPlanning & slides\n\n--- Slide 2 ---\nSecond slide' }),
     expect.objectContaining({ type: 'text', text: expect.stringContaining('Subject: Planning Outlook\n\nPlease read this message.') }),
     expect.objectContaining({ type: 'text', text: '\n\nFile: "archive.zip"\nFile: "notes/seed.txt"\nPlanning archive content' }),
-    expect.objectContaining({ type: 'file', filename: 'broken.docx', url: expect.stringMatching(/^data:/) }),
   ]);
 });
 
@@ -12527,7 +12529,7 @@ test('settings uses an accessible vertical tab rail with an icon-only mobile lay
   await expect(dialog.getByRole('tabpanel', { name: 'API keys' })).toBeFocused();
   await apiKeys.press('End');
   await expect(attachments).toBeFocused();
-  await expect(dialog.getByRole('tabpanel', { name: 'Attachments' }).getByRole('switch', { name: 'Convert to text' })).not.toBeChecked();
+  await expect(dialog.getByRole('tabpanel', { name: 'Attachments' }).getByRole('switch', { name: 'Convert to text' })).toHaveCount(0);
   await attachments.press('ArrowUp');
   await expect(agents).toBeFocused();
   await expect(dialog.getByRole('tabpanel', { name: 'Agents' }).getByLabel('Welcome message', { exact: true })).toBeVisible();

@@ -46,7 +46,7 @@ test('local plugins are opt-in and history-scoped on Gateway and all three Direc
     { ...defaultChatPreferences, delay: 500, plugins: selected });
   assert.deepEqual(normalizeChatPreferences({ delay: -1, plugins: null, convertAttachmentsToText: true,
     remoteSkillIds: ['openai/skill_1', false, '  ', 'openai/skill_1', 'anthropic/skill_2'] }),
-    { ...defaultChatPreferences, delay: 0, remoteSkillIds: ['openai/skill_1', 'anthropic/skill_2'], convertAttachmentsToText: true });
+    { ...defaultChatPreferences, delay: 0, remoteSkillIds: ['openai/skill_1', 'anthropic/skill_2'], fileRead: { enabled: true, execution: 'client' } });
 });
 
 test('preferences only restore supported sidebar pins', () => {

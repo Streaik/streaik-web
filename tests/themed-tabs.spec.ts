@@ -2,13 +2,28 @@ import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { selectKeyProvider } from './provider-key-picker';
 
-async function openChatSettings(page: Page, theme: 'shadcn' | 'fluent' | 'html' | 'bootstrap' | 'material' | 'antdesign', width = 320) {
+type Theme = 'shadcn' | 'fluent' | 'html' | 'bootstrap' | 'material' | 'antdesign';
+
+async function loadTheme(page: Page, theme: Theme) {
   await page.addInitScript(theme => localStorage.setItem('streaik.theme', theme), theme);
   await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [
     { id: 'openai/gpt-4.1-mini', type: 'language', name: 'Theme fixture model' },
   ] } }));
   await page.route('**/gateway/v1/skills?*', route => route.fulfill({ json: { data: [], has_more: false } }));
   await page.goto('/');
+}
+
+async function openToolsSidebar(page: Page, theme: Theme) {
+  await loadTheme(page, theme);
+  await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
+  await dialog.getByRole('tab', { name: /^Tools(?: \(\d+\))?$/ }).click();
+  await page.setViewportSize({ width: 800, height: 720 });
+  return dialog;
+}
+
+async function openChatSettings(page: Page, theme: Theme, width = 320) {
+  await loadTheme(page, theme);
   await page.getByRole('button', { name: 'Account menu', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
   const appSettings = page.getByRole('dialog', { name: 'Settings', exact: true });
@@ -46,11 +61,10 @@ async function expectSelected(dialog: Locator, tab: Locator, label: string) {
 }
 
 test('the chat Tools sidebar shows its labels only on desktop', async ({ page }) => {
-  const { dialog, tools } = await openChatSettings(page, 'material', 800);
-  await tools.click();
+  const dialog = await openToolsSidebar(page, 'material');
   const sidebar = dialog.getByRole('tablist', { name: 'Tool sections', exact: true });
   const sectionTab = (name: string) => sidebar.getByRole('tab', { name, exact: true });
-  const sections = ['Hosted', 'Local', 'Choice'];
+  const sections = ['Hosted', 'Local', 'Choice', 'Extensions'];
 
   for (const name of sections) await expect(sectionTab(name).getByText(name, { exact: true })).toBeVisible();
 
@@ -191,8 +205,7 @@ test('Ant Design chat tabs use native line tabs with linked panels and overflow'
 });
 
 test('Ant Design Tools use vertical tabs with icon-only labels on narrow screens', async ({ page }) => {
-  const { dialog, tools } = await openChatSettings(page, 'antdesign', 800);
-  await tools.click();
+  const dialog = await openToolsSidebar(page, 'antdesign');
   const list = dialog.getByRole('tablist', { name: 'Tool sections', exact: true });
   const hosted = list.getByRole('tab', { name: 'Hosted', exact: true });
   const local = list.getByRole('tab', { name: 'Local', exact: true });
@@ -202,7 +215,7 @@ test('Ant Design Tools use vertical tabs with icon-only labels on narrow screens
     const indicator = await list.locator('.ant-tabs-ink-bar').boundingBox();
     return indicator ? indicator.height > indicator.width : false;
   }).toBe(true);
-  for (const name of ['Hosted', 'Local', 'Choice']) {
+  for (const name of ['Hosted', 'Local', 'Choice', 'Extensions']) {
     const label = list.getByRole('tab', { name, exact: true }).getByText(name, { exact: true });
     await expect(label).toBeVisible();
     await expect.poll(() => label.evaluate(el => el.scrollWidth - el.clientWidth), {
