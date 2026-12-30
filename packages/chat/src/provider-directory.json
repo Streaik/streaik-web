@@ -1,5 +1,5 @@
 {
-  "sourceManifestSha256": "47c4b4514289d8a9a555b8946dad5d8da39392fe11d4b99dc12a9dd37724232e",
+  "sourceManifestSha256": "c8ae6571975feeec620622620dec31f1cbedee7a026c95b40e441fca5b72810f",
   "providers": [
     {
       "id": "openai",
@@ -511,9 +511,12 @@
       "name": "FrontiereAI",
       "description": "Frontière AI is an OpenAI-compatible gateway to open-source models, with per-model jurisdiction labels distinguishing EU-sovereign providers from US-operated fast access.",
       "category": "gateway_router",
+      "country": "FR",
       "urls": {
         "homepage": "https://getfrontiereai.eu",
-        "docs": "https://getfrontiereai.eu/openapi.json"
+        "docs": "https://getfrontiereai.eu/openapi.json",
+        "privacyPolicy": "https://getfrontiereai.eu/privacy",
+        "termsOfService": "https://getfrontiereai.eu/terms"
       },
       "apiBaseUrl": "https://getfrontiereai.eu/api/v1",
       "endpoints": {
@@ -967,6 +970,7 @@
       "name": "Coze",
       "description": "Chat with published Coze bots and discover available bots across your Coze workspaces.",
       "category": "inference_compute",
+      "country": "SG",
       "urls": {
         "homepage": "https://www.coze.com/",
         "docs": "https://www.coze.com/open/docs",
@@ -1408,7 +1412,9 @@
       "urls": {
         "homepage": "https://tarkahq.com",
         "docs": "https://tarkahq.com/docs",
-        "pricing": "https://tarkahq.com/pricing"
+        "pricing": "https://tarkahq.com/pricing",
+        "termsOfService": "https://tarkahq.com/terms/",
+        "privacyPolicy": "https://tarkahq.com/privacy/"
       }
     },
     {
@@ -1915,6 +1921,20 @@
         "language": [
           "/v1/chat/completions"
         ]
+      }
+    },
+    {
+      "id": "hotapi",
+      "name": "HotAPI",
+      "description": "HotAPI is a pay-as-you-go API gateway for uncensored video, image, voice, and chat models behind a single key.",
+      "category": "gateway_router",
+      "urls": {
+        "homepage": "https://hotapi.ai",
+        "docs": "https://hotapi.ai/docs/getting-started",
+        "console": "https://hotapi.ai/dashboard",
+        "termsOfService": "https://hotapi.ai/legal/terms",
+        "privacyPolicy": "https://hotapi.ai/legal/privacy",
+        "pricing": "https://hotapi.ai/pricing"
       }
     },
     {
@@ -2701,7 +2721,9 @@
       "category": "gateway_router",
       "urls": {
         "homepage": "https://xalen.io/",
-        "docs": "https://xalen.io/docs"
+        "docs": "https://xalen.io/docs",
+        "termsOfService": "https://xalen.io/terms.html",
+        "privacyPolicy": "https://xalen.io/privacy.html"
       },
       "apiBaseUrl": "https://api.xalen.io",
       "endpoints": {
@@ -5484,6 +5506,7 @@
       "name": "BlockRun",
       "description": "The payment rail for AI — models, data, and everything in between. 30+ LLMs + a data marketplace. Pay-per-request with USDC via x402.",
       "category": "gateway_router",
+      "country": "US",
       "regions": [
         "World"
       ],
@@ -6478,6 +6501,7 @@
         "docs": "https://docs.shuttleai.com",
         "console": "https://shuttleai.com/dashboard",
         "pricing": "https://shuttleai.com/plans",
+        "termsOfService": "https://shuttleai.com/terms",
         "privacyPolicy": "https://shuttleai.com/privacy"
       }
     },
@@ -7092,6 +7116,7 @@
       "name": "LibertAI",
       "description": "LibertAI is a decentralized, private AI platform powered by Aleph Cloud. Open-source models, confidential inference API, and AI agents — with privacy you can verify.",
       "category": "inference_compute",
+      "country": "FR",
       "regions": [
         "World"
       ],
@@ -7722,7 +7747,9 @@
       "urls": {
         "homepage": "https://tigercity.ai/",
         "docs": "https://tigercity.ai/apiref",
-        "console": "https://tigercity.ai/playground"
+        "console": "https://tigercity.ai/playground",
+        "termsOfService": "https://tigercity.ai/docs/terms",
+        "privacyPolicy": "https://tigercity.ai/docs/privacy"
       }
     },
     {
@@ -9962,7 +9989,8 @@
         "homepage": "https://platform.stepfun.ai",
         "pricing": "https://platform.stepfun.ai/docs/pricing/details",
         "docs": "https://platform.stepfun.ai/docs/en/overview/concept",
-        "privacyPolicy": "https://platform.stepfun.com/legal/privacy-policy.html"
+        "privacyPolicy": "https://platform.stepfun.com/legal/privacy-policy.html",
+        "termsOfService": "https://platform.stepfun.com/legal/user-agreement.html"
       }
     },
     {
@@ -10041,6 +10069,7 @@
       "name": "SunoAPI",
       "description": "Generate professional, watermark-free music with fast streaming output and affordable pricing—your perfect choice for seamless music API integration.",
       "category": "media_voice",
+      "country": "US",
       "regions": [
         "World"
       ],
@@ -10060,7 +10089,9 @@
         "homepage": "https://sundaypyjamas.com",
         "docs": "https://docs.sundaypyjamas.com",
         "console": "https://suite.sundaypyjamas.com",
-        "pricing": "https://sundaypyjamas.com/pricing"
+        "pricing": "https://sundaypyjamas.com/pricing",
+        "termsOfService": "https://sundaypyjamas.com/terms",
+        "privacyPolicy": "https://sundaypyjamas.com/privacy"
       }
     },
     {
@@ -10493,6 +10524,7 @@
         "homepage": "https://www.openhands.dev",
         "docs": "https://docs.openhands.dev",
         "pricing": "https://www.openhands.dev/pricing",
+        "termsOfService": "https://www.openhands.dev/tos",
         "privacyPolicy": "https://www.openhands.dev/privacy"
       }
     },
@@ -10629,6 +10661,7 @@
       "name": "Blade",
       "description": "European-hosted, OpenAI-compatible inference for chat, audio, video, and document models.",
       "category": "gateway_router",
+      "country": "FR",
       "regions": [
         "Europe"
       ],
@@ -13063,6 +13096,7 @@
       "name": "Clarifai",
       "description": "A platform for deploying and using AI models through APIs.",
       "category": "model_provider",
+      "country": "US",
       "urls": {
         "homepage": "https://www.clarifai.com",
         "docs": "https://docs.clarifai.com/resources/api-overview/"
@@ -13073,6 +13107,7 @@
       "name": "MangoBoost",
       "description": "AI inference services and APIs.",
       "category": "inference_compute",
+      "country": "KR",
       "urls": {
         "homepage": "https://mangoboost.io",
         "docs": "https://inference.mangoboost.io/docs/",
@@ -13449,6 +13484,7 @@
       "name": "SpeakAI",
       "description": "Speak AI provides audio and video transcription, AI chat over your media library, and live transcription over Socket.IO with short-lived browser tokens.",
       "category": "media_voice",
+      "country": "CA",
       "regions": [
         "Americas"
       ],
@@ -13562,6 +13598,7 @@
       "urls": {
         "homepage": "https://tilde.ai",
         "docs": "https://help.tilde.ai/tilde-mt/for-developers/tilde-mt-api/",
+        "termsOfService": "https://tilde.ai/terms-of-service/",
         "privacyPolicy": "https://tilde.ai/privacy-policy/",
         "console": "https://translate.tilde.ai"
       }
@@ -14179,6 +14216,19 @@
         "termsOfService": "https://neuronai.uz/uz/terms/",
         "privacyPolicy": "https://neuronai.uz/uz/privacy-policy/",
         "pricing": "https://neuronai.uz/uz/pricing/"
+      }
+    },
+    {
+      "id": "newportai",
+      "name": "NewportAI",
+      "description": "NewportAI is a generative AI platform for avatar, voice, image and video generation, offering the DreamAPI model APIs for lip sync, video, image and audio generation.",
+      "category": "media_voice",
+      "country": "US",
+      "urls": {
+        "homepage": "https://newportai.com",
+        "docs": "https://api.newportai.com",
+        "termsOfService": "https://newportai.com/terms-of-service",
+        "privacyPolicy": "https://newportai.com/privacy-policy"
       }
     },
     {
@@ -15516,6 +15566,7 @@
         "homepage": "https://ezolabs.net",
         "pricing": "https://ezolabs.net/inference",
         "docs": "https://ezolabs.net/inference",
+        "termsOfService": "https://ezolabs.net/terms",
         "privacyPolicy": "https://ezolabs.net/privacy-policy"
       }
     },
@@ -15864,7 +15915,9 @@
       "category": "gateway_router",
       "urls": {
         "homepage": "https://velqa.dev",
-        "docs": "https://velqa.dev/docs/en"
+        "docs": "https://velqa.dev/docs/en",
+        "termsOfService": "https://velqa.dev/en/terms",
+        "privacyPolicy": "https://velqa.dev/en/privacy"
       }
     },
     {
@@ -17305,6 +17358,98 @@
         "privacyPolicy": "https://openinfer.ai/privacy/",
         "termsOfService": "https://openinfer.ai/terms/"
       }
+    },
+    {
+      "id": "rendergrid",
+      "name": "Rendergrid",
+      "description": "Rendergrid is a pay-per-use API for image, video and text generation with one key and one balance for all models.",
+      "category": "gateway_router",
+      "country": "UZ",
+      "urls": {
+        "homepage": "https://rendergrid.io",
+        "docs": "https://rendergrid.io/docs/quickstart",
+        "console": "https://rendergrid.io/portal",
+        "termsOfService": "https://rendergrid.io/legal/terms",
+        "privacyPolicy": "https://rendergrid.io/legal/privacy",
+        "pricing": "https://rendergrid.io/pricing"
+      }
+    },
+    {
+      "id": "cuddler",
+      "name": "Cuddler",
+      "description": "Cuddler is an AI video studio and prepaid API giving one key access to video, image, speech and music models from ByteDance, Kling, Google, OpenAI, MiniMax and others.",
+      "category": "gateway_router",
+      "country": "SG",
+      "urls": {
+        "homepage": "https://cuddler.ai",
+        "docs": "https://platform.cuddler.ai/docs",
+        "console": "https://platform.cuddler.ai/console",
+        "termsOfService": "https://cuddler.ai/terms",
+        "privacyPolicy": "https://cuddler.ai/privacy",
+        "pricing": "https://platform.cuddler.ai/pricing"
+      }
+    },
+    {
+      "id": "spicyapi",
+      "name": "SpicyAPI",
+      "description": "SpicyAPI is an uncensored AI API and studio giving one key access to image, video, audio and chat models from ByteDance, Alibaba, OpenAI, Google, xAI and others, billed per call from a prepaid balance.",
+      "category": "gateway_router",
+      "country": "US",
+      "urls": {
+        "homepage": "https://spicyapi.ai",
+        "docs": "https://docs.spicyapi.ai/docs",
+        "console": "https://spicyapi.ai/console",
+        "termsOfService": "https://spicyapi.ai/legal/terms",
+        "privacyPolicy": "https://spicyapi.ai/legal/privacy",
+        "pricing": "https://spicyapi.ai/pricing"
+      }
+    },
+    {
+      "id": "useapinet",
+      "name": "useapinet",
+      "description": "useapi.net is an independent third-party REST API service for Google Flow, Muse, HappyWan, Dreamina, Kling, PixVerse, Mureka, MiniMax, Runway, ACE Music and other AI video, image and music websites, using your own subscriptions on those services.",
+      "category": "media_voice",
+      "country": "US",
+      "urls": {
+        "homepage": "https://useapi.net",
+        "docs": "https://useapi.net/docs",
+        "pricing": "https://useapi.net/prices",
+        "termsOfService": "https://useapi.net/docs/legal",
+        "privacyPolicy": "https://useapi.net/docs/legal"
+      }
+    },
+    {
+      "id": "multiversecomputing",
+      "name": "MultiverseComputing",
+      "description": "Multiverse Computing offers the CompactifAI inference API, serving its compressed models and leading open models through OpenAI-compatible endpoints.",
+      "category": "model_provider",
+      "country": "ES",
+      "regions": [
+        "Europe",
+        "Americas"
+      ],
+      "urls": {
+        "homepage": "https://multiversecomputing.com",
+        "docs": "https://docs.compactif.ai",
+        "pricing": "https://docs.compactif.ai/pricing",
+        "termsOfService": "https://docs.compactif.ai/terms-of-service",
+        "privacyPolicy": "https://multiversecomputing.com/privacy-policy"
+      }
+    },
+    {
+      "id": "retellai",
+      "name": "RetellAI",
+      "description": "Build, test, and deploy AI voice agents for inbound and outbound calls. Book appointments, update CRMs during calls, and transfer callers to your team.",
+      "category": "media_voice",
+      "country": "US",
+      "urls": {
+        "homepage": "https://www.retellai.com",
+        "docs": "https://docs.retellai.com",
+        "console": "https://dashboard.retellai.com",
+        "pricing": "https://www.retellai.com/pricing",
+        "privacyPolicy": "https://www.retellai.com/privacy-policy",
+        "termsOfService": "https://www.retellai.com/terms-of-service"
+      }
     }
   ],
   "forms": [
@@ -17389,6 +17534,213 @@
                 }
               ]
             ]
+          }
+        }
+      }
+    },
+    {
+      "id": "forms/albastar/language.json",
+      "provider": "albastar",
+      "type": "language",
+      "routes": [
+        "/api/chat",
+        "/v1/chat/completions"
+      ],
+      "priority": 0,
+      "schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "title": "Albastar chat",
+        "type": "object",
+        "properties": {
+          "chat_template_kwargs": {
+            "title": "Template",
+            "type": "object",
+            "properties": {
+              "enable_thinking": {
+                "title": "Thinking",
+                "type": "boolean"
+              }
+            }
+          },
+          "priority": {
+            "title": "Priority",
+            "type": "string",
+            "enum": [
+              "low",
+              "normal",
+              "high"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "forms/albastar/image.json",
+      "provider": "albastar",
+      "type": "image",
+      "routes": [
+        "/api/chat",
+        "/api/images",
+        "/v1/images/generations",
+        "/v1/images/edits"
+      ],
+      "priority": 0,
+      "schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "title": "Albastar image",
+        "type": "object",
+        "properties": {
+          "steps": {
+            "title": "Steps",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          },
+          "strength": {
+            "title": "Image strength",
+            "type": "number",
+            "minimum": 0.05,
+            "maximum": 1
+          }
+        }
+      }
+    },
+    {
+      "id": "forms/albastar/video.json",
+      "provider": "albastar",
+      "type": "video",
+      "routes": [
+        "/api/chat",
+        "/api/videos"
+      ],
+      "priority": 0,
+      "schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "title": "Albastar video",
+        "type": "object",
+        "properties": {
+          "cfg": {
+            "title": "Guidance",
+            "type": "number",
+            "minimum": 1,
+            "maximum": 5
+          },
+          "first_frame_strength": {
+            "title": "First frame strength",
+            "type": "number",
+            "minimum": 0.1,
+            "maximum": 1
+          },
+          "negative_prompt": {
+            "title": "Negative prompt",
+            "type": "string",
+            "maxLength": 2000
+          }
+        }
+      }
+    },
+    {
+      "id": "forms/albastar/speech/model/ace.json",
+      "provider": "albastar",
+      "type": "speech",
+      "routes": [
+        "/api/chat",
+        "/api/speech",
+        "/v1/audio/speech"
+      ],
+      "models": [
+        "albastar/ace",
+        "albastar/ace",
+        "albastar/yue2"
+      ],
+      "priority": 3,
+      "schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "title": "Albastar music",
+        "type": "object",
+        "properties": {
+          "title": {
+            "title": "Title",
+            "type": "string",
+            "maxLength": 80
+          },
+          "lyrics": {
+            "title": "Lyrics",
+            "type": "string",
+            "maxLength": 6000
+          },
+          "instrumental": {
+            "title": "Instrumental",
+            "type": "boolean"
+          },
+          "duration_s": {
+            "title": "Duration (s)",
+            "type": "number",
+            "minimum": 10,
+            "maximum": 300
+          },
+          "seed": {
+            "title": "Seed",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          }
+        }
+      }
+    },
+    {
+      "id": "forms/voicefinder/speech.json",
+      "provider": "voicefinder",
+      "type": "speech",
+      "routes": [
+        "/api/chat",
+        "/api/speech",
+        "/v1/audio/speech"
+      ],
+      "priority": 0,
+      "schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "title": "Voicefinder speech",
+        "type": "object",
+        "properties": {
+          "style_id": {
+            "title": "Style ID",
+            "type": "string"
+          },
+          "direction": {
+            "title": "Direction",
+            "type": "string",
+            "maxLength": 500
+          },
+          "natural_direction": {
+            "title": "Interpret directions",
+            "type": "boolean"
+          },
+          "emotion_intensity": {
+            "title": "Emotion intensity",
+            "type": "number",
+            "minimum": 1,
+            "maximum": 6
+          },
+          "cfg_scale": {
+            "title": "Voice fidelity",
+            "type": "number",
+            "minimum": 1,
+            "maximum": 4
+          },
+          "inference_steps": {
+            "title": "Steps",
+            "type": "integer",
+            "enum": [
+              24,
+              32
+            ]
+          },
+          "seed": {
+            "title": "Seed",
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295
           }
         }
       }
@@ -24433,7 +24785,9 @@
       "provider": "deepscript",
       "type": "transcription",
       "routes": [
-        "/api/transcriptions"
+        "/api/transcriptions",
+        "/v1/audio/transcriptions",
+        "/api/chat"
       ],
       "priority": 0,
       "schema": {
@@ -24448,11 +24802,41 @@
               "type": "string"
             }
           },
+          "vocabulary_id": {
+            "title": "Vocabulary ID",
+            "type": "string"
+          },
           "num_speakers": {
             "title": "Number of speakers",
             "type": "integer",
             "minimum": 1,
             "maximum": 50
+          },
+          "min_speakers": {
+            "title": "Minimum speakers",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          },
+          "max_speakers": {
+            "title": "Maximum speakers",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          }
+        },
+        "dependencies": {
+          "min_speakers": [
+            "max_speakers"
+          ],
+          "max_speakers": [
+            "min_speakers"
+          ],
+          "num_speakers": {
+            "properties": {
+              "min_speakers": false,
+              "max_speakers": false
+            }
           }
         }
       }
