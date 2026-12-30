@@ -4,6 +4,24 @@ import { completeSpeechResult, readSpeech, restoreSpeechAudio, speechRequestBody
 import { transcriptionBody } from '../packages/gateway/src/transcriptions.ts';
 import { defaultSpeechPreferences, normalizeSpeechPreferences, resolveSpeechRoute, speechOptionsForModel } from '../packages/chat/src/speechPreferences.ts';
 
+test('Sawtak preserves the effective PCM rate and finalizes streamed WAV only after finish', async () => {
+  const model = 'sawtakarabi/arabic-tts-1/amal';
+  const request = { model, text: 'مرحبا' };
+  const response = frames => new Response(frames.map(frame => `data: ${JSON.stringify(frame)}\n\n`).join(''),
+    { headers: { 'content-type': 'text/event-stream' } });
+  const pcm = { type: 'audio', audio: 'AQIDBA==', audioFormat: { type: 'pcm', rate: 44100 } };
+  const result = await readSpeech('/api/speech/stream', response([pcm, { type: 'finish' }]), request);
+  assert.equal(new DataView(await result.audio.arrayBuffer()).getUint32(24, true), 44100);
+  assert.equal(result.gatewayCost, undefined);
+  const bytes = new Uint8Array(await result.audio.arrayBuffer());
+  bytes.fill(255, 4, 8); bytes.fill(255, 40, 44);
+  const split = [bytes.slice(0, 3), bytes.slice(3)].map(chunk => ({ type: 'audio', audio: Buffer.from(chunk).toString('base64'),
+    audioFormat: { type: 'wav', rate: 44100 } }));
+  await assert.rejects(readSpeech('/api/speech/stream', response(split), request));
+  const wav = await readSpeech('/api/speech/stream', response([...split, { type: 'finish' }]), request);
+  assert.deepEqual(await wav.audio.arrayBuffer(), await result.audio.arrayBuffer());
+});
+
 test('Raya emits playable PCM before completion and preserves a 22.05 kHz download', async () => {
   const model = 'raya/bakbak-tts/m1/mr/voice_001';
   const route = resolveSpeechRoute('websocket', { id: model, provider: 'raya' });
