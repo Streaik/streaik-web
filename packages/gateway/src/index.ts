@@ -26,6 +26,8 @@ import type { HostedMcpTool } from './hostedMcp.ts';
 export type { HostedMcpTool } from './hostedMcp.ts';
 import { anthropicChatProtocolHeaders, withScopedChatOptions } from './nativeToolOptions.ts';
 import { decisionChoiceBody, gatewayDecisionEndpoints, readDecisionChoice } from './decisionChoice.ts';
+import type { Experimental_ExtractionField } from 'ai';
+export type { Experimental_ExtractionField as ExtractionField } from 'ai';
 import { decisionSearchBody, readDecisionSearch } from './decisionSearch.ts';
 import type { DecisionChoice, DecisionChoiceResult, GatewayDecisionEndpoint } from './decisionChoice.ts';
 import { imageRequestBody, isImageEndpoint, readImageResponse } from './images.ts';
@@ -790,6 +792,17 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
       return readLiveTranscriptionCredential(model, payload, language, speechmatics?.region, addis, catalogRealtime);
     },
     decideChoiceResult,
+    async extract(model: string, fields: Record<string, Experimental_ExtractionField>,
+      state: readonly ({ type: 'text'; text: string } | { type: 'file'; filename: string; mediaType: string; data: { type: 'data'; data: string } })[],
+      referenceDate?: string, signal?: AbortSignal): Promise<unknown> {
+      const provider = qualifiedModelProvider(model);
+      if (!provider) throw new GatewayError('Choose a valid language model.');
+      const response = await request(root && new URL('api/extractions', root).href, { kind: 'chat', provider }, {
+        method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify({ model, fields, state, referenceDate }), signal,
+      });
+      return response.json();
+    },
     async decideSearch(endpoint: GatewayDecisionEndpoint, model: string, input: JSONValue, predicates: readonly string[], signal: AbortSignal) {
       const provider = /^([a-z0-9-]+)\/.+$/u.exec(model)?.[1];
       if (!provider || !gatewayDecisionEndpoints.includes(endpoint) || !predicates.length || predicates.length > 32)

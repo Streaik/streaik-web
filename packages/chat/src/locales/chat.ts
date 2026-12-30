@@ -12,6 +12,7 @@ export const chatMessages = {
   'Rate limited. Retrying shortly…': ['Te veel verzoeken. Straks opnieuw proberen…', 'Demasiadas solicitudes. Reintentando en breve…'],
   'Service busy. Retrying shortly…': ['Service is druk. Straks opnieuw proberen…', 'Servicio ocupado. Reintentando en breve…'],
   'Structure': ['Structuur', 'Estructura'],
+  'Extraction': ['Extractie', 'Extracción'],
   'Structured Output Agent': ['Gestructureerde-uitvoeragent', 'Agente de salida estructurada'],
   'Add structure': ['Structuur toevoegen', 'Añadir estructura'],
   'Search structure': ['Structuur zoeken', 'Buscar estructura'],

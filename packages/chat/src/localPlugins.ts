@@ -13,6 +13,7 @@ import type { LocalToolSpec, PluginContext, Property, ToolDefinition } from './l
 import { skillEditorTools } from './skillEditorTools.ts';
 import { isJsonObject, structurePluginId } from './structure.ts';
 import { structureTools } from './structurePlugin.ts';
+import { extractionPluginId, extractionTools } from './extractionPlugin.ts';
 import { activateSkill, discoveredSkillTools, readSkillResource, skillTools } from './skillTools.ts';
 import { clientReadResourceName, readResourceTool } from './mcpChatContext.ts';
 import { agentEditorTools, agentRuntimeTools } from './localAgentTools.ts';
@@ -216,17 +217,19 @@ export const localPlugins = [
   ] },
   { id: skillEditorPluginId, label: 'Skill Editor', requiresHistory: false, tools: skillEditorTools },
   { id: structurePluginId, label: 'Structure', requiresHistory: false, tools: structureTools },
+  { id: extractionPluginId, label: 'Extraction', requiresHistory: false, tools: extractionTools },
   { id: agentRuntimePluginId, label: 'Agent Runtime', requiresHistory: false, tools: agentRuntimeTools },
   { id: agentEditorPluginId, label: 'Agent Editor', requiresHistory: false, tools: agentEditorTools },
   { id: googleMultiSpeakerPluginId, label: 'Google Multi Speaker', requiresHistory: false, tools: googleMultiSpeakerTools },
 ] as const;
 export type LocalPluginId = (typeof localPlugins)[number]['id'];
-export type LocalPluginCapabilities = { runtimeConfigured: boolean; runtimeEnabled: boolean; agentEditor: boolean; transcriptFiles: boolean; files: boolean; memory?: boolean };
+export type LocalPluginCapabilities = { runtimeConfigured: boolean; runtimeEnabled: boolean; agentEditor: boolean; transcriptFiles: boolean; files: boolean; memory?: boolean; extraction?: boolean };
 
 export function localPluginAvailability(id: LocalPluginId, capabilities?: LocalPluginCapabilities): 'enabled' | 'disabled' | 'hidden' {
   if (id === agentRuntimePluginId) return !capabilities?.runtimeConfigured ? 'hidden' : capabilities.runtimeEnabled ? 'enabled' : 'disabled';
   if (id === agentEditorPluginId && !capabilities?.agentEditor) return 'disabled';
   if (id === googleMultiSpeakerPluginId && !capabilities?.transcriptFiles) return 'disabled';
+  if (id === extractionPluginId && (!capabilities?.files || !capabilities.extraction)) return 'disabled';
   if ((id === filesPluginId || id === canvasPluginId) && !capabilities?.files) return 'disabled';
   if (id === memoryPluginId && !capabilities?.memory) return 'disabled';
   return 'enabled';

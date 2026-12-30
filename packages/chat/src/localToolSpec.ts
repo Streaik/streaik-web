@@ -19,6 +19,7 @@ export type SkillEditorStore = {
 };
 export type PluginContext = {
   saveStructure?: (format: StructureFormat) => Promise<Structure>;
+  extraction?: { structures: () => readonly Structure[]; extract: Gateway['extract'] };
   catalog: readonly CatalogModel[]; history: readonly Conversation[];
   signal?: AbortSignal;
   searchConversationText?: SearchConversationText;
@@ -43,7 +44,7 @@ export type PluginContext = {
 };
 export type Property = { type: 'string'; description: string; enum?: string[]; minLength?: number; maxLength?: number }
   | { type: 'integer' | 'number'; description: string; minimum?: number }
-  | { type: 'boolean'; description: string }
+  | { type: 'boolean'; description: string; default?: boolean }
   | { type: 'array'; description: string; minItems: number; maxItems: number; items: { type: 'integer' } }
   | { type: 'object'; description: string };
 export type LocalToolSpec = {

@@ -112,6 +112,7 @@ import { defaultSkillVersion } from './skillBundles';
 import { SkillsView } from './SkillsView';
 import { StructureView } from './StructureView';
 import { readStructureFormat, structurePluginId, structureRoleId } from './structure';
+import { extractionPluginId } from './extractionPlugin';
 import type { StructureFormat } from './structure';
 import { createStructureAgent } from './structurePlugin';
 import { useStructures } from './useStructures';
@@ -1721,6 +1722,7 @@ function ConversationController({ appName, gateway, connection, conversation, hi
     agentEditor: !!agents,
     transcriptFiles: !!fileLibrary?.editable,
     files: !!fileLibrary?.tools,
+    extraction: hasGateway && structures.ready && !structures.failed,
     memory: !!scope && !hostedRoute,
   };
   const enabledPlugins: typeof preferences.plugins = preferences.plugins.filter(id => id !== skillSearchPluginId);
@@ -2043,6 +2045,7 @@ function ConversationController({ appName, gateway, connection, conversation, hi
             history: tool.plugin.requiresHistory ? readHistory?.() ?? [] : [],
             activeConversationId: conversation.id,
             saveStructure: pluginReady && pluginId === structurePluginId && structures.ready && !structures.failed ? structures.save : undefined,
+            extraction: pluginReady && pluginId === extractionPluginId ? { structures: structures.read, extract: gateway.extract } : undefined,
             agentEditor: pluginReady && pluginId === agentEditorPluginId ? agents?.local : undefined,
             agentRuntime: pluginReady && pluginId === agentRuntimePluginId && runtime && agents ? {
               read: agents.local.read,
@@ -2056,7 +2059,7 @@ function ConversationController({ appName, gateway, connection, conversation, hi
             transcriptSpeech: pluginReady && pluginId === googleMultiSpeakerPluginId && hasGateway && contentStorage?.speech ? {
               generate: (...args) => gateway.generateSpeech(...args), library: contentStorage.speech, catalog: agentModels?.catalog ?? turn.catalog,
             } : undefined,
-            fileLibrary: pluginReady && pluginId === filesPluginId ? fileLibrary?.tools : undefined,
+            fileLibrary: pluginReady && (pluginId === filesPluginId || pluginId === extractionPluginId) ? fileLibrary?.tools : undefined,
             editorFiles: pluginReady && pluginId === canvasPluginId ? editorFiles : undefined,
             memoryScope: pluginReady && pluginId === memoryPluginId ? scope : undefined,
             captureMarkdown: pluginId === canvasPluginId ? snapshot => { preview = snapshot; } : undefined,
