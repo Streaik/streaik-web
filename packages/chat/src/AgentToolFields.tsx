@@ -1,7 +1,7 @@
 import { isObject } from './agentDefinition';
 import type { JsonObject } from './agentDefinition';
-import { agentExtraction, extractionSettings, extractionStructures } from './chatExtraction';
-import { ExtractionCard } from './ExtractionCard';
+import { agentExtraction, agentFileRead, extractionSettings, extractionStructures, fileReadSettings } from './chatExtraction';
+import { ExtractionCard, FileReadCard } from './ExtractionCard';
 import type { Structure } from './structure';
 import type { CatalogModel } from '@streaik/gateway';
 import type { AgentDraft } from './agentDraft';
@@ -56,7 +56,10 @@ export function AgentToolsFields({ draft, patch, catalog, structures }: Props & 
       </>}
     </section>;
   });
-  return <>{cards}<ExtractionCard models={catalog} structures={extractionStructures(structures)} value={extractionSettings(extraction)} onChange={settings => {
+  return <>{cards}<FileReadCard value={fileReadSettings(tools.find(tool => isObject(tool) && tool.type === 'file_read'))} onChange={settings => {
+    const rest = tools.filter(tool => !isObject(tool) || tool.type !== 'file_read');
+    patch({ tools: settings.enabled ? [...rest, agentFileRead(settings)] : rest });
+  }} /><ExtractionCard models={catalog} structures={extractionStructures(structures)} value={extractionSettings(extraction)} onChange={settings => {
     const rest = tools.filter(tool => !isObject(tool) || tool.type !== 'extraction');
     patch({ tools: settings.enabled ? [...rest, agentExtraction(settings) as JsonObject] : rest });
   }} /></>;

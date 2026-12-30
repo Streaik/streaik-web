@@ -5,7 +5,8 @@ import { Fragment, useId, useLayoutEffect, useMemo, useRef, useState } from 'rea
 import type { RefObject } from 'react';
 import { ChatIcon } from './ChatIcon';
 import { ChatToolCard } from './ChatToolCard';
-import { ExtractionCard } from './ExtractionCard';
+import { ExtractionCard, FileReadCard } from './ExtractionCard';
+import { attachmentConfigurationError } from './chatExtraction';
 import type { extractionStructures } from './chatExtraction';
 import { ChatConfigurationSaveCard } from './ChatConfigurationSaveCard';
 import type { ChatConfigurationSaveCardProps } from './ChatConfigurationSaveCard';
@@ -57,7 +58,7 @@ import type { HostedPluginPreview } from './chatHostedPlugins';
 
 type DialogRef = RefObject<HTMLDialogElement | null>;
 type ChatSettingsTab = 'general' | 'model-context' | 'tools' | 'tool-configuration' | 'realtime' | ChatProviderId;
-const allToolSections = [['hosted', 'Hosted'], ['local', 'Local'], ['choice', 'Choice']] as const;
+const allToolSections = [['hosted', 'Hosted'], ['local', 'Local'], ['choice', 'Choice'], ['plugins', 'Extensions']] as const;
 const toolChoices = [['auto', 'Automatic'], ['none', 'None'], ['required', 'Required']] as const;
 type ToolSection = (typeof allToolSections)[number][0];
 
@@ -150,7 +151,7 @@ export function ChatSettingsDialog({ dialog, value, onChange, toolDefaults, prov
   const id = useId();
   const mcpKeys = new Map<string, string>();
   const hostedRows = hostedConfigTools.flatMap((tool): ToolConfigurationRow[] => {
-    if (tool.type === 'tool_search' || tool.type === 'wait' || tool.type === 'resource_read' || tool.type === 'extraction') return [];
+    if (tool.type === 'tool_search' || tool.type === 'wait' || tool.type === 'resource_read' || tool.type === 'extraction' || tool.type === 'file_read') return [];
     if (tool.type === 'mcp') {
       const settingsKey = hostedPluginMcpKeys.get(tool.server_label) ?? tool.server_url;
       const key = `hosted-mcp:${settingsKey}`;
@@ -167,7 +168,8 @@ export function ChatSettingsDialog({ dialog, value, onChange, toolDefaults, prov
   const [open, setOpen] = useState(false);
   const [requestedTab, setTab] = useState<ChatSettingsTab>('general');
   const [requestedToolSection, setToolSection] = useState<ToolSection>('hosted');
-  const toolSections = browserToolsSupported ? allToolSections : allToolSections.slice(0, -1);
+  const toolSections = allToolSections.filter(([key]) => key === 'choice' ? browserToolsSupported
+    : key !== 'plugins' || hostedSkillsSupported || hostedPluginsSupported);
   const toolSection = toolSections.some(([key]) => key === requestedToolSection) ? requestedToolSection : 'hosted';
   const [draft, setDraft] = useState<ProviderChatSettings>();
   const [voiceDraft, setVoiceDraft] = useState<RealtimeSettings>();
@@ -192,12 +194,15 @@ export function ChatSettingsDialog({ dialog, value, onChange, toolDefaults, prov
   const resourceRead = value.resourceRead ?? toolDefaults?.resourceRead;
   const search = { ...toolDefaults?.search, ...value.search };
   const extraction = value.extraction ?? toolDefaults?.extraction;
-  const hostedCount = Number(!!dateTime?.enabled) + Number(!!value.wait?.enabled) + Number(!!structures && !!extractionChoices.length && !!extraction?.enabled) +
+  const fileRead = value.fileRead;
+  const attachmentIssue = attachmentConfigurationError(fileRead, extraction);
+  const hostedCount = Number(!!dateTime?.enabled) + Number(!!value.wait?.enabled) + Number(!!structures && !!fileRead?.enabled) + Number(!!structures && !!extractionChoices.length && !!extraction?.enabled) +
     chatSearchKinds.filter(kind => searchAvailable[kind] && search[kind]?.enabled).length;
   const tabs: DialogTab<ChatSettingsTab>[] = [['general', t('General')]];
   const counted = (label: string, count: number) => count > 0 ? `${label} (${count.toLocaleString()})` : label;
   if (hasModelContext) tabs.push(['model-context', counted(t('Model Context'), activeCounts.modelContext)]);
-  tabs.push(['tools', counted(t('Tools'), hostedCount + localCount)], ['tool-configuration', t('Configuration'), undefined, !toolRows.length && !hostedRows.length]);
+  tabs.push(['tools', counted(t('Tools'), hostedCount + localCount)]);
+  tabs.push(['tool-configuration', t('Configuration'), undefined, !toolRows.length && !hostedRows.length]);
   if (voice) tabs.push(['realtime', voiceLabel]);
   for (const provider of providers.keys()) tabs.push([provider, chatProviderLabel(provider) ?? providerName(provider)]);
   const tab = tabs.some(([key, , , disabled]) => key === requestedTab && !disabled) ? requestedTab : 'general';
@@ -302,16 +307,10 @@ export function ChatSettingsDialog({ dialog, value, onChange, toolDefaults, prov
             approval={kind !== 'toolSearch'} readOnly={kind === 'skillDiscovery'}
             onChange={settings => onChange({ ...value, search: { ...value.search, [kind]: settings } })} />
            </Fragment>)}
+          {structures && <FileReadCard value={fileRead} locked={locked} onChange={fileRead => onChange({ ...value, fileRead })} />}
           {structures && <ExtractionCard value={extraction} locked={locked} models={extractionModels} structures={extractionChoices}
             onChange={extraction => onChange({ ...value, extraction })} />}
-          {hostedSkillsSupported && <ChatToolCard title={t('Skills')}>
-            <ChatExecutionField value={value.skillExecution} disabled={locked}
-              onChange={skillExecution => onChange({ ...value, skillExecution })} />
-          </ChatToolCard>}
-          {hostedPluginsSupported && <ChatToolCard title={t('Plugins')}>
-            <ChatExecutionField value={value.agentPluginExecution} disabled={locked}
-              onChange={execution => onChange({ ...value, agentPluginExecution: execution === 'provider' ? undefined : execution })} />
-          </ChatToolCard>}
+          {structures && attachmentIssue && <div role="alert">{t(attachmentIssue)}</div>}
         </div>
       </div>
       <div id={`${id}-tools-local-panel`} role="tabpanel" aria-labelledby={`${id}-tools-local-tab`} hidden={toolSection !== 'local'}>
@@ -329,6 +328,18 @@ export function ChatSettingsDialog({ dialog, value, onChange, toolDefaults, prov
         <ToolPolicyFields value={value.toolPolicy} rows={toolRows} disabled={locked}
           onChange={toolPolicy => onChange({ ...value, toolPolicy })} />
       </div>}
+      <div id={`${id}-tools-plugins-panel`} role="tabpanel" aria-labelledby={`${id}-tools-plugins-tab`} hidden={toolSection !== 'plugins'}>
+        <div className="chat-tool-list">
+          {hostedSkillsSupported && <ChatToolCard title={t('Skills')}>
+            <ChatExecutionField value={value.skillExecution} disabled={locked}
+              onChange={skillExecution => onChange({ ...value, skillExecution })} />
+          </ChatToolCard>}
+          {hostedPluginsSupported && <ChatToolCard title={t('Plugins')}>
+            <ChatExecutionField value={value.agentPluginExecution} disabled={locked}
+              onChange={execution => onChange({ ...value, agentPluginExecution: execution === 'provider' ? undefined : execution })} />
+          </ChatToolCard>}
+        </div>
+      </div>
     </div>
     <div id={`${id}-tool-configuration-panel`} role="tabpanel" aria-labelledby={`${id}-tool-configuration-tab`} hidden={tab !== 'tool-configuration'}>
       {tab === 'tool-configuration' && <>
@@ -381,10 +392,10 @@ export function ChatSettingsDialog({ dialog, value, onChange, toolDefaults, prov
           setDraft(current => ({ ...(current ?? value.providerSettings), [providerTab]: undefined }));
           setResetKey(key => key + 1);
         } else if (tab === 'model-context') onChange({ ...value, modelContext: undefined });
+        else if (tab === 'tools' && toolSection === 'plugins') onChange({ ...value, ...(hostedSkillsSupported && { skillExecution: undefined }),
+          ...(hostedPluginsSupported && { agentPluginExecution: undefined }) });
         else onChange({ ...value, ...(tab === 'tool-configuration' ? toolConfigurationDefaults : composerToolDefaults),
-          ...(tab === 'tools' && { dateTime: undefined, wait: undefined, extraction: undefined, resourceRead: undefined, search: {},
-            ...(toolSection === 'hosted' && hostedSkillsSupported && { skillExecution: undefined }),
-            ...(toolSection === 'hosted' && hostedPluginsSupported && { agentPluginExecution: undefined }) }) });
+          ...(tab === 'tools' && { dateTime: undefined, wait: undefined, fileRead: undefined, extraction: undefined, resourceRead: undefined, search: {} }) });
       }}>{t(providerTab ? 'Reset provider settings' : 'Defaults')}</Button>
       <Button variant={draft || voiceDraft ? 'subtle' : undefined} onClick={() => dialog.current?.close()}>{t(draft || voiceDraft ? 'Cancel' : 'Close')}</Button>
       {(providerTab || draft || tab === 'realtime' || voiceDraft) && <Button disabled={locked || shellSkillBusy || (!draft && !voiceDraft)} onClick={() => {

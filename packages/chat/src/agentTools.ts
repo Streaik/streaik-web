@@ -6,7 +6,7 @@ import type { ToolOptions } from './toolConfiguration.ts';
 import type { ChatSearchSettings, ChatToolExecutionSettings, ResourceReadSettings } from './chatPreferences.ts';
 
 export const agentSearchTools = { tool_search: 'Tool search', resource_search: 'Resource search', skill_discovery: 'Skill Discovery' } as const;
-export const agentBuiltInTools = { date_time: 'Date time', resource_read: 'Read resources', extraction: 'Extraction', ...agentSearchTools } as const;
+export const agentBuiltInTools = { date_time: 'Date time', resource_read: 'Read resources', file_read: 'File read', extraction: 'Extraction', ...agentSearchTools } as const;
 export type AgentToolIdentity = { type: 'function'; name: string } | { type: keyof typeof agentBuiltInTools | 'read_resource' };
 export const agentToolKey = (id: AgentToolIdentity) => id.type === 'function' ? `function:${id.name}` : id.type;
 export const agentToolList = (tools?: JsonValue): readonly JsonValue[] => Array.isArray(tools) ? tools : [];

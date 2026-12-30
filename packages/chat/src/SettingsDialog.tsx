@@ -139,7 +139,7 @@ export function SettingsDialog({ dialog, selected, onSelect, apiKeySettings, acc
   });
   tabs.push({ id: 'model-context', label: t('Model Context'), icon: 'mcp', content:
     <ModelContextSettings value={preferences.mcp} onChange={mcp => onPreferences({ ...preferences, mcp })} /> });
-  function preference(key: 'shareSystemContext' | 'shareUserContext' | 'dictate' | 'showContextSize' | 'showMessageTokens' | 'showProviderLogo' | 'showMetrics' | 'showDecisions' | 'convertAttachmentsToText' | 'showVoiceModels', label: string) {
+  function preference(key: 'shareSystemContext' | 'shareUserContext' | 'dictate' | 'showContextSize' | 'showMessageTokens' | 'showProviderLogo' | 'showMetrics' | 'showDecisions' | 'showVoiceModels', label: string) {
     return <SettingSwitch label={t(label)} checked={preferences[key]} onChange={value => onPreferences({ ...preferences, [key]: value })} />;
   }
   tabs.push({ id: 'chat', label: t('Chat'), icon: 'agents', content:
@@ -184,7 +184,6 @@ export function SettingsDialog({ dialog, selected, onSelect, apiKeySettings, acc
       <div className="chat-tool-switches">
         <SettingSwitch label={t('File uploads')} checked={chatAttachments.uploadsEnabled}
           onChange={uploadsEnabled => onPreferences({ ...preferences, chatAttachments: { ...chatAttachments, uploadsEnabled } })} />
-        {preference('convertAttachmentsToText', 'Convert to text')}
       </div>
       <div className="chat-setting-slider">
         <div><label htmlFor={`${id}-max-chat-file`}>{t('Maximum file size')}</label><span aria-hidden="true">{chatAttachments.maxFileMb} MB</span></div>

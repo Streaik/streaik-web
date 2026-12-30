@@ -4,6 +4,7 @@ import type { AgentDefinition, AgentModel, JsonObject, JsonValue } from './agent
 import { agentBuiltInTool, agentMcpServers, withoutLegacyAgentMcpFlags } from './agentTools.ts';
 import { migrateAgentMcpClient } from './agentMcpClient.ts';
 import { readStructureFormat } from './structure.ts';
+import { attachmentConfigurationError, extractionSettings, fileReadSettings } from './chatExtraction.ts';
 
 export type AgentTab = 'general' | 'models' | 'details' | 'realtime' | 'model-context' | 'tools' | 'tool-configuration' | 'skills' | 'plugins' | 'tests';
 type IconScheme = 'light' | 'dark';
@@ -123,8 +124,10 @@ export function saveAgentDraft(draft: AgentDraft, agent?: AgentDefinition) {
   assign(definition, 'responseFormat', draft.responseFormat ?? undefined);
   delete definition.skills;
   delete definition.mcpServers;
+  const extraction = agentBuiltInTool(draft.tools, 'extraction');
+  const issue = attachmentConfigurationError(fileReadSettings(agentBuiltInTool(draft.tools, 'file_read')), extractionSettings(extraction));
+  if (issue) throw new AgentDraftError('tools', issue);
   if (draft.tools !== initial.tools) {
-    const extraction = agentBuiltInTool(draft.tools, 'extraction');
     if (extraction && !Object.keys(object(extraction.fields) ?? {}).length)
       throw new AgentDraftError('tools', 'Choose a compatible Structure for Extraction.');
     const original = agentMcpServers(initial.tools);

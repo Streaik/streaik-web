@@ -1,6 +1,6 @@
 import type { ChatReasoning } from '@streaik/gateway';
-import { extractionSettings } from './chatExtraction.ts';
-import type { ExtractionSettings } from './chatExtraction.ts';
+import { extractionSettings, fileReadSettings } from './chatExtraction.ts';
+import type { ExtractionSettings, FileReadSettings } from './chatExtraction.ts';
 import { localDateTimePluginId, localPlugins, localResourceSearchPluginId, localToolSearchPluginId, skillSearchPluginId } from './localPlugins.ts';
 import type { LocalPluginId } from './localPlugins.ts';
 import { defaultMcpPreferences, mcpTimeoutRange } from './mcpPreferences.ts';
@@ -59,7 +59,7 @@ export type ChatPreferences = {
   agentPluginExecution?: 'client' | 'hosted';
   clientPluginOverrides?: ClientPluginOverrides;
   modelContext?: ChatModelContext;
-  convertAttachmentsToText: boolean;
+  fileRead?: FileReadSettings;
   chatAttachments: ChatAttachmentPreferences;
   pinnedViews: PinnableView[];
   favoriteModelKeys: string[];
@@ -95,7 +95,7 @@ export const toolConfigurationDefaults: Pick<ChatPreferences, 'toolRequestConfig
 export const composerToolDefaults: Pick<ChatPreferences, 'delay' | 'plugins' | 'remoteSkillIds' | 'toolPolicy'> = {
   delay: 40, plugins: [], remoteSkillIds: [], toolPolicy: { stopTools: [] },
 };
-export const defaultChatPreferences: ChatPreferences = { ...composerToolDefaults, ...toolConfigurationDefaults, search: {}, enabledAgentPluginIds: [], convertAttachmentsToText: false, pinnedViews: [],
+export const defaultChatPreferences: ChatPreferences = { ...composerToolDefaults, ...toolConfigurationDefaults, search: {}, enabledAgentPluginIds: [], pinnedViews: [],
   chatAttachments: defaultChatAttachmentPreferences, favoriteModelKeys: [], favoriteAgentKeys: [], favoriteSkillKeys: [],
   shareTheme: true, shareSystemContext: true, shareUserContext: true,
   dictate: true, showContextSize: true, showMessageTokens: true, showProviderLogo: true, showMetrics: false, showDecisions: false,
@@ -105,6 +105,7 @@ export const defaultChatPreferences: ChatPreferences = { ...composerToolDefaults
 type StoredPreferences = Partial<Omit<ChatPreferences, 'toolOutput' | 'mcp' | 'providerSettings' | 'modelContext' | 'chatAttachments'> & {
   toolOutput: Partial<ToolOutputPreferences>; mcp: Partial<McpPreferences>; providerSettings: unknown;
   chatAttachments: Partial<ChatAttachmentPreferences>;
+  convertAttachmentsToText: boolean;
   modelContext: ChatModelContext & Partial<Record<ChatSearchKind, boolean>>;
 }>;
 
@@ -112,6 +113,8 @@ const booleanPreference = (value: unknown, fallback: boolean) => typeof value ==
 
 export function normalizeChatPreferences(value: StoredPreferences | null | undefined, installedEndpoints?: readonly string[]): ChatPreferences {
   const delay = value?.delay;
+  const fileRead = typeof value?.fileRead?.enabled === 'boolean' ? fileReadSettings(value.fileRead)
+    : value?.convertAttachmentsToText === true ? { enabled: true, execution: 'client' as const } : undefined;
   const plugins = value?.plugins;
   const pinned = value?.pinnedViews;
   const timeout = value?.mcp?.toolTimeoutMinutes;
@@ -155,7 +158,7 @@ export function normalizeChatPreferences(value: StoredPreferences | null | undef
     ...(value?.agentPluginExecution === 'hosted' || value?.agentPluginExecution === 'client' ? { agentPluginExecution: value.agentPluginExecution } : {}),
     ...(clientPluginOverrides && { clientPluginOverrides }),
     ...(modelContext && { modelContext }),
-    convertAttachmentsToText: value?.convertAttachmentsToText === true,
+    ...(fileRead && { fileRead }),
     chatAttachments: normalizeChatAttachmentPreferences(value?.chatAttachments),
     pinnedViews: pinnableViews.filter(view => Array.isArray(pinned) && pinned.includes(view)),
     favoriteModelKeys: normalizeFavoriteKeys(value?.favoriteModelKeys),

@@ -3,11 +3,25 @@ import { useId } from 'react';
 import { AgentSelectField } from './AgentToolControls';
 import { ChatToolCard } from './ChatToolCard';
 import { extractionReasoning } from './chatExtraction';
-import type { ExtractionSettings, extractionStructures } from './chatExtraction';
+import type { ExtractionSettings, FileReadSettings, extractionStructures } from './chatExtraction';
 import { useAppTranslation, useSelectSearch } from './i18n';
 
 const levels = { 'provider-default': 'Provider default', none: 'None', minimal: 'Minimal', low: 'Low', medium: 'Medium',
   high: 'High', xhigh: 'Extra high', max: 'Maximum' } as const;
+
+export function FileReadCard({ value = { enabled: false, execution: 'client' }, locked, onChange }: {
+  value?: FileReadSettings; locked?: boolean; onChange: (value: FileReadSettings) => void;
+}) {
+  const { t } = useAppTranslation();
+  return <ChatToolCard title={t('File read')} toggle={{ checked: value.enabled, disabled: locked,
+    onChange: enabled => onChange({ ...value, enabled }) }}>
+    {value.enabled && <div className="chat-search-fields">
+      <AgentSelectField label={t('Execution')} value={value.execution} disabled={locked}
+        options={[{ value: 'client', label: t('Client') }, { value: 'hosted', label: t('Server') }]}
+        onValueChange={execution => onChange({ ...value, execution: execution === 'hosted' ? 'hosted' : 'client' })} />
+    </div>}
+  </ChatToolCard>;
+}
 
 export function ExtractionCard({ value = { enabled: false, execution: 'client' }, models, structures: compatible, locked, onChange }: {
   value?: ExtractionSettings; models: readonly CatalogModel[]; structures: ReturnType<typeof extractionStructures>;

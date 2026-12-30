@@ -123,7 +123,7 @@ import { embeddedPluginSkills } from './agentPlugins';
 import { pluginItemKey, projectClientPlugin, setClientPluginOverride } from './chatClientPlugins';
 import { agentPluginArchives, hostedPluginSelection, pluginExecutionForRoute } from './chatHostedPlugins';
 import { agentFromChat, hasChatConfiguration, pluginFromChat } from './chatConfigurationSave';
-import { agentExtraction, extractionDescriptor, extractionSettings, extractionStructures, extractionTurn } from './chatExtraction';
+import { agentExtraction, agentFileRead, attachmentConfigurationError, extractionDescriptor, extractionSettings, extractionStructures, extractionTurn, fileReadSettings } from './chatExtraction';
 import type { ChatConfiguration, ChatSaveKind, ChatSaveResult } from './chatConfigurationSave';
 import { useEmbeddedAgentPlugins } from './useEmbeddedAgentPlugins';
 import { useAgentPlugins } from './useAgentPlugins';
@@ -1312,6 +1312,7 @@ function ConversationController({ appName, gateway, connection, conversation, hi
         if (extractAttachments) {
           const prepared = await extractAttachments(request.messages, model, route?.mode === 'gateway', request.abortSignal);
           request = { ...request, messages: prepared.messages };
+          if (prepared.serverRead) body.hostedMcp = [...body.hostedMcp ?? [], { type: 'file_read' }];
           if (prepared.server) body.hostedMcp = [...body.hostedMcp ?? [], prepared.server];
         }
         const history = request.messages.map(message => ({
@@ -1450,7 +1451,7 @@ function ConversationController({ appName, gateway, connection, conversation, hi
           const metadata = anthropicWait ? { ...providerMetadata, anthropic: { ...anthropic,
             tools: [...messagesTools, { type: 'wait_20261101', name: 'wait', max_wait_seconds: asyncWaitSeconds }] } }
             : namespaces.length ? { ...providerMetadata, openai: { ...openai, tools: [...existing, ...namespaces] } } : providerMetadata;
-          const hasTools = functionTools.length || body.hostedMcp?.some(tool => tool.type !== 'extraction') || hostedSkills?.length || pluginPayload?.plugins.length ||
+          const hasTools = functionTools.length || body.hostedMcp?.some(tool => tool.type !== 'extraction' && tool.type !== 'file_read') || hostedSkills?.length || pluginPayload?.plugins.length ||
             Object.values(metadata ?? {}).some(options => Array.isArray(options?.tools) && options.tools.length > 0);
           const apiToolChoice = body.toolChoice === 'required' && !hasTools ? undefined : body.toolChoice;
           const sent = apiChat.sendMessages({ ...request, headers, body: { ...request.body,
@@ -1613,8 +1614,11 @@ function ConversationController({ appName, gateway, connection, conversation, hi
   const deviceSkillDiscovery = skillDiscoverySupported && skillDiscovery?.enabled && skillDiscovery.execution === 'client';
   const dateTime = (!agentMode ? preferences.dateTime : undefined) ?? toolDefaults.dateTime;
   const agentExtractionSettings = extractionSettings(agentBuiltInTool(chatAgent?.tools, 'extraction'));
+  const agentFileReadSettings = fileReadSettings(agentBuiltInTool(chatAgent?.tools, 'file_read'));
+  const fileRead = !hostedRoute && !realtimeProtocol ? (agentMode ? agentFileReadSettings : preferences.fileRead) : undefined;
   const extractionChoices = useMemo(() => extractionStructures(structures.items), [structures.items]);
   const extraction = !hostedRoute && !realtimeProtocol ? (!agentMode ? preferences.extraction : undefined) ?? agentExtractionSettings : undefined;
+  const attachmentIssue = attachmentConfigurationError(fileRead, extraction);
   useEffect(() => {
     // Do not clear preferences during library loading or on a transient storage failure.
     if (agentMode || !structures.ready || structures.failed || !preferences.extraction?.enabled) return;
@@ -2329,6 +2333,7 @@ function ConversationController({ appName, gateway, connection, conversation, hi
   }
 
   function createTurn(model: string): Turn {
+    if (attachmentIssue) throw new GatewayError(t(attachmentIssue));
     const seen = new Set(latestMessages.current.flatMap(message => message.parts.flatMap(part => 'toolCallId' in part ? [part.toolCallId] : [])));
     const { toolPolicy, requestTools, hostedSkills, providerSettings, apiProgram, dialect, wait, asyncModel } = planClientTools(model);
     if (wait) {
@@ -2347,7 +2352,7 @@ function ConversationController({ appName, gateway, connection, conversation, hi
       agentMcpCredentials: Object.fromEntries(hostedDeclarations.flatMap(({ endpoint, server }) => endpoint
         ? [[endpoint, agentMcp.requiresVault(endpoint) || server.authorization != null || (typeof server.headers === 'object' && server.headers !== null && Object.keys(server.headers).length > 0)]] : [])),
       hostedMcp,
-      extractAttachments: extraction?.enabled ? extractionTurn(extraction, gateway.extract) : undefined,
+      extractAttachments: extraction?.enabled || fileRead?.enabled ? extractionTurn(extraction, gateway.extract, fileRead) : undefined,
       toolPolicy, toolChoice: hostedRoute ? undefined : toolPolicy.toolChoice, toolProgress: { seen, completed: 0 }, resolved: new Set(),
       requestTools, toolSearchAgent,
       resourceSearchAgent: deferredResources ? searchAgentFor(resourceSearchRoleId, resourceSearch?.model) : undefined,
@@ -2533,7 +2538,7 @@ function ConversationController({ appName, gateway, connection, conversation, hi
   const savedArchives = hostedRoute ? agentPluginArchives(baseAgent?.tools, true, 'hosted') : embeddedPlugins;
   const chatConfiguration: ChatConfiguration = {
     baseAgent, tools: baseAgent ? baseAgent.tools : agentToolList(chatAgent?.tools).filter(tool =>
-      !tool || typeof tool !== 'object' || !('type' in tool) || tool.type !== 'extraction'),
+      !tool || typeof tool !== 'object' || !('type' in tool) || tool.type !== 'extraction' && tool.type !== 'file_read'),
     models: baseAgent ? configuredAgentModels(baseAgent) : selected.map(({ id, type, provider }) => {
       const metadata = type === undefined || type === 'language' ? appAgentProviderDefaults(defaultModels, [id])[provider] : undefined;
       const model = { id, ...(type !== undefined && { type }) };
@@ -2551,6 +2556,7 @@ function ConversationController({ appName, gateway, connection, conversation, hi
     defaultMcpElicitation: preferences.mcp.formElicitation,
     mcpRecords: hostedRoute ? [] : mcpSelection.selectedRecords,
     hostedTools: hostedRoute ? [] : [...hostedSearch, ...hostedDateTime, ...hostedDiscovery,
+      ...(fileRead?.enabled ? [agentFileRead(fileRead)] : []),
       ...(extraction?.enabled ? [agentExtraction(extraction)] : [])],
     plugins: activeAgentPlugins,
     pluginArchives: [...savedArchives.client, ...savedArchives.hosted],
@@ -2561,6 +2567,7 @@ function ConversationController({ appName, gateway, connection, conversation, hi
     (hostedRoute || localSkills.ready && agentPlugins.ready) && hasChatConfiguration(chatConfiguration);
   async function saveChatConfiguration(kind: ChatSaveKind, name: string): Promise<ChatSaveResult> {
     if (!canSaveChatConfiguration) throw new Error('There is no chat configuration to save.');
+    if (attachmentIssue) throw new Error(t(attachmentIssue));
     if (kind === 'agent' && extraction?.enabled && !Object.keys(extraction.fields ?? {}).length)
       throw new Error(t('Choose a compatible Structure for Extraction.'));
     if (kind === 'plugin' && agentPlugins.items.some(item => item.manifest.name === name)) {
@@ -2696,6 +2703,8 @@ function ConversationController({ appName, gateway, connection, conversation, hi
       artwork: <CatalogMark name={record.title} icons={mcpArtworkUrls(composerMcpRegistry.get(record.endpoint), mcpArtworkScheme)}
         compact fallback={<ChatIcon name="mcp" />} />,
       disabled: routesLocked, remove: () => removePluginItem(pluginId, 'mcp', name) })),
+    ...(!agentMode && view === 'chat' && !voiceProtocol && fileRead?.enabled ? [{ key: 'hosted:file_read', label: t('File read'), icon: 'tool' as const,
+      disabled: routesLocked, remove: () => onPreferences({ ...preferences, fileRead: { ...fileRead, enabled: false } }) }] : []),
     ...(!agentMode && view === 'chat' && !voiceProtocol && extraction?.enabled ? [{ key: 'hosted:extraction', label: t('Extraction'), icon: 'tool' as const,
       disabled: routesLocked, remove: () => onPreferences({ ...preferences, extraction: { ...extraction, enabled: false } }) }] : []),
     ...(!agentMode && view === 'chat' && !voiceProtocol && wait?.enabled ? [{ key: 'tool:wait', label: t('Wait'), icon: 'tool' as const,
@@ -2744,7 +2753,7 @@ function ConversationController({ appName, gateway, connection, conversation, hi
     }),
   ];
   const requiredMcpMissing = missingMcp.some(({ server }) => server.required === true);
-  const configReady = !!modelId && !restoringSkills && !connectingMcp && !invalidHostedMcp && !requiredMcpMissing;
+  const configReady = !!modelId && !restoringSkills && !connectingMcp && !invalidHostedMcp && !requiredMcpMissing && !attachmentIssue;
   const chatReady = connection.ready && (!!agentSelectionDecision || configReady) &&
     (!agentMode || (!!agentRoute && !agentChat.checking && !agentChat.loadingDefinition)) &&
     (!voiceProtocol || canUseVoice);
@@ -2823,7 +2832,7 @@ function ConversationController({ appName, gateway, connection, conversation, hi
     const { key, complete } = agentSelectionPreparation;
     setAgentSelectionPreparation(undefined);
     if (!connection.ready || key !== agentChat.option?.key || !configReady || !modelId) {
-      complete(new GatewayError(requiredMcpMissing || invalidHostedMcp
+      complete(new GatewayError(attachmentIssue ? t(attachmentIssue) : requiredMcpMissing || invalidHostedMcp
         ? 'The selected agent’s required MCP servers are unavailable.'
         : 'No compatible model is available for this agent on the selected route.'));
     } else complete(beginTurn(modelId, true));
@@ -3415,6 +3424,7 @@ function ConversationController({ appName, gateway, connection, conversation, hi
             {t('This agent’s Hosted MCP servers are only available on Gateway API Chat or Responses.')}
           </p>}
           {invalidHostedMcp && <p className="chat-notice" role="status">{t('Enter a valid MCP URL for each new or changed server.')}</p>}
+          {attachmentIssue && <p className="chat-notice" role="status">{t(attachmentIssue)}</p>}
            <div className="chat-progress" role="status">{(progress || restoringSkills || connectingMcp) && <><span className="chat-spinner" aria-hidden="true" />
              {progress || (restoringSkills ? t('Loading provider skills…') : t('Connecting to MCP servers…'))}</>}</div>
           <ChatComposer scheduling={!!rule} busy={busy || (status === 'ready' && toolParts.length > 0)} canSend={canSend && !invalidTime} canSendWhileBusy={canSendWhileBusy} onStop={stopTurn} linkedDraft={linkedDraft}
@@ -3436,7 +3446,7 @@ function ConversationController({ appName, gateway, connection, conversation, hi
                 muted: voiceMuted, mute: chatVoiceRun.current?.setMuted ? () => {
                   chatVoiceRun.current?.setMuted?.(!voiceMuted); setVoiceMuted(!voiceMuted);
                 } : undefined } : undefined}
-            convert={!(hostedRoute ? agentExtractionSettings : extraction)?.enabled && preferences.convertAttachmentsToText} attachmentPreferences={preferences.chatAttachments}
+            convert={!!fileRead?.enabled && fileRead.execution === 'client'} attachmentPreferences={preferences.chatAttachments}
             badges={worldProtocol ? undefined : badges} usage={{ context: contextUsage, cost: totalCost,
               schedule: rule || scheduled ? { disabled: routesLocked || cancelling, cancel: cancelSchedule, zone: scheduled?.zone,
                 label: invalidTime || !scheduled ? t('Choose a future time.') : `${t(scheduled.frequency)} · ${new Date(scheduled.at)
@@ -3486,7 +3496,7 @@ function ConversationController({ appName, gateway, connection, conversation, hi
         extractionModels={catalog} extractionChoices={extractionChoices}
         structures={!hostedRoute && !realtimeProtocol ? structures.items : undefined}
         activeCounts={activeSettingsCounts}
-        saveConfiguration={saveConnectionCount > 0 || activeSettingsCounts.plugins > 0 || extraction?.enabled ? {
+        saveConfiguration={saveConnectionCount > 0 || activeSettingsCounts.plugins > 0 || extraction?.enabled || fileRead?.enabled ? {
           allowPlugin: saveConnectionCount >= 2,
           onSave: canSaveChatConfiguration ? saveChatConfiguration : undefined,
         } : undefined}
@@ -3511,6 +3521,7 @@ function ConversationController({ appName, gateway, connection, conversation, hi
         hostedContexts={hostedContexts}
         showSystem={shareSystemContext} showUser={shareUserContext}
         tools={contextTurn?.tools ?? enabledTools} hostedMcp={[...contextTurn?.hostedMcp ?? hostedMcp,
+          ...(fileRead?.enabled ? [{ type: 'file_read' as const }] : []),
           ...(extraction?.enabled ? [extractionDescriptor(extraction)] : [])]}
         clientWait={contextTurn ? contextTurn.requestTools.find(tool => tool.name === contextTurn.asyncTools?.waitName)
           : modelId ? planClientTools(modelId).wait : undefined}

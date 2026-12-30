@@ -62,8 +62,13 @@ export function prepareThauraAttachments(messages: ChatMessage[], endpoint: Nati
 }
 
 // File blocks retain the filename even for media the SDK normally maps to an anonymous image or audio part.
-export function prepareExtractionAttachments(messages: ChatMessage[], endpoint: NativeChatEndpoint, replacements: Map<string, WirePart>) {
+export function prepareExtractionAttachments(messages: ChatMessage[], endpoint: NativeChatEndpoint, replacements: Map<string, WirePart>, allowLinks = false) {
   return prepareAttachments(messages, replacements, ({ url, filename, mediaType }) => {
+    if (allowLinks && /^https?:\/\//i.test(url)) {
+      if (endpoint === '/v1/messages') return { type: 'document', title: filename, source: { type: 'url', url } };
+      if (endpoint === '/v1/responses') return { type: 'input_file', filename, file_url: url };
+      return { type: 'file', file: { filename, file_data: url } };
+    }
     const prefix = `data:${mediaType};base64,`;
     if (!url.startsWith(prefix) || url.length === prefix.length) throw new GatewayError('Extraction requires inline attachments.');
     if (endpoint === '/v1/messages') return { type: 'document', title: filename,

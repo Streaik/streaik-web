@@ -2,8 +2,26 @@ import type { ChatMessage, ExtractionField, Gateway, HostedExtraction } from '@s
 import { isJsonObject } from './structure.ts';
 import type { Structure } from './structure.ts';
 import { extractionFields } from './extractionPlugin.ts';
+import { attachmentByteLimit } from './chatAttachments.ts';
+import { canExtractFileText, createFileTextConverter } from './fileText.ts';
+import { mediaTypeForFile } from './fileMediaTypes.ts';
 
 export type ExtractionSettings = Partial<Omit<HostedExtraction, 'type'>> & { enabled: boolean; execution: 'client' | 'hosted' };
+export type FileReadSettings = Pick<ExtractionSettings, 'enabled' | 'execution'>;
+export function fileReadSettings(value: unknown): FileReadSettings | undefined {
+  if (!isJsonObject(value) || value.type !== 'file_read' && typeof value.enabled !== 'boolean') return;
+  return { enabled: typeof value.enabled === 'boolean' ? value.enabled : value.type === 'file_read',
+    execution: value.execution === 'server' || value.execution === 'hosted' ? 'hosted' : 'client' };
+}
+
+export function agentFileRead(settings: FileReadSettings) {
+  return { type: 'file_read', execution: settings.execution === 'hosted' ? 'server' : 'client' } as const;
+}
+
+export function attachmentConfigurationError(read?: FileReadSettings, extraction?: ExtractionSettings) {
+  if (read?.enabled && extraction?.enabled && read.execution !== extraction.execution)
+    return 'File read and Extraction must use the same execution mode.';
+}
 export const extractionReasoning = ['provider-default', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const;
 
 export function extractionStructures(structures: readonly Structure[]) {
@@ -59,43 +77,70 @@ function extractedJson(response: unknown, fields: HostedExtraction['fields']) {
 }
 
 // Created with the turn snapshot, so browser tool continuations reuse only that turn's successful extractions.
-export function extractionTurn(settings: ExtractionSettings, extract: Gateway['extract']) {
-  const tool = extractionDescriptor(settings);
+export function extractionTurn(settings: ExtractionSettings | undefined, extract: Gateway['extract'], read?: FileReadSettings) {
+  const tool = settings?.enabled ? extractionDescriptor(settings) : undefined;
   const cache = new Map<string, string>();
+  const decoded = new Map<string, string>();
   return async (messages: ChatMessage[], current: string | undefined, gatewayRoute: boolean, signal?: AbortSignal):
-    Promise<{ messages: ChatMessage[]; server?: HostedExtraction }> => {
+    Promise<{ messages: ChatMessage[]; server?: HostedExtraction; serverRead?: boolean }> => {
+    const invalid = attachmentConfigurationError(read, settings);
+    if (invalid) throw new Error(invalid);
+    if (!tool && !read?.enabled) return { messages };
     if (!messages.some(message => message.role === 'user' && message.parts.some(part => part.type === 'file'))) return { messages };
     signal?.throwIfAborted();
-    if (!Object.keys(tool.fields).length) throw new Error('Choose a compatible Structure for Extraction.');
-    if (settings.execution === 'hosted') {
-      if (!gatewayRoute) throw new Error('Server extraction requires a Gateway route.');
-      return { messages, server: tool };
+    if (tool && !Object.keys(tool.fields).length) throw new Error('Choose a compatible Structure for Extraction.');
+    if ((read?.enabled && read.execution === 'hosted') || (tool && settings?.execution === 'hosted')) {
+      if (!gatewayRoute) throw new Error(read?.enabled ? 'Server File read requires a Gateway route.' : 'Server extraction requires a Gateway route.');
+      return { messages, server: tool, ...(read?.enabled && { serverRead: true }) };
     }
-    const model = tool.model ?? current;
-    if (!model) throw new Error('Choose a language model for Extraction.');
-    const history: ChatMessage[] = [];
-    for (const message of messages) {
-      if (message.role !== 'user') { history.push(message); continue; }
-      const parts: ChatMessage['parts'] = [];
-      for (const part of message.parts) {
-        if (part.type !== 'file') { parts.push(part); continue; }
-        const { filename = 'attachment', mediaType, url } = part;
-        const prefix = `data:${mediaType};base64,`;
-        if (!url.startsWith(prefix) || url.length === prefix.length) throw new Error('Extraction requires inline attachments.');
-        const key = JSON.stringify([model, filename, url]);
-        let json = cache.get(key);
-        if (!json) {
-          const response = await extract(model, tool.fields, [{ type: 'file', filename, mediaType,
-            data: { type: 'data', data: url.slice(prefix.length) } }], tool.referenceDate, signal,
-            { reasoning: tool.reasoning, maxOutputTokens: tool.maxOutputTokens });
-          signal?.throwIfAborted();
-          json = extractedJson(response, tool.fields);
-          cache.set(key, json);
-        }
-        parts.push({ type: 'text', text: `${filename}\n${json}` });
+    const model = tool?.model ?? current;
+    const converter = read?.enabled ? createFileTextConverter({ ocr: true, signal, maxChars: attachmentByteLimit }) : undefined;
+    async function prepare(part: Extract<ChatMessage['parts'][number], { type: 'file' }>): Promise<ChatMessage['parts'][number]> {
+      signal?.throwIfAborted();
+      const { filename = 'attachment', mediaType, url } = part;
+      const type = mediaTypeForFile(mediaType, filename);
+      if (converter && (/^https?:\/\//i.test(url) || !canExtractFileText(type, true))) {
+        if (tool) throw new Error('The complete document could not be converted to text.');
+        return part;
       }
-      history.push({ ...message, parts });
+      const prefix = `data:${mediaType};base64,`;
+      if (!url.startsWith(prefix) || url.length === prefix.length) throw new Error('Extraction requires inline attachments.');
+      const key = JSON.stringify([filename, url]);
+      let text = decoded.get(key);
+      if (converter && text === undefined) {
+        const blob = new Blob([Uint8Array.from(atob(url.slice(prefix.length)), char => char.charCodeAt(0))], { type });
+        const result = await converter.read(blob, type, filename);
+        signal?.throwIfAborted();
+        if (!result?.text.trim() || result.truncated) throw new Error('The complete document could not be converted to text.');
+        text = result.text;
+        decoded.set(key, text);
+      }
+      if (!tool) return { type: 'text', text: `\n\nFile: ${JSON.stringify(filename)}\n${text}`,
+        providerMetadata: { streaik: { attachmentName: filename } } };
+      if (!model) throw new Error('Choose a language model for Extraction.');
+      const resultKey = `${model}:${key}`;
+      let json = cache.get(resultKey);
+      if (!json) {
+        const response = await extract(model, tool.fields, text !== undefined ? [{ type: 'text', text }] : [{ type: 'file', filename, mediaType,
+          data: { type: 'data', data: url.slice(prefix.length) } }], tool.referenceDate, signal,
+          { reasoning: tool.reasoning, maxOutputTokens: tool.maxOutputTokens });
+        signal?.throwIfAborted();
+        json = extractedJson(response, tool.fields);
+        cache.set(resultKey, json);
+      }
+      return { type: 'text', text: `${filename}\n${json}` };
     }
-    return { messages: history };
+    try {
+      const history: ChatMessage[] = [];
+      for (const message of messages) {
+        if (message.role !== 'user') { history.push(message); continue; }
+        const parts: ChatMessage['parts'] = [];
+        for (const part of message.parts) {
+          parts.push(part.type === 'file' ? await prepare(part) : part);
+        }
+        history.push({ ...message, parts });
+      }
+      return { messages: history };
+    } finally { await converter?.close(); }
   };
 }

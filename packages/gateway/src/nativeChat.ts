@@ -257,7 +257,8 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
       const beta = openAIResponses ? new Headers(headers).get('openai-beta') : null;
       const multiAgent = openAIResponses && !managed && isOpenAIMultiAgent(providerMetadata);
       const replayOpenAI = openAIResponses && !managed && !selection && !copilot;
-      const extraction = mcp.some(tool => tool.type === 'extraction') || !!target.requestBody;
+      const fileRead = mcp.some(tool => tool.type === 'file_read');
+      const extraction = fileRead || mcp.some(tool => tool.type === 'extraction') || !!target.requestBody;
       const videoMode = replayOpenAI && !extraction ? videoReadMode(nativeOptions) : undefined;
       const video = await prepareVideoAttachments(mcpReplay?.messages ?? cleanHistory, videoMode, true);
       const requestedInclude = nativeOptions?.include;
@@ -281,7 +282,8 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
       const anthropicHistory = prepareAnthropicToolSearchHistory(anthropicProgram.messages, anthropicMessages ? model : undefined);
       const attachmentReplacements = new Map(video.replacements);
       const uiHistory = withoutHostedActivity(reasoningHistory(anthropicHistory.messages, endpoint, replayReasoning ? historyModel : undefined, googleResponses));
-      const preparedHistory = extraction ? prepareExtractionAttachments(uiHistory, endpoint, attachmentReplacements)
+      const preparedHistory = extraction ? prepareExtractionAttachments(uiHistory, endpoint, attachmentReplacements,
+        (fileRead || !!target.requestBody) && !mcp.some(tool => tool.type === 'extraction'))
         : managedProvider === 'scispace' ? [] : target.gateway && historyModel?.startsWith('thaura/')
         ? prepareThauraAttachments(uiHistory, endpoint, attachmentReplacements) : nativeAttachmentMessages(uiHistory, endpoint);
       const anthropicOutput = anthropicMessages ? anthropicToolSearchCapture(model, nativeHistory.messages) : undefined;

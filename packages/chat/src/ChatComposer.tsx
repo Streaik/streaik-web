@@ -283,7 +283,7 @@ export function ChatComposer(props: ComposerProps) {
     setPreparing(true);
     setNotice('');
     try {
-      const parts = await composeAttachmentParts(text, attachments, convert, signal);
+      const parts = await composeAttachmentParts(text, attachments, signal);
       signal?.throwIfAborted();
       const current = latest.current;
       if (!mounted.current || current.image || current.video || current.speech || (!current.canSend && (!current.canSendWhileBusy || signal))
