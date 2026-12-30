@@ -62,6 +62,18 @@ test('the video gateway forwards settings, primary images, references, and frame
   assert.equal(calls.length, 1);
 });
 
+test('video submission and pending status respect Gateway retry hints without resubmitting', async () => {
+  const operation = 'rendergrid/operation';
+  const responses = [Response.json({ operation }, { headers: { 'Retry-After': '5' } }),
+    Response.json({ status: 'pending' }, { headers: { 'Retry-After': '19' } })];
+  const gateway = createGateway(new URL('https://gateway.example/'), () => ({}), async () => responses.shift());
+  let firstDelay;
+  assert.equal(await gateway.startVideo({ model: 'rendergrid/seedance-2.5', prompt: 'A pond' }, undefined,
+    ms => { firstDelay = ms; }), operation);
+  assert.equal(firstDelay, 5000);
+  assert.deepEqual(await gateway.getVideoStatus(operation), { status: 'pending', pollAfterMs: 19000 });
+});
+
 test('video job references cannot redirect requests or switch providers', async () => {
   let credentialCalls = 0;
   const gateway = createGateway(new URL('https://gateway.example/'), () => { credentialCalls++; return {}; },
