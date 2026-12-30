@@ -5,8 +5,10 @@ const telenowSocket = 'wss://api.telenow.ai/ws/web-agent';
 const hamsaOrigin = 'https://api.tryhamsa.com';
 const pyaiSocket = 'wss://api.pyai.com/v1/omni';
 const suisseSocket = 'wss://api.suisse-speech.ch/v1/agent/stream';
-export type ProviderVoice = 'opperai' | 'fishaudio' | 'palabraai' | 'cartesia' | 'smallestai' | 'whissle' | 'telenow' | 'hamsa' | 'pyai' | 'suissespeech' | 'retellai';
+export type ProviderVoice = 'opperai' | 'fishaudio' | 'palabraai' | 'cartesia' | 'smallestai' | 'whissle' | 'telenow' | 'hamsa' | 'pyai' | 'suissespeech' | 'retellai' | 'db60';
+const uuid = (id: string) => /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id) && /[1-9a-f]/i.test(id);
 export const providerVoiceForModel = (id: string): ProviderVoice | undefined => {
+  if (id.startsWith('db60/agents/') && uuid(id.slice('db60/agents/'.length))) return 'db60';
   if (/^retellai\/voice\/[A-Za-z0-9_-]{1,200}$/.test(id)) return 'retellai';
   if (id === 'suissespeech/voice-agent-realtime') return 'suissespeech';
   if (/^pyai\/omni(?:\/[A-Za-z0-9_-]{1,256})?$/.test(id)) return 'pyai';
@@ -25,6 +27,7 @@ export type ProviderVoiceCredential = { provider: 'opperai'; url: string; protoc
   | { provider: 'palabraai' | 'cartesia' | 'smallestai'; url: string } | { provider: 'fishaudio'; session: FishJoin }
   | { provider: 'whissle'; url: string; token: string }
   | { provider: 'telenow'; url: string; sessionId: string; joinBy: number }
+  | { provider: 'db60'; url: string; joinBy: number }
   | { provider: 'hamsa'; token: string }
   | { provider: 'retellai'; callId: string; accessToken: string; transport: 'gateway'; iceServers: RTCIceServer[] }
   | { provider: 'pyai'; url: string; protocols: [string, string] }
@@ -34,6 +37,14 @@ const object = (value: unknown) => value && typeof value === 'object' ? value as
 export function readProviderVoiceCredential(provider: ProviderVoice, payload: unknown, model?: string): ProviderVoiceCredential {
   const { value, expires_at, url, providerMetadata, token, expiresAt: joinBy } = object(payload);
   const invalid = () => new GatewayError('The gateway returned an invalid or expired voice credential.');
+  if (provider === 'db60') {
+    const prefix = 'wss://api.60db.ai/ws/agents/stream/';
+    const now = Date.now() / 1000;
+    if (!model || providerVoiceForModel(model) !== provider || typeof url !== 'string' || !url.startsWith(prefix) || !uuid(url.slice(prefix.length)) ||
+        typeof token !== 'string' || !/^[a-zA-Z0-9._~=\-]{1,2048}$/.test(token) || /^sk_/i.test(token) ||
+        typeof joinBy !== 'number' || !Number.isSafeInteger(joinBy) || joinBy <= now || joinBy > now + 55) throw invalid();
+    return { provider, url: `${url}?token=${token}`, joinBy };
+  }
   if (provider === 'retellai') {
     const { call_id: callId, transport, ice_servers: servers } = object(object(providerMetadata).retellai);
     if (url !== 'https://api.retellai.com' || !model || providerVoiceForModel(model) !== provider ||

@@ -5,6 +5,7 @@ const formats = ['audio/pcm', 'audio/pcma', 'audio/pcmu'] as const;
 const efforts = ['minimal', 'low', 'medium', 'high'] as const;
 const hostedTools = ['web_search', 'code_interpreter', 'file_search'] as const;
 export type RealtimeSettings = {
+  db60?: { transport?: 'websocket' | 'webrtc'; overrides?: Record<string, unknown>; metadata?: Record<string, unknown> };
   google?: GoogleVoiceSettings;
   spacexsi?: SpaceXSIVoiceSettings;
   soniox?: Record<string, unknown>;
@@ -38,11 +39,17 @@ const num = (v: unknown, min: number, max: number, integer = true) => typeof v =
 const maybeNull = <T>(v: unknown, value: T) => v === null ? null : value;
 
 export function normalizeRealtimeSettings(value: unknown): RealtimeSettings {
-  const { realtime, live, google, spacexsi, soniox, fishaudio, suissespeech } = object(value);
+  const { realtime, live, google, spacexsi, soniox, fishaudio, suissespeech, db60 } = object(value);
+  const agent = object(db60);
   const r = object(realtime), l = object(live), tr = object(r.transcription), vad = object(r.vad);
   const type = choice(vad.type, ['server_vad', 'semantic_vad']);
   return {
     ...object(value),
+    ...(db60 != null && { db60: {
+      transport: choice(agent.transport, ['websocket', 'webrtc'] as const),
+      ...(agent.overrides != null && { overrides: object(agent.overrides) }),
+      ...(agent.metadata != null && { metadata: object(agent.metadata) }),
+    } }),
     ...(google != null && { google: normalizeGoogleVoice(google) }),
     ...(spacexsi != null && { spacexsi: normalizeSpaceXSIVoice(spacexsi) }),
     ...(soniox != null && { soniox: object(soniox) }),

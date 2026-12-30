@@ -3178,6 +3178,9 @@ function ConversationController({ appName, gateway, connection, conversation, hi
             return 'output' in filteredPart ? filteredPart.output : output;
           },
         }, run.controller.signal, events);
+      } else if (voiceProtocol === 'db60') {
+        const { startDb60Voice } = await import('./db60Voice');
+        voice = await startDb60Voice(gateway, modelId, run.controller.signal, events, preferencesVoice?.db60);
       } else if (voiceProtocol === 'telenow') {
         const { startTelenowVoice } = await import('./telenowVoice');
         voice = await startTelenowVoice(gateway, modelId, run.controller.signal, events, text => { if (current()) setVoicePreview(text); });

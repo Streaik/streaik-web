@@ -737,10 +737,22 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
       signal.throwIfAborted();
       return readOmnioCredential(result);
     },
+    async agentVoiceSession(model: string, sdp: string, signal: AbortSignal) {
+      const provider = providerVoiceForModel(model);
+      if (!root || provider !== 'db60') throw new GatewayError('Choose a compatible gateway voice model.');
+      const response = await request(new URL(`api/realtime/session/${model}`, root).href, { kind: 'realtime', provider }, {
+        method: 'POST', headers: { accept: 'application/json', 'content-type': 'application/json' }, cache: 'no-store', signal,
+        body: JSON.stringify({ sdp }),
+      });
+      const answer = await response.json();
+      signal.throwIfAborted();
+      if (typeof answer?.sdp !== 'string' || !answer.sdp.startsWith('v=0')) throw new GatewayError('Invalid voice session answer.');
+      return answer.sdp as string;
+    },
     async providerVoiceCredential(model: string, options: object, signal: AbortSignal) {
       const provider = providerVoiceForModel(model);
       if (!root || !provider) throw new GatewayError('Choose a compatible gateway voice model.');
-      const broker = provider === 'retellai' || provider === 'telenow' || provider === 'hamsa' || provider === 'pyai' || provider === 'suissespeech';
+      const broker = provider === 'db60' || provider === 'retellai' || provider === 'telenow' || provider === 'hamsa' || provider === 'pyai' || provider === 'suissespeech';
       const path = broker ? `api/realtime/token/${model}` : 'v1/realtime/client_secrets';
       const providerOptions = { [provider]: provider === 'palabraai' ? palabraBrowserSession : options };
       const response = await request(new URL(path, root).href, { kind: 'realtime', provider }, {
