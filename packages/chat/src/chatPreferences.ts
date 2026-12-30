@@ -1,4 +1,6 @@
 import type { ChatReasoning } from '@streaik/gateway';
+import { extractionSettings } from './chatExtraction.ts';
+import type { ExtractionSettings } from './chatExtraction.ts';
 import { localDateTimePluginId, localPlugins, localResourceSearchPluginId, localToolSearchPluginId, skillSearchPluginId } from './localPlugins.ts';
 import type { LocalPluginId } from './localPlugins.ts';
 import { defaultMcpPreferences, mcpTimeoutRange } from './mcpPreferences.ts';
@@ -47,6 +49,7 @@ export type ChatPreferences = {
   delay: number;
   plugins: LocalPluginId[];
   dateTime?: ChatToolExecutionSettings;
+  extraction?: ExtractionSettings;
   wait?: ChatToolExecutionSettings;
   resourceRead?: ResourceReadSettings;
   search: ChatSearchPreferences;
@@ -137,6 +140,7 @@ export function normalizeChatPreferences(value: StoredPreferences | null | undef
     delay: typeof delay === 'number' && Number.isFinite(delay) ? Math.round(Math.max(0, Math.min(1000, delay)) / 10) * 10 : composerToolDefaults.delay,
     plugins: localPlugins.filter(({ id }) => !hasDedicatedToolSetting(id) && Array.isArray(plugins) && plugins.includes(id)).map(({ id }) => id),
     ...(typeof value?.wait?.enabled === 'boolean' && { wait: { enabled: value.wait.enabled, execution: value.wait.execution === 'hosted' ? 'hosted' : 'client' } }),
+    ...(value?.extraction && { extraction: extractionSettings(value.extraction) }),
     ...(typeof value?.resourceRead?.enabled === 'boolean' && { resourceRead: {
       enabled: value.resourceRead.enabled, execution: value.resourceRead.execution === 'hosted' ? 'hosted' : 'client',
     } }),

@@ -5,6 +5,8 @@ import { Fragment, useId, useLayoutEffect, useMemo, useRef, useState } from 'rea
 import type { RefObject } from 'react';
 import { ChatIcon } from './ChatIcon';
 import { ChatToolCard } from './ChatToolCard';
+import { ExtractionCard } from './ExtractionCard';
+import type { extractionStructures } from './chatExtraction';
 import { ChatConfigurationSaveCard } from './ChatConfigurationSaveCard';
 import type { ChatConfigurationSaveCardProps } from './ChatConfigurationSaveCard';
 import { AgentWorkflowCard } from './AgentWorkflowCard';
@@ -120,10 +122,12 @@ function ChatToolExecutionCard({ title, value = defaultChatSearch, models, onCha
   </ChatToolCard>;
 }
 
-export function ChatSettingsDialog({ dialog, value, onChange, toolDefaults, providerDefaults, saveConfiguration, hostedSkillsSupported, hostedPluginsSupported, browserToolsSupported, localToolsSupported, localPluginCapabilities, hasHistory, locked, localSkills, remoteSkills, providerModels, providerRoute, decisionModels, searchAvailable, toolRows, hostedConfigTools, hostedPluginMcpKeys, namespaceSupported, toolOptionsSupported, toolUsageSupported, voice: voiceContext, modelContext, workflow, activeCounts, structures, schedule, onSchedule }: {
+export function ChatSettingsDialog({ dialog, value, onChange, toolDefaults, providerDefaults, saveConfiguration, hostedSkillsSupported, hostedPluginsSupported, browserToolsSupported, localToolsSupported, localPluginCapabilities, hasHistory, locked, localSkills, remoteSkills, providerModels, providerRoute, decisionModels, extractionModels, extractionChoices, searchAvailable, toolRows, hostedConfigTools, hostedPluginMcpKeys, namespaceSupported, toolOptionsSupported, toolUsageSupported, voice: voiceContext, modelContext, workflow, activeCounts, structures, schedule, onSchedule }: {
   schedule?: Schedule; onSchedule?: (value?: Schedule) => void;
   dialog: DialogRef; value: ChatPreferences; onChange: (preferences: ChatPreferences) => void;
-  toolDefaults?: Pick<ChatPreferences, 'dateTime' | 'resourceRead' | 'search'>;
+  toolDefaults?: Pick<ChatPreferences, 'dateTime' | 'resourceRead' | 'search' | 'extraction'>;
+  extractionModels: readonly CatalogModel[];
+  extractionChoices: ReturnType<typeof extractionStructures>;
   providerDefaults?: ProviderChatSettings;
   structures?: readonly Structure[];
   saveConfiguration?: ChatConfigurationSaveCardProps;
@@ -146,7 +150,7 @@ export function ChatSettingsDialog({ dialog, value, onChange, toolDefaults, prov
   const id = useId();
   const mcpKeys = new Map<string, string>();
   const hostedRows = hostedConfigTools.flatMap((tool): ToolConfigurationRow[] => {
-    if (tool.type === 'tool_search' || tool.type === 'wait' || tool.type === 'resource_read') return [];
+    if (tool.type === 'tool_search' || tool.type === 'wait' || tool.type === 'resource_read' || tool.type === 'extraction') return [];
     if (tool.type === 'mcp') {
       const settingsKey = hostedPluginMcpKeys.get(tool.server_label) ?? tool.server_url;
       const key = `hosted-mcp:${settingsKey}`;
@@ -187,7 +191,8 @@ export function ChatSettingsDialog({ dialog, value, onChange, toolDefaults, prov
   const dateTime = value.dateTime ?? toolDefaults?.dateTime;
   const resourceRead = value.resourceRead ?? toolDefaults?.resourceRead;
   const search = { ...toolDefaults?.search, ...value.search };
-  const hostedCount = Number(!!dateTime?.enabled) + Number(!!value.wait?.enabled) +
+  const extraction = value.extraction ?? toolDefaults?.extraction;
+  const hostedCount = Number(!!dateTime?.enabled) + Number(!!value.wait?.enabled) + Number(!!structures && !!extractionChoices.length && !!extraction?.enabled) +
     chatSearchKinds.filter(kind => searchAvailable[kind] && search[kind]?.enabled).length;
   const tabs: DialogTab<ChatSettingsTab>[] = [['general', t('General')]];
   const counted = (label: string, count: number) => count > 0 ? `${label} (${count.toLocaleString()})` : label;
@@ -297,6 +302,8 @@ export function ChatSettingsDialog({ dialog, value, onChange, toolDefaults, prov
             approval={kind !== 'toolSearch'} readOnly={kind === 'skillDiscovery'}
             onChange={settings => onChange({ ...value, search: { ...value.search, [kind]: settings } })} />
            </Fragment>)}
+          {structures && <ExtractionCard value={extraction} locked={locked} models={extractionModels} structures={extractionChoices}
+            onChange={extraction => onChange({ ...value, extraction })} />}
           {hostedSkillsSupported && <ChatToolCard title={t('Skills')}>
             <ChatExecutionField value={value.skillExecution} disabled={locked}
               onChange={skillExecution => onChange({ ...value, skillExecution })} />
@@ -375,7 +382,7 @@ export function ChatSettingsDialog({ dialog, value, onChange, toolDefaults, prov
           setResetKey(key => key + 1);
         } else if (tab === 'model-context') onChange({ ...value, modelContext: undefined });
         else onChange({ ...value, ...(tab === 'tool-configuration' ? toolConfigurationDefaults : composerToolDefaults),
-          ...(tab === 'tools' && { dateTime: undefined, wait: undefined, resourceRead: undefined, search: {},
+          ...(tab === 'tools' && { dateTime: undefined, wait: undefined, extraction: undefined, resourceRead: undefined, search: {},
             ...(toolSection === 'hosted' && hostedSkillsSupported && { skillExecution: undefined }),
             ...(toolSection === 'hosted' && hostedPluginsSupported && { agentPluginExecution: undefined }) }) });
       }}>{t(providerTab ? 'Reset provider settings' : 'Defaults')}</Button>

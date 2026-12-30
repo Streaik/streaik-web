@@ -138,7 +138,7 @@ export function AgentEditor({ entry, seed, catalog, catalogStatus, tags, mcpServ
                         setError(undefined);
                       }}
                      onBusyChange={setSkillBusy} local={localSkills} remote={remoteSkills} gateway={gateway} />
-                   : key === 'tools' ? <AgentToolsFields {...{ draft, patch, catalog }} />
+                   : key === 'tools' ? <AgentToolsFields {...{ draft, patch, catalog, structures }} />
                       : key === 'tool-configuration' ? <AgentToolConfigurationFields {...{ draft, patch, discovery }} />
                         : key === 'tests' ? <AgentTestsFields value={draft.evaluations} onChange={evaluations => patch({ evaluations })} />
                        : <AgentPluginFields active={tab === 'plugins'} tools={plugins} installed={installedPlugins}

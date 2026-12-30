@@ -1,6 +1,13 @@
 import { asRecord } from './directMetrics.ts';
 import { nativeHostedTool, nativeHostedToolChoice } from './nativeHostedTool.ts';
 import type { NativeChatEndpoint } from './index.ts';
+import type { Experimental_ExtractionField } from 'ai';
+
+export type HostedExtraction = {
+  type: 'extraction'; model?: string; fields: Record<string, Experimental_ExtractionField>;
+  referenceDate?: string; reasoning?: 'provider-default' | 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+  maxOutputTokens?: number;
+};
 
 type McpToolFilter = { tool_names?: readonly string[]; read_only?: boolean };
 type HostedToolOptions = { allowed_callers?: readonly ('direct' | 'programmatic')[]; defer_loading?: boolean; async?: true };
@@ -16,7 +23,7 @@ export type HostedMcpTool = {
 } & HostedToolOptions | { type: 'tool_search'; model?: string } | { type: 'wait'; max_wait_seconds?: number }
   | ({ type: 'resource_search'; model?: string } | { type: 'skill_discovery'; model?: string; allowed_tools?: { read_only?: boolean } }
     | { type: 'date_time' }) & HostedToolOptions & BuiltInApproval
-  | { type: 'resource_read'; execution?: 'client' };
+  | { type: 'resource_read'; execution?: 'client' } | HostedExtraction;
 
 export function apiChatHostedMcp({ type, ...options }: HostedMcpTool) {
   return { name: type, inputSchema: { type: 'object', [type]: options } };
@@ -46,6 +53,12 @@ export function apiChatHostedSearchProviders(tools: unknown) {
   }) : []);
 }
 
+export function apiChatExtractionModel(tools: unknown) {
+  if (!Array.isArray(tools)) return;
+  const tool = tools.find(item => asRecord(item)?.name === 'extraction' && asRecord(asRecord(item.inputSchema)?.extraction));
+  return asRecord(asRecord(tool?.inputSchema)?.extraction)?.model;
+}
+
 export function apiChatHasHostedSkillDiscovery(tools: unknown) {
   return Array.isArray(tools) && tools.some(entry => {
     const tool = asRecord(entry);
@@ -62,7 +75,7 @@ export function withNativeHostedMcp(body: RequestInit['body'], endpoint: NativeC
   const request = asRecord(JSON.parse(body));
   if (!request) return body;
   const tools = Array.isArray(request.tools) ? request.tools : [];
-  const choice = hostedMcp.some(tool => tool.type !== 'resource_read') ? nativeHostedToolChoice(endpoint, toolChoice) : undefined;
+  const choice = hostedMcp.some(tool => tool.type !== 'resource_read' && tool.type !== 'extraction') ? nativeHostedToolChoice(endpoint, toolChoice) : undefined;
   return JSON.stringify({ ...request, tools: [...tools, ...hostedMcp.map(({ type, ...options }) => nativeHostedTool(endpoint, type, options))],
     ...(choice && { tool_choice: choice }) });
 }

@@ -21,9 +21,9 @@ export type { HostedSkill, HostedSkillReference, HostedInlineSkill } from './hos
 import { apiChatHostedPlugins } from './hostedPlugins.ts';
 import type { HostedPlugin } from './hostedPlugins.ts';
 export type { HostedPlugin } from './hostedPlugins.ts';
-import { apiChatHasHostedSkillDiscovery, apiChatHostedMcp, apiChatHostedSearchProviders, hostedSearchProviders } from './hostedMcp.ts';
+import { apiChatExtractionModel, apiChatHasHostedSkillDiscovery, apiChatHostedMcp, apiChatHostedSearchProviders, hostedSearchProviders } from './hostedMcp.ts';
 import type { HostedMcpTool } from './hostedMcp.ts';
-export type { HostedMcpTool } from './hostedMcp.ts';
+export type { HostedMcpTool, HostedExtraction } from './hostedMcp.ts';
 import { anthropicChatProtocolHeaders, withScopedChatOptions } from './nativeToolOptions.ts';
 import { decisionChoiceBody, gatewayDecisionEndpoints, readDecisionChoice } from './decisionChoice.ts';
 import type { Experimental_ExtractionField } from 'ai';
@@ -390,7 +390,7 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
     }
     for (const provider of candidateProviders) {
       const name = `X-${provider}-Key`;
-      if (selected.has(name) || auth.kind === 'decision' && auth.provider === provider) continue;
+      if (selected.has(name) || (auth.kind === 'decision' || auth.kind === 'chat') && auth.provider === provider) continue;
       init.signal?.throwIfAborted();
       // The request's bearer belongs to the selector. Only forward each candidate's named key.
       mergeProvider(provider, new Headers(await credentials({ kind: 'chat', provider })));
@@ -794,12 +794,13 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
     decideChoiceResult,
     async extract(model: string, fields: Record<string, Experimental_ExtractionField>,
       state: readonly ({ type: 'text'; text: string } | { type: 'file'; filename: string; mediaType: string; data: { type: 'data'; data: string } })[],
-      referenceDate?: string, signal?: AbortSignal): Promise<unknown> {
+      referenceDate?: string, signal?: AbortSignal,
+      options?: Pick<import('./hostedMcp.ts').HostedExtraction, 'reasoning' | 'maxOutputTokens'>): Promise<unknown> {
       const provider = qualifiedModelProvider(model);
       if (!provider) throw new GatewayError('Choose a valid language model.');
       const response = await request(root && new URL('api/extractions', root).href, { kind: 'chat', provider }, {
         method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json' },
-        body: JSON.stringify({ model, fields, state, referenceDate }), signal,
+        body: JSON.stringify({ model, fields, state, referenceDate, reasoning: options?.reasoning, maxOutputTokens: options?.maxOutputTokens }), signal,
       });
       return response.json();
     },
@@ -839,6 +840,11 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
     },
     chatTransport(endpoint: GatewayChatEndpoint = '/api/chat', onWait?: ChatRetryProgress) {
       const retry = (model: unknown): ChatRetryOptions => ({ checkpoint: typeof model === 'string' && model.startsWith('moonshot/agent/'), onWait });
+      // Extraction uses a language model. As for selection candidates, merge only its named provider key.
+      const chatProviders = (selection: ReturnType<typeof modelSelection>, extraction: unknown) => {
+        const provider = qualifiedModelProvider(extraction);
+        return [...new Set([...(selection ? modelSelectionProviders(selection) : []), ...(provider ? [provider] : [])])];
+      };
       if (endpoint !== '/api/chat') return nativeChatTransport(endpoint, (model, skills, hostedMcp, selection, metadata) => {
         const provider = qualifiedModelProvider(model);
         if (!provider) throw new GatewayError('Choose a valid chat model.');
@@ -858,7 +864,8 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
           const continuation = endpoint === '/v1/messages' && provider === 'anthropic' && typeof init?.body === 'string'
             && typeof asRecord(asRecord(JSON.parse(init.body))?.resumption)?.token === 'string';
           return expectEventStream(await request(url, auth, outgoing, protocol, hostedSkillProviders(skills), hostedSearchProviders(hostedMcp),
-            selection && modelSelectionProviders(selection), hostedMcp.some(tool => tool.type === 'skill_discovery'), selection || continuation ? undefined : retry(model)));
+            chatProviders(selection, hostedMcp.find(tool => tool.type === 'extraction')?.model),
+            hostedMcp.some(tool => tool.type === 'skill_discovery'), selection || continuation ? undefined : retry(model)));
         } };
       });
       return new GatewayChatTransport({
@@ -872,7 +879,7 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
             ...(skills.length ? [apiChatHostedSkills(skills)] : []), ...(plugins.length ? [apiChatHostedPlugins(plugins)] : []),
             ...(selection ? [apiChatModelSelectionTool(selection)] : [])];
           const model = selection ? undefined : body?.model;
-          const video = await prepareVideoAttachments(messages, typeof model === 'string' && model.startsWith('openai/')
+          const video = await prepareVideoAttachments(messages, !hostedMcp.some(tool => tool.type === 'extraction') && typeof model === 'string' && model.startsWith('openai/')
             ? videoReadMode(asRecord(body?.providerMetadata)?.openai) : undefined, false);
           const history = apiChatResponsesHistory(video.messages, model, body?.providerMetadata);
           const outgoing = new Headers(headers);
@@ -905,7 +912,7 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
           if (resume) withAnthropicResumptionBeta(protocol);
           const send = async (body: string, retryInitial: boolean) => expectEventStream(await request(chatUrl,
             { kind: selection ? 'decision' : 'chat', provider }, { ...init, body }, protocol,
-            apiChatHostedSkillProviders(tools), apiChatHostedSearchProviders(tools), selection && modelSelectionProviders(selection),
+            apiChatHostedSkillProviders(tools), apiChatHostedSearchProviders(tools), chatProviders(selection, apiChatExtractionModel(tools)),
             apiChatHasHostedSkillDiscovery(tools), !selection && retryInitial ? retry(model) : undefined));
           const body = anthropicMaxResumptions === undefined ? init.body : JSON.stringify(wire);
           if (!resume) return send(body, true);

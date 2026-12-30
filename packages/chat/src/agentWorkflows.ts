@@ -15,7 +15,10 @@ export function hostedAgentSelection(agent: AgentParticipant, preferred?: Catalo
   const configured = agentModels(definition);
   const inline = !hosted && definition && (configured.length ? definition : preferred ? { ...definition, model: { id: preferred.id } } : undefined);
   if (!hosted && !inline) return;
-  return { id: hosted ? id : name, definition: inline || undefined, modelIds: inline ? agentModels(inline).map(({ id }) => id) : configured.map(({ id }) => id) };
+  const modelIds = (inline ? agentModels(inline) : configured).map(({ id }) => id);
+  if (Array.isArray(definition?.tools)) for (const tool of definition.tools)
+    if (tool?.type === 'extraction' && typeof tool.model === 'string' && !modelIds.includes(tool.model)) modelIds.push(tool.model);
+  return { id: hosted ? id : name, definition: inline || undefined, modelIds };
 }
 
 export function hostedWorkflowSelection(type: AgentWorkflowType, selection: readonly AgentParticipant[], lead: string | undefined,

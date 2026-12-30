@@ -58,10 +58,26 @@ function thauraAttachment(part: FilePart, endpoint: NativeChatEndpoint): WirePar
 // Let the SDK generate the other protocol fields, then insert attachments it cannot encode.
 // Placeholders are request-local; the stored Vercel messages are never changed.
 export function prepareThauraAttachments(messages: ChatMessage[], endpoint: NativeChatEndpoint, replacements: Map<string, WirePart>) {
+  return prepareAttachments(messages, replacements, part => thauraAttachment(part, endpoint));
+}
+
+// File blocks retain the filename even for media the SDK normally maps to an anonymous image or audio part.
+export function prepareExtractionAttachments(messages: ChatMessage[], endpoint: NativeChatEndpoint, replacements: Map<string, WirePart>) {
+  return prepareAttachments(messages, replacements, ({ url, filename, mediaType }) => {
+    const prefix = `data:${mediaType};base64,`;
+    if (!url.startsWith(prefix) || url.length === prefix.length) throw new GatewayError('Extraction requires inline attachments.');
+    if (endpoint === '/v1/messages') return { type: 'document', title: filename,
+      source: { type: 'base64', media_type: mediaType, data: url.slice(prefix.length) } };
+    if (endpoint === '/v1/responses') return { type: 'input_file', filename, file_data: url };
+    return { type: 'file', file: { filename, file_data: url } };
+  });
+}
+
+function prepareAttachments(messages: ChatMessage[], replacements: Map<string, WirePart>, encode: (file: FilePart) => WirePart) {
   return messages.map(message => message.role !== 'user' ? message : { ...message, parts: message.parts.map(part => {
     if (part.type !== 'file') return part;
     const marker = `streaik-attachment:${crypto.randomUUID()}`;
-    replacements.set(marker, thauraAttachment(part, endpoint));
+    replacements.set(marker, encode(part));
     return { type: 'text' as const, text: marker };
   }) });
 }

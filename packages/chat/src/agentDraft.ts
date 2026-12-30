@@ -1,7 +1,7 @@
 import type { NativeChatEndpoint } from '@streaik/gateway';
 import { agentModels, agentTransportEndpoint, isAgentDefinition, isModel, isObject } from './agentDefinition.ts';
 import type { AgentDefinition, AgentModel, JsonObject, JsonValue } from './agentDefinition.ts';
-import { agentMcpServers, withoutLegacyAgentMcpFlags } from './agentTools.ts';
+import { agentBuiltInTool, agentMcpServers, withoutLegacyAgentMcpFlags } from './agentTools.ts';
 import { migrateAgentMcpClient } from './agentMcpClient.ts';
 import { readStructureFormat } from './structure.ts';
 
@@ -124,6 +124,9 @@ export function saveAgentDraft(draft: AgentDraft, agent?: AgentDefinition) {
   delete definition.skills;
   delete definition.mcpServers;
   if (draft.tools !== initial.tools) {
+    const extraction = agentBuiltInTool(draft.tools, 'extraction');
+    if (extraction && !Object.keys(object(extraction.fields) ?? {}).length)
+      throw new AgentDraftError('tools', 'Choose a compatible Structure for Extraction.');
     const original = agentMcpServers(initial.tools);
     if (agentMcpServers(draft.tools).some(({ key, server, endpoint }) => !endpoint && !original.some(entry => entry.key === key && entry.server.server_url === server.server_url))) {
       throw new AgentDraftError('model-context', 'Enter a valid MCP URL for each new or changed server.');

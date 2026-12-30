@@ -123,6 +123,7 @@ import { embeddedPluginSkills } from './agentPlugins';
 import { pluginItemKey, projectClientPlugin, setClientPluginOverride } from './chatClientPlugins';
 import { agentPluginArchives, hostedPluginSelection, pluginExecutionForRoute } from './chatHostedPlugins';
 import { agentFromChat, hasChatConfiguration, pluginFromChat } from './chatConfigurationSave';
+import { agentExtraction, extractionDescriptor, extractionSettings, extractionStructures, extractionTurn } from './chatExtraction';
 import type { ChatConfiguration, ChatSaveKind, ChatSaveResult } from './chatConfigurationSave';
 import { useEmbeddedAgentPlugins } from './useEmbeddedAgentPlugins';
 import { useAgentPlugins } from './useAgentPlugins';
@@ -862,6 +863,7 @@ type Turn = { model: string; route: ChatRoute; tools: ChatTool[]; context?: Requ
   hostedSkills?: HostedChatSkills;
   hostedPlugins?: HostedChatPlugins;
   hostedMcp: HostedMcpTool[];
+  extractAttachments?: ReturnType<typeof extractionTurn>;
   pluginMcpHeaders: ReadonlyMap<string, { endpoint: string; descriptorHeaders: () => Headers }>;
   agentMcpCredentials: Readonly<Record<string, boolean>>;
   nativeApprovalSubmitting?: boolean;
@@ -1099,7 +1101,8 @@ function ConversationController({ appName, gateway, connection, conversation, hi
             return withDecisionActivity({ error }, activity ?? decisionActivity(agentSelection.choice, undefined, undefined, 'agent'));
           } finally { setDeciding(undefined); }
         }
-        const { route: initialRoute, decision, routeDecision, hostedModelSelection, context, resourceReplay, skillDiscoveryCalls, skillContinuation, memoryCalls, providerSettings: initialSettings, clientToolSearch, hosted, loadHostedSkills, loadHostedPlugins, ...body } = (request.body ?? {}) as {
+        const { route: initialRoute, decision, routeDecision, hostedModelSelection, context, resourceReplay, skillDiscoveryCalls, skillContinuation, memoryCalls, providerSettings: initialSettings, clientToolSearch, hosted, loadHostedSkills, loadHostedPlugins, extractAttachments, ...body } = (request.body ?? {}) as {
+          extractAttachments?: Turn['extractAttachments'];
           model?: string; route?: ChatRoute; decision?: TurnDecision; routeDecision?: ModelRouter; context?: RequestContext; tools?: ChatRequestTool[];
           hostedModelSelection?: HostedModelSelection;
           providerSettings?: ProviderChatSettings; hosted?: HostedTurn; reasoning?: ChatReasoning; structure?: StructureFormat; toolChoice?: ChatToolChoice;
@@ -1302,6 +1305,15 @@ function ConversationController({ appName, gateway, connection, conversation, hi
         const hostedScope = (model: string | null | undefined) => JSON.stringify([model, reviewTools, ...(pluginPayload ? [pluginPayload.binding] : [])]);
         const hostedReviewScope = hostedScope(body.model);
         const legacyReviewScope = reviewTools.length ? hostedReviewScope : undefined;
+        if (!chooseRoute && route?.mode === 'gateway' && decision) {
+          const failure = await selectModel(decision);
+          if (failure) return failure;
+        }
+        if (extractAttachments) {
+          const prepared = await extractAttachments(request.messages, model, route?.mode === 'gateway', request.abortSignal);
+          request = { ...request, messages: prepared.messages };
+          if (prepared.server) body.hostedMcp = [...body.hostedMcp ?? [], prepared.server];
+        }
         const history = request.messages.map(message => ({
           ...message, parts: message.parts.filter(part => {
             if (!('toolCallId' in part) || part.toolMetadata?.streaikGatewayHostedMcp === undefined) return true;
@@ -1311,10 +1323,6 @@ function ConversationController({ appName, gateway, connection, conversation, hi
               message.metadata?.model === body.model && scope === hostedScope(null);
           }),
         })).filter(message => message.parts.some(part => part.type !== 'step-start'));
-        if (!chooseRoute && route?.mode === 'gateway' && decision) {
-          const failure = await selectModel(decision);
-          if (failure) return failure;
-        }
         const gatewayToolSearch = route?.mode === 'gateway' && body.hostedMcp?.some(tool => tool.type === 'tool_search');
         const configured = chatProviderRequest(providerSettings, model, clientToolSearch === true || gatewayToolSearch === true, undefined, route?.mode !== 'direct');
         if (route?.mode === 'gateway' && model === lyriaChatModel && !hostedModelSelection) {
@@ -1442,7 +1450,7 @@ function ConversationController({ appName, gateway, connection, conversation, hi
           const metadata = anthropicWait ? { ...providerMetadata, anthropic: { ...anthropic,
             tools: [...messagesTools, { type: 'wait_20261101', name: 'wait', max_wait_seconds: asyncWaitSeconds }] } }
             : namespaces.length ? { ...providerMetadata, openai: { ...openai, tools: [...existing, ...namespaces] } } : providerMetadata;
-          const hasTools = functionTools.length || body.hostedMcp?.length || hostedSkills?.length || pluginPayload?.plugins.length ||
+          const hasTools = functionTools.length || body.hostedMcp?.some(tool => tool.type !== 'extraction') || hostedSkills?.length || pluginPayload?.plugins.length ||
             Object.values(metadata ?? {}).some(options => Array.isArray(options?.tools) && options.tools.length > 0);
           const apiToolChoice = body.toolChoice === 'required' && !hasTools ? undefined : body.toolChoice;
           const sent = apiChat.sendMessages({ ...request, headers, body: { ...request.body,
@@ -1604,6 +1612,15 @@ function ConversationController({ appName, gateway, connection, conversation, hi
   const skillDiscoverySupported = !hostedRoute && chatActive && !realtimeProtocol;
   const deviceSkillDiscovery = skillDiscoverySupported && skillDiscovery?.enabled && skillDiscovery.execution === 'client';
   const dateTime = (!agentMode ? preferences.dateTime : undefined) ?? toolDefaults.dateTime;
+  const agentExtractionSettings = extractionSettings(agentBuiltInTool(chatAgent?.tools, 'extraction'));
+  const extractionChoices = useMemo(() => extractionStructures(structures.items), [structures.items]);
+  const extraction = !hostedRoute && !realtimeProtocol ? (!agentMode ? preferences.extraction : undefined) ?? agentExtractionSettings : undefined;
+  useEffect(() => {
+    // Do not clear preferences during library loading or on a transient storage failure.
+    if (agentMode || !structures.ready || structures.failed || !preferences.extraction?.enabled) return;
+    if (!extractionChoices.length || !Object.keys(preferences.extraction.fields ?? {}).length)
+      onPreferences({ ...preferences, extraction: { ...preferences.extraction, enabled: false } });
+  }, [agentMode, structures.ready, structures.failed, extractionChoices, preferences, onPreferences]);
   const clockExecution = chatActive && dateTime?.enabled ? dateTime.execution : undefined;
   const hostedBuiltInOptions = (kind: 'date_time' | 'resource_search' | 'skill_discovery') =>
     (!agentMode ? preferences.toolRequestConfig[hostedToolConfigurationKey(kind)] : undefined)
@@ -1793,6 +1810,7 @@ function ConversationController({ appName, gateway, connection, conversation, hi
       skillDiscoveryCalls: turn.skillDiscovery?.calls,
       memoryCalls: turn.memoryCalls,
       loadHostedSkills: turn.hostedSkills?.load, loadHostedPlugins: turn.hostedPlugins?.load,
+      extractAttachments: turn.extractAttachments,
       ...(turn.hostedMcp.length > 0 && { hostedMcp: turn.hostedMcp, agentMcpCredentials: turn.agentMcpCredentials, pluginMcpHeaders: turn.pluginMcpHeaders }),
       tools: turn.requestTools, toolChoice: turn.toolChoice, clientToolSearch: !!turn.toolSearchAgent,
       ...(turn.reasoning && { reasoning: turn.reasoning }), ...(turn.structure && { structure: turn.structure }) };
@@ -2329,6 +2347,7 @@ function ConversationController({ appName, gateway, connection, conversation, hi
       agentMcpCredentials: Object.fromEntries(hostedDeclarations.flatMap(({ endpoint, server }) => endpoint
         ? [[endpoint, agentMcp.requiresVault(endpoint) || server.authorization != null || (typeof server.headers === 'object' && server.headers !== null && Object.keys(server.headers).length > 0)]] : [])),
       hostedMcp,
+      extractAttachments: extraction?.enabled ? extractionTurn(extraction, gateway.extract) : undefined,
       toolPolicy, toolChoice: hostedRoute ? undefined : toolPolicy.toolChoice, toolProgress: { seen, completed: 0 }, resolved: new Set(),
       requestTools, toolSearchAgent,
       resourceSearchAgent: deferredResources ? searchAgentFor(resourceSearchRoleId, resourceSearch?.model) : undefined,
@@ -2513,7 +2532,8 @@ function ConversationController({ appName, gateway, connection, conversation, hi
   const baseAgent = agentMode ? chatAgent : undefined;
   const savedArchives = hostedRoute ? agentPluginArchives(baseAgent?.tools, true, 'hosted') : embeddedPlugins;
   const chatConfiguration: ChatConfiguration = {
-    baseAgent, tools: chatAgent?.tools,
+    baseAgent, tools: baseAgent ? baseAgent.tools : agentToolList(chatAgent?.tools).filter(tool =>
+      !tool || typeof tool !== 'object' || !('type' in tool) || tool.type !== 'extraction'),
     models: baseAgent ? configuredAgentModels(baseAgent) : selected.map(({ id, type, provider }) => {
       const metadata = type === undefined || type === 'language' ? appAgentProviderDefaults(defaultModels, [id])[provider] : undefined;
       const model = { id, ...(type !== undefined && { type }) };
@@ -2530,7 +2550,8 @@ function ConversationController({ appName, gateway, connection, conversation, hi
     modelContext: hostedRoute ? undefined : preferences.modelContext,
     defaultMcpElicitation: preferences.mcp.formElicitation,
     mcpRecords: hostedRoute ? [] : mcpSelection.selectedRecords,
-    hostedTools: hostedRoute ? [] : [...hostedSearch, ...hostedDateTime, ...hostedDiscovery],
+    hostedTools: hostedRoute ? [] : [...hostedSearch, ...hostedDateTime, ...hostedDiscovery,
+      ...(extraction?.enabled ? [agentExtraction(extraction)] : [])],
     plugins: activeAgentPlugins,
     pluginArchives: [...savedArchives.client, ...savedArchives.hosted],
     hasHostedPluginArchives: savedArchives.hosted.length > 0,
@@ -2540,6 +2561,8 @@ function ConversationController({ appName, gateway, connection, conversation, hi
     (hostedRoute || localSkills.ready && agentPlugins.ready) && hasChatConfiguration(chatConfiguration);
   async function saveChatConfiguration(kind: ChatSaveKind, name: string): Promise<ChatSaveResult> {
     if (!canSaveChatConfiguration) throw new Error('There is no chat configuration to save.');
+    if (kind === 'agent' && extraction?.enabled && !Object.keys(extraction.fields ?? {}).length)
+      throw new Error(t('Choose a compatible Structure for Extraction.'));
     if (kind === 'plugin' && agentPlugins.items.some(item => item.manifest.name === name)) {
       throw new Error('A plugin with this name is already installed.');
     }
@@ -2673,6 +2696,8 @@ function ConversationController({ appName, gateway, connection, conversation, hi
       artwork: <CatalogMark name={record.title} icons={mcpArtworkUrls(composerMcpRegistry.get(record.endpoint), mcpArtworkScheme)}
         compact fallback={<ChatIcon name="mcp" />} />,
       disabled: routesLocked, remove: () => removePluginItem(pluginId, 'mcp', name) })),
+    ...(!agentMode && view === 'chat' && !voiceProtocol && extraction?.enabled ? [{ key: 'hosted:extraction', label: t('Extraction'), icon: 'tool' as const,
+      disabled: routesLocked, remove: () => onPreferences({ ...preferences, extraction: { ...extraction, enabled: false } }) }] : []),
     ...(!agentMode && view === 'chat' && !voiceProtocol && wait?.enabled ? [{ key: 'tool:wait', label: t('Wait'), icon: 'tool' as const,
       disabled: routesLocked, remove: () => onPreferences({ ...preferences, wait: { ...wait, enabled: false } }) }] : []),
     ...(!agentMode && view === 'chat' && !voiceProtocol && resourceReadPreference?.enabled ? [{ key: 'tool:resource-read', label: t('Read resources'),
@@ -3411,7 +3436,7 @@ function ConversationController({ appName, gateway, connection, conversation, hi
                 muted: voiceMuted, mute: chatVoiceRun.current?.setMuted ? () => {
                   chatVoiceRun.current?.setMuted?.(!voiceMuted); setVoiceMuted(!voiceMuted);
                 } : undefined } : undefined}
-            convert={preferences.convertAttachmentsToText} attachmentPreferences={preferences.chatAttachments}
+            convert={!(hostedRoute ? agentExtractionSettings : extraction)?.enabled && preferences.convertAttachmentsToText} attachmentPreferences={preferences.chatAttachments}
             badges={worldProtocol ? undefined : badges} usage={{ context: contextUsage, cost: totalCost,
               schedule: rule || scheduled ? { disabled: routesLocked || cancelling, cancel: cancelSchedule, zone: scheduled?.zone,
                 label: invalidTime || !scheduled ? t('Choose a future time.') : `${t(scheduled.frequency)} · ${new Date(scheduled.at)
@@ -3457,10 +3482,11 @@ function ConversationController({ appName, gateway, connection, conversation, hi
       </main>
       <ChatSettingsDialog dialog={chatSettings} value={preferences} onChange={onPreferences} hostedSkillsSupported={hostedSkillsSupported}
         schedule={draftSchedule} onSchedule={canSchedule ? setSchedule : undefined}
-        toolDefaults={agentMode ? undefined : toolDefaults} providerDefaults={providerFallbacks}
+        toolDefaults={agentMode ? undefined : { ...toolDefaults, extraction: agentExtractionSettings }} providerDefaults={providerFallbacks}
+        extractionModels={catalog} extractionChoices={extractionChoices}
         structures={!hostedRoute && !realtimeProtocol ? structures.items : undefined}
         activeCounts={activeSettingsCounts}
-        saveConfiguration={saveConnectionCount > 0 || activeSettingsCounts.plugins > 0 ? {
+        saveConfiguration={saveConnectionCount > 0 || activeSettingsCounts.plugins > 0 || extraction?.enabled ? {
           allowPlugin: saveConnectionCount >= 2,
           onSave: canSaveChatConfiguration ? saveChatConfiguration : undefined,
         } : undefined}
@@ -3484,7 +3510,8 @@ function ConversationController({ appName, gateway, connection, conversation, hi
         context={(contextTurn ?? (hostedContexts.length ? turn : undefined))?.context ?? context}
         hostedContexts={hostedContexts}
         showSystem={shareSystemContext} showUser={shareUserContext}
-        tools={contextTurn?.tools ?? enabledTools} hostedMcp={contextTurn?.hostedMcp ?? hostedMcp}
+        tools={contextTurn?.tools ?? enabledTools} hostedMcp={[...contextTurn?.hostedMcp ?? hostedMcp,
+          ...(extraction?.enabled ? [extractionDescriptor(extraction)] : [])]}
         clientWait={contextTurn ? contextTurn.requestTools.find(tool => tool.name === contextTurn.asyncTools?.waitName)
           : modelId ? planClientTools(modelId).wait : undefined}
         hostedSkills={(contextTurn ? contextTurn.hostedSkills : selectedHostedSkills())?.preview}

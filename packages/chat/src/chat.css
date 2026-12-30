@@ -367,6 +367,8 @@ body { margin: 0; }
 .chat-tool-card input[type=range] { width: 100%; margin: 0; }
 .chat-search-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: .65rem; align-items: end; }
 .chat-tool-sections .chat-search-fields { grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr)); }
+.chat-search-fields.extraction-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.extraction-fields input { min-width: 0; width: 100%; }
 .chat-search-fields .agent-field { min-inline-size: 0; }
 .hosted-tool-read-only { margin-block-start: .65rem; }
 .chat-search-fields .ui-select { box-sizing: border-box; inline-size: 100%; min-inline-size: 0; }

@@ -1,4 +1,8 @@
 import { isObject } from './agentDefinition';
+import type { JsonObject } from './agentDefinition';
+import { agentExtraction, extractionSettings, extractionStructures } from './chatExtraction';
+import { ExtractionCard } from './ExtractionCard';
+import type { Structure } from './structure';
 import type { CatalogModel } from '@streaik/gateway';
 import type { AgentDraft } from './agentDraft';
 import { agentBuiltInTools, agentMcpAllows, agentMcpServers, agentMcpToolNames, agentToolKey, agentToolList, agentToolOptions,
@@ -17,10 +21,12 @@ import type { McpSelection } from './useMcpServers';
 type Props = { draft: AgentDraft; patch: (change: Partial<AgentDraft>) => void };
 const builtInTypes = ['date_time', 'tool_search', 'resource_read', 'resource_search', 'skill_discovery'] as const;
 
-export function AgentToolsFields({ draft, patch, catalog }: Props & { catalog: readonly CatalogModel[] }) {
+export function AgentToolsFields({ draft, patch, catalog, structures }: Props & { catalog: readonly CatalogModel[]; structures: readonly Structure[] }) {
   const { t } = useAppTranslation();
   const selectSearch = useSelectSearch();
-  return builtInTypes.map(type => {
+  const tools = agentToolList(draft.tools);
+  const extraction = tools.find(tool => isObject(tool) && tool.type === 'extraction');
+  const cards = builtInTypes.map(type => {
     const tool = agentToolList(draft.tools).find(entry => isObject(entry) && entry.type === type);
     const label = t(agentBuiltInTools[type]);
     const change = (value: Parameters<typeof patchAgentTool>[2]) => patch({ tools: patchAgentTool(draft.tools, { type }, value) });
@@ -50,6 +56,10 @@ export function AgentToolsFields({ draft, patch, catalog }: Props & { catalog: r
       </>}
     </section>;
   });
+  return <>{cards}<ExtractionCard models={catalog} structures={extractionStructures(structures)} value={extractionSettings(extraction)} onChange={settings => {
+    const rest = tools.filter(tool => !isObject(tool) || tool.type !== 'extraction');
+    patch({ tools: settings.enabled ? [...rest, agentExtraction(settings) as JsonObject] : rest });
+  }} /></>;
 }
 
 export function AgentToolConfigurationFields({ draft, patch, discovery }: Props & { discovery: McpSelection }) {

@@ -1,6 +1,52 @@
 import { expect, test } from '@playwright/test';
 import { selectKeyProvider } from './provider-key-picker';
 
+test('hosted Extraction follows Skill Discovery and persists its three rows independently of the local plugin', async ({ page }) => {
+  await page.route('**/gateway/v1/models*', route => route.fulfill({ json: { data: [{ id: 'openai/test', type: 'language' }] } }));
+  await page.goto('/');
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+  const open = async () => {
+    await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
+    await settings.getByRole('tab', { name: /^Tools(?: \(\d+\))?$/ }).click();
+  };
+  await open();
+  const card = settings.getByRole('region', { name: 'Extraction', exact: true });
+  await expect(card).toBeVisible();
+  expect(await card.evaluate(node => node.previousElementSibling?.querySelector('h3')?.textContent)).toBe('Skill Discovery');
+  await expect(card.getByRole('switch')).toBeDisabled();
+  await expect(card.locator('.agent-field')).toHaveCount(0);
+  await page.goto('/structure');
+  await page.getByRole('button', { name: 'Add structure', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'New', exact: true }).click();
+  const editor = page.getByRole('dialog', { name: 'New structure' });
+  await editor.getByLabel('Name', { exact: true }).fill('ticket');
+  await editor.getByRole('button', { name: 'Field', exact: true }).click();
+  await editor.getByRole('textbox', { name: 'Field', exact: true }).fill('subject');
+  await editor.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('article', { name: 'ticket', exact: true })).toBeVisible();
+  await page.goto('/');
+  await open();
+  await expect(card.getByRole('switch')).toBeEnabled();
+  await card.getByRole('switch').check();
+  await expect(card.getByLabel('Fields', { exact: true })).toContainText('ticket');
+  await expect(card.locator('.agent-field > label')).toHaveText(['Execution', 'Model', 'Fields', 'Reference date', 'Reasoning', 'Max output tokens']);
+  const positions = await card.locator('.agent-field').evaluateAll(fields => fields.map(field => field.getBoundingClientRect()));
+  for (const i of [0, 2, 4]) {
+    expect(positions[i].left).toBeLessThan(positions[i + 1].left);
+    expect(positions[i].bottom).toBeCloseTo(positions[i + 1].bottom, 0);
+    if (i) expect(positions[i].top).toBeGreaterThan(positions[i - 2].bottom);
+  }
+  await expect(card).toContainText('Current model');
+  await card.getByLabel('Reference date').fill('2026-03-20');
+  await card.getByLabel('Max output tokens').fill('420');
+  await settings.getByRole('tab', { name: 'Local', exact: true }).click();
+  await expect(settings.getByRole('switch', { name: 'Extraction', exact: true })).not.toBeChecked();
+  await page.reload();
+  await open();
+  await expect(card.getByLabel('Reference date')).toHaveValue('2026-03-20');
+  await expect(card.getByLabel('Max output tokens')).toHaveValue('420');
+});
+
 test('client Wait is in API Chat context and joins a browser job without a second approval', async ({ page }) => {
   await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [{ id: 'openai/gpt-6-astra' }] } }));
   const requests: { tools: { name: string; async?: boolean }[]; messages: { metadata?: Record<string, unknown> }[] }[] = [];

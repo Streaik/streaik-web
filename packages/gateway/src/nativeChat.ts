@@ -257,7 +257,8 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
       const beta = openAIResponses ? new Headers(headers).get('openai-beta') : null;
       const multiAgent = openAIResponses && !managed && isOpenAIMultiAgent(providerMetadata);
       const replayOpenAI = openAIResponses && !managed && !selection && !copilot;
-      const videoMode = replayOpenAI ? videoReadMode(nativeOptions) : undefined;
+      const extraction = mcp.some(tool => tool.type === 'extraction') || !!target.requestBody;
+      const videoMode = replayOpenAI && !extraction ? videoReadMode(nativeOptions) : undefined;
       const video = await prepareVideoAttachments(mcpReplay?.messages ?? cleanHistory, videoMode, true);
       const requestedInclude = nativeOptions?.include;
       const include = videoMode ? [...new Set([...(Array.isArray(requestedInclude) ? requestedInclude : []), 'reasoning.encrypted_content'])] : requestedInclude;
@@ -280,7 +281,8 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
       const anthropicHistory = prepareAnthropicToolSearchHistory(anthropicProgram.messages, anthropicMessages ? model : undefined);
       const attachmentReplacements = new Map(video.replacements);
       const uiHistory = withoutHostedActivity(reasoningHistory(anthropicHistory.messages, endpoint, replayReasoning ? historyModel : undefined, googleResponses));
-      const preparedHistory = managedProvider === 'scispace' ? [] : target.gateway && historyModel?.startsWith('thaura/')
+      const preparedHistory = extraction ? prepareExtractionAttachments(uiHistory, endpoint, attachmentReplacements)
+        : managedProvider === 'scispace' ? [] : target.gateway && historyModel?.startsWith('thaura/')
         ? prepareThauraAttachments(uiHistory, endpoint, attachmentReplacements) : nativeAttachmentMessages(uiHistory, endpoint);
       const anthropicOutput = anthropicMessages ? anthropicToolSearchCapture(model, nativeHistory.messages) : undefined;
       const definitionsList = Array.isArray(definitions) ? definitions : [];
@@ -497,5 +499,5 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
   };
 }
 import { prepareVideoAttachments, videoReadMode } from './videoRead.ts';
-import { prepareThauraAttachments, withNativeAttachments } from './nativeAttachments.ts';
+import { prepareExtractionAttachments, prepareThauraAttachments, withNativeAttachments } from './nativeAttachments.ts';
 import { mergeCompatibleChatOptions } from './nativeToolOptions.ts';
