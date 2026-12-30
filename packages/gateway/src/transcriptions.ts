@@ -16,7 +16,7 @@ export type Transcript = { text: string; segments: TranscriptSegment[]; duration
   usage?: Record<string, unknown>;
   providerMetadata?: { gateway?: { cost: number }; google?: Record<string, unknown>; openai?: Record<string, unknown>; addisai?: Record<string, unknown>;
     aircapsai?: Record<string, unknown>; giggy?: Record<string, unknown>; modulate?: Record<string, unknown>; shihab?: Record<string, unknown>;
-    'vatistech'?: Record<string, unknown>; meetwave?: Record<string, unknown>;
+    'vatistech'?: Record<string, unknown>; meetwave?: Record<string, unknown>; voicelab?: Record<string, unknown>; duudlaga?: Record<string, unknown>;
     morph?: { turns: { item_id: string; usage: Record<string, unknown> }[] } };
   transcriptionResponse?: Record<string, unknown>;
   sourceResponses?: { offset: number; end: number; result: Record<string, unknown> }[];
@@ -37,6 +37,8 @@ export type BreadTranscriptionCredential = { provider: 'breadtts'; url: string; 
 export type TogetherTranscriptionCredential = { provider: 'together'; model: string; secret: string };
 export type LiveTranscriptionCredential = { provider: 'openai'; secret: string }
   | { provider: 'meetwave'; url: string; secret: string }
+  | { provider: 'duudlaga' | 'voicelab'; url: string; secret: string }
+  | { provider: 'sado'; config: RTCConfiguration }
   | { provider: 'ticketed-binary'; url: string }
   | { provider: 'morph'; secret: string; url: string }
   | { provider: 'speechall'; secret: string; url: string }
@@ -90,6 +92,8 @@ export function isLiveTranscriptionModel(model: string, catalogRealtime = false)
 }
 
 export function liveTranscriptionProvider(model: string) {
+  if (model === 'duudlaga/duudlaga-stt-1') return 'duudlaga';
+  if (model === 'voicelab/stt' || model === 'voicelab/sado-v2-live') return 'voicelab';
   if (/^meetwave\/realtime(?:\/(?:en|es|pt|ru|de|fr|it))?$/.test(model)) return 'meetwave';
   if (/^vatistech\/vatis_[a-z0-9_]+_realtime$/.test(model)) return 'vatistech';
   if (model === 'shihab/shihab-asr-v1') return 'shihab';
@@ -118,6 +122,7 @@ export function liveTranscriptionProvider(model: string) {
 }
 
 export function usesTranscriptionWebSocket(model: string, catalogRealtime = false) {
+  if (model === 'voicelab/sado-v2-live') return false;
   const provider = liveTranscriptionProvider(model);
   if (!provider) return isLiveTranscriptionModel(model, catalogRealtime);
   return provider === 'openai' ? openAITranscriptionSocket(model) : provider !== undefined && provider !== 'together';
@@ -159,8 +164,8 @@ export function googleLiveTranscriptionSetup(model: string, config?: GoogleLiveT
       ...(mode === 'SMART' && sourceText ? { sourceText } : {}) } };
 }
 
-export function supportsFileTranscription(_route: GatewayTranscriptionEndpoint, model: { type?: string; tags?: readonly string[] }) {
-  return model.type === 'transcription';
+export function supportsFileTranscription(_route: GatewayTranscriptionEndpoint, model: { id?: string; type?: string; tags?: readonly string[] }) {
+  return model.type === 'transcription' && model.id !== 'voicelab/sado-v2-live';
 }
 
 export function openAITranscriptionFormats(model: string): readonly string[] {
@@ -305,7 +310,11 @@ export function readTranscript(payload: unknown, native = false, model?: string)
     return [{ text: word.text, startSecond, endSecond, ...(typeof word.speaker === 'string' && { speaker: word.speaker }) }];
   }) : [];
   const meetwave = object(metadata.meetwave);
-  const providerSegments = meetwave.transcript ? segments(object(meetwave.transcript).segments, true)
+  const voicelab = object(metadata.voicelab), duudlaga = object(metadata.duudlaga);
+  const providerSegments = Array.isArray(voicelab.segments) ? segments(voicelab.segments.map(item => {
+    const { text, speaker, start_ms, end_ms } = object(item);
+    return { text, speaker, start: typeof start_ms === 'number' ? start_ms / 1000 : undefined, end: typeof end_ms === 'number' ? end_ms / 1000 : undefined };
+  }), true) : meetwave.transcript ? segments(object(meetwave.transcript).segments, true)
     : whissle.segments ? segments(whissle.segments, whissle.diarized === true)
     : scribe.segments ? segments(scribe.segments, true)
     : Object.keys(readaloudai).length ? segments(object(readaloudai.speakers).utterances ?? readaloudai.segments, true)
@@ -321,6 +330,7 @@ export function readTranscript(payload: unknown, native = false, model?: string)
     ...(Array.isArray(google.annotations) && { google }), ...(Object.keys(addisai).length && { addisai }),
     ...(!native && Object.keys(whissle).length && { whissle }), ...(!native && Object.keys(readaloudai).length && { readaloudai }),
     ...(!native && Object.keys(moses).length && { moses }), ...(!native && Object.keys(pyai).length && { pyai }),
+    ...(Object.keys(voicelab).length && { voicelab }), ...(Object.keys(duudlaga).length && { duudlaga }),
     ...(Object.keys(meetwave).length && { meetwave }), ...(Object.keys(giggy).length && { giggy }), ...(Object.keys(modulate).length && { modulate }) };
   const seconds = duration ?? whissle.duration_seconds ?? readaloudai.audio_duration_secs ?? pyai.duration_seconds;
   const locale = language ?? readaloudai.language_code;
@@ -424,6 +434,22 @@ export function readLiveTranscriptionCredential(model: string, payload: unknown,
       backend: addis.backend === 'standard' ? 'standard' : 'turbo', chunk: addis.chunk === '1120ms' ? '1120ms' : '320ms',
       language: addisScribeModel.exec(model)?.[1] as AddisScribeLanguage } };
   const { value, url, token, expires_at, expiresAt = expires_at } = object(payload);
+  if (model === 'voicelab/sado-v2-live') {
+    const { iceServers, iceTransportPolicy } = object(object(object(payload).providerMetadata).voicelab);
+    if (!Array.isArray(iceServers) || !iceServers.length || !iceServers.every(server => {
+      const { urls, username, credential } = object(server);
+      return typeof username === 'string' && typeof credential === 'string' && !credential.startsWith('vlk_') &&
+        [urls].flat().every(item => typeof item === 'string' && /^turns?:[^\s@]+$/.test(item));
+    }) || (iceTransportPolicy !== 'relay' && iceTransportPolicy !== 'all')) throw new GatewayError('Invalid VoiceLab ICE configuration.');
+    return { provider: 'sado', config: { iceServers, iceTransportPolicy } };
+  }
+  if (provider === 'duudlaga' || provider === 'voicelab') {
+    const socket = provider === 'duudlaga' ? 'wss://api.duudlaga.dev/v1/stt/stream' : 'wss://api.voicelab.uz/v1/stt/stream';
+    if (url !== socket || typeof token !== 'string' || !/^[!-~]{1,8192}$/.test(token) || token.startsWith('vlk_') ||
+        (provider === 'duudlaga' && !/^dst_[\w.-]+$/.test(token)) || typeof expiresAt !== 'number' || !Number.isSafeInteger(expiresAt) || expiresAt * 1000 <= Date.now())
+      throw new GatewayError('Invalid or expired microphone credential.');
+    return { provider, url: socket, secret: token };
+  }
   if (provider === 'meetwave') {
     if (url !== 'wss://stream.meetwave.io/v1/stream' || typeof token !== 'string' || !/^mwst_[\w.~-]{1,4091}$/.test(token) ||
         typeof expiresAt !== 'number' || !Number.isSafeInteger(expiresAt) || expiresAt * 1000 <= Date.now())

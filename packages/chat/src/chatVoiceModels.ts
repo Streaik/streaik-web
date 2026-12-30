@@ -12,6 +12,7 @@ export function transcriptionVoiceOptions(model: AgentModel, saved?: Transcripti
   const metadata = object(model.providerMetadata);
   const provider = model.id.split('/', 1)[0];
   const config = object(metadata[provider]);
+  if (provider === 'duudlaga' || provider === 'voicelab') return { language: text(config.language) ?? text(saved?.language), native: { ...saved, ...config } as TranscriptionConfig };
   if (provider === 'meetwave') return { language: model.id.split('/')[2] ?? text(config.language), native: { ...saved, ...config } as TranscriptionConfig };
   if (provider === 'vatistech') return { native: { ...saved, ...config, commit: 'turn' } as TranscriptionConfig };
   const input = object(object(object(config.session).audio).input);

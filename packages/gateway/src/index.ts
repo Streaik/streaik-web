@@ -568,7 +568,7 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
       try { return await streamRealtimeSpeech(speech, async (credentialSignal, session, tokenOptions) => {
         const endpoint = session ? 'v1/realtime/client_secrets' : `api/realtime/token/${path}`;
         // Avoid retrying providers that may charge before the client receives any audio.
-        billableSpeechAttempt = provider === 'evomlabs' || provider === 'hasabai' || provider === 'giggy';
+        billableSpeechAttempt = provider === 'voicelab' || provider === 'evomlabs' || provider === 'hasabai' || provider === 'giggy';
         const response = await request(new URL(endpoint, root).href, { kind: 'realtime', provider }, {
           method: 'POST', headers: { accept: 'application/json', 'content-type': 'application/json' },
           body: session ? JSON.stringify({ session, expires_after: { anchor: 'created_at', seconds: 60 } })
@@ -746,12 +746,13 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
       signal.throwIfAborted();
       return readOmnioCredential(result);
     },
-    async agentVoiceSession(model: string, sdp: string, signal: AbortSignal) {
-      const provider = providerVoiceForModel(model);
-      if (!root || provider !== 'db60') throw new GatewayError('Choose a compatible gateway voice model.');
+    async agentVoiceSession(model: string, sdp: string, signal: AbortSignal, options?: { language?: string; diarization_ms?: number }) {
+      const sado = model === 'voicelab/sado-v2-live';
+      const provider = sado ? 'voicelab' : providerVoiceForModel(model);
+      if (!root || !provider || (!sado && provider !== 'db60')) throw new GatewayError('Choose a compatible gateway voice model.');
       const response = await request(new URL(`api/realtime/session/${model}`, root).href, { kind: 'realtime', provider }, {
         method: 'POST', headers: { accept: 'application/json', 'content-type': 'application/json' }, cache: 'no-store', signal,
-        body: JSON.stringify({ sdp }),
+        body: JSON.stringify({ sdp, ...(sado && { sessionConfig: { providerOptions: { voicelab: options ?? {} } } }) }),
       });
       const answer = await response.json();
       signal.throwIfAborted();
@@ -761,7 +762,7 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
     async providerVoiceCredential(model: string, options: object, signal: AbortSignal) {
       const provider = providerVoiceForModel(model);
       if (!root || !provider) throw new GatewayError('Choose a compatible gateway voice model.');
-      const broker = provider === 'superagentslabs' || provider === 'db60' || provider === 'retellai' || provider === 'telenow' || provider === 'hamsa' || provider === 'pyai' || provider === 'suissespeech';
+      const broker = provider === 'voicelab' || provider === 'superagentslabs' || provider === 'db60' || provider === 'retellai' || provider === 'telenow' || provider === 'hamsa' || provider === 'pyai' || provider === 'suissespeech';
       const path = broker ? `api/realtime/token/${model}` : 'v1/realtime/client_secrets';
       const providerOptions = { [provider]: provider === 'palabraai' ? palabraBrowserSession : options };
       const response = await request(new URL(path, root).href, { kind: 'realtime', provider }, {

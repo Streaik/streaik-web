@@ -2596,7 +2596,7 @@ function ConversationController({ appName, gateway, connection, conversation, hi
   const socketVoice = voiceProtocol === 'google' || voiceProtocol === 'spacexsi' || voiceProtocol === 'opperai' || voiceProtocol === 'palabraai' || voiceProtocol === 'soniox' ||
     voiceProtocol === 'cartesia' || voiceProtocol === 'smallestai' || voiceProtocol === 'suissespeech' || voiceProtocol === 'superagentslabs';
   const geminiThinking = voiceProtocol === 'google-interactions' || (voiceProtocol === 'google' && modelId === gemini4Live);
-  const builtInVoiceSettings = voiceProtocol === 'live' || voiceProtocol === 'realtime' || voiceProtocol === 'google' || voiceProtocol === 'google-interactions' || voiceProtocol === 'spacexsi' || voiceProtocol === 'suissespeech' ? voiceProtocol : undefined;
+  const builtInVoiceSettings = voiceProtocol === 'live' || voiceProtocol === 'realtime' || voiceProtocol === 'google' || voiceProtocol === 'google-interactions' || voiceProtocol === 'spacexsi' || voiceProtocol === 'suissespeech' || voiceProtocol === 'voicelab' ? voiceProtocol : undefined;
   const canUseVoice = voiceProtocol === 'google' ? globalThis.isSecureContext === true && typeof WebSocket !== 'undefined'
     && (modelId === roboticsModel || typeof AudioContext !== 'undefined') : microphone && (socketVoice ? capture.socket : capture.peer);
   const voiceAgents = (agents?.entries ?? []).filter(({ definition }) => !!browserAgentModel(definition, textCatalog));
@@ -2951,7 +2951,7 @@ function ConversationController({ appName, gateway, connection, conversation, hi
     setVoicePhase('connecting');
     // Providers with terminal usage may drain after Stop, but never submit the remaining draft.
     const finish = new AbortController();
-    const saved = voiceTranscriber.id.startsWith('vatistech/') ? dictationLiveOptions(scope, voiceTranscriber.id)?.native : undefined;
+    const saved = /^(vatistech|duudlaga|voicelab)\//.test(voiceTranscriber.id) ? dictationLiveOptions(scope, voiceTranscriber.id)?.native : undefined;
     void runMicrophone(gateway, voiceTranscriber.id, transcriptionVoiceOptions(voiceTranscriber, saved), {
       signal, stop: finish.signal, ready: (setMuted, drainUsage) => {
         if (!signal.aborted) { if (drainUsage) run.finish = finish; run.setMuted = setMuted; setVoicePhase('active'); }
@@ -2983,7 +2983,10 @@ function ConversationController({ appName, gateway, connection, conversation, hi
       if (signal.aborted || chatVoiceRun.current !== run) return;
       setVoiceNotice(errorMessage(error, 'The voice session ended.'));
       closeChatVoice();
-    }).finally(() => drainingVoice.current.delete(run));
+    }).finally(() => {
+      if (chatVoiceRun.current === run) closeChatVoice();
+      drainingVoice.current.delete(run);
+    });
   }
 
   // This uses the same pending tools/approval state as typed chat, including
@@ -3179,6 +3182,9 @@ function ConversationController({ appName, gateway, connection, conversation, hi
             return 'output' in filteredPart ? filteredPart.output : output;
           },
         }, run.controller.signal, events);
+      } else if (voiceProtocol === 'voicelab') {
+        const { startLison } = await import('./lisonVoice');
+        voice = await startLison(gateway, modelId, run.controller.signal, events, preferencesVoice?.voicelab);
       } else if (voiceProtocol === 'db60') {
         const { startDb60Voice } = await import('./db60Voice');
         voice = await startDb60Voice(gateway, modelId, run.controller.signal, events, preferencesVoice?.db60);

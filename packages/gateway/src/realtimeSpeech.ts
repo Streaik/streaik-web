@@ -30,6 +30,7 @@ export function realtimeSpeechProvider(id: string) {
   if (smallestModel.test(id)) return 'smallestai';
   if (addisVoiceModel.test(id)) return 'addisai';
   if (hasabModel.test(id)) return 'hasabai';
+  if (/^voicelab\/lison(?:-v[12])?(?:\/[\w-]+\/[\w-]+)?$/.test(id)) return 'voicelab';
   if (readAloudModel.test(id)) return 'readaloudai';
   if (id === 'voicemaker/tts') return 'voicemaker';
   if (id === 'evomlabs/loly-3.5') return 'evomlabs';
@@ -289,6 +290,30 @@ function protocolFor(request: SpeechRequest, output: SpeechPcm): Protocol {
     } };
   }
 
+  if (provider === 'voicelab') {
+    checkOptions(['language', 'voice_id', 'speed']);
+    const [model_id, code, speaker] = localModel.split('/');
+    const locale = code ?? options.language ?? language, voice_id = speaker ?? options.voice_id ?? voice;
+    const pace = options.speed ?? speed ?? 1;
+    if (typeof locale !== 'string' || !locale.trim() || typeof voice_id !== 'string' || !voice_id.trim()) throw invalidSetting('Language and voice');
+    if (typeof pace !== 'number' || pace < 0.5 || pace > 2 || (model_id === 'lison-v2' && pace !== 1)) throw invalidSetting('Speed');
+    rate(request.outputSampleRate, [24000]);
+    let active = false;
+    return { url: new URL('wss://api.voicelab.uz/v1/tts/stream'), tokenOptions: {},
+      connect(ticket, url) { url.searchParams.set('ticket', ticket); return new WebSocket(url); },
+      start() {}, cancel: () => ({ action: 'interrupt' }),
+      binary(bytes) {
+        if (!active || !bytes.length || bytes.length % 2) throw new Error('Invalid VoiceLab PCM');
+        output(bytes, 24000);
+      },
+      event(event, send) {
+        if (event.event === 'ready' && !active && event.format === 'pcm_s16le' && event.sample_rate === 24000 && event.channels === 1) {
+          active = true;
+          send({ model_id, language: locale, voice_id, speed: pace, text });
+        } else if (active && event.event === 'done') return true;
+        else throw new Error('VoiceLab synthesis failed');
+      } };
+  }
   if (provider === 'hasabai') {
     checkOptions(['language', 'speaker_name', 'sample_rate']);
     if ([...text].length > 5000) throw invalidSetting('Text over 5,000 characters');
@@ -677,6 +702,7 @@ export async function streamRealtimeSpeech(request: SpeechRequest, credential: (
   if (typeof token !== 'string' || !/^\S{1,4096}$/.test(token) ||
       !target || (openAI ? !/^ek_[A-Za-z0-9_-]+$/.test(token) : !readAloud && secret?.url !== target.href) ||
       (provider === 'giggy' && !validGiggyToken(token, expiry)) ||
+      (provider === 'voicelab' && (token.startsWith('vlk_') || !Number.isSafeInteger(expiry))) ||
       (readAloud && (!/^[!-~]+$/.test(token) || /^rtts_/i.test(token) || !Number.isSafeInteger(expiry) || (expiry as number) > Date.now() / 1000 + 65)) ||
       (request.model.startsWith('mistral/') && (!token.startsWith('rt_') || !tokenPart.test(token))) ||
       (request.model.startsWith('deepgram/') && !tokenPart.test(token)) ||

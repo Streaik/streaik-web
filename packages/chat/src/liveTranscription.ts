@@ -13,6 +13,7 @@ import { binaryNativeTranscription } from './binaryNativeTranscription';
 import { runTogetherTranscription } from './togetherTranscription';
 import { runBreadTranscription } from './breadTranscription.ts';
 import { runMeetWave } from './meetWaveTranscription.ts';
+import { commitTranscription, duudlagaTranscription, sadoTranscript } from './utteranceTranscription.ts';
 
 type Update = (transcript: Transcript, partial: string) => void;
 type EventData = Record<string, unknown>;
@@ -80,9 +81,17 @@ export async function runMicrophone(gateway: Gateway, model: string, options: Pa
         if (signal.aborted || callbacks.stop.aborted) return;
         // Disabled tracks produce silence for both WebRTC and PCM capture, without disconnecting.
         for (const track of stream.getAudioTracks()) track.enabled = !muted;
-      }, credential.provider === 'shihab' || credential.provider === 'vatistech' || credential.provider === 'meetwave') };
+      }, credential.provider === 'shihab' || credential.provider === 'vatistech' || credential.provider === 'meetwave' ||
+        credential.provider === 'duudlaga' || credential.provider === 'voicelab' || credential.provider === 'sado') };
     if (credential.provider === 'openai' || credential.provider === 'morph' || credential.provider === 'together') throw new GatewayError('Unexpected microphone session provider.');
-    if (credential.provider === 'meetwave') {
+    if (credential.provider === 'duudlaga' || credential.provider === 'voicelab' || credential.provider === 'sado') {
+      const language = typeof options === 'string' ? options : options?.language;
+      if (credential.provider === 'sado') await runSado(stream, credential.config, events, guardedTurns, (sdp, signal) =>
+        gateway.agentVoiceSession(model, sdp, signal, { language, diarization_ms: typeof native?.diarization_ms === 'number' ? native.diarization_ms : 0 }));
+      else await nativeSocket(stream, events, credential.provider === 'duudlaga'
+        ? duudlagaTranscription(credential, native?.languages ?? language, events.update, guardedTurns)
+        : commitTranscription(credential, language, events.update, guardedTurns));
+    } else if (credential.provider === 'meetwave') {
       await runMeetWave(stream, model, options, gateway, credential, events, guardedTurns, capturePcm);
     } else if (credential.provider === 'speechall') {
       await speechallSocket(stream, credential.url, credential.secret, events);
@@ -290,6 +299,52 @@ async function runAddisScribe(stream: MediaStream, credential: Extract<Awaited<R
     if (signal.aborted) throw error;
     throw new GatewayError(`Addis Scribe did not confirm completion. Recover with request ID ${session.requestId}.`);
   } finally { capture?.close(); wire.close(); }
+}
+
+async function runSado(stream: MediaStream, config: RTCConfiguration, events: Stop, turns: TranscriptionTurns | undefined,
+  exchange: (offer: string, signal: AbortSignal) => Promise<string>) {
+  const failure = new AbortController();
+  const signal = AbortSignal.any([events.signal, failure.signal]);
+  const startup = AbortSignal.any([signal, events.stop, AbortSignal.timeout(25_000)]);
+  const pc = new RTCPeerConnection(config);
+  const done = new AbortController();
+  const fail = () => { if (!done.signal.aborted) failure.abort(new GatewayError('VoiceLab live transcription disconnected.')); };
+  try {
+    const track = stream.getAudioTracks()[0];
+    const sender = pc.addTrack(track, stream);
+    const opus = RTCRtpSender.getCapabilities('audio')?.codecs.filter(c => c.mimeType.toLowerCase() === 'audio/opus');
+    if (!opus?.length) throw new GatewayError('Sado requires Opus.');
+    pc.getTransceivers().find(t => t.sender === sender)?.setCodecPreferences(opus);
+    const channel = pc.createDataChannel('transcript', { ordered: true });
+    const receive = sadoTranscript(events.update, turns);
+    channel.onerror = channel.onclose = fail;
+    pc.onconnectionstatechange = () => { if (pc.connectionState === 'failed') fail(); };
+    channel.onmessage = ({ data }) => {
+      if (signal.aborted || done.signal.aborted) return;
+      try {
+        const packet = JSON.parse(data);
+        if (packet.type === 'done') done.abort();
+        else if (packet.type === 'error' && packet.code !== 'session_limit_reached') fail();
+        else receive(packet);
+      } catch { fail(); }
+    };
+    await pc.setLocalDescription(await pc.createOffer());
+    while (pc.iceGatheringState !== 'complete') await wait(pc, 'icegatheringstatechange', startup);
+    startup.throwIfAborted();
+    const offer = pc.localDescription?.sdp;
+    if (!offer || new TextEncoder().encode(offer).length > 24576) throw new GatewayError('Invalid Sado offer.');
+    const answer = await exchange(offer, startup);
+    startup.throwIfAborted();
+    await pc.setRemoteDescription({ type: 'answer', sdp: answer });
+    await wait(channel, 'open', startup, () => channel.readyState === 'open');
+    events.ready();
+    await untilStop(AbortSignal.any([events.stop, done.signal]), signal);
+    if (!done.signal.aborted) {
+      track.stop();
+      channel.send(JSON.stringify({ type: 'finish' }));
+      await untilStop(done.signal, AbortSignal.any([signal, AbortSignal.timeout(10_000)]));
+    }
+  } finally { done.abort(); pc.close(); }
 }
 
 async function nativeSocket(stream: MediaStream, events: Stop, protocol: NativeTranscriptionProtocol) {
