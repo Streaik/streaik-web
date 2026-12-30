@@ -629,6 +629,15 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
       }
       return readTranscript(payload, endpoint === '/v1/audio/transcriptions', model);
     },
+    async completedTranscription(model: string, transcriptId: string, signal: AbortSignal) {
+      const provider = qualifiedModelProvider(model);
+      if (!provider) throw new GatewayError('Choose a transcription model.');
+      const response = await request(root && new URL('api/transcriptions', root).href, { kind: 'transcription', provider }, {
+        method: 'POST', signal, cache: 'no-store', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ model, audio: '', providerOptions: { [provider]: { transcript_id: transcriptId } } }),
+      });
+      return readTranscript(await response.json(), false, model);
+    },
     async negotiateVoice(model: string, session: object, sdp: string, ttl: number | undefined, signal: AbortSignal): Promise<string> {
       const protocol = openAiVoiceProtocol(model);
       if (!protocol || !sdp) throw new GatewayError('Choose a supported OpenAI voice model.');
@@ -766,7 +775,7 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
     async liveTranscriptionCredential(model: string, options: LiveTranscriptionOptions | string | undefined, signal: AbortSignal) {
       const { language, google, speechmatics, chatTurns, native, catalogRealtime } = typeof options === 'string' ? { language: options } : options ?? {};
       const knownProvider = liveTranscriptionProvider(model);
-      if (!knownProvider && /^(sm|shihab|superagentslabs|vatistech)\//.test(model)) throw new GatewayError('Unsupported microphone transcription model.');
+      if (!knownProvider && /^(sm|shihab|superagentslabs|vatistech|meetwave)\//.test(model)) throw new GatewayError('Unsupported microphone transcription model.');
       const provider = knownProvider ?? (catalogRealtime ? /^([a-z0-9-]+)\/.+$/u.exec(model)?.[1] : undefined);
       if (!provider) throw new GatewayError('Choose a compatible microphone transcription model.');
       const addis = provider === 'addisai' ? { ...native, request_id: addisRequestId(native?.request_id) } : undefined;

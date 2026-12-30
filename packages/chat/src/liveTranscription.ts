@@ -12,6 +12,7 @@ import type { NativeTranscriptionProtocol } from './nativeSocketTranscription';
 import { binaryNativeTranscription } from './binaryNativeTranscription';
 import { runTogetherTranscription } from './togetherTranscription';
 import { runBreadTranscription } from './breadTranscription.ts';
+import { runMeetWave } from './meetWaveTranscription.ts';
 
 type Update = (transcript: Transcript, partial: string) => void;
 type EventData = Record<string, unknown>;
@@ -79,9 +80,11 @@ export async function runMicrophone(gateway: Gateway, model: string, options: Pa
         if (signal.aborted || callbacks.stop.aborted) return;
         // Disabled tracks produce silence for both WebRTC and PCM capture, without disconnecting.
         for (const track of stream.getAudioTracks()) track.enabled = !muted;
-      }, credential.provider === 'shihab' || credential.provider === 'vatistech') };
+      }, credential.provider === 'shihab' || credential.provider === 'vatistech' || credential.provider === 'meetwave') };
     if (credential.provider === 'openai' || credential.provider === 'morph' || credential.provider === 'together') throw new GatewayError('Unexpected microphone session provider.');
-    if (credential.provider === 'speechall') {
+    if (credential.provider === 'meetwave') {
+      await runMeetWave(stream, model, options, gateway, credential, events, guardedTurns, capturePcm);
+    } else if (credential.provider === 'speechall') {
       await speechallSocket(stream, credential.url, credential.secret, events);
     } else if (credential.provider === 'ticketed-binary') {
       await ticketedBinarySocket(stream, credential.url, events);

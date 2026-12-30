@@ -120,7 +120,8 @@ export function chatTranscriptionTurns(provider: string, events: TranscriptionTu
 
 /** OpenAI's transcription WebSocket does not provide server VAD. Keep a small
  * pre-roll, send only active audio, and commit at quiet or a bounded duration. */
-export function commitOnSilence(send: (bytes: ArrayBuffer) => void, commit: () => void, sampleRate = 24000) {
+export function commitOnSilence(send: (bytes: ArrayBuffer) => void, commit: () => void, sampleRate = 24000,
+  options?: { quietMs: number; maxMs: number; speech: () => void }) {
   const bytesPerMs = sampleRate * 2 / 1000;
   const preroll: ArrayBuffer[] = [];
   let duration = 0, loud = 0, quiet = 0, buffered = 0;
@@ -130,6 +131,7 @@ export function commitOnSilence(send: (bytes: ArrayBuffer) => void, commit: () =
     for (let i = 0; i + 1 < bytes.byteLength; i += 2) power += (pcm.getInt16(i, true) / 32768) ** 2;
     const ms = bytes.byteLength / bytesPerMs;
     const speaking = power > 0.025 ** 2 * (bytes.byteLength / 2);
+    if (speaking) options?.speech();
     if (!duration) {
       preroll.push(bytes);
       buffered += ms;
@@ -144,6 +146,6 @@ export function commitOnSilence(send: (bytes: ArrayBuffer) => void, commit: () =
       duration += ms;
     }
     quiet = speaking ? 0 : quiet + ms;
-    if (quiet >= 600 || duration >= 20_000) { commit(); duration = loud = quiet = 0; }
+    if (quiet >= (options?.quietMs ?? 600) || duration >= (options?.maxMs ?? 20_000)) { commit(); duration = loud = quiet = 0; }
   };
 }

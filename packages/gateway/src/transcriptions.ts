@@ -16,7 +16,7 @@ export type Transcript = { text: string; segments: TranscriptSegment[]; duration
   usage?: Record<string, unknown>;
   providerMetadata?: { gateway?: { cost: number }; google?: Record<string, unknown>; openai?: Record<string, unknown>; addisai?: Record<string, unknown>;
     aircapsai?: Record<string, unknown>; giggy?: Record<string, unknown>; modulate?: Record<string, unknown>; shihab?: Record<string, unknown>;
-    'vatistech'?: Record<string, unknown>;
+    'vatistech'?: Record<string, unknown>; meetwave?: Record<string, unknown>;
     morph?: { turns: { item_id: string; usage: Record<string, unknown> }[] } };
   transcriptionResponse?: Record<string, unknown>;
   sourceResponses?: { offset: number; end: number; result: Record<string, unknown> }[];
@@ -36,6 +36,7 @@ export type BinaryNativeTranscriptionCredential = { provider: 'speechmatics' | '
 export type BreadTranscriptionCredential = { provider: 'breadtts'; url: string; secret: string };
 export type TogetherTranscriptionCredential = { provider: 'together'; model: string; secret: string };
 export type LiveTranscriptionCredential = { provider: 'openai'; secret: string }
+  | { provider: 'meetwave'; url: string; secret: string }
   | { provider: 'ticketed-binary'; url: string }
   | { provider: 'morph'; secret: string; url: string }
   | { provider: 'speechall'; secret: string; url: string }
@@ -82,12 +83,14 @@ function googleLiveTranscription(model: string) {
 }
 
 export function isLiveTranscriptionModel(model: string, catalogRealtime = false) {
+  if (model.startsWith('meetwave/')) return liveTranscriptionProvider(model) === 'meetwave';
   if (/^(superagentslabs|vatistech)\//.test(model)) return liveTranscriptionProvider(model) === 'vatistech';
   if (model.startsWith('sm/') || model.startsWith('shihab/')) return model === 'shihab/shihab-asr-v1';
   return !!liveTranscriptionProvider(model) || (catalogRealtime && /^[a-z0-9-]+\/.+$/u.test(model));
 }
 
 export function liveTranscriptionProvider(model: string) {
+  if (/^meetwave\/realtime(?:\/(?:en|es|pt|ru|de|fr|it))?$/.test(model)) return 'meetwave';
   if (/^vatistech\/vatis_[a-z0-9_]+_realtime$/.test(model)) return 'vatistech';
   if (model === 'shihab/shihab-asr-v1') return 'shihab';
   if (/^speechall\/[\w.-]+\.[\w.-]+$/.test(model)) return 'speechall';
@@ -161,6 +164,7 @@ export function supportsFileTranscription(_route: GatewayTranscriptionEndpoint, 
 }
 
 export function openAITranscriptionFormats(model: string): readonly string[] {
+  if (model === 'meetwave/batch' || model.startsWith('fluence/')) return ['verbose_json', 'json', 'text', 'srt', 'vtt'];
   if (model === 'openai/whisper-1' || model === 'moses/stt' || model.startsWith('breadtts/') || /^sm\/sm-asr-v[12]$/.test(model)) return ['verbose_json', 'json', 'text', 'srt', 'vtt'];
   if (model === 'readaloudai/speech-to-text') return ['verbose_json', 'json', 'text'];
   if (model.includes('transcribe-diarize')) return ['diarized_json', 'json', 'text'];
@@ -208,6 +212,8 @@ function fileOptions(route: GatewayTranscriptionEndpoint, model: string, setting
     if (options.detect_language === true) delete options.language;
   } else if (provider === 'gladia') {
     if (batch && options.diarization === undefined && settings.diarization) options.diarization = true;
+  } else if (provider === 'meetwave') {
+    if (options.speakers === undefined && settings.diarization) options.speakers = true;
   } else if (provider === 'fishaudio' || provider === 'vatistech' || provider === 'superagentslabs') {
     if (options.diarize === undefined && settings.diarization) options.diarize = true;
   } else if (provider === 'addisai') {
@@ -298,7 +304,9 @@ export function readTranscript(payload: unknown, native = false, model?: string)
     if (word.type !== 'word_info' || typeof word.text !== 'string' || !Number.isFinite(startSecond) || !Number.isFinite(endSecond) || endSecond < startSecond) return [];
     return [{ text: word.text, startSecond, endSecond, ...(typeof word.speaker === 'string' && { speaker: word.speaker }) }];
   }) : [];
-  const providerSegments = whissle.segments ? segments(whissle.segments, whissle.diarized === true)
+  const meetwave = object(metadata.meetwave);
+  const providerSegments = meetwave.transcript ? segments(object(meetwave.transcript).segments, true)
+    : whissle.segments ? segments(whissle.segments, whissle.diarized === true)
     : scribe.segments ? segments(scribe.segments, true)
     : Object.keys(readaloudai).length ? segments(object(readaloudai.speakers).utterances ?? readaloudai.segments, true)
     : Array.isArray(moses.segments) ? segments(moses.segments, true)
@@ -313,7 +321,7 @@ export function readTranscript(payload: unknown, native = false, model?: string)
     ...(Array.isArray(google.annotations) && { google }), ...(Object.keys(addisai).length && { addisai }),
     ...(!native && Object.keys(whissle).length && { whissle }), ...(!native && Object.keys(readaloudai).length && { readaloudai }),
     ...(!native && Object.keys(moses).length && { moses }), ...(!native && Object.keys(pyai).length && { pyai }),
-    ...(Object.keys(giggy).length && { giggy }), ...(Object.keys(modulate).length && { modulate }) };
+    ...(Object.keys(meetwave).length && { meetwave }), ...(Object.keys(giggy).length && { giggy }), ...(Object.keys(modulate).length && { modulate }) };
   const seconds = duration ?? whissle.duration_seconds ?? readaloudai.audio_duration_secs ?? pyai.duration_seconds;
   const locale = language ?? readaloudai.language_code;
   const rawWords = [wire.words, scribe.words, readaloudai.words, moses.words, pyai.words].find(Array.isArray);
@@ -416,6 +424,12 @@ export function readLiveTranscriptionCredential(model: string, payload: unknown,
       backend: addis.backend === 'standard' ? 'standard' : 'turbo', chunk: addis.chunk === '1120ms' ? '1120ms' : '320ms',
       language: addisScribeModel.exec(model)?.[1] as AddisScribeLanguage } };
   const { value, url, token, expires_at, expiresAt = expires_at } = object(payload);
+  if (provider === 'meetwave') {
+    if (url !== 'wss://stream.meetwave.io/v1/stream' || typeof token !== 'string' || !/^mwst_[\w.~-]{1,4091}$/.test(token) ||
+        typeof expiresAt !== 'number' || !Number.isSafeInteger(expiresAt) || expiresAt * 1000 <= Date.now())
+      throw new GatewayError('Invalid or expired MeetWave ticket.');
+    return { provider, url, secret: token };
+  }
   if (provider === 'vatistech') {
     if (url !== `wss://api.eu.vatis.tech/v1/speech-to-text/realtime?model_id=${model.split('/')[1]}` || typeof token !== 'string' ||
       !/^vatis_tk_[A-Za-z0-9._~-]{1,4096}$/.test(token) || typeof expiresAt !== 'number' || !Number.isSafeInteger(expiresAt) ||

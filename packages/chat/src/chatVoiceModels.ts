@@ -12,6 +12,7 @@ export function transcriptionVoiceOptions(model: AgentModel, saved?: Transcripti
   const metadata = object(model.providerMetadata);
   const provider = model.id.split('/', 1)[0];
   const config = object(metadata[provider]);
+  if (provider === 'meetwave') return { language: model.id.split('/')[2] ?? text(config.language), native: { ...saved, ...config } as TranscriptionConfig };
   if (provider === 'vatistech') return { native: { ...saved, ...config, commit: 'turn' } as TranscriptionConfig };
   const input = object(object(object(config.session).audio).input);
   const transcription = object(input.transcription);
@@ -34,6 +35,7 @@ export function chatVoiceTranscription(catalog: readonly CatalogModel[], capture
     !['mistral', 'speechmatics', 'smallestai', 'addisai', 'giggy', 'speechall'].includes(liveTranscriptionProvider(model.id) ?? '') &&
     !model.id.startsWith('cartesia/transcription/realtime/manual/') &&
     (!model.id.startsWith('vatistech/') || model.id.startsWith('vatistech/vatis_ro_')) &&
+    (!model.id.startsWith('meetwave/') || /^(en|es|pt|ru|de|fr|it)$/.test(transcriptionVoiceOptions(model).language ?? '')) &&
     model.id !== 'aircapsai/a5s-streaming-v1' &&
     catalog.some(item => item.id === model.id && canTranscribeLive(item, capture)));
 }
