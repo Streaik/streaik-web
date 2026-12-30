@@ -60,7 +60,9 @@ function PendingVideo({ gateway, job, ready, finish }: {
       // Wait until the previous request has settled before scheduling another.
       timer = setTimeout(() => { void poll(); }, result?.pollAfterMs ?? pollIntervalMs);
     }
-    void poll();
+    const remaining = job.startedAt + (job.pollAfterMs ?? 0) - Date.now();
+    if (remaining > 0) timer = setTimeout(() => { void poll(); }, remaining);
+    else void poll();
     return () => { controller.abort(); clearTimeout(timer); };
   }, [gateway, job, ready, finish, checkCount]);
 

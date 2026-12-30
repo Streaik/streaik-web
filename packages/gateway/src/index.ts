@@ -2,7 +2,7 @@ import { DefaultChatTransport } from 'ai';
 import { asRecord } from './directMetrics.ts';
 import { prepareVideoAttachments, videoReadMode } from './videoRead.ts';
 export { clientVideoCall, localVideoSource, videoCallName, videoReadMode } from './videoRead.ts';
-import { sendGatewayChat, type ChatRetryOptions, type ChatRetryProgress } from './chatRetry.ts';
+import { retryAfterMs, sendGatewayChat, type ChatRetryOptions, type ChatRetryProgress } from './chatRetry.ts';
 import type { JSONValue, UIMessage } from 'ai';
 import { readGatewayError, sanitizeChatErrors } from './errorDetails.ts';
 import { nativeChatTransport } from './nativeChat.ts';
@@ -462,10 +462,12 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
     return skillRequest(version === undefined ? itemPath : skillVersionPath(itemPath, version), { kind: 'skill', provider }, init);
   }
 
-  async function videoRequest(path: string | undefined, provider: string, init: RequestInit): Promise<unknown> {
+  async function videoRequest(path: string | undefined, provider: string, init: RequestInit) {
     if (!path) throw new GatewayError('No gateway is configured.');
     const response = await request(path, { kind: 'video', provider }, init);
-    try { return await response.json(); } catch {
+    const retry = retryAfterMs(response.headers);
+    const pollAfterMs = retry === undefined ? undefined : Math.max(1000, Math.min(2_147_483_647, retry));
+    try { return { payload: await response.json() as unknown, pollAfterMs }; } catch {
       init.signal?.throwIfAborted();
       throw new GatewayError('The gateway returned an unreadable video response.');
     }
@@ -589,17 +591,23 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
         throw error;
       }
     },
-    async startVideo(video: VideoRequest, signal?: AbortSignal): Promise<string> {
+    async startVideo(video: VideoRequest, signal?: AbortSignal, onPollDelay?: (ms: number) => void): Promise<string> {
       const match = /^([a-z0-9-]+)\/(\S.*)$/.exec(video.model);
       if (!match) throw new GatewayError('Choose a valid video model.');
-      const payload = await videoRequest(videosUrl, match[1], {
+      const { payload, pollAfterMs } = await videoRequest(videosUrl, match[1], {
         method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(videoRequestBody(video)), signal,
       });
-      return readVideoOperation(payload, match[1]);
+      const operation = readVideoOperation(payload, match[1]);
+      if (pollAfterMs !== undefined) onPollDelay?.(pollAfterMs);
+      return operation;
     },
     async getVideoStatus(operation: string, signal?: AbortSignal): Promise<VideoStatus> {
       const { provider, token } = videoOperationParts(operation);
-      return readVideoStatus(await videoRequest(videosUrl && `${videosUrl}/${provider}/${token}`, provider, { signal }));
+      const { payload, pollAfterMs } = await videoRequest(videosUrl && `${videosUrl}/${provider}/${token}`, provider, { signal });
+      const result = readVideoStatus(payload);
+      if (result.status === 'pending' && !result.waitingForAction && pollAfterMs !== undefined)
+        result.pollAfterMs = Math.max(result.pollAfterMs ?? 0, pollAfterMs);
+      return result;
     },
     async transcribe(endpoint: GatewayTranscriptionEndpoint, model: string, file: File, options: TranscriptionOptions, signal: AbortSignal,
       preview: (text: string) => void = () => {}) {
@@ -730,7 +738,7 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
     async providerVoiceCredential(model: string, options: object, signal: AbortSignal) {
       const provider = providerVoiceForModel(model);
       if (!root || !provider) throw new GatewayError('Choose a compatible gateway voice model.');
-      const broker = provider === 'telenow' || provider === 'hamsa' || provider === 'pyai' || provider === 'suissespeech';
+      const broker = provider === 'retellai' || provider === 'telenow' || provider === 'hamsa' || provider === 'pyai' || provider === 'suissespeech';
       const path = broker ? `api/realtime/token/${model}` : 'v1/realtime/client_secrets';
       const providerOptions = { [provider]: provider === 'palabraai' ? palabraBrowserSession : options };
       const response = await request(new URL(path, root).href, { kind: 'realtime', provider }, {

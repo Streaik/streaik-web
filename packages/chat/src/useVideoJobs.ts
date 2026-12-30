@@ -51,9 +51,10 @@ export function useVideoJobs(gateway: Gateway, library: ContentStorage['videos']
       const media = await videoMedia(attachments, frames, controller.signal);
       for (const n of batches) {
         controller.signal.throwIfAborted();
-        const operation = await gateway.startVideo({ ...request, ...media, n }, controller.signal);
+        let pollAfterMs: number | undefined;
+        const operation = await gateway.startVideo({ ...request, ...media, n }, controller.signal, ms => { pollAfterMs = ms; });
         // Persist accepted operations, never request settings, input blobs, or reference URLs.
-        const job = { model: request.model, prompt: request.prompt, id: crypto.randomUUID(), status: 'pending' as const, operation, startedAt: Date.now() };
+        const job = { model: request.model, prompt: request.prompt, id: crypto.randomUUID(), status: 'pending' as const, operation, startedAt: Date.now(), pollAfterMs };
         if (library) try { await library.save(job); } catch (error) {
           if (!controller.signal.aborted) setStorageError(contentStorageMessage(error, 'Could not save the video job. It may not resume after reload.'));
         }

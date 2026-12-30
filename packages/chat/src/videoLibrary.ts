@@ -1,7 +1,7 @@
 import type { VideoStatus } from '@streaik/gateway';
 
 type JobDetails = { id: string; model: string; prompt: string; startedAt: number };
-export type PendingVideoJob = JobDetails & { status: 'pending'; operation: string };
+export type PendingVideoJob = JobDetails & { status: 'pending'; operation: string; pollAfterMs?: number };
 export type FinishedVideoJob = JobDetails & Exclude<VideoStatus, { status: 'pending' }>;
 export type VideoJob = PendingVideoJob | FinishedVideoJob;
 

@@ -3144,6 +3144,9 @@ function ConversationController({ appName, gateway, connection, conversation, hi
       } else if (voiceProtocol === 'telenow') {
         const { startTelenowVoice } = await import('./telenowVoice');
         voice = await startTelenowVoice(gateway, modelId, run.controller.signal, events, text => { if (current()) setVoicePreview(text); });
+      } else if (voiceProtocol === 'retellai') {
+        const { startRetellVoice } = await import('./retellVoice');
+        voice = await startRetellVoice(gateway, modelId, run.controller.signal, events);
       } else if (voiceProtocol === 'hamsa') {
         const { startHamsaVoice } = await import('./hamsaVoice');
         voice = await startHamsaVoice(gateway, modelId, run.controller.signal, events, text => { if (current()) setVoicePreview(text); });

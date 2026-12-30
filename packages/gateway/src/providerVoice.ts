@@ -5,8 +5,9 @@ const telenowSocket = 'wss://api.telenow.ai/ws/web-agent';
 const hamsaOrigin = 'https://api.tryhamsa.com';
 const pyaiSocket = 'wss://api.pyai.com/v1/omni';
 const suisseSocket = 'wss://api.suisse-speech.ch/v1/agent/stream';
-export type ProviderVoice = 'opperai' | 'fishaudio' | 'palabraai' | 'cartesia' | 'smallestai' | 'whissle' | 'telenow' | 'hamsa' | 'pyai' | 'suissespeech';
+export type ProviderVoice = 'opperai' | 'fishaudio' | 'palabraai' | 'cartesia' | 'smallestai' | 'whissle' | 'telenow' | 'hamsa' | 'pyai' | 'suissespeech' | 'retellai';
 export const providerVoiceForModel = (id: string): ProviderVoice | undefined => {
+  if (/^retellai\/voice\/[A-Za-z0-9_-]{1,200}$/.test(id)) return 'retellai';
   if (id === 'suissespeech/voice-agent-realtime') return 'suissespeech';
   if (/^pyai\/omni(?:\/[A-Za-z0-9_-]{1,256})?$/.test(id)) return 'pyai';
   if (/^hamsa\/agents\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id)) return 'hamsa';
@@ -25,6 +26,7 @@ export type ProviderVoiceCredential = { provider: 'opperai'; url: string; protoc
   | { provider: 'whissle'; url: string; token: string }
   | { provider: 'telenow'; url: string; sessionId: string; joinBy: number }
   | { provider: 'hamsa'; token: string }
+  | { provider: 'retellai'; callId: string; accessToken: string; transport: 'gateway'; iceServers: RTCIceServer[] }
   | { provider: 'pyai'; url: string; protocols: [string, string] }
   | { provider: 'suissespeech'; url: string; protocols: [string, string] };
 const object = (value: unknown) => value && typeof value === 'object' ? value as Record<string, unknown> : {};
@@ -32,6 +34,21 @@ const object = (value: unknown) => value && typeof value === 'object' ? value as
 export function readProviderVoiceCredential(provider: ProviderVoice, payload: unknown, model?: string): ProviderVoiceCredential {
   const { value, expires_at, url, providerMetadata, token, expiresAt: joinBy } = object(payload);
   const invalid = () => new GatewayError('The gateway returned an invalid or expired voice credential.');
+  if (provider === 'retellai') {
+    const { call_id: callId, transport, ice_servers: servers } = object(object(providerMetadata).retellai);
+    if (url !== 'https://api.retellai.com' || !model || providerVoiceForModel(model) !== provider ||
+        typeof token !== 'string' || !/^\S+$/.test(token) || typeof joinBy !== 'number' || !Number.isSafeInteger(joinBy) ||
+        joinBy <= Date.now() / 1000 || typeof callId !== 'string' || !/^[A-Za-z0-9_-]{1,200}$/.test(callId) ||
+        transport !== 'gateway' || !Array.isArray(servers)) throw invalid();
+    const iceServers = servers.map(server => {
+      const { urls, username, credential } = object(server);
+      const list = typeof urls === 'string' ? [urls] : urls;
+      if (!Array.isArray(list) || !list.length || !list.every(s => typeof s === 'string' && /^(?:stun|turn)s?:\S+$/i.test(s)) ||
+          (username != null && typeof username !== 'string') || (credential != null && typeof credential !== 'string')) throw invalid();
+      return { urls: typeof urls === 'string' ? urls : list, username: username ?? undefined, credential: credential ?? undefined };
+    });
+    return { provider, callId, accessToken: token, transport, iceServers };
+  }
   if (provider === 'suissespeech') {
     const now = Date.now() / 1000;
     if (url !== suisseSocket || !model || providerVoiceForModel(model) !== provider || typeof token !== 'string' ||
