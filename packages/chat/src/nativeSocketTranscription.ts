@@ -1,6 +1,7 @@
 import type { NativeSocketTranscriptionCredential, Transcript } from '@streaik/gateway';
 import { translatedTranscriptionProtocol } from './translatedTranscription.ts';
 import { airCapsTranscriptionProtocol } from './airCapsTranscription.ts';
+import { vatisTranscription } from './vatisTranscription.ts';
 import type { TranscriptionTurns } from './chatTranscriptionTurns.ts';
 import { encode as pack, decode as unpack } from '@msgpack/msgpack';
 
@@ -39,6 +40,7 @@ export function nativeTranscriptionProtocol(credential: NativeSocketTranscriptio
   const { update, turns } = callbacks;
   const localModel = model.slice(provider.length + 1);
   const lang = language?.trim().toLowerCase();
+  if (provider === 'vatistech') return vatisTranscription(url, secret, localModel, callbacks, native);
   if (provider === 'aircapsai') return airCapsTranscriptionProtocol(url, secret, localModel, lang, callbacks, native);
   if (provider === 'voicemaker') {
     const explicit = !lang || lang === 'auto' ? 'en' : lang;

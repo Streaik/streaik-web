@@ -79,7 +79,7 @@ export async function runMicrophone(gateway: Gateway, model: string, options: Pa
         if (signal.aborted || callbacks.stop.aborted) return;
         // Disabled tracks produce silence for both WebRTC and PCM capture, without disconnecting.
         for (const track of stream.getAudioTracks()) track.enabled = !muted;
-      }, credential.provider === 'shihab') };
+      }, credential.provider === 'shihab' || credential.provider === 'vatistech') };
     if (credential.provider === 'openai' || credential.provider === 'morph' || credential.provider === 'together') throw new GatewayError('Unexpected microphone session provider.');
     if (credential.provider === 'speechall') {
       await speechallSocket(stream, credential.url, credential.secret, events);
@@ -125,7 +125,7 @@ export async function runMicrophone(gateway: Gateway, model: string, options: Pa
         name: 'AssemblyAI', begin: 'Begin', stop: 'Terminate', terminal: 'Termination', minBytes: 640, message: events.turnEvent ?? assemblyAITranscript(events.update),
         validateBegin: event => { const applied = record(event.configuration).model; return applied == null || applied === model.slice('assemblyai/'.length); },
       });
-    } else if (credential.provider === 'elevenlabs' || credential.provider === 'soniox' || credential.provider === 'mistral' ||
+    } else if (credential.provider === 'vatistech' || credential.provider === 'elevenlabs' || credential.provider === 'soniox' || credential.provider === 'mistral' ||
       credential.provider === 'deepl' || credential.provider === 'palabraai' || credential.provider === 'fishaudio' || credential.provider === 'voicemaker' || credential.provider === 'aircapsai') {
       const language = typeof options === 'string' ? options : options?.language;
       await nativeSocket(stream, events, nativeTranscriptionProtocol(credential, model, language, { update: events.update, turns: guardedTurns }, native));

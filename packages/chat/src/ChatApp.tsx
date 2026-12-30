@@ -184,7 +184,7 @@ import { useAppTranslation } from './i18n';
 import './chat.css';
 import { useImageRoute } from './imageRoute';
 import type { ImageRouteSetting } from './imageRoute';
-import { transcriptionPickerModels, useTranscriptionRoute } from './transcriptionPreferences';
+import { dictationLiveOptions, transcriptionPickerModels, useTranscriptionRoute } from './transcriptionPreferences';
 import type { TranscriptionRouteSetting } from './transcriptionPreferences';
 import { resolveSpeechRoute, useSpeechRoute } from './speechPreferences';
 import type { SpeechRoute, SpeechRouteSetting } from './speechPreferences';
@@ -2594,7 +2594,7 @@ function ConversationController({ appName, gateway, connection, conversation, hi
     : hostedRoute && agentChat.option ? hostedAgentSelection(agentChat.option, preferred) : undefined;
   const modelId = agentMode ? hostedSelection?.id ?? browserModel?.id : selected[0]?.id;
   const socketVoice = voiceProtocol === 'google' || voiceProtocol === 'spacexsi' || voiceProtocol === 'opperai' || voiceProtocol === 'palabraai' || voiceProtocol === 'soniox' ||
-    voiceProtocol === 'cartesia' || voiceProtocol === 'smallestai' || voiceProtocol === 'suissespeech';
+    voiceProtocol === 'cartesia' || voiceProtocol === 'smallestai' || voiceProtocol === 'suissespeech' || voiceProtocol === 'superagentslabs';
   const geminiThinking = voiceProtocol === 'google-interactions' || (voiceProtocol === 'google' && modelId === gemini4Live);
   const builtInVoiceSettings = voiceProtocol === 'live' || voiceProtocol === 'realtime' || voiceProtocol === 'google' || voiceProtocol === 'google-interactions' || voiceProtocol === 'spacexsi' || voiceProtocol === 'suissespeech' ? voiceProtocol : undefined;
   const canUseVoice = voiceProtocol === 'google' ? globalThis.isSecureContext === true && typeof WebSocket !== 'undefined'
@@ -2951,7 +2951,8 @@ function ConversationController({ appName, gateway, connection, conversation, hi
     setVoicePhase('connecting');
     // Providers with terminal usage may drain after Stop, but never submit the remaining draft.
     const finish = new AbortController();
-    void runMicrophone(gateway, voiceTranscriber.id, transcriptionVoiceOptions(voiceTranscriber), {
+    const saved = voiceTranscriber.id.startsWith('vatistech/') ? dictationLiveOptions(scope, voiceTranscriber.id)?.native : undefined;
+    void runMicrophone(gateway, voiceTranscriber.id, transcriptionVoiceOptions(voiceTranscriber, saved), {
       signal, stop: finish.signal, ready: (setMuted, drainUsage) => {
         if (!signal.aborted) { if (drainUsage) run.finish = finish; run.setMuted = setMuted; setVoicePhase('active'); }
       }, update: () => {}, usage: metadata => {
@@ -3181,6 +3182,9 @@ function ConversationController({ appName, gateway, connection, conversation, hi
       } else if (voiceProtocol === 'db60') {
         const { startDb60Voice } = await import('./db60Voice');
         voice = await startDb60Voice(gateway, modelId, run.controller.signal, events, preferencesVoice?.db60);
+      } else if (voiceProtocol === 'superagentslabs') {
+        const { startSuperAgentsVoice } = await import('./superAgentsVoice');
+        voice = await startSuperAgentsVoice(gateway, modelId, run.controller.signal, events);
       } else if (voiceProtocol === 'telenow') {
         const { startTelenowVoice } = await import('./telenowVoice');
         voice = await startTelenowVoice(gateway, modelId, run.controller.signal, events, text => { if (current()) setVoicePreview(text); });

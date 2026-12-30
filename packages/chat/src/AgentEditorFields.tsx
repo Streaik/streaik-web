@@ -6,7 +6,7 @@ import { useId, useRef, useState } from 'react';
 import type { ComponentPropsWithoutRef, ReactNode } from 'react';
 import { agentIconUrl } from './agentDraft';
 import type { AgentDraft, IconDraft } from './agentDraft';
-import { agentCatalogModel, agentModelKey, agentTransportEndpoint } from './agentDefinition';
+import { agentCatalogModel, agentModelKey, agentTransportEndpoint, isObject } from './agentDefinition';
 import type { AgentModel, JsonObject } from './agentDefinition';
 import { useAppTranslation, useSelectSearch } from './i18n';
 import { readStructureFormat } from './structure';
@@ -212,7 +212,11 @@ function AudioModelField({ label, models, saved, initial, change }: {
 
 export function AgentRealtimeFields({ draft, initial, patch, catalog, catalogStatus }: ModelFields) {
   const { t } = useAppTranslation();
-  const transcription = catalog.filter(({ id, type, tags }) => type === 'transcription' && tags.includes('realtime') && !id.startsWith('speechall/'));
+  const transcription = catalog.filter(({ id, type, tags }) => type === 'transcription' && tags.includes('realtime') && !id.startsWith('speechall/')
+    && !id.startsWith('superagentslabs/') && (!id.startsWith('vatistech/') || id.startsWith('vatistech/vatis_ro_')));
+  const selected = draft.transcription;
+  const metadata = isObject(selected?.providerMetadata) ? selected.providerMetadata as JsonObject : {};
+  const vatis = isObject(metadata['vatistech']) ? metadata['vatistech'] as JsonObject : {};
   const speech = catalog.filter(isSpeechCatalogModel);
   const change = (update: Partial<AgentDraft['speech']>) => patch({ speech: { ...draft.speech, ...update } });
   return <>
@@ -221,6 +225,14 @@ export function AgentRealtimeFields({ draft, initial, patch, catalog, catalogSta
       <AudioModelField label={t('Transcription model')} models={transcription}
         saved={draft.transcription?.id.startsWith('speechall/') ? undefined : draft.transcription} initial={initial.transcription}
         change={(model) => patch({ transcription: model })} />
+      {selected?.id.startsWith('vatistech/vatis_ro_') && <Field label={t('Turn sensitivity')} type="number" min="0" max="1" step="0.01"
+        value={typeof vatis.turn_sensitivity === 'number' ? vatis.turn_sensitivity : ''} placeholder="0.5"
+        onChange={event => {
+          const options = { ...vatis };
+          if (event.currentTarget.value === '') delete options.turn_sensitivity;
+          else options.turn_sensitivity = event.currentTarget.valueAsNumber;
+          patch({ transcription: { ...selected, providerMetadata: { ...metadata, 'vatistech': options } } });
+        }} />}
       {!catalogStatus && !transcription.length && <CatalogStatus status={t('No realtime transcription models are available from the gateway.')} />}
     </Group>
     <Group title={t('Speech')}>

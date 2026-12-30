@@ -8,10 +8,11 @@ const object = (value: unknown) => isObject(value) ? value : {};
 const text = (value: unknown) => typeof value === 'string' ? value.trim() || undefined : undefined;
 const strings = (value: unknown) => Array.isArray(value) ? value.flatMap(item => text(item) ?? []) : undefined;
 
-export function transcriptionVoiceOptions(model: AgentModel): LiveTranscriptionOptions {
+export function transcriptionVoiceOptions(model: AgentModel, saved?: TranscriptionConfig): LiveTranscriptionOptions {
   const metadata = object(model.providerMetadata);
   const provider = model.id.split('/', 1)[0];
   const config = object(metadata[provider]);
+  if (provider === 'vatistech') return { native: { ...saved, ...config, commit: 'turn' } as TranscriptionConfig };
   const input = object(object(object(config.session).audio).input);
   const transcription = object(input.transcription);
   const language = text(transcription.language) ?? strings(transcription.languages)?.[0] ?? text(config.language);
@@ -32,6 +33,7 @@ export function chatVoiceTranscription(catalog: readonly CatalogModel[], capture
   return configured.find(model => (model.type == null || model.type === 'transcription') &&
     !['mistral', 'speechmatics', 'smallestai', 'addisai', 'giggy', 'speechall'].includes(liveTranscriptionProvider(model.id) ?? '') &&
     !model.id.startsWith('cartesia/transcription/realtime/manual/') &&
+    (!model.id.startsWith('vatistech/') || model.id.startsWith('vatistech/vatis_ro_')) &&
     model.id !== 'aircapsai/a5s-streaming-v1' &&
     catalog.some(item => item.id === model.id && canTranscribeLive(item, capture)));
 }
