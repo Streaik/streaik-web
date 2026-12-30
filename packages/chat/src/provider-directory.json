@@ -1,5 +1,5 @@
 {
-  "sourceManifestSha256": "c8ae6571975feeec620622620dec31f1cbedee7a026c95b40e441fca5b72810f",
+  "sourceManifestSha256": "ff0fd80508d3630a4d3687cae84d3cce43037eb6df50dd44e90f50b1f43812de",
   "providers": [
     {
       "id": "openai",
@@ -600,6 +600,7 @@
       "name": "CoralBricks",
       "description": "OpenAI-compatible inference for chat, interactive agents, long-running autonomous agents",
       "category": "inference_compute",
+      "country": "US",
       "urls": {
         "homepage": "https://www.coralbricks.ai",
         "docs": "https://www.coralbricks.ai/docs",
@@ -661,9 +662,12 @@
       "name": "Ampersand",
       "description": "Ampersand runs stateful agent sessions with function tools and optional multi-agent collaboration.",
       "category": "app_tools",
+      "country": "US",
       "urls": {
         "homepage": "https://ampersand.humansand.ai",
-        "docs": "https://ampersand.humansand.ai/docs/"
+        "docs": "https://ampersand.humansand.ai/docs/",
+        "termsOfService": "https://ampersand.humansand.ai/terms",
+        "privacyPolicy": "https://ampersand.humansand.ai/privacy"
       }
     },
     {
@@ -671,9 +675,12 @@
       "name": "Viktor",
       "description": "An AI employee with connected tools and skills, available through OpenAI and Anthropic compatible APIs.",
       "category": "app_tools",
+      "country": "US",
       "urls": {
         "homepage": "https://viktor.com",
-        "docs": "https://viktor.com/docs"
+        "docs": "https://viktor.com/docs",
+        "privacyPolicy": "https://viktor.com/legal/privacy",
+        "termsOfService": "https://viktor.com/legal/general-terms"
       }
     },
     {
@@ -1041,9 +1048,12 @@
       "name": "HatzAI",
       "description": "Hatz AI provides access to models through native Chat Completions with recursive tool calling and server-side tools, OpenAI-compatible Responses, and Anthropic-compatible Messages.",
       "category": "gateway_router",
+      "country": "US",
       "urls": {
         "homepage": "https://www.hatz.ai",
-        "docs": "https://api-docs.hatz.ai/"
+        "docs": "https://api-docs.hatz.ai/",
+        "privacyPolicy": "https://www.hatz.ai/privacy-policy",
+        "termsOfService": "https://www.hatz.ai/terms-of-use"
       }
     },
     {
@@ -2279,12 +2289,15 @@
       "name": "Athena",
       "description": "Athena provides AI agents for synchronous invocation through its API.",
       "category": "app_tools",
+      "country": "US",
       "regions": [
         "World"
       ],
       "urls": {
         "homepage": "https://athenaintel.com",
-        "docs": "https://docs.athenaintel.com/api-reference/agents/general/invoke"
+        "docs": "https://docs.athenaintel.com/api-reference/agents/general/invoke",
+        "termsOfService": "https://athenaintel.com/terms-service/",
+        "privacyPolicy": "https://athenaintel.com/privacy-policy/"
       }
     },
     {
@@ -5389,6 +5402,7 @@
       "name": "NagaAI",
       "description": "NagaAI is an AI API aggregator for chat, images, embeddings, and more. Access models through one OpenAI-compatible interface with unified billing and lower pricing across selected models.",
       "category": "gateway_router",
+      "country": "PL",
       "regions": [
         "World"
       ],
@@ -10141,6 +10155,7 @@
         "homepage": "https://bytez.com",
         "pricing": "https://bytez.com/api/pricing",
         "privacyPolicy": "https://cdn.bytez.com/privacy.html",
+        "termsOfService": "https://cdn.bytez.com/tos.html",
         "docs": "https://docs.bytez.com"
       }
     },
@@ -11821,7 +11836,9 @@
       ],
       "urls": {
         "homepage": "https://www.aiand.com",
-        "docs": "https://docs.aiand.com"
+        "docs": "https://docs.aiand.com",
+        "privacyPolicy": "https://www.aiand.com/legal/privacy-policy",
+        "termsOfService": "https://www.aiand.com/legal/terms-of-service"
       }
     },
     {
@@ -14483,7 +14500,9 @@
       "country": "US",
       "urls": {
         "homepage": "https://www.ibm.com/watsonx",
-        "docs": "https://cloud.ibm.com/apidocs/watsonx-ai"
+        "docs": "https://cloud.ibm.com/apidocs/watsonx-ai",
+        "privacyPolicy": "https://www.ibm.com/us-en/privacy",
+        "termsOfService": "https://www.ibm.com/support/customer/csol/terms/"
       },
       "headers": {
         "Region": "us-south, eu-de, eu-gb, jp-tok, au-syd, or ca-tor"
@@ -17362,7 +17381,7 @@
     {
       "id": "rendergrid",
       "name": "Rendergrid",
-      "description": "Rendergrid is a pay-per-use API for image, video and text generation with one key and one balance for all models.",
+      "description": "Rendergrid offers text generation in OpenAI, Anthropic, Gemini and Interactions formats, image generation and editing, and video generation.",
       "category": "gateway_router",
       "country": "UZ",
       "urls": {
@@ -17377,7 +17396,7 @@
     {
       "id": "cuddler",
       "name": "Cuddler",
-      "description": "Cuddler is an AI video studio and prepaid API giving one key access to video, image, speech and music models from ByteDance, Kling, Google, OpenAI, MiniMax and others.",
+      "description": "Cuddler is a prepaid API for video, image, speech and music generation, with reference-based editing, image and video upscaling and background removal.",
       "category": "gateway_router",
       "country": "SG",
       "urls": {
@@ -17438,8 +17457,8 @@
     },
     {
       "id": "retellai",
-      "name": "RetellAI",
-      "description": "Build, test, and deploy AI voice agents for inbound and outbound calls. Book appointments, update CRMs during calls, and transfer callers to your team.",
+      "name": "Retell AI",
+      "description": "Retell AI hosts conversational chat and voice agents with configured tools, session history and real-time WebRTC calls.",
       "category": "media_voice",
       "country": "US",
       "urls": {
