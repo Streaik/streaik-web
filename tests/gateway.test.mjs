@@ -260,7 +260,7 @@ test('model listing gets both headers; chat gets only the selected provider and 
     }
     assert.equal(url, 'http://localhost:5173/gateway/api/chat');
     assert.equal(init.headers.get('x-anthropic-key'), null);
-    assert.deepEqual(JSON.parse(init.body), { model, messages });
+    assert.deepEqual(JSON.parse(init.body), { model, messages, id: 'local' });
     const chunks = [{ type: 'start', messageId: 'reply' }, { type: 'text-start', id: '1' }, { type: 'text-delta', id: '1', delta: 'Reply' }, { type: 'text-end', id: '1' }, { type: 'finish' }];
     return new Response(chunks.map((part) => `data: ${JSON.stringify(part)}\n\n`).join('') + 'data: [DONE]\n\n', {
       headers: { 'Content-Type': 'text/event-stream', 'x-vercel-ai-ui-message-stream': 'v1' },

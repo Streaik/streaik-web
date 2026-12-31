@@ -868,7 +868,7 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
         const provider = qualifiedModelProvider(extraction);
         return [...new Set([...(selection ? modelSelectionProviders(selection) : []), ...(provider ? [provider] : [])])];
       };
-      if (endpoint !== '/api/chat') return nativeChatTransport(endpoint, (model, skills, hostedMcp, selection, metadata) => {
+      if (endpoint !== '/api/chat') return nativeChatTransport(endpoint, (model, skills, hostedMcp, selection, metadata, chatId) => {
         const provider = qualifiedModelProvider(model);
         if (!provider) throw new GatewayError('Choose a valid chat model.');
         if (!root) throw new GatewayError('No gateway is configured. Choose Route → Direct to chat with a provider.');
@@ -877,6 +877,7 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
           const headers = new Headers(init?.headers);
           const beta = endpoint === '/v1/responses' && provider === 'openai' && headers.get('openai-beta');
           const protocol = provider === 'anthropic' ? anthropicChatProtocolHeaders(headers) : new Headers();
+          if (chatId && /^[\x20-\x7e]{1,256}$/.test(chatId)) protocol.set('X-Streaik-Conversation-Id', chatId);
           if (beta) protocol.set('OpenAI-Beta', beta);
           if ((endpoint === '/v1/responses' || endpoint === '/v1/messages') && headers.get(hostedActivityHeader) === '1') protocol.set(hostedActivityHeader, '1');
           if (headers.get(mcpContextHeader) === '1') protocol.set(mcpContextHeader, '1');
@@ -908,7 +909,7 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
           const outgoing = new Headers(headers);
           if (body?.mcpContext === true) outgoing.set(mcpContextHeader, '1');
           return { headers: outgoing, body: {
-            model: selection?.model ?? body?.model, messages: history, ...((hostedMcp.length || plugins.length) && { id }), ...(tools.length ? { tools } : {}),
+            model: selection?.model ?? body?.model, messages: history, id, ...(tools.length ? { tools } : {}),
             ...(body?.providerMetadata && { providerMetadata: body.providerMetadata }),
             ...(body?.anthropicMaxResumptions !== undefined && { anthropicMaxResumptions: body.anthropicMaxResumptions }),
             ...(body?.structure && { response_format: body.structure }),

@@ -31,6 +31,8 @@ test('Ditfa and Speko keep scoped options on API Chat and native gateway routes'
       const request = chatProviderRequest(settings, model);
       assert.deepEqual(request.providerMetadata, { [provider]: settings[provider] });
       const gateway = createGateway(root, () => ({}), async (url, init) => {
+        if (endpoint === '/api/chat') assert.equal(JSON.parse(init.body).id, 'native-router');
+        else assert.equal(new Headers(init.headers).get('X-Streaik-Conversation-Id'), 'native-router');
         assert.equal(url, new URL(endpoint.slice(1), root).href);
         const payload = JSON.parse(init.body);
         assert.equal(payload.model, model);

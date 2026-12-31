@@ -209,16 +209,16 @@ function messagesArtifacts(stream: ReadableStream<InferUIMessageChunk<ChatMessag
 }
 
 export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (model: string, skills: readonly HostedSkill[], hostedMcp: readonly HostedMcpTool[],
-  selection?: HostedModelSelection, providerMetadata?: unknown) => NativeTarget): ChatTransport<ChatMessage> {
+  selection?: HostedModelSelection, providerMetadata?: unknown, chatId?: string) => NativeTarget): ChatTransport<ChatMessage> {
   return {
-    async sendMessages({ messages, body, headers, abortSignal }) {
+    async sendMessages({ chatId, messages, body, headers, abortSignal }) {
       const { model, tools: definitions, toolChoice, instructions: gatewayInstructions, mcpInstructions, providerMetadata,
         hostedSkills, hostedMcp, hostedPlugins, hostedModelSelection, reasoning, clientAsync, structure, onMcpContext, anthropicMaxResumptions } = asRecord(body) ?? {};
       if (typeof model !== 'string') throw new GatewayError('Choose a model for this route.');
       const skills = Array.isArray(hostedSkills) ? hostedSkills as HostedSkill[] : [];
       const hosted = Array.isArray(hostedMcp) ? hostedMcp as HostedMcpTool[] : [];
       const requestedSelection = endpoint === '/v1/responses' ? modelSelection(hostedModelSelection) : undefined;
-      const target = resolve(model, skills, hosted, requestedSelection, providerMetadata);
+      const target = resolve(model, skills, hosted, requestedSelection, providerMetadata, chatId);
       if (target.gateway && !requestedSelection && model === lyriaChatModel)
         return sendLyriaNative(endpoint, target, messages, asRecord(providerMetadata)?.google, headers, abortSignal);
       const selection = target.gateway ? requestedSelection : undefined;
