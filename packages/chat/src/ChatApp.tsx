@@ -2606,10 +2606,10 @@ function ConversationController({ appName, gateway, connection, conversation, hi
   const hostedSelection = activeWorkflow ? workflowRequest?.selection
     : hostedRoute && agentChat.option ? hostedAgentSelection(agentChat.option, preferred) : undefined;
   const modelId = agentMode ? hostedSelection?.id ?? browserModel?.id : selected[0]?.id;
-  const socketVoice = voiceProtocol === 'fourhz' || voiceProtocol === 'google' || voiceProtocol === 'spacexsi' || voiceProtocol === 'opperai' || voiceProtocol === 'palabraai' || voiceProtocol === 'soniox' ||
+  const socketVoice = voiceProtocol === 'orbitali' || voiceProtocol === 'fourhz' || voiceProtocol === 'google' || voiceProtocol === 'spacexsi' || voiceProtocol === 'opperai' || voiceProtocol === 'palabraai' || voiceProtocol === 'soniox' ||
     voiceProtocol === 'phonic' || voiceProtocol === 'cartesia' || voiceProtocol === 'smallestai' || voiceProtocol === 'suissespeech' || voiceProtocol === 'superagentslabs';
   const geminiThinking = voiceProtocol === 'google-interactions' || (voiceProtocol === 'google' && modelId === gemini4Live);
-  const builtInVoiceSettings = voiceProtocol === 'phonic' || voiceProtocol === 'fourhz' || voiceProtocol === 'live' || voiceProtocol === 'realtime' || voiceProtocol === 'google' || voiceProtocol === 'google-interactions' || voiceProtocol === 'spacexsi' || voiceProtocol === 'suissespeech' || voiceProtocol === 'voicelab' ? voiceProtocol : undefined;
+  const builtInVoiceSettings = voiceProtocol === 'orbitali' || voiceProtocol === 'phonic' || voiceProtocol === 'fourhz' || voiceProtocol === 'live' || voiceProtocol === 'realtime' || voiceProtocol === 'google' || voiceProtocol === 'google-interactions' || voiceProtocol === 'spacexsi' || voiceProtocol === 'suissespeech' || voiceProtocol === 'voicelab' ? voiceProtocol : undefined;
   const canUseVoice = voiceProtocol === 'google' ? globalThis.isSecureContext === true && typeof WebSocket !== 'undefined'
     && (modelId === roboticsModel || typeof AudioContext !== 'undefined') : microphone && (socketVoice ? capture.socket : capture.peer);
   const voiceAgents = (agents?.entries ?? []).filter(({ definition }) => !!browserAgentModel(definition, textCatalog));
@@ -3232,6 +3232,9 @@ function ConversationController({ appName, gateway, connection, conversation, hi
       } else if (voiceProtocol === 'superagentslabs') {
         const { startSuperAgentsVoice } = await import('./superAgentsVoice');
         voice = await startSuperAgentsVoice(gateway, modelId, run.controller.signal, events);
+      } else if (voiceProtocol === 'orbitali') {
+        const { startOrbitaliVoice } = await import('./orbitaliVoice');
+        voice = await startOrbitaliVoice(gateway, modelId, run.controller.signal, events, preferencesVoice?.orbitali);
       } else if (voiceProtocol === 'telenow') {
         const { startTelenowVoice } = await import('./telenowVoice');
         voice = await startTelenowVoice(gateway, modelId, run.controller.signal, events, text => { if (current()) setVoicePreview(text); });

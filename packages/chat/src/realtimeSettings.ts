@@ -5,6 +5,7 @@ const formats = ['audio/pcm', 'audio/pcma', 'audio/pcmu'] as const;
 const efforts = ['minimal', 'low', 'medium', 'high'] as const;
 const hostedTools = ['web_search', 'code_interpreter', 'file_search'] as const;
 export type RealtimeSettings = {
+  orbitali?: { context?: { scenario?: string; locale?: string } };
   db60?: { transport?: 'websocket' | 'webrtc'; overrides?: Record<string, unknown>; metadata?: Record<string, unknown> };
   voicelab?: { language?: string; agent_id?: string; version_id?: string };
   fourhz?: Record<string, unknown>;

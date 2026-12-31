@@ -139,7 +139,7 @@ export function ChatSettingsDialog({ dialog, value, onChange, toolDefaults, prov
   providerRoute: string;
   decisionModels: readonly CatalogModel[];
   searchAvailable: Readonly<Record<(typeof chatSearchKinds)[number], boolean>>;
-  voice?: { protocol: Exclude<VoiceProtocol, ProviderVoice> | 'phonic' | 'suissespeech' | 'voicelab' | 'fourhz'; model?: string; models: readonly ChatModel[]; agents: readonly LiveClientAgent[] };
+  voice?: { protocol: Exclude<VoiceProtocol, ProviderVoice> | 'orbitali' | 'phonic' | 'suissespeech' | 'voicelab' | 'fourhz'; model?: string; models: readonly ChatModel[]; agents: readonly LiveClientAgent[] };
   toolRows: readonly ToolConfigurationRow[]; hostedConfigTools: readonly HostedMcpTool[];
   hostedPluginMcpKeys: ReadonlyMap<string, string>;
   namespaceSupported: boolean; toolOptionsSupported: boolean; toolUsageSupported?: boolean;
@@ -178,7 +178,7 @@ export function ChatSettingsDialog({ dialog, value, onChange, toolDefaults, prov
   const providers = activeChatProviders(providerModels.filter(model => commonProviderForm([model], 'language', providerRoute)));
   const voiceProtocol = voiceContext?.protocol;
   const voiceProvider = voiceProtocol === 'google-interactions' ? 'google' : voiceProtocol === 'live' || voiceProtocol === 'realtime' ? 'openai' : voiceProtocol;
-  const voiceForm = voiceContext && voiceProvider && resolveProviderForm({ provider: voiceProvider, type: 'audio', route: voiceContext.protocol,
+  const voiceForm = voiceContext && voiceProvider && resolveProviderForm({ provider: voiceProvider, type: 'audio', route: voiceContext.protocol === 'orbitali' ? 'websocket' : voiceContext.protocol,
     model: voiceContext.model });
   const voice = voiceForm ? voiceContext : undefined;
   if (voice) providers.delete('openai');
@@ -370,6 +370,8 @@ export function ChatSettingsDialog({ dialog, value, onChange, toolDefaults, prov
             onChange={spacexsi => setVoiceDraft({ ...voiceSettings, spacexsi })} />
             : voice.protocol === 'fourhz' && voiceForm ? <ProviderSchemaEditor schema={voiceForm.schema} value={nativeObject(voiceSettings.fourhz) ?? {}}
               onChange={fourhz => setVoiceDraft({ ...voiceSettings, fourhz })} />
+            : voice.protocol === 'orbitali' && voiceForm ? <ProviderSchemaEditor schema={voiceForm.schema} value={nativeObject(voiceSettings.orbitali) ?? {}}
+              onChange={orbitali => setVoiceDraft({ ...voiceSettings, orbitali })} />
             : voice.protocol === 'voicelab' && voiceForm ? <ProviderSchemaEditor schema={voiceForm.schema} value={nativeObject(voiceSettings.voicelab) ?? {}}
               onChange={voicelab => setVoiceDraft({ ...voiceSettings, voicelab })} />
             : voice.protocol === 'phonic' && voiceForm ? <ProviderSchemaEditor schema={voiceForm.schema} value={nativeObject(voiceSettings.phonic) ?? {}}

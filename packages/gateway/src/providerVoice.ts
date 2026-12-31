@@ -5,9 +5,10 @@ const telenowSocket = 'wss://api.telenow.ai/ws/web-agent';
 const hamsaOrigin = 'https://api.tryhamsa.com';
 const pyaiSocket = 'wss://api.pyai.com/v1/omni';
 const suisseSocket = 'wss://api.suisse-speech.ch/v1/agent/stream';
-export type ProviderVoice = 'phonic' | 'fourhz' | 'voicelab' | 'opperai' | 'fishaudio' | 'palabraai' | 'cartesia' | 'smallestai' | 'whissle' | 'telenow' | 'hamsa' | 'pyai' | 'suissespeech' | 'retellai' | 'db60' | 'superagentslabs';
+export type ProviderVoice = 'orbitali' | 'phonic' | 'fourhz' | 'voicelab' | 'opperai' | 'fishaudio' | 'palabraai' | 'cartesia' | 'smallestai' | 'whissle' | 'telenow' | 'hamsa' | 'pyai' | 'suissespeech' | 'retellai' | 'db60' | 'superagentslabs';
 const uuid = (id: string) => /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id) && /[1-9a-f]/i.test(id);
 export const providerVoiceForModel = (id: string): ProviderVoice | undefined => {
+  if (id.startsWith('orbitali/agents/') && uuid(id.slice('orbitali/agents/'.length))) return 'orbitali';
   if (/^phonic\/(?:phonic-(?:1\.1|1|0\.5)|agents\/(?!\.{1,2}\/)[\w%~.-]+\/(?!\.{1,2}$)[\w%~.-]+)$/.test(id)) return 'phonic';
   if (id === 'fourhz/AmphionLive-Pro/light' || id === 'fourhz/AmphionLive-Pro/thinking') return 'fourhz';
   if (id === 'voicelab/lison-v2-live') return 'voicelab';
@@ -31,6 +32,7 @@ export type ProviderVoiceCredential = { provider: 'opperai'; url: string; protoc
   | { provider: 'phonic'; url: string; token: string }
   | { provider: 'palabraai' | 'cartesia' | 'smallestai'; url: string } | { provider: 'fishaudio'; session: FishJoin }
   | { provider: 'whissle'; url: string; token: string }
+  | { provider: 'orbitali'; url: string; joinBy: number }
   | { provider: 'telenow'; url: string; sessionId: string; joinBy: number }
   | { provider: 'db60'; url: string; joinBy: number }
   | { provider: 'voicelab'; url: string; token: string }
@@ -116,6 +118,16 @@ export function readProviderVoiceCredential(provider: ProviderVoice, payload: un
         !/^ct_[!-~]{1,4093}$/.test(token) || typeof joinBy !== 'number' || !Number.isSafeInteger(joinBy) ||
         joinBy <= Date.now() / 1000) throw invalid();
     return { provider, token };
+  }
+  if (provider === 'orbitali') {
+    if (!model || providerVoiceForModel(model) !== provider || typeof url !== 'string' || /[\s#\\]/.test(url) ||
+        typeof token !== 'string' || !token || token.startsWith('orb_live_') || typeof joinBy !== 'number' ||
+        !Number.isSafeInteger(joinBy) || joinBy <= Date.now() / 1000 || joinBy > Date.now() / 1000 + 65) throw invalid();
+    let target: URL;
+    try { target = new URL(url); } catch { throw invalid(); }
+    if (target.protocol !== 'wss:' || !target.hostname.endsWith('.orbitali.ai') || target.port || target.username || target.password ||
+        target.searchParams.getAll('token').length !== 1 || target.searchParams.get('token') !== token) throw invalid();
+    return { provider, url, joinBy };
   }
   if (provider === 'telenow') {
     const sessionId = token;

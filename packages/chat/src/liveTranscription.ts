@@ -152,7 +152,7 @@ export async function runMicrophone(gateway: Gateway, model: string, options: Pa
         name: 'AssemblyAI', begin: 'Begin', stop: 'Terminate', terminal: 'Termination', minBytes: 640, message: events.turnEvent ?? assemblyAITranscript(events.update),
         validateBegin: event => { const applied = record(event.configuration).model; return applied == null || applied === model.slice('assemblyai/'.length); },
       });
-    } else if (credential.provider === 'reson8' || credential.provider === 'plotweaver' || credential.provider === 'vatistech' || credential.provider === 'elevenlabs' || credential.provider === 'soniox' || credential.provider === 'mistral' ||
+    } else if (credential.provider === 'aquavoice' || credential.provider === 'reson8' || credential.provider === 'plotweaver' || credential.provider === 'vatistech' || credential.provider === 'elevenlabs' || credential.provider === 'soniox' || credential.provider === 'mistral' ||
       credential.provider === 'deepl' || credential.provider === 'palabraai' || credential.provider === 'fishaudio' || credential.provider === 'voicemaker' || credential.provider === 'aircapsai') {
       const language = typeof options === 'string' ? options : options?.language;
       await nativeSocket(stream, events, nativeTranscriptionProtocol(credential, model, language, { update: events.update, turns: guardedTurns }, native));

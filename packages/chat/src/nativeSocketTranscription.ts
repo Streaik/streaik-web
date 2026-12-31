@@ -43,6 +43,45 @@ export function nativeTranscriptionProtocol(credential: NativeSocketTranscriptio
   const { update, turns } = callbacks;
   const localModel = model.slice(provider.length + 1);
   const lang = language?.trim().toLowerCase();
+  if (provider === 'aquavoice') {
+    if (model !== 'aquavoice/dictation' || url !== 'wss://api.aquavoice.com/v1/dictations/ws' || !/^aqcs_[\w.-]{1,8192}$/.test(secret))
+      throw new Error('Invalid Aqua Voice credential');
+    const target = new URL(url);
+    target.searchParams.set('input_format', 'pcm_16000');
+    target.searchParams.set('partials', String(native?.partials !== false));
+    if (lang) target.searchParams.set('language', lang);
+    const context = record(native?.context);
+    const boundaries: Packet[] = [];
+    let started: Packet | undefined;
+    return { name: 'Aqua Voice', url: target.href, subprotocols: ['aqua', secret], waitsForReady: true, frameSamples: 640,
+      audio(bytes, send) {
+        if (bytes.byteLength % 2) throw new Error('Incomplete PCM sample');
+        for (let i = 0; i < bytes.byteLength; i += 262144) send(bytes.slice(i, i + 262144));
+      },
+      end: send => send({ type: 'input.close' }),
+      receive(packet, send) {
+        switch (packet.type) {
+          case 'dictation.error': throw new Error('Aqua Voice rejected dictation');
+          case 'dictation.started':
+            if (started) throw new Error('Duplicate Aqua Voice start');
+            started = packet;
+            if (Object.keys(context).length) send({ type: 'input.context', context });
+            return 'ready';
+          case 'dictation.speech_started': case 'dictation.speech_ended':
+            boundaries.push(packet); return;
+          case 'dictation.partial': update({ text: '', segments: [] }, readText(packet.text)); return;
+          case 'dictation.done': {
+            const ms = milliseconds(packet.audio_duration_ms);
+            const value = readText(packet.text);
+            update({ text: value, segments: [], language: typeof packet.language === 'string' ? packet.language : undefined,
+              ...(ms !== undefined && { durationInSeconds: ms / 1000, usage: { audio_duration_ms: ms } }),
+              providerMetadata: { aquavoice: { ...packet, started, boundaries },
+                ...(ms !== undefined && { gateway: { cost: ms === 0 ? 0 : Math.max(10, ms / 1000) * 0.49 / 3600 } }) } }, '');
+            return 'done';
+          }
+        }
+      } };
+  }
   if (provider === 'reson8') {
     if (url !== 'wss://api.reson8.dev/v1/speech-to-text/realtime' || !/^reson8\/(rumble-2|resonant-1)$/.test(model) || !/^[\w.-]{1,8192}$/.test(secret))
       throw new Error('Invalid Reson8 credential');
