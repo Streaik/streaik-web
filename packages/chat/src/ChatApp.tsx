@@ -119,7 +119,7 @@ import { useStructures } from './useStructures';
 import type { Structures } from './useStructures';
 import { PluginsView } from './PluginsView';
 import { PluginMcpNotices } from './PluginMcpNotices';
-import { embeddedPluginSkills } from './agentPlugins';
+import { embeddedPluginSkills, pluginTitle } from './agentPlugins';
 import { pluginItemKey, projectClientPlugin, setClientPluginOverride } from './chatClientPlugins';
 import { agentPluginArchives, hostedPluginSelection, pluginExecutionForRoute } from './chatHostedPlugins';
 import { agentFromChat, hasChatConfiguration, pluginFromChat } from './chatConfigurationSave';
@@ -1701,7 +1701,7 @@ function ConversationController({ appName, gateway, connection, conversation, hi
   const skillsTool = chatActive ? agentSkillsTool(chatAgent?.tools) : undefined;
   const attachedSkills = skillsTool?.execution === 'server' ? undefined : skillsTool?.skills;
   const pluginSkillItems = useMemo(() => browserPlugins.flatMap(plugin => embeddedPluginSkills([plugin]).map(skill => ({
-    pluginId: plugin.id, pluginName: plugin.manifest.name, skill, name: defaultSkillVersion(skill).metadata.name,
+    pluginId: plugin.id, pluginName: pluginTitle(plugin.manifest), skill, name: defaultSkillVersion(skill).metadata.name,
   }))), [browserPlugins]);
   const pluginSkills = useMemo(() => pluginSkillItems.map(({ skill }) => skill), [pluginSkillItems]);
   const standaloneSkills = useMemo(() => browserChatSkills({ mode: skillMode, skills: attachedSkills, local: localSkills.skills,
@@ -2737,7 +2737,7 @@ function ConversationController({ appName, gateway, connection, conversation, hi
     ...pluginSkillItems.map(({ pluginId, pluginName, skill, name }) => ({ key: `skill:${skill.id}`, label: `${pluginName} · ${name}`, icon: 'docs' as const,
       disabled: routesLocked, remove: () => removePluginItem(pluginId, 'skill', name) })),
     ...[...browserPluginSelection.flatMap(({ source, selection }) => selection.state !== 'off' ? [source] : []),
-      ...(pluginExecution === 'hosted' ? activeAgentPlugins : [])].map(plugin => ({ key: `plugin:${plugin.id}`, label: plugin.manifest.name, icon: 'plugins' as const,
+      ...(pluginExecution === 'hosted' ? activeAgentPlugins : [])].map(plugin => ({ key: `plugin:${plugin.id}`, label: pluginTitle(plugin.manifest), icon: 'plugins' as const,
       disabled: routesLocked, remove: () => setAgentPlugin(plugin.id, false) })),
     ...providerTools.map(tool => {
       const provider = chatProviderLabel(tool.provider) ?? tool.provider;
@@ -3476,7 +3476,7 @@ function ConversationController({ appName, gateway, connection, conversation, hi
               ...browserPluginSelection.filter(({ source, selection }) => selection.state === 'off' && embeddedBrowser.plugins.includes(source))
                 .map(({ source }) => source),
               ...availableAgentPlugins.filter(plugin => !preferences.enabledAgentPluginIds.includes(plugin.id)),
-            ].map(plugin => ({ id: plugin.id, title: plugin.manifest.name, enable: () => setAgentPlugin(plugin.id, true) }))
+            ].map(plugin => ({ id: plugin.id, title: pluginTitle(plugin.manifest), enable: () => setAgentPlugin(plugin.id, true) }))
               .sort((a, b) => a.title.localeCompare(b.title)) }}
             onChatSettings={() => chatSettings.current?.showModal()} onViewContext={() => setContextOpen(true)}
             reasoning={(!realtimeProtocol && !hostedRoute || geminiThinking) ? { value: preferences.reasoning,

@@ -2,7 +2,8 @@ import * as Menu from '@radix-ui/react-dropdown-menu';
 import { Button, Tooltip } from '@streaik/themes';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { exportPluginZip, importPluginFolder, importPluginZip, matchesPlugin } from './agentPlugins';
+import { exportPluginZip, importPluginFolder, importPluginZip, matchesPlugin, pluginIconPath, pluginSchema, pluginTitle } from './agentPlugins';
+import { PluginIcon } from './PluginIcon';
 import type { InstalledPlugin } from './agentPlugins';
 import { CatalogMark } from './CatalogMark';
 import { ChatIcon } from './ChatIcon';
@@ -27,14 +28,17 @@ function PluginCard({ plugin, busy, menuContainer, onEdit, onDelete, onDownload 
   const { t } = useAppTranslation();
   const trigger = useRef<HTMLButtonElement>(null);
   const pendingDelete = useRef(false);
-  const { name, version, description, homepage, repository } = plugin.manifest;
-  const links = [[homepage, 'Homepage', 'website'], [repository, 'Repository', 'link']] as const;
+  const { version, description, homepage, repository, privacyPolicyUrl, termsOfServiceUrl } = plugin.manifest;
+  const name = pluginTitle(plugin.manifest);
+  const icon = plugin.manifest.$schema === pluginSchema ? plugin.files.find(file => file.path === pluginIconPath)?.data : undefined;
+  const links = [[homepage, 'Homepage', 'website'], [repository, 'Repository', 'link'],
+    [privacyPolicyUrl, 'Publisher privacy policy', 'link'], [termsOfServiceUrl, 'Publisher terms of service', 'docs']] as const;
   const unsupportedServers = plugin.servers.filter(([, server]) => server.type !== 'streamable-http');
 
   return <article className="catalog-card agent-card" aria-label={name}>
     <header className="plugin-card-header">
       <div className="agent-card-header">
-        <div className="catalog-card-title"><CatalogMark provider="" name={name} />
+        <div className="catalog-card-title"><PluginIcon data={icon} fallback={<CatalogMark provider="" name={name} />} />
           <div><h2>{name}</h2>{version && <p>{version}</p>}</div>
         </div>
         <div className="agent-card-actions"><Menu.Root modal={false}>
@@ -124,7 +128,7 @@ export function PluginsView({ store, skills, installedMcp, toolbar, menuContaine
         const plugin = file ? await importPluginZip(file, signal) : await importPluginFolder(files);
         signal.throwIfAborted();
         await store.save(plugin);
-        setNotice(t('Imported {{name}}. Review it before enabling it in chat.', { name: plugin.manifest.name }));
+        setNotice(t('Imported {{name}}. Review it before enabling it in chat.', { name: pluginTitle(plugin.manifest) }));
       }
     });
   }
@@ -178,10 +182,10 @@ export function PluginsView({ store, skills, installedMcp, toolbar, menuContaine
         const id = action.kind === 'edit' ? action.plugin.id : undefined;
         await store.save(value, id);
         if (id) onChanged(id);
-        setNotice(t('Saved {{name}}.', { name: value.manifest.name }));
+        setNotice(t('Saved {{name}}.', { name: pluginTitle(value.manifest) }));
       }} />}
     {action?.kind === 'delete' && <SkillDialog title={t('Delete plugin')} onClose={() => setAction(undefined)}>
-      <p className="skill-panel">{t('Delete {{name}} from this browser?', { name: action.plugin.manifest.name })}</p>
+      <p className="skill-panel">{t('Delete {{name}} from this browser?', { name: pluginTitle(action.plugin.manifest) })}</p>
       {error && <p className="chat-error" role="alert">{t(error)}</p>}
       <div className="agent-actions"><Button onClick={() => setAction(undefined)}>{t('Cancel')}</Button>
         <Button variant="primary" disabled={busy} onClick={() => void run(async () => {

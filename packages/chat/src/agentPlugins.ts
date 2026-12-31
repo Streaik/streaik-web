@@ -1,27 +1,35 @@
 import { buildSkillMarkdown, parseSkillMarkdown, validateSkillBundle } from './skillBundles.ts';
 import type { LocalSkill, SkillBundle, SkillFile } from './skillBundles.ts';
 
-export const pluginSchema = 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json';
-export const pluginMcpSchema = 'https://agent-plugins.org/schemas/1.0.0/mcp.schema.json';
+const legacySchema = 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json';
+export const pluginSchema = 'https://agent-plugins.org/schemas/1.1.0/plugin.schema.json';
+type ManifestSchema = typeof legacySchema | typeof pluginSchema;
+export const mcpSchemaFor = (schema: ManifestSchema) => schema.replace('/plugin.schema.json', '/mcp.schema.json');
+export const pluginMcpSchema = mcpSchemaFor(pluginSchema);
+export const pluginIconPath = 'assets/icon.png';
 export const pluginByteLimit = 32 * 1024 * 1024;
 const jsonLimit = 256 * 1024;
 const entryLimit = 2048;
 
 export type PluginManifest = {
-  $schema: typeof pluginSchema; name: string; description?: string; version?: string;
+  $schema: ManifestSchema; name: string; description?: string; version?: string;
+  displayName?: string; privacyPolicyUrl?: string; termsOfServiceUrl?: string;
   author?: { name?: string; email?: string; url?: string }; homepage?: string; repository?: string;
   license?: string; keywords?: string[]; extensions?: Record<string, unknown>;
 };
-export type PluginRemote = { type: 'streamable-http' | 'sse'; url: string; headers?: Record<string, string> };
-export type PluginStdio = { type: 'stdio'; command: string; args?: string[]; env?: Record<string, string>; cwd?: string };
+type Extensions = Record<string, Record<string, unknown>>;
+export type PluginRemote = { type: 'streamable-http' | 'sse'; url: string; headers?: Record<string, string>; extensions?: Extensions };
+export type PluginStdio = { type: 'stdio'; command: string; args?: string[]; env?: Record<string, string>; cwd?: string; extensions?: Extensions };
 export type PluginServer = PluginRemote | PluginStdio;
 type PackageFiles = { files: SkillFile[]; directories: string[] };
 export type AgentPlugin = PackageFiles & { manifest: PluginManifest; skills: SkillBundle[];
   servers: [name: string, server: PluginServer][]; diagnostics: string[] };
 export type InstalledPlugin = AgentPlugin & { id: string; revision: string };
 
+export const pluginTitle = (manifest: PluginManifest) => manifest.displayName?.trim() || manifest.name;
+
 export function matchesPlugin({ manifest, skills, servers }: AgentPlugin, query: string) {
-  const text = [manifest.name, manifest.description, manifest.version, manifest.author?.name, ...(manifest.keywords ?? []),
+  const text = [manifest.name, manifest.displayName, manifest.description, manifest.version, manifest.author?.name, ...(manifest.keywords ?? []),
     ...skills.map(skill => skill.metadata.name), ...servers.map(([name]) => name)].join(' ').toLowerCase();
   return query.toLowerCase().trim().split(/\s+/).every(word => text.includes(word));
 }
@@ -36,15 +44,21 @@ const strings = (value: unknown): value is string[] => Array.isArray(value) && v
 const stringMap = (value: unknown): value is Record<string, string> => object(value) && Object.values(value).every(item => typeof item === 'string');
 const only = (value: Record<string, unknown>, fields: string[]) => Object.keys(value).every(key => fields.includes(key));
 
+function validExtensions(value: unknown): value is Extensions {
+  return object(value) && Object.entries(value).every(([key, data]) =>
+    key.includes('.') && key.split('.').every(label => /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/i.test(label)) && object(data));
+}
+
 export function parsePluginManifest(value: unknown, diagnostics: string[]): PluginManifest {
   if (!object(value)) throw new Error('plugin.json must contain an object.');
-  if (value.$schema !== pluginSchema) throw new Error('plugin.json must declare the Agent Plugins 1.0.0 schema.');
+  if (value.$schema !== pluginSchema && value.$schema !== legacySchema) throw new Error('plugin.json must declare the Agent Plugins 1.0.0 or 1.1.0 schema.');
   const { name } = value;
   if (typeof name !== 'string' || name.length > 64 || !/^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/.test(name) || /--|\.\./.test(name)) {
     throw new Error('Use a plugin name of 1–64 lowercase letters, numbers, hyphens, or periods, starting and ending with a letter or number. Do not repeat hyphens or periods.');
   }
-  const manifest: PluginManifest = { $schema: pluginSchema, name };
-  for (const key of ['description', 'version', 'homepage', 'repository', 'license'] as const) {
+  const manifest: PluginManifest = { $schema: value.$schema, name };
+  const added = value.$schema === pluginSchema ? ['displayName', 'privacyPolicyUrl', 'termsOfServiceUrl'] as const : [] as const;
+  for (const key of ['description', 'version', 'homepage', 'repository', 'license', ...added] as const) {
     if (!Object.hasOwn(value, key)) continue;
     const field = value[key];
     if (typeof field !== 'string') throw new Error(`plugin.json: ${key} must be text.`);
@@ -59,10 +73,11 @@ export function parsePluginManifest(value: unknown, diagnostics: string[]): Plug
     manifest.keywords = value.keywords;
   }
   if (Object.hasOwn(value, 'extensions')) {
+    if (value.$schema === pluginSchema && !validExtensions(value.extensions)) throw new Error('plugin.json: extensions must map namespaces to objects.');
     if (object(value.extensions)) manifest.extensions = value.extensions;
     else diagnostics.push('plugin.json: ignored non-object extensions.');
   }
-  for (const key of Object.keys(value)) if (!['$schema', 'name', 'description', 'version', 'homepage', 'repository', 'license', 'author', 'keywords', 'extensions'].includes(key)) {
+  for (const key of Object.keys(value)) if (key !== 'extensions' && !Object.hasOwn(manifest, key)) {
     diagnostics.push(`plugin.json: ignored unknown field ${key}.`);
   }
   return manifest;
@@ -104,13 +119,35 @@ function containedRelative(path: string) {
   return true;
 }
 
-export function validatePluginServer(value: unknown): PluginServer {
+function validCommand(command: unknown) {
+  return typeof command === 'string' && (command.startsWith('./') ? command.length > 2 && containedRelative(command)
+    : /^[^\s/\\:\x00-\x1f\x7f]+$/.test(command) && !/^\.{1,2}$/.test(command));
+}
+
+// Diagnostic only. The original attachment is retained even when a handler is invalid.
+function inspectHooks(value: unknown, diagnostics: string[]) {
+  if (!object(value) || !only(value, ['$schema', 'hooks']) || !object(value.hooks) ||
+    value.$schema !== 'https://agent-plugins.org/schemas/1.1.0/hooks.schema.json') throw new Error('hooks.json: invalid configuration or schema mismatch.');
+  for (const [event, handlers] of Object.entries(value.hooks)) {
+    if (!['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'Stop'].includes(event) || !Array.isArray(handlers) || !handlers.length) {
+      diagnostics.push(`hooks.json: invalid event ${event}.`);
+      continue;
+    }
+    handlers.forEach((handler, index) => {
+      if (!object(handler) || !only(handler, ['command', 'args', 'extensions']) || !validCommand(handler.command) ||
+        'args' in handler && !strings(handler.args) || 'extensions' in handler && !validExtensions(handler.extensions))
+        diagnostics.push(`hooks.json: invalid handler ${event}[${index}].`);
+    });
+  }
+}
+
+export function validatePluginServer(value: unknown, schema: ManifestSchema = pluginSchema): PluginServer {
   if (!object(value)) throw new Error('Server configuration must be an object.');
+  if (Object.hasOwn(value, 'extensions') && (schema !== pluginSchema || !validExtensions(value.extensions))) throw new Error('Invalid MCP extensions.');
   if (sensitiveServer(value)) throw new Error('Do not include credentials in a plugin. Configure them in Streaik after enabling it.');
   if (value.type === 'stdio') {
     const { command, args, env, cwd } = value;
-    if (!only(value, ['type', 'command', 'args', 'env', 'cwd']) || typeof command !== 'string' ||
-      !(command.startsWith('./') ? command.length > 2 && containedRelative(command) : /^[^\s/\\:\x00-\x1f\x7f]+$/.test(command) && !/^\.{1,2}$/.test(command)) ||
+    if (!only(value, ['type', 'command', 'args', 'env', 'cwd', 'extensions']) || !validCommand(command) ||
       args !== undefined && !strings(args) || env !== undefined && (!stringMap(env) || Object.keys(env).some(key => key === 'PLUGIN_ROOT' || key === 'PLUGIN_DATA')) ||
       cwd !== undefined && (typeof cwd !== 'string' || !containedRelative(cwd.replace(/^\$\{PLUGIN_(?:ROOT|DATA)\}(?=\/|$)\/?/, './')))) {
       throw new Error('Invalid stdio configuration.');
@@ -119,7 +156,7 @@ export function validatePluginServer(value: unknown): PluginServer {
   }
   if (value.type !== 'streamable-http' && value.type !== 'sse') throw new Error('Unknown MCP transport.');
   const { url, headers } = value;
-  if (!only(value, ['type', 'url', 'headers']) || typeof url !== 'string' || !pluginRemoteUrl(url)) throw new Error('Invalid remote MCP configuration or endpoint URL.');
+  if (!only(value, ['type', 'url', 'headers', 'extensions']) || typeof url !== 'string' || !pluginRemoteUrl(url)) throw new Error('Invalid remote MCP configuration or endpoint URL.');
   if (headers !== undefined) {
     const seen = new Set<string>();
     if (!stringMap(headers)) throw new Error('MCP headers must map names to strings.');
@@ -132,9 +169,9 @@ export function validatePluginServer(value: unknown): PluginServer {
   return value as PluginRemote;
 }
 
-function mcpEntries(value: unknown) {
-  if (!object(value) || !only(value, ['$schema', 'mcpServers']) || value.$schema !== pluginMcpSchema || !object(value.mcpServers)) {
-    throw new Error('mcp.json must contain the matching Agent Plugins 1.0.0 schema and an mcpServers object.');
+function mcpEntries(value: unknown, schema: ManifestSchema) {
+  if (!object(value) || !only(value, ['$schema', 'mcpServers']) || value.$schema !== mcpSchemaFor(schema) || !object(value.mcpServers)) {
+    throw new Error('mcp.json must contain the matching Agent Plugins schema and an mcpServers object.');
   }
   return Object.entries(value.mcpServers);
 }
@@ -203,18 +240,24 @@ export async function loadPlugin(files: SkillFile[], directories: string[] = [])
   const servers: AgentPlugin['servers'] = [];
   const config = blobs.get('mcp.json');
   if (config) try {
-    const entries = mcpEntries(await readJson(config, 'mcp.json'));
+    const entries = mcpEntries(await readJson(config, 'mcp.json'), manifest.$schema);
     for (const [name, value] of entries) {
-      try { servers.push([name, validatePluginServer(value)]); }
+      try { servers.push([name, validatePluginServer(value, manifest.$schema)]); }
       catch (error) { diagnostics.push(`MCP ${name}: ${(error as Error).message}`); }
     }
     if (entries.length !== servers.length) files = files.map(file => file.path === 'mcp.json'
-      ? { ...file, data: jsonFile({ $schema: pluginMcpSchema, mcpServers: Object.fromEntries(servers) }) } : file);
+      ? { ...file, data: jsonFile({ $schema: mcpSchemaFor(manifest.$schema), mcpServers: Object.fromEntries(servers) }) } : file);
   } catch (error) {
     diagnostics.push((error as Error).message);
     // Invalid top-level configuration has no portable meaning and may hold credentials.
     files = files.filter(file => file.path !== 'mcp.json');
   } else if (tree.get('mcp.json')?.path === 'mcp.json') diagnostics.push('mcp.json must be a regular file; skipped plugin MCP servers.');
+  if (manifest.$schema === pluginSchema && tree.get('hooks.json')?.path === 'hooks.json') {
+    const hooks = blobs.get('hooks.json');
+    if (!hooks) diagnostics.push('hooks.json must be a regular file.');
+    else try { inspectHooks(await readJson(hooks, 'hooks.json'), diagnostics); }
+    catch (error) { diagnostics.push((error as Error).message); }
+  }
   return { manifest, files, directories, skills, servers, diagnostics };
 }
 
@@ -228,35 +271,50 @@ export async function importPluginZip(blob: Blob, signal?: AbortSignal) {
     for await (const entry of zip.getEntriesGenerator()) {
       signal?.throwIfAborted();
       const unixKind = (entry.unixExternalUpper ?? 0) & 0xf000;
-      if (entry.encrypted || unixKind && unixKind !== (entry.directory ? 0x4000 : 0x8000)) throw new Error('The plugin ZIP contains an encrypted or non-regular entry.');
+      const unreadable = entry.encrypted || (unixKind !== 0 && unixKind !== (entry.directory ? 0x4000 : 0x8000));
       const path = pluginPath(entry.directory ? entry.filename.replace(/\/$/, '') : entry.filename);
       declared += entry.uncompressedSize;
       if (entries.length >= entryLimit || declared > pluginByteLimit) throw new Error('The expanded plugin exceeds archive limits.');
-      entries.push({ entry, path, directory: entry.directory });
+      entries.push({ entry, path, directory: entry.directory, unreadable });
     }
     checkTree(entries);
     const wrapper = entries.find(({ path, directory }) => !directory && /^[^/]+\/plugin\.json$/.test(path))?.path.split('/')[0];
     const prefix = entries.some(({ path, directory }) => !directory && path === 'plugin.json') || !wrapper ? '' : `${wrapper}/`;
     if (prefix && entries.some(({ path, directory }) => !path.startsWith(prefix) && !(directory && path === wrapper))) throw new Error('The ZIP must contain a single plugin package.');
-    if (!entries.some(({ path, directory }) => !directory && path === `${prefix}plugin.json`)) throw new Error('The plugin root must contain plugin.json.');
+    const root = entries.find(({ path, directory }) => !directory && path === `${prefix}plugin.json`);
+    if (!root) throw new Error('The plugin root must contain plugin.json.');
+    if (root.entry.uncompressedSize > jsonLimit) throw new Error('plugin.json exceeds the configuration size limit.');
     const files: SkillFile[] = [];
     const directories: string[] = [];
     let actual = 0;
-    for (const { entry, path } of entries) {
+    let current = false;
+    for (const { entry, path, unreadable } of [root, ...entries.filter(item => item !== root)]) {
       signal?.throwIfAborted();
+      const optionalIcon = current && path === prefix + pluginIconPath && !entry.directory;
+      if (unreadable) {
+        if (optionalIcon) continue;
+        throw new Error('The plugin ZIP contains an encrypted or non-regular entry.');
+      }
       if (prefix && path === wrapper) continue;
       const relative = path.slice(prefix.length);
       if (entry.directory) { directories.push(relative); continue; }
       const chunks: Uint8Array<ArrayBuffer>[] = [];
       let count = 0;
-      await entry.getData(new WritableStream<Uint8Array>({ write(bytes) {
-        signal?.throwIfAborted();
-        count += bytes.byteLength;
-        actual += bytes.byteLength;
-        if (count > entry.uncompressedSize || actual > pluginByteLimit) throw new Error('The expanded plugin exceeds archive limits.');
-        chunks.push(new Uint8Array(bytes));
-      } }), { checkSignature: true, useWebWorkers: false, signal });
-      files.push({ path: relative, data: new Blob(chunks) });
+      try {
+        await entry.getData(new WritableStream<Uint8Array>({ write(bytes) {
+          signal?.throwIfAborted();
+          count += bytes.byteLength;
+          actual += bytes.byteLength;
+          if (count > entry.uncompressedSize || actual > pluginByteLimit) throw new Error('The expanded plugin exceeds archive limits.');
+          chunks.push(new Uint8Array(bytes));
+        } }), { checkSignature: true, useWebWorkers: false, signal });
+      } catch (error) {
+        if (optionalIcon && !signal?.aborted && count <= entry.uncompressedSize && actual <= pluginByteLimit) continue;
+        throw error;
+      }
+      const data = new Blob(chunks);
+      if (relative === 'plugin.json') current = parsePluginManifest(await readJson(data, relative), []).$schema === pluginSchema;
+      files.push({ path: relative, data });
     }
     return await loadPlugin(files, directories);
   } finally { await zip.close(); }
@@ -290,8 +348,9 @@ export async function editPlugin(manifest: PluginManifest, skills: SkillBundle[]
     if (names.has(skill.metadata.name)) throw new Error('A plugin cannot include two versions of the same skill.');
     names.add(skill.metadata.name);
   }
-  if (mcp !== undefined) for (const [name, server] of mcpEntries(mcp)) {
-    try { validatePluginServer(server); } catch (error) { throw new Error(`MCP ${name}: ${(error as Error).message}`); }
+  if (previous && previous.manifest.$schema !== manifest.$schema) throw new Error('Editing a plugin cannot change its schema.');
+  if (mcp !== undefined) for (const [name, server] of mcpEntries(mcp, manifest.$schema)) {
+    try { validatePluginServer(server, manifest.$schema); } catch (error) { throw new Error(`MCP ${name}: ${(error as Error).message}`); }
   }
   const previousNames = new Set(previous?.skills.map(skill => skill.metadata.name));
   const managed = (path: string) => /^(?:plugin\.json|mcp\.json)(?:\/|$)/.test(path) || path === 'skills' ||

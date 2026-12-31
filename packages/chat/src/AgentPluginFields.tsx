@@ -1,6 +1,6 @@
 import { Switch } from '@streaik/themes';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { importPluginZip, matchesPlugin } from './agentPlugins';
+import { importPluginZip, matchesPlugin, pluginTitle } from './agentPlugins';
 import type { AgentPlugin, InstalledPlugin } from './agentPlugins';
 import { attachPluginArchive, isPluginArchive } from './chatHostedPlugins';
 import type { JsonObject, JsonValue } from './agentDefinition';
@@ -85,9 +85,9 @@ export function AgentPluginFields({ active, tools, installed, onBusyChange, onCh
       {busy && <p role="status">{t('Preparing plugin archive…')}</p>}
       {unsupported ? <p>{t('This agent has an unsupported plugins format.')}</p> : inspecting ? <p role="status">{t('Loading…')}</p> : <>
         {savedRows.map(({ slot, index, position, plugin }) => row(`saved:${slot}:${index}`,
-          plugin?.manifest.name ?? t('Saved plugin {{number}}', { number: position + 1 }), true,
+          plugin ? pluginTitle(plugin.manifest) : t('Saved plugin {{number}}', { number: position + 1 }), true,
           () => onChange({ plugins: archives(tools[slot]).filter((_, i) => i !== index) }, slot)))}
-        {availableRows.map(plugin => row(plugin.id, plugin.manifest.name, false, () => void attach(plugin)))}
+        {availableRows.map(plugin => row(plugin.id, pluginTitle(plugin.manifest), false, () => void attach(plugin)))}
         {!savedRows.length && !availableRows.length && <p>{t(query.trim() ? 'No matching plugins.' : 'No plugins installed.')}</p>}
       </>}
       {error && <p className="chat-error" role="alert">{t(error)}</p>}

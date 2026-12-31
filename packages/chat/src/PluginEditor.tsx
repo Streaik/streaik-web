@@ -2,10 +2,11 @@ import { Button } from '@streaik/themes';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import {
-  editPlugin, parsePluginManifest, pluginAttachments, pluginMcpSchema, pluginSchema, validatePluginAttachments, validatePluginServer,
+  editPlugin, parsePluginManifest, pluginAttachments, mcpSchemaFor, pluginIconPath, pluginSchema, validatePluginAttachments, validatePluginServer,
 } from './agentPlugins';
 import type { AgentPlugin, InstalledPlugin } from './agentPlugins';
 import { ChatIcon } from './ChatIcon';
+import { PluginIcon, pngThumbnail } from './PluginIcon';
 import { DialogTabs } from './DialogTabs';
 import { useAppTranslation } from './i18n';
 import type { McpServerRecord } from './mcpConfiguration';
@@ -48,6 +49,8 @@ export function PluginEditor({ plugin, skills, installedMcp, save, close }: {
   const [error, setError] = useState<{ message: string }>();
   const [saving, setSaving] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
+  const iconInput = useRef<HTMLInputElement>(null);
+  const icon = attachments.find(file => file.path === pluginIconPath);
   const panels = useRef<HTMLDivElement>(null);
   const alert = useRef<HTMLParagraphElement>(null);
 
@@ -74,7 +77,7 @@ export function PluginEditor({ plugin, skills, installedMcp, save, close }: {
     const key = serverName.trim() || 'server';
     if (servers.some(entry => entry !== editingServer && entry[0] === key)) throw new Error('An MCP server with this name already exists.');
     const original = editingServer?.[1];
-    const server = validatePluginServer({ ...(original?.type === 'streamable-http' ? original : {}), type: 'streamable-http', url: serverUrl.trim() });
+    const server = validatePluginServer({ ...(original?.type === 'streamable-http' ? original : {}), type: 'streamable-http', url: serverUrl.trim() }, manifest.$schema);
     const entry: ServerEntry = [key, server];
     return editingServer ? servers.map(item => item === editingServer ? entry : item) : [...servers, entry];
   }
@@ -93,6 +96,21 @@ export function PluginEditor({ plugin, skills, installedMcp, save, close }: {
     } catch (issue) { report(issue, 'files'); }
   }
 
+  async function replaceIcon(data?: File) {
+    if (saving) return;
+    setSaving(true);
+    try {
+      const next = attachments.filter(file => file.path !== pluginIconPath);
+      if (data) {
+        if (!await pngThumbnail(data).catch(() => undefined)) throw new Error('Choose a valid PNG up to 4 MiB and 4096 × 4096 pixels.');
+        next.push({ path: pluginIconPath, data });
+      }
+      validatePluginAttachments(next, plugin);
+      setAttachments(next); setError(undefined);
+    } catch (issue) { report(issue, 'general'); }
+    finally { setSaving(false); }
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (saving) return;
@@ -100,8 +118,8 @@ export function PluginEditor({ plugin, skills, installedMcp, save, close }: {
     let section: Tab | undefined = 'general';
     try {
       const nextManifest = { ...manifest, name: manifest.name.trim() };
-      for (const key of ['description', 'version', 'homepage', 'repository', 'license'] as const) {
-        if (!nextManifest[key]?.trim()) delete nextManifest[key];
+      for (const key of ['description', 'version', 'homepage', 'repository', 'license', 'displayName', 'privacyPolicyUrl', 'termsOfServiceUrl'] as const) {
+        if (!nextManifest[key]?.trim() && nextManifest[key] !== plugin?.manifest[key]) delete nextManifest[key];
       }
       const author = { ...manifest.author };
       for (const key of ['name', 'email', 'url'] as const) if (!author[key]?.trim()) delete author[key];
@@ -115,7 +133,7 @@ export function PluginEditor({ plugin, skills, installedMcp, save, close }: {
       section = 'model-context';
       const entries = withServer();
       const keepEmptyMcp = plugin?.servers.length === 0 && plugin.files.some(file => file.path === 'mcp.json');
-      const mcp = entries.length || keepEmptyMcp ? { $schema: pluginMcpSchema, mcpServers: Object.fromEntries(entries) } : undefined;
+      const mcp = entries.length || keepEmptyMcp ? { $schema: mcpSchemaFor(manifest.$schema), mcpServers: Object.fromEntries(entries) } : undefined;
       section = 'files'; // Archive path and size checks cover the assembled package, including its generated files.
       const value = await editPlugin(validated, bundles, mcp, plugin, attachments);
       section = undefined;
@@ -136,6 +154,18 @@ export function PluginEditor({ plugin, skills, installedMcp, save, close }: {
       <div className="agent-panels" ref={panels}>
         {panel('general', <>
           <label>{t('Name')}<input required value={manifest.name} maxLength={64} placeholder="weekly-digest" onChange={event => field('name', event.currentTarget.value)} /></label>
+          {manifest.$schema === pluginSchema && <>
+            <label>{t('Display name')}<input value={manifest.displayName ?? ''} onChange={event => field('displayName', event.currentTarget.value)} /></label>
+            <div className="plugin-row-actions">
+              <PluginIcon data={icon?.data} fallback={<ChatIcon name="plugins" />} />
+              <input ref={iconInput} hidden type="file" accept="image/png,.png" aria-label={t('Plugin icon')} onChange={event => {
+                const file = event.currentTarget.files?.[0]; event.currentTarget.value = '';
+                if (file) void replaceIcon(file);
+              }} />
+              <Button type="button" onClick={() => iconInput.current?.click()}>{t(icon ? 'Replace PNG' : 'Upload PNG')}</Button>
+              {icon && <Button type="button" variant="subtle" onClick={() => void replaceIcon()}>{t('Remove icon')}</Button>}
+            </div>
+          </>}
           <label>{t('Description')}<textarea rows={3} value={manifest.description ?? ''} onChange={event => field('description', event.currentTarget.value)} /></label>
           <label>{t('Version')}<input value={manifest.version ?? ''} placeholder="1.0.0" onChange={event => field('version', event.currentTarget.value)} /></label>
           <label>{t('Homepage')}<input type="url" value={manifest.homepage ?? ''} onChange={event => field('homepage', event.currentTarget.value)} /></label>
@@ -146,6 +176,10 @@ export function PluginEditor({ plugin, skills, installedMcp, save, close }: {
           <label>{t('Author name')}<input autoComplete="off" value={manifest.author?.name ?? ''} onChange={event => field('author', { ...manifest.author, name: event.currentTarget.value })} /></label>
           <label>{t('Author email')}<input type="email" autoComplete="off" value={manifest.author?.email ?? ''} onChange={event => field('author', { ...manifest.author, email: event.currentTarget.value })} /></label>
           <label>{t('Author URL')}<input type="url" value={manifest.author?.url ?? ''} onChange={event => field('author', { ...manifest.author, url: event.currentTarget.value })} /></label>
+          {manifest.$schema === pluginSchema && <>
+            <label>{t('Privacy policy')}<input inputMode="url" value={manifest.privacyPolicyUrl ?? ''} onChange={event => field('privacyPolicyUrl', event.currentTarget.value)} /></label>
+            <label>{t('Terms of service')}<input inputMode="url" value={manifest.termsOfServiceUrl ?? ''} onChange={event => field('termsOfServiceUrl', event.currentTarget.value)} /></label>
+          </>}
         </>)}
         {panel('keywords', <>
           <div className="plugin-inline">
