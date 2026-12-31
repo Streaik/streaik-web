@@ -152,7 +152,7 @@ export async function runMicrophone(gateway: Gateway, model: string, options: Pa
         name: 'AssemblyAI', begin: 'Begin', stop: 'Terminate', terminal: 'Termination', minBytes: 640, message: events.turnEvent ?? assemblyAITranscript(events.update),
         validateBegin: event => { const applied = record(event.configuration).model; return applied == null || applied === model.slice('assemblyai/'.length); },
       });
-    } else if (credential.provider === 'vatistech' || credential.provider === 'elevenlabs' || credential.provider === 'soniox' || credential.provider === 'mistral' ||
+    } else if (credential.provider === 'plotweaver' || credential.provider === 'vatistech' || credential.provider === 'elevenlabs' || credential.provider === 'soniox' || credential.provider === 'mistral' ||
       credential.provider === 'deepl' || credential.provider === 'palabraai' || credential.provider === 'fishaudio' || credential.provider === 'voicemaker' || credential.provider === 'aircapsai') {
       const language = typeof options === 'string' ? options : options?.language;
       await nativeSocket(stream, events, nativeTranscriptionProtocol(credential, model, language, { update: events.update, turns: guardedTurns }, native));
@@ -366,7 +366,8 @@ async function nativeSocket(stream: MediaStream, events: Stop, protocol: NativeT
   const failure = new AbortController();
   const signal = AbortSignal.any([events.signal, failure.signal]);
   const startup = AbortSignal.any([signal, AbortSignal.timeout(25_000)]);
-  const problem = () => new GatewayError(`${protocol.name} microphone transcription disconnected or failed.`);
+  const problem = () => new GatewayError(`${protocol.name} microphone transcription disconnected or failed.` +
+    (protocol.retryAfterSeconds === undefined ? '' : ` Retry after ${protocol.retryAfterSeconds}s.`));
   const fail = () => failure.abort(problem());
   let socket: WebSocket;
   try { socket = new WebSocket(protocol.url, protocol.subprotocols); } catch { throw problem(); }
@@ -394,7 +395,7 @@ async function nativeSocket(stream: MediaStream, events: Stop, protocol: NativeT
   }
   const closed = (event: CloseEvent) => {
     if (finished) return;
-    if (stopping && protocol.finishOnNormalClose && event.code === 1000) finish();
+    if (stopping && protocol.finishOnNormalClose && event.code === 1000 && (protocol.drained?.() ?? true)) finish();
     else fail();
   };
   const stop = () => changes.dispatchEvent(new Event('finished'));
@@ -423,9 +424,10 @@ async function nativeSocket(stream: MediaStream, events: Stop, protocol: NativeT
     signal.throwIfAborted();
     stopping = true;
     if (protocol.end(send)) finish();
-    const drain = AbortSignal.timeout(10_000);
+    const drain = AbortSignal.timeout(protocol.drainMs ?? 10_000);
     await wait(changes, 'finished', AbortSignal.any([signal, drain]), () => finished).catch(error => {
       if (!drain.aborted || signal.aborted) throw error;
+      if (protocol.drained?.()) return;
       throw new GatewayError(`${protocol.name} did not confirm the end of the microphone session.`);
     });
   } finally {

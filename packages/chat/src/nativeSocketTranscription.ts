@@ -17,6 +17,9 @@ export type NativeTranscriptionProtocol = {
   open?: (send: Send) => void;
   keepalive?: (send: Send) => void;
   finishOnNormalClose?: boolean;
+  drainMs?: number;
+  drained?: () => boolean;
+  retryAfterSeconds?: number;
   decode?: (data: unknown) => unknown;
   audio: (bytes: ArrayBuffer, send: Send) => void;
   end: (send: Send) => boolean | void;
@@ -40,6 +43,71 @@ export function nativeTranscriptionProtocol(credential: NativeSocketTranscriptio
   const { update, turns } = callbacks;
   const localModel = model.slice(provider.length + 1);
   const lang = language?.trim().toLowerCase();
+  if (provider === 'plotweaver') {
+    if (url !== 'wss://api.plotweaver.app/v1/transcriptions/stream' || localModel !== 'storm-asr-2.0' || !/^pw_tmp_[\w.-]{1,4096}$/.test(secret))
+      throw new Error('Invalid PlotWeaver credential');
+    const target = new URL(url);
+    target.searchParams.set('api_key', secret);
+    target.searchParams.set('sample_rate', String(nativeTranscriptionSampleRate));
+    target.searchParams.set('encoding', 'pcm_s16le');
+    const hint = typeof native?.language === 'string' ? native.language : lang;
+    if (hint && hint !== 'auto') target.searchParams.set('language', hint);
+    const { endpoint_ms, keyterms, domain, format } = native ?? {};
+    if (endpoint_ms !== undefined) {
+      if (typeof endpoint_ms !== 'number' || !Number.isInteger(endpoint_ms) || endpoint_ms < 200 || endpoint_ms > 5000) throw new Error('Invalid PlotWeaver pause');
+      target.searchParams.set('endpoint_ms', String(endpoint_ms));
+    }
+    if (keyterms !== undefined && (!Array.isArray(keyterms) || keyterms.length > 500 || !keyterms.every(v => typeof v === 'string')))
+      throw new Error('Invalid PlotWeaver keyterms');
+    const pending = new Map<number, string>(), seen = new Set<number>();
+    const utterances: Packet[] = [], segments: Transcript['segments'] = [];
+    let text = '', detected: string | undefined;
+    function publish(seconds?: number) {
+      const partial = [...pending.values()].join(' ');
+      if (turns) { turns.preview(partial); return; }
+      const usage = seconds === undefined ? undefined : { audio_seconds: seconds };
+      update({ text, segments: [...segments], language: detected, durationInSeconds: seconds, usage,
+        realtimeUsage: seconds === undefined ? undefined : { source: 'browser', totalAudioMs: Math.round(seconds * 1000) },
+        providerMetadata: { plotweaver: { utterances: [...utterances], ...usage },
+          ...(seconds !== undefined && { gateway: { cost: seconds * 0.003 / 60 } }) } }, partial);
+    }
+    return { name: 'PlotWeaver', url: target.href, frameSamples: 640,
+      open(send) { if (keyterms !== undefined || domain !== undefined || format !== undefined) send({ event: 'configure', keyterms, domain, format }); },
+      audio: (bytes, send) => send(bytes), end: send => send({ event: 'end' }),
+      // end flushes an utterance, not the socket. Allow late finals and optional session counters.
+      drainMs: 2500, drained: () => pending.size === 0, finishOnNormalClose: true,
+      receive(packet, _send, stopping) {
+        const { event, utterance_id: id, start_s, end_s, language, languages, audio_seconds } = packet;
+        if (event === 'error') {
+          const retry = milliseconds(packet.retry_after_s);
+          this.retryAfterSeconds = retry;
+          throw new Error(`PlotWeaver rejected transcription${retry === undefined ? '' : `; retry after ${retry}s`}`);
+        }
+        if (event === 'closed') {
+          if (typeof audio_seconds === 'number' && Number.isFinite(audio_seconds) && audio_seconds >= 0) publish(audio_seconds);
+          return 'done';
+        }
+        if (event !== 'speech_started' && event !== 'partial' && event !== 'final') return;
+        if (typeof id !== 'number' || !Number.isSafeInteger(id) || id < 0) throw new Error('Invalid PlotWeaver utterance');
+        if (seen.has(id)) return;
+        if (event === 'speech_started') { if (!pending.has(id)) pending.set(id, ''); return; }
+        const next = readText(packet.text).trim();
+        if (event === 'partial') pending.set(id, next);
+        else {
+          pending.delete(id); seen.add(id);
+          if (typeof language === 'string') detected = language;
+          if (next) {
+            text = append(text, text ? ` ${next}` : next);
+            if (typeof start_s === 'number' && Number.isFinite(start_s) && start_s >= 0 && typeof end_s === 'number' && Number.isFinite(end_s) && end_s >= start_s)
+              segments.push({ text: next, startSecond: start_s, endSecond: end_s });
+            utterances.push({ utterance_id: id, text: next, start_s, end_s, language, languages });
+          }
+        }
+        publish();
+        if (event === 'final' && next && !stopping) turns?.turn(next);
+      },
+    };
+  }
   if (provider === 'vatistech') return vatisTranscription(url, secret, localModel, callbacks, native);
   if (provider === 'aircapsai') return airCapsTranscriptionProtocol(url, secret, localModel, lang, callbacks, native);
   if (provider === 'voicemaker') {

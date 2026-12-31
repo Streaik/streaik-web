@@ -74,7 +74,7 @@ export function restoreSpeechAudio(result: Record<string, unknown>, model: strin
   const format = string(audio.format) ?? fallbackFormat;
   const type = audioType(string(audio.mediaType) ?? '') ?? mediaTypeFor(format) ?? 'application/octet-stream';
   const provider = model.split('/', 1)[0];
-  if (provider === 'mayaresearch' || provider === 'navana' || provider === 'voicely' || provider === 'pyai' || provider === 'raya' || provider === 'shihab' || provider === 'sawtakarabi') {
+  if (provider === 'plotweaver' || provider === 'mayaresearch' || provider === 'navana' || provider === 'voicely' || provider === 'pyai' || provider === 'raya' || provider === 'shihab' || provider === 'sawtakarabi') {
     const { audioFormat, sampleRate } = object(object(result.providerMetadata)[provider]);
     const codec = audioFormat === 'g711_alaw' ? 'alaw' : audioFormat === 'g711_ulaw' ? 'mulaw'
       : audioFormat === 'mulaw' || audioFormat === 'float32' ? audioFormat : undefined;
@@ -188,7 +188,7 @@ export async function readSpeech(endpoint: GatewaySpeechEndpoint, response: Resp
   const voicely = provider === 'voicely';
   const pyai = provider === 'pyai';
   const raya = provider === 'raya';
-  const variablePcm = provider === 'shihab' || provider === 'sawtakarabi';
+  const variablePcm = provider === 'shihab' || provider === 'sawtakarabi' || provider === 'plotweaver';
   const nativeAudio = provider === 'mayaresearch' || provider === 'navana' || voicely || pyai || raya || variablePcm;
   let format = request.outputFormat, timestamp = new Date().toISOString(), rate: number | undefined;
   const warnings: string[] = [], chunks: Uint8Array<ArrayBuffer>[] = [];
@@ -248,6 +248,7 @@ export async function readSpeech(endpoint: GatewaySpeechEndpoint, response: Resp
     await expectEventStream(response);
     if (!response.body) throw new GatewayError('The speech stream did not return a body.');
     type = native ? mediaTypeFor(format ?? 'mp3') ?? 'application/octet-stream' : '';
+    if (provider === 'plotweaver') { type = 'audio/pcm'; format = 'pcm'; rate = 24000; }
     if (native && variablePcm && format === 'pcm') {
       type = 'audio/pcm';
       const actual = Number(response.headers.get('x-sample-rate'));
@@ -308,6 +309,7 @@ export async function readSpeech(endpoint: GatewaySpeechEndpoint, response: Resp
       applyNativeFormat({ raya: { audioFormat: encoding && codecs[encoding], sampleRate: rate } });
     } else if (voicely) applyVoicelyHeaders();
     else if (nativeAudio) {
+      if (provider === 'plotweaver' && type === 'audio/pcm') rate = 24000;
       const actual = Number(response.headers.get('x-sample-rate') ?? /;\s*rate\s*=\s*"?(\d+)/.exec(contentType)?.[1]);
       if (validRate(actual)) rate = actual;
       if (type === 'audio/l16' || type === 'audio/pcm') format = 'pcm';

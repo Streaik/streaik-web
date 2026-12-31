@@ -15,7 +15,7 @@ export type Transcript = { text: string; segments: TranscriptSegment[]; duration
   words?: readonly unknown[];
   usage?: Record<string, unknown>;
   providerMetadata?: { gateway?: { cost: number }; google?: Record<string, unknown>; openai?: Record<string, unknown>; addisai?: Record<string, unknown>;
-    aircapsai?: Record<string, unknown>; giggy?: Record<string, unknown>; modulate?: Record<string, unknown>; shihab?: Record<string, unknown>;
+    plotweaver?: Record<string, unknown>; aircapsai?: Record<string, unknown>; giggy?: Record<string, unknown>; modulate?: Record<string, unknown>; shihab?: Record<string, unknown>;
     'vatistech'?: Record<string, unknown>; meetwave?: Record<string, unknown>; voicelab?: Record<string, unknown>; duudlaga?: Record<string, unknown>; fourhz?: Record<string, unknown>;
     kittenml?: Record<string, unknown>; morph?: { turns: { item_id: string; usage: Record<string, unknown> }[] } };
   transcriptionResponse?: Record<string, unknown>;
@@ -30,7 +30,7 @@ export type TranscriptionOptions = { providerOptions?: Readonly<Record<string, T
   diarization?: boolean; timestampGranularities?: readonly TranscriptionTimestampGranularity[] };
 export type GoogleLiveTranscriptionConfig = { languageCodes?: string[]; customVocabulary?: string[]; mode?: 'VERBATIM' | 'SMART'; sourceText?: string };
 export type LiveTranscriptionOptions = { language?: string; google?: GoogleLiveTranscriptionConfig; speechmatics?: { region?: string }; chatTurns?: boolean; native?: TranscriptionConfig; catalogRealtime?: boolean };
-export type NativeSocketTranscriptionProvider = 'elevenlabs' | 'soniox' | 'mistral' | 'deepl' | 'palabraai' | 'fishaudio' | 'voicemaker' | 'aircapsai' | 'vatistech';
+export type NativeSocketTranscriptionProvider = 'elevenlabs' | 'soniox' | 'mistral' | 'deepl' | 'palabraai' | 'fishaudio' | 'voicemaker' | 'aircapsai' | 'vatistech' | 'plotweaver';
 export type NativeSocketTranscriptionCredential = { provider: NativeSocketTranscriptionProvider; url: string; secret: string };
 export type BinaryNativeTranscriptionCredential = { provider: 'speechmatics' | 'smallestai' | 'cartesia'; url: string; secret: string };
 export type BreadTranscriptionCredential = { provider: 'breadtts'; url: string; secret: string };
@@ -87,6 +87,7 @@ function googleLiveTranscription(model: string) {
 }
 
 export function isLiveTranscriptionModel(model: string, catalogRealtime = false) {
+  if (model.startsWith('plotweaver/')) return liveTranscriptionProvider(model) === 'plotweaver';
   if (model.startsWith('fourhz/')) return liveTranscriptionProvider(model) === 'fourhz';
   if (model.startsWith('kittenml/')) return liveTranscriptionProvider(model) === 'kittenml';
   if (model.startsWith('meetwave/')) return liveTranscriptionProvider(model) === 'meetwave';
@@ -96,6 +97,7 @@ export function isLiveTranscriptionModel(model: string, catalogRealtime = false)
 }
 
 export function liveTranscriptionProvider(model: string) {
+  if (model === 'plotweaver/storm-asr-2.0') return 'plotweaver';
   if (model === 'fourhz/fourhz-focus' || model === 'fourhz/fourhz-spectrum') return 'fourhz';
   if (model === 'kittenml/kitten-asr-pro-enhanced') return 'kittenml';
   if (model === 'duudlaga/duudlaga-stt-1') return 'duudlaga';
@@ -244,7 +246,7 @@ function fileOptions(route: GatewayTranscriptionEndpoint, model: string, setting
     delete options.language;
   }
   if (native && provider !== 'openai' && provider !== 'breadtts' && provider !== 'cohere')
-    options.response_format ??= provider === 'aiand' || provider === 'khayaai' || provider === 'navana' || provider === 'soynade' ? 'json' : 'verbose_json';
+    options.response_format ??= provider === 'plotweaver' || provider === 'aiand' || provider === 'khayaai' || provider === 'navana' || provider === 'soynade' ? 'json' : 'verbose_json';
   return options;
 }
 
@@ -538,6 +540,9 @@ export function readLiveTranscriptionCredential(model: string, payload: unknown,
   if (provider === 'voicemaker' && url === 'wss://api.myvoicemaker.ai/dev/v1/transcribe/stream' && typeof token === 'string'
       && /^vmst_[\w.-]{1,4091}$/.test(token) && typeof expiresAt === 'number' && Number.isSafeInteger(expiresAt)
       && expiresAt <= Date.now() / 1000 + 305) return { provider, url, secret: token };
+  if (provider === 'plotweaver' && url === 'wss://api.plotweaver.app/v1/transcriptions/stream' && typeof token === 'string'
+      && /^pw_tmp_[A-Za-z0-9._-]{1,4096}$/.test(token) && typeof expiresAt === 'number' && Number.isSafeInteger(expiresAt)
+      && expiresAt > Date.now() / 1000 && expiresAt <= Date.now() / 1000 + 65) return { provider, url, secret: token };
   if (provider === 'aircapsai' && url === 'wss://api.aircaps.com/v1/realtime' && typeof token === 'string'
       && /^aircaps_rt_[A-Za-z0-9_-]{1,1024}$/.test(token) && typeof expiresAt === 'number' && Number.isSafeInteger(expiresAt)
       && expiresAt <= Date.now() / 1000 + 65) return { provider, url, secret: token };
