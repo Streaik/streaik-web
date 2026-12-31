@@ -772,7 +772,7 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
     async providerVoiceCredential(model: string, options: object, signal: AbortSignal) {
       const provider = providerVoiceForModel(model);
       if (!root || !provider) throw new GatewayError('Choose a compatible gateway voice model.');
-      const broker = provider === 'voicelab' || provider === 'superagentslabs' || provider === 'db60' || provider === 'retellai' || provider === 'telenow' || provider === 'hamsa' || provider === 'pyai' || provider === 'suissespeech';
+      const broker = provider === 'fourhz' || provider === 'voicelab' || provider === 'superagentslabs' || provider === 'db60' || provider === 'retellai' || provider === 'telenow' || provider === 'hamsa' || provider === 'pyai' || provider === 'suissespeech';
       const path = broker ? `api/realtime/token/${model}` : 'v1/realtime/client_secrets';
       const providerOptions = { [provider]: provider === 'palabraai' ? palabraBrowserSession : options };
       const response = await request(new URL(path, root).href, { kind: 'realtime', provider }, {
@@ -786,7 +786,7 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
     async liveTranscriptionCredential(model: string, options: LiveTranscriptionOptions | string | undefined, signal: AbortSignal) {
       const { language, google, speechmatics, chatTurns, native, catalogRealtime } = typeof options === 'string' ? { language: options } : options ?? {};
       const knownProvider = liveTranscriptionProvider(model);
-      if (!knownProvider && /^(sm|shihab|superagentslabs|vatistech|meetwave)\//.test(model)) throw new GatewayError('Unsupported microphone transcription model.');
+      if (!knownProvider && /^(fourhz|sm|shihab|superagentslabs|vatistech|meetwave)\//.test(model)) throw new GatewayError('Unsupported microphone transcription model.');
       const provider = knownProvider ?? (catalogRealtime ? /^([a-z0-9-]+)\/.+$/u.exec(model)?.[1] : undefined);
       if (!provider) throw new GatewayError('Choose a compatible microphone transcription model.');
       const addis = provider === 'addisai' ? { ...native, request_id: addisRequestId(native?.request_id) } : undefined;
@@ -821,7 +821,7 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
         signal.throwIfAborted();
         throw new GatewayError('The gateway returned an unreadable microphone session credential.');
       }
-      return readLiveTranscriptionCredential(model, payload, language, speechmatics?.region, addis, catalogRealtime);
+      return readLiveTranscriptionCredential(model, payload, language, speechmatics?.region, provider === 'fourhz' ? native : addis, catalogRealtime);
     },
     decideChoiceResult,
     async extract(model: string, fields: Record<string, Experimental_ExtractionField>,
@@ -854,7 +854,7 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
     },
     async steerManagedAgent(endpoint: GatewayChatEndpoint, model: string, sessionReference: string, submissionId: string,
       text: string | undefined, signal: AbortSignal) {
-      const provider = managedAgentProvider(model) ?? (qualifiedModelProvider(model) === 'openai' ? 'openai' : undefined);
+      const provider = model.startsWith('omnara/agent/') ? 'omnara' : managedAgentProvider(model) ?? (qualifiedModelProvider(model) === 'openai' ? 'openai' : undefined);
       if (!provider || !gatewayChatEndpoints.includes(endpoint))
         throw new GatewayError('Choose a managed agent supported by this gateway route.');
       const url = root && new URL(endpoint.slice(1), root).href;

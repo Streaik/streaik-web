@@ -2593,10 +2593,10 @@ function ConversationController({ appName, gateway, connection, conversation, hi
   const hostedSelection = activeWorkflow ? workflowRequest?.selection
     : hostedRoute && agentChat.option ? hostedAgentSelection(agentChat.option, preferred) : undefined;
   const modelId = agentMode ? hostedSelection?.id ?? browserModel?.id : selected[0]?.id;
-  const socketVoice = voiceProtocol === 'google' || voiceProtocol === 'spacexsi' || voiceProtocol === 'opperai' || voiceProtocol === 'palabraai' || voiceProtocol === 'soniox' ||
+  const socketVoice = voiceProtocol === 'fourhz' || voiceProtocol === 'google' || voiceProtocol === 'spacexsi' || voiceProtocol === 'opperai' || voiceProtocol === 'palabraai' || voiceProtocol === 'soniox' ||
     voiceProtocol === 'cartesia' || voiceProtocol === 'smallestai' || voiceProtocol === 'suissespeech' || voiceProtocol === 'superagentslabs';
   const geminiThinking = voiceProtocol === 'google-interactions' || (voiceProtocol === 'google' && modelId === gemini4Live);
-  const builtInVoiceSettings = voiceProtocol === 'live' || voiceProtocol === 'realtime' || voiceProtocol === 'google' || voiceProtocol === 'google-interactions' || voiceProtocol === 'spacexsi' || voiceProtocol === 'suissespeech' || voiceProtocol === 'voicelab' ? voiceProtocol : undefined;
+  const builtInVoiceSettings = voiceProtocol === 'fourhz' || voiceProtocol === 'live' || voiceProtocol === 'realtime' || voiceProtocol === 'google' || voiceProtocol === 'google-interactions' || voiceProtocol === 'spacexsi' || voiceProtocol === 'suissespeech' || voiceProtocol === 'voicelab' ? voiceProtocol : undefined;
   const canUseVoice = voiceProtocol === 'google' ? globalThis.isSecureContext === true && typeof WebSocket !== 'undefined'
     && (modelId === roboticsModel || typeof AudioContext !== 'undefined') : microphone && (socketVoice ? capture.socket : capture.peer);
   const voiceAgents = (agents?.entries ?? []).filter(({ definition }) => !!browserAgentModel(definition, textCatalog));
@@ -2850,7 +2850,7 @@ function ConversationController({ appName, gateway, connection, conversation, hi
     if (!turn || turn.hosted || turn.route.mode !== 'gateway' || !(cancelOnly && turn.model === 'scispace/agent') &&
         !turn.catalog.some(model => model.id === turn.model && model.tags.includes('steering'))) return;
     const provider = managedAgentProvider(turn.model);
-    if (!provider) return;
+    if (!provider && !turn.model.startsWith('omnara/agent/')) return;
     // Kimi emits a receipt on every accepted turn. A historical receipt can
     // refer to an older run while the current request is still opening.
     const history = provider === 'moonshot' || provider === 'scispace' ? latestMessages.current.slice(-1) : latestMessages.current;
@@ -2951,7 +2951,7 @@ function ConversationController({ appName, gateway, connection, conversation, hi
     setVoicePhase('connecting');
     // Providers with terminal usage may drain after Stop, but never submit the remaining draft.
     const finish = new AbortController();
-    const saved = /^(vatistech|duudlaga|voicelab)\//.test(voiceTranscriber.id) ? dictationLiveOptions(scope, voiceTranscriber.id)?.native : undefined;
+    const saved = /^(fourhz|vatistech|duudlaga|voicelab)\//.test(voiceTranscriber.id) ? dictationLiveOptions(scope, voiceTranscriber.id)?.native : undefined;
     void runMicrophone(gateway, voiceTranscriber.id, transcriptionVoiceOptions(voiceTranscriber, saved), {
       signal, stop: finish.signal, ready: (setMuted, drainUsage) => {
         if (!signal.aborted) { if (drainUsage) run.finish = finish; run.setMuted = setMuted; setVoicePhase('active'); }
@@ -3182,6 +3182,21 @@ function ConversationController({ appName, gateway, connection, conversation, hi
             return 'output' in filteredPart ? filteredPart.output : output;
           },
         }, run.controller.signal, events);
+      } else if (voiceProtocol === 'fourhz') {
+        const { startAmphion } = await import('./amphionVoice');
+        const available = new Map(nativeTurn.tools.map(tool => [tool.definition.name, tool]));
+        const selectedTools = functions.filter(f => available.has(f.name) && nativeTurn.requestTools.some(t => t.name === f.name &&
+          (!t.allowed_callers || t.allowed_callers.includes('direct'))));
+        voice = await startAmphion(gateway, modelId, run.controller.signal, events, { instructions, ...preferencesVoice?.fourhz },
+          text => { if (current()) setVoicePreview(text); }, selectedTools, async (id, name, input, signal) => {
+            const tool = available.get(name);
+            if (!current() || !tool) throw new Error('Unavailable tool.');
+            const part = { type: 'dynamic-tool', toolName: name, toolCallId: id, state: 'input-available', input } as const;
+            const { output } = await executeTool(nativeTurn, part, tool, signal);
+            const [filtered] = filterToolOutputContent([{ id, role: 'assistant', parts: [{ ...part, state: 'output-available', output }] }], preferences.toolOutput);
+            const value = filtered.parts[0];
+            return 'output' in value ? value.output : output;
+          });
       } else if (voiceProtocol === 'voicelab') {
         const { startLison } = await import('./lisonVoice');
         voice = await startLison(gateway, modelId, run.controller.signal, events, preferencesVoice?.voicelab);
@@ -3444,7 +3459,7 @@ function ConversationController({ appName, gateway, connection, conversation, hi
             menuContainer={menuContainer} active={view === 'chat' && !locationIssue}
             world={worldProtocol || worldPhase ? { phase: worldPhase, ready: worldReady && (!routesLocked || worldPhase === 'active'),
               submit: submitWorld, stop: stopTurn } : undefined}
-            voice={voiceRun.current || (voiceProtocol && !chatVoiceRun.current) ? { phase: voicePhase, preview: voiceProtocol === 'soniox' || voiceProtocol === 'hamsa' || voiceProtocol === 'suissespeech' ? voicePreview : undefined, start: () => { void startVoice(); }, stop: stopTurn,
+            voice={voiceRun.current || (voiceProtocol && !chatVoiceRun.current) ? { phase: voicePhase, preview: voiceProtocol === 'fourhz' || voiceProtocol === 'soniox' || voiceProtocol === 'hamsa' || voiceProtocol === 'suissespeech' ? voicePreview : undefined, start: () => { void startVoice(); }, stop: stopTurn,
               manualTurn: () => voiceRun.current?.session?.manualTurn(), sendText: voiceRun.current?.session?.sendText,
               muted: voiceMuted, microphoneAvailable: voiceRun.current?.session?.setMicrophone ? microphone && capture.socket : undefined,
               video: selected[0]?.tags.includes('video') ? voiceRun.current?.session?.sendVideo : undefined,

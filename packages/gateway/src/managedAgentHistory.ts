@@ -34,7 +34,8 @@ export function managedAgentOptions(provider: Provider, metadata: unknown) {
   return asRecord(asRecord(asRecord(metadata)?.[provider])?.[provider === 'moonshot' ? 'hosted_agents' : 'managed_agents']);
 }
 
-export function managedAgentRequestOptions(provider: Provider, options: Record<string, unknown>, vercel = false) {
+export function managedAgentRequestOptions(provider: Provider | 'omnara', options: Record<string, unknown>, vercel = false) {
+  if (provider === 'omnara') return vercel ? { providerMetadata: { omnara: options } } : { omnara: options };
   if (provider === 'scispace') return vercel ? { providerMetadata: { scispace: options } } : { scispace: options };
   if (vercel) return { providerMetadata: { [provider]: provider === 'openai' ? options
     : provider === 'moonshot' ? { hosted_agents: options } : { managed_agents: options } } };
@@ -48,6 +49,14 @@ function sessionTool(part: Part) {
 }
 
 export function managedSessionReference(messages: readonly ChatMessage[], model: string, provider = managedAgentProvider(model)) {
+  if (model.startsWith('omnara/agent/')) {
+    const current = messages.at(-1);
+    if (current?.role !== 'assistant' || current.metadata?.model !== model) return;
+    const item = current.parts.findLast(p => 'toolCallId' in p && p.providerExecuted && p.state === 'output-available' &&
+      p.toolCallId.startsWith('omnara-session-') && (p.type === 'tool-omnara_session' || p.type === 'dynamic-tool' && p.toolName === 'omnara_session'));
+    const output = item && 'output' in item ? asRecord(item.output) : undefined;
+    return output?.active === true && typeof output.receipt === 'string' ? output.receipt : undefined;
+  }
   if (!provider) return;
   for (const message of [...messages].reverse()) {
     if (message.role !== 'assistant' || message.metadata?.model !== model) continue;

@@ -7,6 +7,7 @@ const hostedTools = ['web_search', 'code_interpreter', 'file_search'] as const;
 export type RealtimeSettings = {
   db60?: { transport?: 'websocket' | 'webrtc'; overrides?: Record<string, unknown>; metadata?: Record<string, unknown> };
   voicelab?: { language?: string; agent_id?: string; version_id?: string };
+  fourhz?: Record<string, unknown>;
   google?: GoogleVoiceSettings;
   spacexsi?: SpaceXSIVoiceSettings;
   soniox?: Record<string, unknown>;

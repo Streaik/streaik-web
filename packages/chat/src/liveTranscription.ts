@@ -15,6 +15,7 @@ import { runKittenTranscription } from './kittenTranscription';
 import { runBreadTranscription } from './breadTranscription.ts';
 import { runMeetWave } from './meetWaveTranscription.ts';
 import { commitTranscription, duudlagaTranscription, sadoTranscript } from './utteranceTranscription.ts';
+import { fourHzTranscript } from './fourHzTranscript.ts';
 
 type Update = (transcript: Transcript, partial: string) => void;
 type EventData = Record<string, unknown>;
@@ -87,7 +88,7 @@ export async function runMicrophone(gateway: Gateway, model: string, options: Pa
         if (signal.aborted || callbacks.stop.aborted) return;
         // Disabled tracks produce silence for both WebRTC and PCM capture, without disconnecting.
         for (const track of stream.getAudioTracks()) track.enabled = !muted;
-      }, credential.provider === 'shihab' || credential.provider === 'vatistech' || credential.provider === 'meetwave' ||
+      }, credential.provider === 'fourhz' || credential.provider === 'shihab' || credential.provider === 'vatistech' || credential.provider === 'meetwave' ||
         credential.provider === 'duudlaga' || credential.provider === 'voicelab' || credential.provider === 'sado') };
     if (credential.provider === 'openai' || credential.provider === 'morph' || credential.provider === 'together' || credential.provider === 'kittenml') throw new GatewayError('Unexpected microphone session provider.');
     if (credential.provider === 'duudlaga' || credential.provider === 'voicelab' || credential.provider === 'sado') {
@@ -137,6 +138,14 @@ export async function runMicrophone(gateway: Gateway, model: string, options: Pa
       if (turns) url.searchParams.set('endpointing', '500');
       await binarySocket(stream, url.href, events, {
         name: 'Deepgram', subprotocols: ['bearer', credential.secret], stop: 'CloseStream', terminal: 'Metadata', message: events.turnEvent ?? deepgramTranscript(events.update),
+      });
+    } else if (credential.provider === 'fourhz') {
+      await binarySocket(stream, credential.url, events, {
+        name: '4Hz', begin: 'Begin', stop: 'Terminate', terminal: 'Termination', frameSamples: 8000, minBytes: 16000, drainMs: 70000,
+        validateBegin: event => event.model == null || event.model === model.split('/')[1],
+        afterBegin: typeof native?.reject_background_speech === 'boolean'
+          ? { type: 'UpdateConfiguration', reject_background_speech: native.reject_background_speech } : undefined,
+        message: fourHzTranscript(events.update, guardedTurns, events.usage),
       });
     } else if (credential.provider === 'assemblyai') {
       await binarySocket(stream, credential.url, events, {
@@ -434,6 +443,7 @@ async function binarySocket(stream: MediaStream, url: string, events: Stop, prot
   name: string; subprotocols?: string[]; begin?: string; stop: string; terminal: string; minBytes?: number;
   finalize?: boolean; keepAlive?: boolean;
   validateBegin?: (event: EventData) => boolean;
+  afterBegin?: EventData; frameSamples?: number; drainMs?: number;
   message: (event: EventData) => void;
 }) {
   const failure = new AbortController();
@@ -457,9 +467,10 @@ async function binarySocket(stream: MediaStream, url: string, events: Stop, prot
   const message = (event: MessageEvent) => {
     if (signal.aborted || finished) return;
     const part = readEvent(event.data);
-    if (part.type === 'Error' || part.type === 'error' || part.error || part.err_code) { fail(); return; }
+    if (part.type === 'Error' || part.type === 'error' || part.type === 'session.error' || part.error || part.err_code) { fail(); return; }
     if (!begun && part.type === protocol.begin) {
       if (protocol.validateBegin?.(part) === false) { fail(); return; }
+      if (protocol.afterBegin) send(JSON.stringify(protocol.afterBegin));
       begun = true; changes.dispatchEvent(new Event('begin'));
     }
     if (!begun) return;
@@ -483,7 +494,7 @@ async function binarySocket(stream: MediaStream, url: string, events: Stop, prot
         padded.set(new Uint8Array(bytes));
         send(padded.buffer);
       } else send(bytes);
-    }, undefined, protocol.finalize);
+    }, protocol.frameSamples, protocol.frameSamples != null || protocol.finalize);
     startup.throwIfAborted();
     events.ready();
     await untilStop(events.stop, signal);
@@ -495,7 +506,7 @@ async function binarySocket(stream: MediaStream, url: string, events: Stop, prot
     stopping = true;
     if (protocol.finalize) send('{"type":"Finalize"}');
     send(stopMessage);
-    const drain = AbortSignal.timeout(7000);
+    const drain = AbortSignal.timeout(protocol.drainMs ?? 7000);
     await wait(changes, 'finished', AbortSignal.any([signal, drain]), () => finished).catch(error => {
       if (!drain.aborted || signal.aborted) throw error;
       throw new GatewayError(`${protocol.name} did not confirm the end of the microphone session.`);

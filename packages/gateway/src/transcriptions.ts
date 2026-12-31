@@ -16,7 +16,7 @@ export type Transcript = { text: string; segments: TranscriptSegment[]; duration
   usage?: Record<string, unknown>;
   providerMetadata?: { gateway?: { cost: number }; google?: Record<string, unknown>; openai?: Record<string, unknown>; addisai?: Record<string, unknown>;
     aircapsai?: Record<string, unknown>; giggy?: Record<string, unknown>; modulate?: Record<string, unknown>; shihab?: Record<string, unknown>;
-    'vatistech'?: Record<string, unknown>; meetwave?: Record<string, unknown>; voicelab?: Record<string, unknown>; duudlaga?: Record<string, unknown>;
+    'vatistech'?: Record<string, unknown>; meetwave?: Record<string, unknown>; voicelab?: Record<string, unknown>; duudlaga?: Record<string, unknown>; fourhz?: Record<string, unknown>;
     kittenml?: Record<string, unknown>; morph?: { turns: { item_id: string; usage: Record<string, unknown> }[] } };
   transcriptionResponse?: Record<string, unknown>;
   sourceResponses?: { offset: number; end: number; result: Record<string, unknown> }[];
@@ -44,6 +44,7 @@ export type LiveTranscriptionCredential = { provider: 'openai'; secret: string }
   | { provider: 'morph'; secret: string; url: string }
   | { provider: 'speechall'; secret: string; url: string }
   | { provider: 'addisai'; session: AddisScribeSession; speakers: boolean }
+  | { provider: 'fourhz'; url: string }
   | { provider: 'gladia' | 'google' | 'assemblyai'; url: string }
   | { provider: 'deepgram' | 'giggy' | 'shihab'; url: string; secret: string }
   | NativeSocketTranscriptionCredential | BinaryNativeTranscriptionCredential | TogetherTranscriptionCredential | BreadTranscriptionCredential;
@@ -86,6 +87,7 @@ function googleLiveTranscription(model: string) {
 }
 
 export function isLiveTranscriptionModel(model: string, catalogRealtime = false) {
+  if (model.startsWith('fourhz/')) return liveTranscriptionProvider(model) === 'fourhz';
   if (model.startsWith('kittenml/')) return liveTranscriptionProvider(model) === 'kittenml';
   if (model.startsWith('meetwave/')) return liveTranscriptionProvider(model) === 'meetwave';
   if (/^(superagentslabs|vatistech)\//.test(model)) return liveTranscriptionProvider(model) === 'vatistech';
@@ -94,6 +96,7 @@ export function isLiveTranscriptionModel(model: string, catalogRealtime = false)
 }
 
 export function liveTranscriptionProvider(model: string) {
+  if (model === 'fourhz/fourhz-focus' || model === 'fourhz/fourhz-spectrum') return 'fourhz';
   if (model === 'kittenml/kitten-asr-pro-enhanced') return 'kittenml';
   if (model === 'duudlaga/duudlaga-stt-1') return 'duudlaga';
   if (model === 'voicelab/stt' || model === 'voicelab/sado-v2-live') return 'voicelab';
@@ -338,6 +341,7 @@ export function readTranscript(payload: unknown, native = false, model?: string)
     ...(!native && Object.keys(whissle).length && { whissle }), ...(!native && Object.keys(readaloudai).length && { readaloudai }),
     ...(!native && Object.keys(moses).length && { moses }), ...(!native && Object.keys(pyai).length && { pyai }),
     ...(Object.keys(voicelab).length && { voicelab }), ...(Object.keys(duudlaga).length && { duudlaga }),
+    ...(native && model?.startsWith('fourhz/') ? { fourhz: wire } : metadata.fourhz != null ? { fourhz: object(metadata.fourhz) } : {}),
     ...(Object.keys(meetwave).length && { meetwave }), ...(Object.keys(giggy).length && { giggy }), ...(Object.keys(modulate).length && { modulate }) };
   const seconds = duration ?? whissle.duration_seconds ?? readaloudai.audio_duration_secs ?? pyai.duration_seconds;
   const locale = language ?? readaloudai.language_code;
@@ -447,6 +451,24 @@ export function readLiveTranscriptionCredential(model: string, payload: unknown,
       backend: addis.backend === 'standard' ? 'standard' : 'turbo', chunk: addis.chunk === '1120ms' ? '1120ms' : '320ms',
       language: addisScribeModel.exec(model)?.[1] as AddisScribeLanguage } };
   const { value, url, token, expires_at, expiresAt = expires_at } = object(payload);
+  if (provider === 'fourhz') {
+    if (url !== `wss://api.fourhz.ai/v1/asr/realtime?speech_model=${model.split('/')[1]}` || typeof token !== 'string' ||
+      !/^\S{1,8192}$/.test(token) || typeof expiresAt !== 'number' || !Number.isSafeInteger(expiresAt) || expiresAt * 1000 <= Date.now())
+      throw new GatewayError('Invalid 4Hz microphone credential.');
+    const socket = new URL(url as string);
+    const options = addis ?? {};
+    const focus = model === 'fourhz/fourhz-focus';
+    if (focus && (typeof options.fourhz_enrollment_id !== 'string' || !options.fourhz_enrollment_id.trim()))
+      throw new GatewayError('Focus requires an enrollment ID.');
+    for (const field of focus ? ['fourhz_enrollment_id', 'speaker_vad'] : ['language_code', 'keyterms_prompt', 'cleanup_level',
+      'translate_mode', 'cleanup_text_emotion', 'hotword_pool_id', ...(options.translate_mode === true ? ['target_language'] : [])]) {
+      const option = options[field] ?? (field === 'language_code' && language !== 'auto' ? language : undefined);
+      if (Array.isArray(option)) socket.searchParams.set(field, option.join(','));
+      else if (typeof option === 'boolean' || typeof option === 'string' && option.trim()) socket.searchParams.set(field, String(option));
+    }
+    socket.searchParams.set('token', token);
+    return { provider, url: socket.href };
+  }
   if (provider === 'kittenml' && url === 'https://api.kittenml.com/v1/realtime/calls' && typeof token === 'string'
       && /^ek_[!-~]{1,4096}$/.test(token) && typeof expiresAt === 'number' && Number.isSafeInteger(expiresAt)
       && expiresAt > Date.now() / 1000 && expiresAt <= Date.now() / 1000 + 305) return { provider, secret: token };
