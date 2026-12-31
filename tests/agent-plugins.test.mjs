@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { BlobWriter, TextReader, ZipWriter } from '@zip.js/zip.js';
 import { editPlugin, embeddedPluginSkills, exportPluginZip, importPluginFolder, importPluginZip, loadPlugin,
-  parsePluginManifest, pluginAttachments, pluginMcpSchema, pluginRemoteUrl, pluginSchema, validatePluginAttachments, validatePluginServer } from '../packages/chat/src/agentPlugins.ts';
+  matchesPlugin, mcpSchemaFor, parsePluginManifest, pluginAttachments, pluginMcpSchema, pluginRemoteUrl, pluginSchema,
+  pluginTitle, validatePluginAttachments, validatePluginServer } from '../packages/chat/src/agentPlugins.ts';
 import { resolveSkillTool } from '../packages/chat/src/skillTools.ts';
 import { normalizeChatPreferences } from '../packages/chat/src/chatPreferences.ts';
 import { discoverMcpServer, pluginMcpManagedAuth } from '../packages/chat/src/mcp.ts';
@@ -13,6 +14,7 @@ const skill = text('skills/digest/SKILL.md', '---\nname: digest\ndescription: Su
 const guide = text('skills/digest/references/guide.md', 'The bundled guide');
 
 test('validates manifest locally; unknown top-level fields and extension values do not drive loading', () => {
+  const manifest = { $schema: 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json', name: 'acme.tools' };
   const warnings = [];
   assert.deepEqual(parsePluginManifest({ ...manifest, version: 'dev', homepage: 'not-a-url', skills: ['external'], extensions: false }, warnings),
     { ...manifest, version: 'dev', homepage: 'not-a-url' });
@@ -23,6 +25,70 @@ test('validates manifest locally; unknown top-level fields and extension values 
     { $schema: 'https://example.test/schema.json' }, { keywords: ['valid', 1] }, { author: { handle: 'x' } }]) {
     assert.throws(() => parsePluginManifest({ ...manifest, ...patch }, []));
   }
+});
+
+test('1.1 validates metadata and opaque extension envelopes, isolates bad entries and preserves inert files', async () => {
+  assert.equal(pluginSchema, 'https://agent-plugins.org/schemas/1.1.0/plugin.schema.json');
+  assert.equal(pluginMcpSchema, 'https://agent-plugins.org/schemas/1.1.0/mcp.schema.json');
+  const extensions = { 'org.example.settings': { nested: [null, 2, false] } };
+  const metadata = { ...manifest, version: 'worktree', displayName: 'Our Library', privacyPolicyUrl: 'offline', termsOfServiceUrl: '', extensions };
+  for (const patch of [{ displayName: null }, { termsOfServiceUrl: [] }, { privacyPolicyUrl: 1 }, { extensions: false },
+    { extensions: { 'org.test': [] } }, { extensions: { invalid: {} } }]) assert.throws(() => parsePluginManifest({ ...metadata, ...patch }, []));
+  const local = { type: 'stdio', command: 'tool', extensions };
+  const valid = { local, remote: { type: 'streamable-http', url: 'https://example.test', extensions },
+    legacy: { type: 'sse', url: 'https://example.test', extensions } };
+  const hooks = JSON.stringify({ $schema: 'https://agent-plugins.org/schemas/1.1.0/hooks.schema.json', hooks: {
+    SessionStart: [{ command: './hooks/start', args: ['${PLUGIN_ROOT}', '../opaque'], extensions },
+      { command: 'ignored', extensions: { 'org.test': false } }], Unknown: [],
+  } }, null, 2) + '\n';
+  const inert = [text('hooks.json', hooks), text('hooks/start', 'not executable'), text('org.example.settings/data', 'test'), text('assets/icon.png', 'invalid')];
+  const source = await loadPlugin([text('plugin.json', { ...metadata, future: true }), skill, ...inert,
+    text('mcp.json', { $schema: pluginMcpSchema, mcpServers: { ...valid, bad: { ...local, extensions: null } } })]);
+  assert.equal(source.diagnostics.length, 4);
+  assert.equal(pluginTitle(source.manifest), 'Our Library');
+  assert.equal(pluginTitle({ ...metadata, displayName: '  ' }), metadata.name);
+  assert.ok(matchesPlugin(source, 'library acme'));
+  assert.deepEqual(Object.fromEntries(source.servers), valid);
+  const edited = await editPlugin(source.manifest, source.skills, { $schema: pluginMcpSchema, mcpServers: valid }, source, pluginAttachments(source));
+  const restored = await importPluginZip(await exportPluginZip(edited));
+  assert.deepEqual(restored.manifest, metadata);
+  assert.deepEqual(restored.servers, source.servers);
+  for (const file of inert) assert.equal(await restored.files.find(item => item.path === file.path).data.text(), await file.data.text());
+  const mismatched = await loadPlugin([text('plugin.json', manifest), skill, text('hooks.json', hooks.replace('1.1.0', '1.0.0')),
+    text('mcp.json', { $schema: pluginMcpSchema.replace('1.1.0', '1.0.0'), mcpServers: valid })]);
+  assert.equal(mismatched.diagnostics.length, 2);
+  assert.equal(mismatched.skills.length, 1);
+  assert.equal(mismatched.servers.length, 0);
+});
+
+test('a corrupt PNG entry does not prevent component loading from a wrapped ZIP', async () => {
+  const zip = new ZipWriter(new BlobWriter('application/zip'));
+  await zip.add('wrapped/assets/icon.png', new TextReader('icon fixture'), { level: 0, useWebWorkers: false });
+  await zip.add('wrapped/plugin.json', new TextReader(JSON.stringify(manifest)), { useWebWorkers: false });
+  await zip.add(`wrapped/${skill.path}`, new TextReader(await skill.data.text()), { useWebWorkers: false });
+  const bytes = Buffer.from(await (await zip.close()).arrayBuffer());
+  const offset = bytes.indexOf('icon fixture');
+  assert.ok(offset > 0);
+  bytes[offset] ^= 1;
+  const restored = await importPluginZip(new Blob([bytes]));
+  assert.equal(restored.skills.length, 1);
+  assert.ok(!restored.files.some(file => file.path === 'assets/icon.png'));
+});
+
+test('editing 1.0 retains both versions, legacy extension shapes and closed MCP variants', async () => {
+  const old = { $schema: 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json', name: 'old', version: 'rc', extensions: { 'org.test': 1 } };
+  const server = { type: 'stdio', command: 'demo' };
+  const config = { $schema: 'https://agent-plugins.org/schemas/1.0.0/mcp.schema.json', mcpServers: { server } };
+  const source = await loadPlugin([text('plugin.json', { ...old, displayName: 42 }), text('mcp.json', { ...config,
+    mcpServers: { server, invalid: { ...server, extensions: {} } } })]);
+  assert.equal(source.diagnostics.length, 2);
+  assert.equal(mcpSchemaFor(source.manifest.$schema), config.$schema);
+  assert.deepEqual(JSON.parse(await source.files.find(file => file.path === 'mcp.json').data.text()), config);
+  const edited = await editPlugin(source.manifest, [], config, source);
+  const restored = await importPluginZip(await exportPluginZip(edited));
+  assert.deepEqual(restored.manifest, old);
+  assert.deepEqual(restored.servers, [['server', server]]);
+  await assert.rejects(editPlugin(old, [], { ...config, $schema: pluginMcpSchema }, source));
 });
 
 test('finds only immediate skills and skips independently invalid skills and MCP servers', async () => {

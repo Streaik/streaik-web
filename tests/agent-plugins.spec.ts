@@ -366,9 +366,85 @@ test('creates, edits, exports and imports a self-contained plugin ZIP', async ({
   } finally { await fresh.close(); }
 });
 
+test('the legacy editor preserves 1.0.0 when saving a 1.0.0 package', async ({ page }) => {
+  const metadata = { $schema: 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json', name: 'legacy', version: 'beta' };
+  const mcp = { $schema: 'https://agent-plugins.org/schemas/1.0.0/mcp.schema.json', mcpServers: {} };
+  const source = await loadPlugin([{ path: 'plugin.json', data: new Blob([JSON.stringify(metadata)]) },
+    { path: 'mcp.json', data: new Blob([JSON.stringify(mcp)]) }, { path: 'hooks.json', data: new Blob(['legacy data']) }]);
+  await page.goto('/plugins');
+  await page.getByLabel('Plugin ZIP').setInputFiles({ name: 'legacy.zip', mimeType: 'application/zip', buffer: Buffer.from(await (await exportPluginZip(source)).arrayBuffer()) });
+  const card = page.getByRole('article', { name: 'legacy' });
+  await card.getByRole('button', { name: 'Edit', exact: true }).click();
+  const editor = page.getByRole('dialog', { name: 'Plugin', exact: true });
+  await expect(editor.getByLabel('Display name')).toHaveCount(0);
+  await expect(editor.getByLabel('Plugin icon')).toHaveCount(0);
+  await editor.getByLabel('Description', { exact: true }).fill('Edited');
+  await editor.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(editor).toBeHidden();
+  const download = page.waitForEvent('download');
+  await card.getByRole('button', { name: 'Download ZIP' }).click();
+  const restored = await importPluginZip(new Blob([new Uint8Array(await readFile((await (await download).path())!))]));
+  expect(restored.manifest).toEqual({ ...metadata, description: 'Edited' });
+  expect(JSON.parse(await restored.files.find(file => file.path === 'mcp.json')!.data.text())).toEqual(mcp);
+  expect(await restored.files.find(file => file.path === 'hooks.json')!.data.text()).toBe('legacy data');
+});
+
+test('edits 1.1 publisher metadata and a single PNG draft, including replacement, cancellation and removal', async ({ page }) => {
+  await page.goto('/plugins');
+  await page.getByRole('button', { name: 'Add plugin', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'New', exact: true }).click();
+  const editor = page.getByRole('dialog', { name: 'Plugin', exact: true });
+  await editor.getByLabel('Name', { exact: true }).fill('portable-id');
+  await editor.getByLabel('Display name').fill('Friendly Tools');
+  const input = editor.getByLabel('Plugin icon', { exact: true });
+  const png = async (color: string) => Buffer.from(await page.evaluate(fill => {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 2;
+    const context = canvas.getContext('2d')!;
+    context.fillStyle = fill; context.fillRect(0, 0, 2, 2);
+    return canvas.toDataURL().split(',')[1];
+  }, color), 'base64');
+  const upload = (buffer: Buffer) => input.setInputFiles({ name: 'image.png', mimeType: 'image/png', buffer });
+  await upload(await png('red'));
+  await expect(editor.getByRole('button', { name: 'Replace PNG' })).toBeVisible();
+  await expect(editor.locator('img')).toBeVisible();
+  const first = await editor.locator('img').getAttribute('src');
+  await upload(Buffer.from('<svg/>'));
+  await expect(editor.getByRole('alert')).toContainText('valid PNG');
+  await expect(editor.locator('img')).toHaveAttribute('src', first!);
+  const second = await png('blue');
+  await upload(second);
+  await expect(editor.locator('img')).not.toHaveAttribute('src', first!);
+  await editor.getByRole('tab', { name: 'Files' }).click();
+  await expect(editor.getByText('assets/icon.png', { exact: true })).toHaveCount(1);
+  await editor.getByRole('tab', { name: 'Author' }).click();
+  await editor.getByLabel('Privacy policy').fill('https://publisher.example/privacy');
+  await editor.getByLabel('Terms of service').fill('javascript:ignored');
+  await editor.getByRole('button', { name: 'Create', exact: true }).click();
+  const card = page.getByRole('article', { name: 'Friendly Tools' });
+  await expect(card.locator('img')).toBeVisible();
+  await expect(card.getByRole('link', { name: 'Publisher privacy policy' })).toHaveAttribute('href', 'https://publisher.example/privacy');
+  await expect(card.getByRole('link', { name: 'Publisher terms of service' })).toHaveCount(0);
+  const download = page.waitForEvent('download');
+  await card.getByRole('button', { name: 'Download ZIP' }).click();
+  const archive = await download;
+  expect(archive.suggestedFilename()).toBe('portable-id.zip');
+  const restored = await importPluginZip(new Blob([new Uint8Array(await readFile((await archive.path())!))]));
+  expect(restored.manifest).toMatchObject({ $schema: pluginSchema, name: 'portable-id', termsOfServiceUrl: 'javascript:ignored' });
+  expect(Buffer.from(await restored.files.find(file => file.path === 'assets/icon.png')!.data.arrayBuffer())).toEqual(second);
+  for (const action of ['Cancel', 'Save']) {
+    await card.getByRole('button', { name: 'Edit', exact: true }).click();
+    await editor.getByRole('button', { name: 'Remove icon' }).click();
+    await expect(editor.getByRole('button', { name: 'Upload PNG' })).toBeVisible();
+    await editor.getByRole('button', { name: action, exact: true }).click();
+    await expect(editor).toBeHidden();
+    await expect(card.locator('img')).toHaveCount(action === 'Cancel' ? 1 : 0);
+  }
+});
+
 test('edits imported endpoints and attachments without dropping unexposed package settings', async ({ page }) => {
   const extensions = { 'com.example.settings': { color: 'blue' } };
-  const server = { type: 'streamable-http', url: 'https://example.test/mcp', headers: { 'X-Tenant': 'demo' } };
+  const server = { type: 'streamable-http', url: 'https://example.test/mcp', headers: { 'X-Tenant': 'demo' }, extensions };
   const sse = { type: 'sse', url: 'https://example.test/events' };
   const stdio = { type: 'stdio', command: './bin/tool', args: ['--demo'] };
   const plugin = await loadPlugin([
