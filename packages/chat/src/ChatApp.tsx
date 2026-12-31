@@ -2043,7 +2043,9 @@ function ConversationController({ appName, gateway, connection, conversation, hi
         setMessages(messages => withEditorMarkdown(messages, last.id, part.toolCallId, snapshot));
       }
     } catch {
-      if (!controller.signal.aborted) { setToolNotice('Could not apply the tool result.'); setTurn(undefined); }
+      if (!controller.signal.aborted && turn.voiceMessage && turn.model.startsWith('phonic/')) {
+        await applyToolOutput(turn, part.toolCallId, tool, { error: 'Tool execution failed.' });
+      } else if (!controller.signal.aborted) { setToolNotice('Could not apply the tool result.'); setTurn(undefined); }
     } finally {
       if (operation.current === controller) {
         operation.current = null;
@@ -2248,8 +2250,9 @@ function ConversationController({ appName, gateway, connection, conversation, hi
     const part = filtered.parts[0];
     session.toolResult(id, 'output' in part ? part.output : output);
     setMessages(current => current.map(message => message.id !== target.voiceMessage ? message : { ...message,
-      parts: message.parts.map(part => part.type === 'dynamic-tool' && part.state === 'input-available' && part.toolCallId === id
-        ? { ...part, state: 'output-available' as const, output } : part) }));
+      parts: message.parts.map(part => part.type === 'dynamic-tool' && (part.state === 'input-available' || part.state === 'approval-responded' && part.approval.approved) && part.toolCallId === id
+        ? { ...part, state: 'output-available' as const, output,
+          approval: part.state === 'approval-responded' ? { ...part.approval, approved: true as const } : undefined } : part) }));
   }
 
   function answerTool(approved: boolean) {
@@ -2257,6 +2260,16 @@ function ConversationController({ appName, gateway, connection, conversation, hi
     const { part } = pending;
     if (!isApiChatTurn(turn) && !(isResponsesTurn(turn) && isNativeMcpApproval(part))) return;
     if (part.state !== 'approval-requested' || turn.resolved.has(part.toolCallId)) return;
+    if (turn.voiceMessage && turn.model.startsWith('phonic/')) {
+      // The SDK updates the last message; a live transcript may already have advanced past this call.
+      const session = voiceRun.current?.session;
+      if (!session) return;
+      if (!approved) session.toolResult(part.toolCallId, { error: 'The user declined the tool call.' });
+      const answered: Invocation = { ...part, state: 'approval-responded', approval: { ...part.approval, approved } };
+      setMessages(rows => rows.map(row => row.id !== turn.voiceMessage ? row : { ...row,
+        parts: row.parts.map(item => item.type === 'dynamic-tool' && item.toolCallId === part.toolCallId && item.state === 'approval-requested' ? answered : item) }));
+      return;
+    }
     if (approved && isConvertedMcpReview(part)) {
       const reviewed = mcpReviewOutput(part);
       if (!reviewed) return;
@@ -2594,9 +2607,9 @@ function ConversationController({ appName, gateway, connection, conversation, hi
     : hostedRoute && agentChat.option ? hostedAgentSelection(agentChat.option, preferred) : undefined;
   const modelId = agentMode ? hostedSelection?.id ?? browserModel?.id : selected[0]?.id;
   const socketVoice = voiceProtocol === 'fourhz' || voiceProtocol === 'google' || voiceProtocol === 'spacexsi' || voiceProtocol === 'opperai' || voiceProtocol === 'palabraai' || voiceProtocol === 'soniox' ||
-    voiceProtocol === 'cartesia' || voiceProtocol === 'smallestai' || voiceProtocol === 'suissespeech' || voiceProtocol === 'superagentslabs';
+    voiceProtocol === 'phonic' || voiceProtocol === 'cartesia' || voiceProtocol === 'smallestai' || voiceProtocol === 'suissespeech' || voiceProtocol === 'superagentslabs';
   const geminiThinking = voiceProtocol === 'google-interactions' || (voiceProtocol === 'google' && modelId === gemini4Live);
-  const builtInVoiceSettings = voiceProtocol === 'fourhz' || voiceProtocol === 'live' || voiceProtocol === 'realtime' || voiceProtocol === 'google' || voiceProtocol === 'google-interactions' || voiceProtocol === 'spacexsi' || voiceProtocol === 'suissespeech' || voiceProtocol === 'voicelab' ? voiceProtocol : undefined;
+  const builtInVoiceSettings = voiceProtocol === 'phonic' || voiceProtocol === 'fourhz' || voiceProtocol === 'live' || voiceProtocol === 'realtime' || voiceProtocol === 'google' || voiceProtocol === 'google-interactions' || voiceProtocol === 'spacexsi' || voiceProtocol === 'suissespeech' || voiceProtocol === 'voicelab' ? voiceProtocol : undefined;
   const canUseVoice = voiceProtocol === 'google' ? globalThis.isSecureContext === true && typeof WebSocket !== 'undefined'
     && (modelId === roboticsModel || typeof AudioContext !== 'undefined') : microphone && (socketVoice ? capture.socket : capture.peer);
   const voiceAgents = (agents?.entries ?? []).filter(({ definition }) => !!browserAgentModel(definition, textCatalog));
@@ -2951,7 +2964,7 @@ function ConversationController({ appName, gateway, connection, conversation, hi
     setVoicePhase('connecting');
     // Providers with terminal usage may drain after Stop, but never submit the remaining draft.
     const finish = new AbortController();
-    const saved = /^(fourhz|vatistech|duudlaga|voicelab)\//.test(voiceTranscriber.id) ? dictationLiveOptions(scope, voiceTranscriber.id)?.native : undefined;
+    const saved = /^(reson8|fourhz|vatistech|duudlaga|voicelab)\//.test(voiceTranscriber.id) ? dictationLiveOptions(scope, voiceTranscriber.id)?.native : undefined;
     void runMicrophone(gateway, voiceTranscriber.id, transcriptionVoiceOptions(voiceTranscriber, saved), {
       signal, stop: finish.signal, ready: (setMuted, drainUsage) => {
         if (!signal.aborted) { if (drainUsage) run.finish = finish; run.setMuted = setMuted; setVoicePhase('active'); }
@@ -3032,7 +3045,7 @@ function ConversationController({ appName, gateway, connection, conversation, hi
     const withMetadata = { ...message, metadata: { timestamp: new Date().toISOString(), ...(message.role === 'assistant' && { model }), ...message.metadata } };
     setMessages(current => {
       const previous = current.find(row => row.id === message.id);
-      return voiceProtocol === 'soniox' && !message.parts.length ? current.filter(row => row.id !== message.id)
+      return (voiceProtocol === 'soniox' || voiceProtocol === 'phonic') && !message.parts.length ? current.filter(row => row.id !== message.id)
         : previous ? current.map(row => row.id === message.id ? { ...withMetadata,
           parts: !message.parts.length && hasRealtimeUsage(message) ? row.parts : message.parts,
           metadata: { ...previous.metadata, ...message.metadata } } : row) : [...current, withMetadata];
@@ -3074,8 +3087,9 @@ function ConversationController({ appName, gateway, connection, conversation, hi
       operation.current?.abort(); operation.current = null;
       setToolBusy(false); setTurn(undefined);
       setMessages(current => current.map(message => message.id === messageId ? { ...message,
-        parts: message.parts.map(part => part.type === 'dynamic-tool' && part.state === 'input-available'
-          ? { ...part, state: 'output-error', errorText: 'The voice session ended or interrupted this tool call.' } : part) } : message));
+        parts: message.parts.map(part => part.type === 'dynamic-tool' && (part.state === 'input-available' || part.state === 'approval-requested' || part.state === 'approval-responded' && part.approval.approved)
+          ? { ...part, state: 'output-error', errorText: 'The voice session ended or interrupted this tool call.',
+            approval: part.state === 'approval-responded' ? { ...part.approval, approved: true as const } : undefined } : part) } : message));
       pendingVoiceTools = undefined;
     };
     const closed = () => {
@@ -3093,10 +3107,12 @@ function ConversationController({ appName, gateway, connection, conversation, hi
           tools: (message, calls) => {
             if (!current()) return;
             pendingVoiceTools = message.id;
-            setTurn({ ...nativeTurn, route: { mode: 'gateway', endpoint: '/v1/responses' }, voiceMessage: message.id,
+            const review = voiceProtocol === 'phonic';
+            setTurn({ ...nativeTurn, route: { mode: 'gateway', endpoint: review ? '/api/chat' : '/v1/responses' }, voiceMessage: message.id,
               resolved: new Set(), toolProgress: { seen: new Set(), completed: 0 } });
             publishVoice({ ...message, parts: [...message.parts, ...calls.map(({ id, name, input }): Invocation => ({
-              type: 'dynamic-tool', toolName: name, toolCallId: id, state: 'input-available', input,
+              type: 'dynamic-tool', toolName: name, toolCallId: id, input,
+              ...(review ? { state: 'approval-requested' as const, approval: { id: crypto.randomUUID() } } : { state: 'input-available' as const }),
             }))] }, modelId);
           },
           cancelTools,
@@ -3123,7 +3139,17 @@ function ConversationController({ appName, gateway, connection, conversation, hi
           },
       };
       let voice: VoiceSession;
-      if (voiceProtocol === 'soniox') {
+      if (voiceProtocol === 'phonic') {
+        const { startPhonicVoice } = await import('./phonicVoice');
+        const available = new Set(nativeTurn.tools.map(tool => tool.definition.name));
+        const tools = functions.filter(tool => available.has(tool.name) && nativeTurn.requestTools.some(definition => definition.name === tool.name &&
+          (!definition.allowed_callers || definition.allowed_callers.includes('direct'))));
+        voice = await startPhonicVoice(gateway, modelId, run.controller.signal, events, {
+          native: preferencesVoice?.phonic, instructions, tools, disableTools: nativeTurn.toolChoice === 'none',
+          maxCalls: nativeTurn.toolPolicy.maxToolCalls, stopTools: nativeTurn.toolPolicy.stopTools,
+          preview: text => { if (current()) setVoicePreview(text); }, notice: text => { if (current()) setVoiceNotice(text); },
+        });
+      } else if (voiceProtocol === 'soniox') {
         const { startOmnioVoice } = await import('./omnioVoice');
         const available = new Map(nativeTurn.tools.map(tool => [tool.definition.name, tool]));
         const automatic = nativeTurn.toolChoice === 'none' ? [] : nativeTurn.requestTools.filter(tool => available.has(tool.name) &&
@@ -3459,7 +3485,7 @@ function ConversationController({ appName, gateway, connection, conversation, hi
             menuContainer={menuContainer} active={view === 'chat' && !locationIssue}
             world={worldProtocol || worldPhase ? { phase: worldPhase, ready: worldReady && (!routesLocked || worldPhase === 'active'),
               submit: submitWorld, stop: stopTurn } : undefined}
-            voice={voiceRun.current || (voiceProtocol && !chatVoiceRun.current) ? { phase: voicePhase, preview: voiceProtocol === 'fourhz' || voiceProtocol === 'soniox' || voiceProtocol === 'hamsa' || voiceProtocol === 'suissespeech' ? voicePreview : undefined, start: () => { void startVoice(); }, stop: stopTurn,
+            voice={voiceRun.current || (voiceProtocol && !chatVoiceRun.current) ? { phase: voicePhase, preview: voiceProtocol === 'phonic' || voiceProtocol === 'fourhz' || voiceProtocol === 'soniox' || voiceProtocol === 'hamsa' || voiceProtocol === 'suissespeech' ? voicePreview : undefined, start: () => { void startVoice(); }, stop: stopTurn,
               manualTurn: () => voiceRun.current?.session?.manualTurn(), sendText: voiceRun.current?.session?.sendText,
               muted: voiceMuted, microphoneAvailable: voiceRun.current?.session?.setMicrophone ? microphone && capture.socket : undefined,
               video: selected[0]?.tags.includes('video') ? voiceRun.current?.session?.sendVideo : undefined,

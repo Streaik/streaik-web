@@ -43,6 +43,69 @@ export function nativeTranscriptionProtocol(credential: NativeSocketTranscriptio
   const { update, turns } = callbacks;
   const localModel = model.slice(provider.length + 1);
   const lang = language?.trim().toLowerCase();
+  if (provider === 'reson8') {
+    if (url !== 'wss://api.reson8.dev/v1/speech-to-text/realtime' || !/^reson8\/(rumble-2|resonant-1)$/.test(model) || !/^[\w.-]{1,8192}$/.test(secret))
+      throw new Error('Invalid Reson8 credential');
+    const turnMode = native?.mode === 'turns' || (native?.mode == null && !!turns);
+    const target = new URL(turnMode ? 'turns' : 'realtime', url);
+    const params = target.searchParams;
+    params.set('model', localModel);
+    params.set('encoding', 'pcm_s16le');
+    params.set('sample_rate', String(nativeTranscriptionSampleRate));
+    params.set('channels', '1');
+    const hint = typeof native?.language === 'string' ? native.language : lang;
+    if (hint && hint !== 'auto') params.set('language', hint);
+    const fields = ['custom_model_id', 'phrases', 'bias_strength', 'include_words', 'include_confidence', 'filler_mode'];
+    if (localModel === 'rumble-2') fields.push('number_format');
+    for (const field of ['include_timestamps', 'include_language']) params.set(field, String(native?.[field] ?? true));
+    if (turnMode) {
+      const eager = native?.eager_turn_probability ?? (localModel === 'rumble-2' ? 0.3 : 0.5);
+      const final = native?.final_turn_probability ?? (localModel === 'rumble-2' ? 0.5 : 0.92);
+      if (typeof eager !== 'number' || typeof final !== 'number' || !(0 <= eager && eager < final && final <= 1)) throw new Error('Invalid Reson8 thresholds');
+      fields.push('eager_turn_probability', 'final_turn_probability');
+    } else {
+      params.set('include_interim', 'true');
+      fields.push('diarize');
+      if (native?.diarize === true) fields.push('max_speakers');
+    }
+    for (const field of fields) if (native?.[field] != null) params.set(field, String(native[field]));
+    let active = false, candidate: Packet | undefined, text = '', language: string | undefined;
+    const segments: Transcript['segments'] = [], transcripts: Packet[] = [];
+    function publish(partial: string) {
+      if (turns) turns.preview(partial);
+      else update({ text, language, segments: [...segments], providerMetadata: { reson8: { transcripts: [...transcripts] } } }, partial);
+    }
+    return { name: 'Reson8', url: target.href, subprotocols: ['bearer', secret], frameSamples: 640,
+      audio: (bytes, send) => send(bytes), end: send => send(turnMode ? { type: 'flush_request' } : { type: 'flush_request', id: 'stop' }),
+      drainMs: 3000, drained: () => turnMode && !active,
+      receive(packet, _send, stopping) {
+        if (turnMode) {
+          if (packet.type === 'turn_start') { active = true; candidate = undefined; publish(''); if (!stopping) turns?.speechStarted?.(); return; }
+          if (packet.type === 'turn_end_candidate') { active = true; candidate = packet; publish(readText(packet.text)); return; }
+          if (packet.type !== 'turn_end') return;
+          active = false;
+          if (!candidate) return;
+          packet = candidate; candidate = undefined;
+        } else {
+          if (stopping && packet.type === 'flush_confirmation' && packet.id === 'stop') return 'done';
+          if (packet.type !== 'transcript') return;
+          if (packet.is_final === false) { publish(readText(packet.text)); return; }
+        }
+        const next = readText(packet.text).trim();
+        if (next) {
+          text = append(text, text ? ` ${next}` : next);
+          transcripts.push(packet);
+          if (typeof packet.language === 'string' && packet.language) language = packet.language;
+          const start = milliseconds(packet.start_ms), duration = milliseconds(packet.duration_ms);
+          if (start !== undefined && duration !== undefined) segments.push({ text: next, startSecond: start / 1000, endSecond: (start + duration) / 1000,
+            ...(typeof packet.speaker_id === 'number' && { speaker: String(packet.speaker_id) }) });
+        }
+        publish('');
+        if (!stopping && next) turns?.turn(next);
+        if (turnMode && stopping) return 'done';
+      },
+    };
+  }
   if (provider === 'plotweaver') {
     if (url !== 'wss://api.plotweaver.app/v1/transcriptions/stream' || localModel !== 'storm-asr-2.0' || !/^pw_tmp_[\w.-]{1,4096}$/.test(secret))
       throw new Error('Invalid PlotWeaver credential');

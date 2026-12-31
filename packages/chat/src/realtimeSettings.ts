@@ -12,6 +12,7 @@ export type RealtimeSettings = {
   spacexsi?: SpaceXSIVoiceSettings;
   soniox?: Record<string, unknown>;
   suissespeech?: Record<string, unknown>;
+  phonic?: Record<string, unknown>;
   fishaudio?: Record<string, unknown>;
   realtime?: {
     instructions?: string; voice?: string; speed?: number; reasoning?: typeof efforts[number] | null;

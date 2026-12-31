@@ -772,8 +772,8 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
     async providerVoiceCredential(model: string, options: object, signal: AbortSignal) {
       const provider = providerVoiceForModel(model);
       if (!root || !provider) throw new GatewayError('Choose a compatible gateway voice model.');
-      const broker = provider === 'fourhz' || provider === 'voicelab' || provider === 'superagentslabs' || provider === 'db60' || provider === 'retellai' || provider === 'telenow' || provider === 'hamsa' || provider === 'pyai' || provider === 'suissespeech';
-      const path = broker ? `api/realtime/token/${model}` : 'v1/realtime/client_secrets';
+      const broker = provider === 'phonic' || provider === 'fourhz' || provider === 'voicelab' || provider === 'superagentslabs' || provider === 'db60' || provider === 'retellai' || provider === 'telenow' || provider === 'hamsa' || provider === 'pyai' || provider === 'suissespeech';
+      const path = broker ? `api/realtime/token/${provider === 'phonic' ? model.split('/').map(encodeURIComponent).join('/') : model}` : 'v1/realtime/client_secrets';
       const providerOptions = { [provider]: provider === 'palabraai' ? palabraBrowserSession : options };
       const response = await request(new URL(path, root).href, { kind: 'realtime', provider }, {
         method: 'POST', headers: { accept: 'application/json', 'content-type': 'application/json' }, cache: 'no-store', signal,
@@ -786,7 +786,7 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
     async liveTranscriptionCredential(model: string, options: LiveTranscriptionOptions | string | undefined, signal: AbortSignal) {
       const { language, google, speechmatics, chatTurns, native, catalogRealtime } = typeof options === 'string' ? { language: options } : options ?? {};
       const knownProvider = liveTranscriptionProvider(model);
-      if (!knownProvider && /^(fourhz|sm|shihab|superagentslabs|vatistech|meetwave|plotweaver)\//.test(model)) throw new GatewayError('Unsupported microphone transcription model.');
+      if (!knownProvider && /^(reson8|returnzero|fourhz|sm|shihab|superagentslabs|vatistech|meetwave|plotweaver)\//.test(model)) throw new GatewayError('Unsupported microphone transcription model.');
       const provider = knownProvider ?? (catalogRealtime ? /^([a-z0-9-]+)\/.+$/u.exec(model)?.[1] : undefined);
       if (!provider) throw new GatewayError('Choose a compatible microphone transcription model.');
       const addis = provider === 'addisai' ? { ...native, request_id: addisRequestId(native?.request_id) } : undefined;

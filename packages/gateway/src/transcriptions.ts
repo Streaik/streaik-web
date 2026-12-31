@@ -15,6 +15,7 @@ export type Transcript = { text: string; segments: TranscriptSegment[]; duration
   words?: readonly unknown[];
   usage?: Record<string, unknown>;
   providerMetadata?: { gateway?: { cost: number }; google?: Record<string, unknown>; openai?: Record<string, unknown>; addisai?: Record<string, unknown>;
+    reson8?: Record<string, unknown>; returnzero?: Record<string, unknown>;
     plotweaver?: Record<string, unknown>; aircapsai?: Record<string, unknown>; giggy?: Record<string, unknown>; modulate?: Record<string, unknown>; shihab?: Record<string, unknown>;
     'vatistech'?: Record<string, unknown>; meetwave?: Record<string, unknown>; voicelab?: Record<string, unknown>; duudlaga?: Record<string, unknown>; fourhz?: Record<string, unknown>;
     kittenml?: Record<string, unknown>; morph?: { turns: { item_id: string; usage: Record<string, unknown> }[] } };
@@ -30,7 +31,7 @@ export type TranscriptionOptions = { providerOptions?: Readonly<Record<string, T
   diarization?: boolean; timestampGranularities?: readonly TranscriptionTimestampGranularity[] };
 export type GoogleLiveTranscriptionConfig = { languageCodes?: string[]; customVocabulary?: string[]; mode?: 'VERBATIM' | 'SMART'; sourceText?: string };
 export type LiveTranscriptionOptions = { language?: string; google?: GoogleLiveTranscriptionConfig; speechmatics?: { region?: string }; chatTurns?: boolean; native?: TranscriptionConfig; catalogRealtime?: boolean };
-export type NativeSocketTranscriptionProvider = 'elevenlabs' | 'soniox' | 'mistral' | 'deepl' | 'palabraai' | 'fishaudio' | 'voicemaker' | 'aircapsai' | 'vatistech' | 'plotweaver';
+export type NativeSocketTranscriptionProvider = 'elevenlabs' | 'soniox' | 'mistral' | 'deepl' | 'palabraai' | 'fishaudio' | 'voicemaker' | 'aircapsai' | 'vatistech' | 'plotweaver' | 'reson8';
 export type NativeSocketTranscriptionCredential = { provider: NativeSocketTranscriptionProvider; url: string; secret: string };
 export type BinaryNativeTranscriptionCredential = { provider: 'speechmatics' | 'smallestai' | 'cartesia'; url: string; secret: string };
 export type BreadTranscriptionCredential = { provider: 'breadtts'; url: string; secret: string };
@@ -87,6 +88,7 @@ function googleLiveTranscription(model: string) {
 }
 
 export function isLiveTranscriptionModel(model: string, catalogRealtime = false) {
+  if (/^(reson8|returnzero)\//.test(model)) return liveTranscriptionProvider(model) === 'reson8';
   if (model.startsWith('plotweaver/')) return liveTranscriptionProvider(model) === 'plotweaver';
   if (model.startsWith('fourhz/')) return liveTranscriptionProvider(model) === 'fourhz';
   if (model.startsWith('kittenml/')) return liveTranscriptionProvider(model) === 'kittenml';
@@ -97,6 +99,7 @@ export function isLiveTranscriptionModel(model: string, catalogRealtime = false)
 }
 
 export function liveTranscriptionProvider(model: string) {
+  if (model === 'reson8/rumble-2' || model === 'reson8/resonant-1') return 'reson8';
   if (model === 'plotweaver/storm-asr-2.0') return 'plotweaver';
   if (model === 'fourhz/fourhz-focus' || model === 'fourhz/fourhz-spectrum') return 'fourhz';
   if (model === 'kittenml/kitten-asr-pro-enhanced') return 'kittenml';
@@ -229,7 +232,9 @@ function fileOptions(route: GatewayTranscriptionEndpoint, model: string, setting
     if (batch && options.diarization === undefined && settings.diarization) options.diarization = true;
   } else if (provider === 'meetwave') {
     if (options.speakers === undefined && settings.diarization) options.speakers = true;
-  } else if (provider === 'fishaudio' || provider === 'vatistech' || provider === 'superagentslabs') {
+  } else if (provider === 'returnzero') {
+    if (options.use_diarization === undefined && settings.diarization) options.use_diarization = true;
+  } else if (provider === 'reson8' || provider === 'fishaudio' || provider === 'vatistech' || provider === 'superagentslabs') {
     if (options.diarize === undefined && settings.diarization) options.diarize = true;
   } else if (provider === 'addisai') {
     if (route !== '/api/transcriptions/stream' && options.speakers === undefined && settings.diarization) options.speakers = true;
@@ -311,6 +316,8 @@ export function readTranscript(payload: unknown, native = false, model?: string)
   const pyai = native && model === 'pyai/pyai-hear' ? wire : object(metadata.pyai);
   const whissle = native && model?.startsWith('whissle/') ? wire : object(metadata.whissle);
   const modulate = object(metadata.modulate);
+  const reson8 = object(metadata.reson8), returnzero = object(metadata.returnzero);
+  const utterances = reson8.segments ?? object(returnzero.results).utterances;
   const giggy = object(metadata.giggy);
   const scribe = object(object(addisai.response).data);
   const offset = (value: unknown) => typeof value === 'string' && /^\d+(?:\.\d+)?s$/.test(value) ? Number(value.slice(0, -1)) : NaN;
@@ -321,7 +328,12 @@ export function readTranscript(payload: unknown, native = false, model?: string)
   }) : [];
   const meetwave = object(metadata.meetwave);
   const voicelab = object(metadata.voicelab), duudlaga = object(metadata.duudlaga);
-  const providerSegments = Array.isArray(voicelab.segments) ? segments(voicelab.segments.map(item => {
+  const providerSegments = Array.isArray(utterances) ? segments(utterances.map(item => {
+    const { text, msg, start_ms, start_at, duration_ms, duration, speaker_id, spk } = object(item);
+    const start = start_ms ?? start_at, length = duration_ms ?? duration;
+    if (typeof start !== 'number' || typeof length !== 'number' || start < 0 || length < 0) return {};
+    return { text: text ?? msg, speaker: speaker_id ?? spk, start: start / 1000, end: (start + length) / 1000 };
+  }), true) : Array.isArray(voicelab.segments) ? segments(voicelab.segments.map(item => {
     const { text, speaker, start_ms, end_ms } = object(item);
     return { text, speaker, start: typeof start_ms === 'number' ? start_ms / 1000 : undefined, end: typeof end_ms === 'number' ? end_ms / 1000 : undefined };
   }), true) : meetwave.transcript ? segments(object(meetwave.transcript).segments, true)
@@ -339,6 +351,7 @@ export function readTranscript(payload: unknown, native = false, model?: string)
   const kittenml = native && model?.startsWith('kittenml/') ? wire : object(metadata.kittenml);
   const saved = { ...(typeof cost === 'number' && Number.isFinite(cost) && cost >= 0 && { gateway: { cost } }),
     ...(Object.keys(kittenml).length && { kittenml }),
+    ...(Object.keys(reson8).length && { reson8 }), ...(Object.keys(returnzero).length && { returnzero }),
     ...(Array.isArray(google.annotations) && { google }), ...(Object.keys(addisai).length && { addisai }),
     ...(!native && Object.keys(whissle).length && { whissle }), ...(!native && Object.keys(readaloudai).length && { readaloudai }),
     ...(!native && Object.keys(moses).length && { moses }), ...(!native && Object.keys(pyai).length && { pyai }),
@@ -540,6 +553,12 @@ export function readLiveTranscriptionCredential(model: string, payload: unknown,
   if (provider === 'voicemaker' && url === 'wss://api.myvoicemaker.ai/dev/v1/transcribe/stream' && typeof token === 'string'
       && /^vmst_[\w.-]{1,4091}$/.test(token) && typeof expiresAt === 'number' && Number.isSafeInteger(expiresAt)
       && expiresAt <= Date.now() / 1000 + 305) return { provider, url, secret: token };
+  if (provider === 'reson8') {
+    if (url !== 'wss://api.reson8.dev/v1/speech-to-text/realtime' || typeof token !== 'string' || !/^[\w.-]{1,8192}$/.test(token)
+      || typeof expiresAt !== 'number' || !Number.isSafeInteger(expiresAt) || expiresAt <= Date.now() / 1000 || expiresAt > Date.now() / 1000 + 605)
+      throw new GatewayError('Invalid Reson8 credential.');
+    return { provider, url, secret: token };
+  }
   if (provider === 'plotweaver' && url === 'wss://api.plotweaver.app/v1/transcriptions/stream' && typeof token === 'string'
       && /^pw_tmp_[A-Za-z0-9._-]{1,4096}$/.test(token) && typeof expiresAt === 'number' && Number.isSafeInteger(expiresAt)
       && expiresAt > Date.now() / 1000 && expiresAt <= Date.now() / 1000 + 65) return { provider, url, secret: token };

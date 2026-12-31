@@ -5,9 +5,10 @@ const telenowSocket = 'wss://api.telenow.ai/ws/web-agent';
 const hamsaOrigin = 'https://api.tryhamsa.com';
 const pyaiSocket = 'wss://api.pyai.com/v1/omni';
 const suisseSocket = 'wss://api.suisse-speech.ch/v1/agent/stream';
-export type ProviderVoice = 'fourhz' | 'voicelab' | 'opperai' | 'fishaudio' | 'palabraai' | 'cartesia' | 'smallestai' | 'whissle' | 'telenow' | 'hamsa' | 'pyai' | 'suissespeech' | 'retellai' | 'db60' | 'superagentslabs';
+export type ProviderVoice = 'phonic' | 'fourhz' | 'voicelab' | 'opperai' | 'fishaudio' | 'palabraai' | 'cartesia' | 'smallestai' | 'whissle' | 'telenow' | 'hamsa' | 'pyai' | 'suissespeech' | 'retellai' | 'db60' | 'superagentslabs';
 const uuid = (id: string) => /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id) && /[1-9a-f]/i.test(id);
 export const providerVoiceForModel = (id: string): ProviderVoice | undefined => {
+  if (/^phonic\/(?:phonic-(?:1\.1|1|0\.5)|agents\/(?!\.{1,2}\/)[\w%~.-]+\/(?!\.{1,2}$)[\w%~.-]+)$/.test(id)) return 'phonic';
   if (id === 'fourhz/AmphionLive-Pro/light' || id === 'fourhz/AmphionLive-Pro/thinking') return 'fourhz';
   if (id === 'voicelab/lison-v2-live') return 'voicelab';
   if (/^superagentslabs\/agents\/[A-Za-z0-9_-]{1,256}$/.test(id)) return 'superagentslabs';
@@ -27,6 +28,7 @@ export const providerVoiceForModel = (id: string): ProviderVoice | undefined => 
 
 type FishJoin = { transport: 'livekit'; session_id: string; token: string; livekit_url: string; expires_at: string; max_duration_seconds: number };
 export type ProviderVoiceCredential = { provider: 'opperai'; url: string; protocols: string[] }
+  | { provider: 'phonic'; url: string; token: string }
   | { provider: 'palabraai' | 'cartesia' | 'smallestai'; url: string } | { provider: 'fishaudio'; session: FishJoin }
   | { provider: 'whissle'; url: string; token: string }
   | { provider: 'telenow'; url: string; sessionId: string; joinBy: number }
@@ -43,6 +45,12 @@ const object = (value: unknown) => value && typeof value === 'object' ? value as
 export function readProviderVoiceCredential(provider: ProviderVoice, payload: unknown, model?: string): ProviderVoiceCredential {
   const { value, expires_at, url, providerMetadata, token, expiresAt: joinBy } = object(payload);
   const invalid = () => new GatewayError('The gateway returned an invalid or expired voice credential.');
+  if (provider === 'phonic') {
+    if (!model || providerVoiceForModel(model) !== provider || url !== 'wss://api.phonic.ai/v1/sts/ws' || typeof token !== 'string'
+      || !/^ph_session_[\w.-]{1,4085}$/.test(token) || typeof joinBy !== 'number' || !Number.isSafeInteger(joinBy)
+      || joinBy <= Date.now() / 1000 || joinBy > Date.now() / 1000 + 65) throw invalid();
+    return { provider, url, token };
+  }
   if (provider === 'fourhz') {
     if (!model || providerVoiceForModel(model) !== provider || typeof token !== 'string' || !/^\S{1,8192}$/.test(token) ||
         typeof joinBy !== 'number' || !Number.isSafeInteger(joinBy) || joinBy <= Date.now() / 1000) throw invalid();

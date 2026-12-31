@@ -139,7 +139,7 @@ export function ChatSettingsDialog({ dialog, value, onChange, toolDefaults, prov
   providerRoute: string;
   decisionModels: readonly CatalogModel[];
   searchAvailable: Readonly<Record<(typeof chatSearchKinds)[number], boolean>>;
-  voice?: { protocol: Exclude<VoiceProtocol, ProviderVoice> | 'suissespeech' | 'voicelab' | 'fourhz'; model?: string; models: readonly ChatModel[]; agents: readonly LiveClientAgent[] };
+  voice?: { protocol: Exclude<VoiceProtocol, ProviderVoice> | 'phonic' | 'suissespeech' | 'voicelab' | 'fourhz'; model?: string; models: readonly ChatModel[]; agents: readonly LiveClientAgent[] };
   toolRows: readonly ToolConfigurationRow[]; hostedConfigTools: readonly HostedMcpTool[];
   hostedPluginMcpKeys: ReadonlyMap<string, string>;
   namespaceSupported: boolean; toolOptionsSupported: boolean; toolUsageSupported?: boolean;
@@ -372,6 +372,8 @@ export function ChatSettingsDialog({ dialog, value, onChange, toolDefaults, prov
               onChange={fourhz => setVoiceDraft({ ...voiceSettings, fourhz })} />
             : voice.protocol === 'voicelab' && voiceForm ? <ProviderSchemaEditor schema={voiceForm.schema} value={nativeObject(voiceSettings.voicelab) ?? {}}
               onChange={voicelab => setVoiceDraft({ ...voiceSettings, voicelab })} />
+            : voice.protocol === 'phonic' && voiceForm ? <ProviderSchemaEditor schema={voiceForm.schema} value={nativeObject(voiceSettings.phonic) ?? {}}
+              onChange={phonic => setVoiceDraft({ ...voiceSettings, phonic })} />
             : voice.protocol === 'suissespeech' && voiceForm ? <ProviderSchemaEditor schema={voiceForm.schema} value={nativeObject(voiceSettings.suissespeech) ?? {}}
               onChange={suissespeech => setVoiceDraft({ ...voiceSettings, suissespeech })} />
             : (voice.protocol === 'live' || voice.protocol === 'realtime') && <OpenAIRealtimeConfigForm value={voiceSettings} onChange={setVoiceDraft}
