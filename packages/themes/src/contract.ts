@@ -21,7 +21,11 @@ type SwitchControlProps = Pick<SwitchProps, 'checked' | 'disabled' | 'onCheckedC
   id: string;
   'aria-label'?: string;
 };
-export type TooltipProps = { content?: string; children: ReactElement<{ title?: string }>; visualOnly?: boolean; side?: 'top' | 'right' | 'bottom' | 'left' };
+export type TooltipProps = {
+  content?: string; children: ReactElement<{ title?: string }>; visualOnly?: boolean; side?: 'top' | 'right' | 'bottom' | 'left';
+  /** Show immediately for a transient, non-interactive anchor (e.g. a point on a map). */
+  defaultOpen?: boolean;
+};
 export type TabItem<T extends string = string> = {
   value: T; id: string; panelId: string; label: string; icon?: ReactElement; disabled?: boolean; ariaLabel?: string; title?: string;
 };

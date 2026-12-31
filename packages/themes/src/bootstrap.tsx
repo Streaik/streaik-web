@@ -13,7 +13,7 @@ import { nativeSelectOptions } from './selectOptions';
 import { tabIndexForKey } from './tabNavigation';
 import './bootstrap.scss';
 
-const Tooltip: ThemeAdapter['Tooltip'] = ({ children, content, visualOnly, side = 'top' }) => {
+const Tooltip: ThemeAdapter['Tooltip'] = ({ children, content, visualOnly, side = 'top', defaultOpen }) => {
   const id = useId();
   const [hovered, setHovered] = useState<HTMLElement | null>(null);
   const [focused, setFocused] = useState<HTMLElement | null>(null);
@@ -23,6 +23,7 @@ const Tooltip: ThemeAdapter['Tooltip'] = ({ children, content, visualOnly, side 
   const trigger = children as ReactElement<HTMLAttributes<HTMLElement>>;
   return <>
     {cloneElement(trigger, {
+      ...(defaultOpen && { ref: setHovered }),
       'aria-describedby': target && container && !visualOnly
         ? [trigger.props['aria-describedby'], id].filter(Boolean).join(' ') : trigger.props['aria-describedby'],
       onMouseEnter: event => { trigger.props.onMouseEnter?.(event); setHovered(event.currentTarget); },

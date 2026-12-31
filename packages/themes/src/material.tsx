@@ -13,10 +13,10 @@ import { MaterialScope, materialStyle } from './materialTheme';
 import { nativeSelectOptions } from './selectOptions';
 import './material.css';
 
-const Tooltip: ThemeAdapter['Tooltip'] = ({ scheme, children, content, visualOnly, side = 'top' }) => {
+const Tooltip: ThemeAdapter['Tooltip'] = ({ scheme, children, content, visualOnly, side = 'top', defaultOpen = false }) => {
   const anchor = useRef<HTMLElement>(null);
   const id = useId();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(defaultOpen);
   if (!content) return children;
   const trigger = children as ReactElement<HTMLAttributes<HTMLElement>>;
   return <MaterialScope scheme={scheme}>

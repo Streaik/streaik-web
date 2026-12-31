@@ -47,9 +47,9 @@ const FluentSelect: ThemeAdapter['Select'] = ({ scheme, preferences, label, id, 
 
 const tooltipPositions = { top: 'above', right: 'after', bottom: 'below', left: 'before' } as const;
 
-const FluentTooltip: ThemeAdapter['Tooltip'] = ({ scheme, preferences, children, content, visualOnly, side = 'top' }) => {
+const FluentTooltip: ThemeAdapter['Tooltip'] = ({ scheme, preferences, children, content, visualOnly, side = 'top', defaultOpen = false }) => {
   const [frame, setFrame] = useState<HTMLElement | null>(null);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(defaultOpen);
   return <FluentProvider theme={tokens({ scheme, preferences })} ref={setFrame} style={{ display: 'contents' }}>
     <Tooltip content={{ children: content ?? '', style: { maxWidth: 'min(22rem, calc(100vw - 1rem))', overflowWrap: 'anywhere', zIndex: 40 } }}
       relationship={visualOnly || !content ? 'inaccessible' : 'description'}

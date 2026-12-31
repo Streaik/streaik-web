@@ -18,9 +18,9 @@ const colors = {
   rose: { light: ['#be123c', '#ffffff', '#be123c', '#fff1f2'], dark: ['#fda4af', '#4c0519', '#fda4af', '#391823'] },
 };
 
-function Tooltip({ children, content, side }: TooltipProps) {
+function Tooltip({ children, content, side, defaultOpen = false }: TooltipProps) {
   const [container, setContainer] = useState<HTMLElement | null>(null);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(defaultOpen);
   const attach = useCallback((node: HTMLElement | null) => {
     if (node) setContainer(node.closest('dialog') ?? node.closest('.streaik-theme') ?? node.ownerDocument.body);
   }, []);

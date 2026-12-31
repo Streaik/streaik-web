@@ -26,8 +26,8 @@ function TooltipAnchor({ anchor, describe, 'aria-describedby': hintId, ...props 
   });
 }
 
-const Tooltip: ThemeAdapter['Tooltip'] = ({ scheme, children, content, visualOnly, side = 'top' }) => {
-  const [open, setOpen] = useState(false);
+const Tooltip: ThemeAdapter['Tooltip'] = ({ scheme, children, content, visualOnly, side = 'top', defaultOpen = false }) => {
+  const [open, setOpen] = useState(defaultOpen);
   if (!content && open) setOpen(false);
   const visible = !!content && open;
   const anchor = children as ReactElement<AnchorProps>;

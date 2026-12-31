@@ -11,6 +11,7 @@ import { CatalogMark } from './CatalogMark';
 import { CatalogDownload } from './CatalogDownload';
 import { catalogCsv } from './portableData';
 import { CatalogSourceTabs } from './CatalogSourceTabs';
+import { ProviderResults } from './ProviderResults';
 import { ChatIcon } from './ChatIcon';
 import { modelLaunchHref } from './chatLocation';
 import { DialogTabs } from './DialogTabs';
@@ -320,6 +321,7 @@ export function ProvidersView({ models, status }: { models: readonly CatalogMode
       <CatalogDownload filename="providers.csv" build={() => catalogCsv(directoryProviders)} />
     </div>
     <CatalogSourceTabs label={t('Provider availability')} value={tab} onChange={setTab} tabs={tabs}>
+      <ProviderResults providers={visible} countryName={countryName} countries={countryOptions} onCountry={setCountry}>
       {message ? <p className="catalog-empty" role="status">{message}</p> :
         <CardGrid key={JSON.stringify([tab, search.trim(), country, region])} items={visible} empty={empty} render={provider =>
           <article className="catalog-card" key={provider.id}>
@@ -336,6 +338,7 @@ export function ProvidersView({ models, status }: { models: readonly CatalogMode
               <ProviderLinks provider={provider} />
             </div>
           </article>} />}
+      </ProviderResults>
     </CatalogSourceTabs>
     {details && <ProviderDetailsDialog key={details.id} provider={details} country={details.country && countryName(details.country)}
       models={models} status={status} onClose={() => setDetails(undefined)} />}
