@@ -11,6 +11,7 @@ import { nativeTranscriptionProtocol, nativeTranscriptionSampleRate } from './na
 import type { NativeTranscriptionProtocol } from './nativeSocketTranscription';
 import { binaryNativeTranscription } from './binaryNativeTranscription';
 import { runTogetherTranscription } from './togetherTranscription';
+import { runKittenTranscription } from './kittenTranscription';
 import { runBreadTranscription } from './breadTranscription.ts';
 import { runMeetWave } from './meetWaveTranscription.ts';
 import { commitTranscription, duudlagaTranscription, sadoTranscript } from './utteranceTranscription.ts';
@@ -67,6 +68,11 @@ export async function runMicrophone(gateway: Gateway, model: string, options: Pa
     const provider = liveTranscriptionProvider(model);
     const native = typeof options === 'string' ? undefined : options?.native;
     if (provider === 'openai' || provider === 'morph') return await runOpenAICompatible(gateway, model, options, stream, callbacks, guardedTurns, provider);
+    if (provider === 'kittenml') return await runKittenTranscription(stream, async startup => {
+      const credential = await gateway.liveTranscriptionCredential(model, options, startup);
+      if (credential.provider !== 'kittenml') throw new GatewayError('Unexpected microphone session provider.');
+      return credential.secret;
+    }, callbacks, guardedTurns);
     if (provider === 'together') return await runTogetherTranscription(stream, async startup => {
       const credential = await gateway.liveTranscriptionCredential(model, options, startup);
       if (credential.provider !== 'together') throw new GatewayError('Unexpected microphone session provider.');
@@ -83,7 +89,7 @@ export async function runMicrophone(gateway: Gateway, model: string, options: Pa
         for (const track of stream.getAudioTracks()) track.enabled = !muted;
       }, credential.provider === 'shihab' || credential.provider === 'vatistech' || credential.provider === 'meetwave' ||
         credential.provider === 'duudlaga' || credential.provider === 'voicelab' || credential.provider === 'sado') };
-    if (credential.provider === 'openai' || credential.provider === 'morph' || credential.provider === 'together') throw new GatewayError('Unexpected microphone session provider.');
+    if (credential.provider === 'openai' || credential.provider === 'morph' || credential.provider === 'together' || credential.provider === 'kittenml') throw new GatewayError('Unexpected microphone session provider.');
     if (credential.provider === 'duudlaga' || credential.provider === 'voicelab' || credential.provider === 'sado') {
       const language = typeof options === 'string' ? options : options?.language;
       if (credential.provider === 'sado') await runSado(stream, credential.config, events, guardedTurns, (sdp, signal) =>

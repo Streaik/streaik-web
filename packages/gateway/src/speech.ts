@@ -85,7 +85,7 @@ export function restoreSpeechAudio(result: Record<string, unknown>, model: strin
       return new Blob([wavHeader(bytes.length, sampleRate, codec), bytes, new Uint8Array(bytes.length & 1)], { type: 'audio/wav' });
     }
   }
-  if (/^(?:pcm|pcm16|pcm_s16le|audio\/pcm|l16)$/i.test(format ?? '') && /^(openai|google)\//.test(model) && bytes.length % 2 === 0 &&
+  if (/^(?:pcm|pcm16|pcm_s16le|audio\/pcm|l16)$/i.test(format ?? '') && /^(openai|google|kittenml)\//.test(model) && bytes.length % 2 === 0 &&
     (type === 'application/octet-stream' || type === 'audio/pcm' || type === 'audio/l16' && model.startsWith('google/')))
     return new Blob([wavHeader(bytes.length, 24000), bytes], { type: 'audio/wav' });
   return new Blob([bytes], { type });
@@ -346,7 +346,7 @@ export async function readSpeech(endpoint: GatewaySpeechEndpoint, response: Resp
     type = 'audio/wav';
     format = 'wav';
   } else if (isPcm()) {
-    rate ??= /^(openai|google|evomlabs)\//.test(request.model) ? 24000 : undefined;
+    rate ??= /^(openai|google|evomlabs|kittenml)\//.test(request.model) ? 24000 : undefined;
     if (validRate(rate) && size % 2 === 0) {
       chunks.unshift(wavHeader(size, rate));
       type = 'audio/wav';

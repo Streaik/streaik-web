@@ -619,7 +619,8 @@ export function createGateway(baseUrl: URL | undefined, credentials: Credentials
       signal.throwIfAborted();
       const init = await transcriptionBody(endpoint, model, file, options);
       const response = await request(new URL(endpoint.slice(1), root).href, { kind: 'transcription', provider: match[1] }, { ...init, method: 'POST', signal });
-      if (endpoint === '/api/transcriptions/stream') return readTranscriptStream(response, preview, signal, model);
+      if (endpoint === '/api/transcriptions/stream' || match[1] === 'kittenml' && response.headers.get('content-type')?.startsWith('text/event-stream'))
+        return readTranscriptStream(response, preview, signal, model);
       const format = init.body instanceof FormData ? init.body.get('response_format') : undefined;
       if (format === 'text' || format === 'srt' || format === 'vtt') return readNativeTranscript(await response.text(), format, model);
       let payload: unknown;

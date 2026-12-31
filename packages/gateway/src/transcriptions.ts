@@ -17,7 +17,7 @@ export type Transcript = { text: string; segments: TranscriptSegment[]; duration
   providerMetadata?: { gateway?: { cost: number }; google?: Record<string, unknown>; openai?: Record<string, unknown>; addisai?: Record<string, unknown>;
     aircapsai?: Record<string, unknown>; giggy?: Record<string, unknown>; modulate?: Record<string, unknown>; shihab?: Record<string, unknown>;
     'vatistech'?: Record<string, unknown>; meetwave?: Record<string, unknown>; voicelab?: Record<string, unknown>; duudlaga?: Record<string, unknown>;
-    morph?: { turns: { item_id: string; usage: Record<string, unknown> }[] } };
+    kittenml?: Record<string, unknown>; morph?: { turns: { item_id: string; usage: Record<string, unknown> }[] } };
   transcriptionResponse?: Record<string, unknown>;
   sourceResponses?: { offset: number; end: number; result: Record<string, unknown> }[];
   /** Provider-reported session counters observed in the browser, not gateway billing. */
@@ -36,6 +36,7 @@ export type BinaryNativeTranscriptionCredential = { provider: 'speechmatics' | '
 export type BreadTranscriptionCredential = { provider: 'breadtts'; url: string; secret: string };
 export type TogetherTranscriptionCredential = { provider: 'together'; model: string; secret: string };
 export type LiveTranscriptionCredential = { provider: 'openai'; secret: string }
+  | { provider: 'kittenml'; secret: string }
   | { provider: 'meetwave'; url: string; secret: string }
   | { provider: 'duudlaga' | 'voicelab'; url: string; secret: string }
   | { provider: 'sado'; config: RTCConfiguration }
@@ -85,6 +86,7 @@ function googleLiveTranscription(model: string) {
 }
 
 export function isLiveTranscriptionModel(model: string, catalogRealtime = false) {
+  if (model.startsWith('kittenml/')) return liveTranscriptionProvider(model) === 'kittenml';
   if (model.startsWith('meetwave/')) return liveTranscriptionProvider(model) === 'meetwave';
   if (/^(superagentslabs|vatistech)\//.test(model)) return liveTranscriptionProvider(model) === 'vatistech';
   if (model.startsWith('sm/') || model.startsWith('shihab/')) return model === 'shihab/shihab-asr-v1';
@@ -92,6 +94,7 @@ export function isLiveTranscriptionModel(model: string, catalogRealtime = false)
 }
 
 export function liveTranscriptionProvider(model: string) {
+  if (model === 'kittenml/kitten-asr-pro-enhanced') return 'kittenml';
   if (model === 'duudlaga/duudlaga-stt-1') return 'duudlaga';
   if (model === 'voicelab/stt' || model === 'voicelab/sado-v2-live') return 'voicelab';
   if (/^meetwave\/realtime(?:\/(?:en|es|pt|ru|de|fr|it))?$/.test(model)) return 'meetwave';
@@ -122,6 +125,7 @@ export function liveTranscriptionProvider(model: string) {
 }
 
 export function usesTranscriptionWebSocket(model: string, catalogRealtime = false) {
+  if (model.startsWith('kittenml/')) return false;
   if (model === 'voicelab/sado-v2-live') return false;
   const provider = liveTranscriptionProvider(model);
   if (!provider) return isLiveTranscriptionModel(model, catalogRealtime);
@@ -169,6 +173,7 @@ export function supportsFileTranscription(_route: GatewayTranscriptionEndpoint, 
 }
 
 export function openAITranscriptionFormats(model: string): readonly string[] {
+  if (model === 'kittenml/kitten-asr-pro-enhanced' || model.startsWith('qevron/')) return ['verbose_json', 'json', 'text', 'srt', 'vtt'];
   if (model === 'meetwave/batch' || model.startsWith('fluence/')) return ['verbose_json', 'json', 'text', 'srt', 'vtt'];
   if (model === 'openai/whisper-1' || model === 'moses/stt' || model.startsWith('breadtts/') || /^sm\/sm-asr-v[12]$/.test(model)) return ['verbose_json', 'json', 'text', 'srt', 'vtt'];
   if (model === 'readaloudai/speech-to-text') return ['verbose_json', 'json', 'text'];
@@ -236,7 +241,7 @@ function fileOptions(route: GatewayTranscriptionEndpoint, model: string, setting
     delete options.language;
   }
   if (native && provider !== 'openai' && provider !== 'breadtts' && provider !== 'cohere')
-    options.response_format ??= provider === 'khayaai' || provider === 'navana' ? 'json' : 'verbose_json';
+    options.response_format ??= provider === 'aiand' || provider === 'khayaai' || provider === 'navana' ? 'json' : 'verbose_json';
   return options;
 }
 
@@ -325,8 +330,10 @@ export function readTranscript(payload: unknown, native = false, model?: string)
         end: typeof start_ms === 'number' && typeof duration_ms === 'number' ? (start_ms + duration_ms) / 1000 : undefined };
     }), true)
     : native ? [] : words.length ? words : segments(object(metadata.gladia).utterances ?? object(metadata.openai).segments, true);
-  const cost = object(metadata.gateway).cost ?? (native ? wire.cost : undefined);
+  const cost = object(metadata.gateway).cost ?? (native && !/^(aiand|qevron|kittenml)\//.test(model ?? '') ? wire.cost : undefined);
+  const kittenml = native && model?.startsWith('kittenml/') ? wire : object(metadata.kittenml);
   const saved = { ...(typeof cost === 'number' && Number.isFinite(cost) && cost >= 0 && { gateway: { cost } }),
+    ...(Object.keys(kittenml).length && { kittenml }),
     ...(Array.isArray(google.annotations) && { google }), ...(Object.keys(addisai).length && { addisai }),
     ...(!native && Object.keys(whissle).length && { whissle }), ...(!native && Object.keys(readaloudai).length && { readaloudai }),
     ...(!native && Object.keys(moses).length && { moses }), ...(!native && Object.keys(pyai).length && { pyai }),
@@ -384,6 +391,7 @@ export async function readTranscriptStream(response: Response, preview: (text: s
   let buffer = '', text = '';
   let data: string[] = [];
   let details: Record<string, unknown> = { modelId: model, timestamp: new Date().toISOString() };
+  let kittenFinal: Transcript | undefined;
   let warnings: unknown = [];
   try {
     for (;;) {
@@ -399,6 +407,7 @@ export async function readTranscriptStream(response: Response, preview: (text: s
         if (line || !data.length) continue;
         const frame = data.join('\n');
         data = [];
+        if (frame === '[DONE]' && kittenFinal) return kittenFinal;
         if (frame === '[DONE]') throw new GatewayError('The transcription stream ended before a final transcript arrived.');
         let part: Record<string, unknown>;
         try { part = object(JSON.parse(frame)); }
@@ -407,8 +416,12 @@ export async function readTranscriptStream(response: Response, preview: (text: s
         const { type, ...fields } = part;
         if (type === 'response-metadata') details = { ...details, ...fields };
         if (type === 'stream-start' && Array.isArray(fields.warnings)) warnings = fields.warnings;
+        if (type === 'transcript.text.done' && model?.startsWith('kittenml/')) {
+          kittenFinal = readTranscript({ ...fields, text: fields.text ?? fields.clean_text }, true, model);
+          continue;
+        }
         if (type === 'finish' || type === 'transcript.text.done')
-          return readTranscript({ segments: [], ...fields, warnings: fields.warnings ?? warnings, response: fields.response ?? details });
+          return readTranscript({ segments: [], ...fields, warnings: fields.warnings ?? warnings, response: fields.response ?? details }, false, model);
         if (part.type === 'transcript-delta' || part.type === 'transcript.text.delta') {
           if (typeof part.delta === 'string') { text += part.delta; preview(text); }
         } else if (part.type === 'transcript-partial' && typeof part.text === 'string') preview([text, part.text].filter(Boolean).join(' '));
@@ -434,6 +447,9 @@ export function readLiveTranscriptionCredential(model: string, payload: unknown,
       backend: addis.backend === 'standard' ? 'standard' : 'turbo', chunk: addis.chunk === '1120ms' ? '1120ms' : '320ms',
       language: addisScribeModel.exec(model)?.[1] as AddisScribeLanguage } };
   const { value, url, token, expires_at, expiresAt = expires_at } = object(payload);
+  if (provider === 'kittenml' && url === 'https://api.kittenml.com/v1/realtime/calls' && typeof token === 'string'
+      && /^ek_[!-~]{1,4096}$/.test(token) && typeof expiresAt === 'number' && Number.isSafeInteger(expiresAt)
+      && expiresAt > Date.now() / 1000 && expiresAt <= Date.now() / 1000 + 305) return { provider, secret: token };
   if (model === 'voicelab/sado-v2-live') {
     const { iceServers, iceTransportPolicy } = object(object(object(payload).providerMetadata).voicelab);
     if (!Array.isArray(iceServers) || !iceServers.length || !iceServers.every(server => {
