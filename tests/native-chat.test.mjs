@@ -1898,7 +1898,12 @@ test('Direct discovers models only from keyed catalog providers, with native pag
     return Response.json({ data: [{ id: 'claude-two', type: 'model', created_at: '2025-01-01T00:00:00Z' }], has_more: false });
   });
   assert.deepEqual(direct.endpoints(), [...nativeChatEndpoints]);
-  assert.deepEqual((await direct.listModelCatalog()).map(({ id, created }) => [id, created]),
+  const catalog = await direct.listModelCatalog();
+  const { modelCatalogRows } = await import('../packages/gateway/src/index.ts');
+  const rows = modelCatalogRows(catalog);
+  assert.equal(rows.length, 6);
+  assert.deepEqual(rows.find(row => row.id === 'claude-two'), { id: 'claude-two', type: 'model', created_at: '2025-01-01T00:00:00Z' });
+  assert.deepEqual(catalog.map(({ id, created }) => [id, created]),
     [['anthropic/claude-one', undefined], ['anthropic/claude-two', 1735689600], ['openai/gpt-4.1-mini', 1700000000], ['openrouter/vendor/model', undefined]]);
   assert.equal(seen.length, 4);
   await assert.rejects(send(direct.chatTransport(responses), 'openrouter/vendor/model'), /does not support/);
