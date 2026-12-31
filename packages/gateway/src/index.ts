@@ -179,7 +179,14 @@ function modelCreationTime(value: unknown): number | undefined {
   if (Number.isFinite(milliseconds)) return milliseconds / 1000;
 }
 
-export function readModelCatalog(payload: unknown): CatalogModel[] {
+// The picker normalizes and merges records. Keep originals scoped to that load,
+// without attaching provider payloads to models used in chat or persistence.
+const sourceRows = new WeakMap<readonly CatalogModel[], readonly object[]>();
+export function modelCatalogRows(catalog: readonly CatalogModel[]): readonly object[] {
+  return sourceRows.get(catalog) ?? catalog;
+}
+
+export function readModelCatalog(payload: unknown, originals?: readonly object[]): CatalogModel[] {
   if (!payload || typeof payload !== 'object' || !('data' in payload) || !Array.isArray(payload.data)) {
     throw new GatewayError('The gateway returned an invalid model list.');
   }
@@ -210,7 +217,9 @@ export function readModelCatalog(payload: unknown): CatalogModel[] {
       ...(pricing && { pricing }),
       contextWindow: tokenLimit(item.context_window) ?? previous?.contextWindow, maxTokens: tokenLimit(item.max_tokens) ?? previous?.maxTokens });
   }
-  return [...result.values()].sort((a, b) => a.provider.localeCompare(b.provider) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+  const catalog = [...result.values()].sort((a, b) => a.provider.localeCompare(b.provider) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+  sourceRows.set(catalog, originals ?? payload.data.filter(item => text(item?.id)));
+  return catalog;
 }
 
 export const roboticsModel = 'google/gemini-robotics-er-2-streaming-preview';

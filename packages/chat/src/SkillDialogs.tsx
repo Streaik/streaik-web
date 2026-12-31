@@ -5,17 +5,14 @@ import { useEffect, useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { ChatIcon } from './ChatIcon';
 import { useAppTranslation } from './i18n';
+import { downloadBlob } from './CatalogDownload';
 import { buildSkillMarkdown, defaultSkillVersion, exportSkillZip, importSkillZip, skillRelativePath, validateSkillBundle } from './skillBundles';
 import type { LocalSkill, SkillBundle, SkillFile, SkillVersion } from './skillBundles';
 
 export const skillError = (error: unknown) => error instanceof Error ? error.message : 'Could not complete the skill action.';
 
 export function downloadSkillZip(zip: Blob, name: string) {
-  const url = URL.createObjectURL(zip);
-  const anchor = document.createElement('a');
-  anchor.href = url; anchor.download = `${name.replace(/[^a-z0-9._-]+/gi, '-') || 'skill'}.zip`;
-  document.body.append(anchor); anchor.click(); anchor.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
+  downloadBlob(zip, `${name.replace(/[^a-z0-9._-]+/gi, '-') || 'skill'}.zip`);
 }
 
 export function SkillTabs({ label, tabs, onChange, initialTab = 0 }: {

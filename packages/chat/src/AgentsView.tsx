@@ -16,6 +16,8 @@ import { AgentManagementDialog } from './AgentManagementDialog';
 import type { ManagedAgentAction } from './AgentManagementDialog';
 import { useAgents } from './AgentsProvider';
 import { CatalogMark } from './CatalogMark';
+import { CatalogDownload, downloadBlob } from './CatalogDownload';
+import { agentFilename, agentJson, agentsZip } from './catalogArchives';
 import { CatalogSourceTabs } from './CatalogSourceTabs';
 import { ChatIcon } from './ChatIcon';
 import { agentLaunchHref } from './chatLocation';
@@ -45,14 +47,8 @@ async function getCentralDefinition(backend: AgentBackend | undefined, id: strin
   return value;
 }
 
-function downloadDefinition(definition: object, name: string) {
-  const filename = name.trim().replace(/[<>:"/\\|?*\p{Cc}]/gu, '_').slice(0, 120).replace(/[. ]+$/, '');
-  const url = URL.createObjectURL(new Blob([JSON.stringify(definition, null, 2)], { type: 'application/json' }));
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = `${filename || 'agent'}.json`;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+function downloadDefinition(json: string, name: string) {
+  downloadBlob(new Blob([json], { type: 'application/json' }), `${agentFilename(name)}.json`);
 }
 
 function agentSearchDocument(entry: CatalogAgent) {
@@ -221,10 +217,10 @@ export function AgentsView({ catalog, catalogStatus, toolbar, menuContainer, mcp
     setTransferError(undefined);
     const signal = centralDownloads.current?.signal;
     try {
-      if (entry.source !== 'remote') downloadDefinition(entry.definition, entry.definition.name);
+      if (entry.source !== 'remote') downloadDefinition(await agentJson(entry.definition), entry.definition.name);
       else if (signal) {
         const definition = await getCentralDefinition(centralBackend, entry.id, signal);
-        if (!signal.aborted) downloadDefinition(definition, entry.name);
+        if (!signal.aborted) downloadDefinition(JSON.stringify(definition, null, 2), entry.name);
       }
     } catch { if (!signal?.aborted) setTransferError('Could not download the agent.'); }
   }
@@ -320,6 +316,7 @@ export function AgentsView({ catalog, catalogStatus, toolbar, menuContainer, mcp
       </div>
       <AgentFilter label={t('Owner')} all={t('All owners')} options={filterOptions.owners} selected={owners} change={setOwners} container={menuContainer} />
       <AgentFilter label={t('Tags')} all={t('All tags')} options={filterOptions.tags} selected={tags} change={setTags} container={menuContainer} />
+      <CatalogDownload filename="agents.zip" disabled={!local.length} build={() => agentsZip(local)} />
     </div>
     <CatalogSourceTabs label={t('Agent sources')} value={tab} onChange={setTab} tabs={[
       { value: 'all', label: t('All') }, { value: 'favorites', label: t('Favorites') },

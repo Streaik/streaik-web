@@ -278,6 +278,7 @@ export const chatMessages = {
   'No gateway is configured.': ['Er is geen gateway ingesteld.', 'No hay ninguna puerta de enlace configurada.'],
   'Attachments': ['Bijlagen', 'Archivos adjuntos'],
   'Download {{filename}}': ['{{filename}} downloaden', 'Descargar {{filename}}'],
+  'Could not download {{filename}}.': ['Kan {{filename}} niet downloaden.', 'No se pudo descargar {{filename}}.'],
   'Open file: {{filename}}': ['Bestand openen: {{filename}}', 'Abrir archivo: {{filename}}'],
   'Preview {{filename}}': ['Voorbeeld van {{filename}}', 'Vista previa de {{filename}}'],
   'File preview': ['Bestandsvoorbeeld', 'Vista previa del archivo'],

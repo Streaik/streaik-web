@@ -311,13 +311,21 @@ export async function editPlugin(manifest: PluginManifest, skills: SkillBundle[]
   return loadPlugin(files, previous?.directories.filter(path => !managed(path)));
 }
 
-export async function exportPluginZip(plugin: AgentPlugin, lastModDate?: Date) {
-  const { BlobReader, BlobWriter, TextReader, ZipWriter } = await import('@zip.js/zip.js');
-  const zip = new ZipWriter(new BlobWriter('application/zip'));
+export async function writePluginEntries(zip: import('@zip.js/zip.js').ZipWriter<Blob>, plugin: AgentPlugin, prefix: string, lastModDate?: Date) {
+  const { BlobReader, TextReader } = await import('@zip.js/zip.js');
   const options = { useWebWorkers: false, ...(lastModDate && { lastModDate }) };
-  await zip.add('plugin.json', new TextReader(JSON.stringify(plugin.manifest, null, 2) + '\n'), options);
-  for (const path of plugin.directories) await zip.add(`${path}/`, undefined, { ...options, directory: true });
-  for (const { path, data } of plugin.files) if (path !== 'plugin.json') await zip.add(path, new BlobReader(data), options);
+  await zip.add(prefix + 'plugin.json', new TextReader(JSON.stringify(plugin.manifest, null, 2) + '\n'), options);
+  for (const path of plugin.directories) await zip.add(`${prefix}${pluginPath(path)}/`, undefined, { ...options, directory: true });
+  for (const { path, data } of plugin.files) {
+    if (path === 'plugin.json') continue;
+    await zip.add(prefix + pluginPath(path), new BlobReader(data), options);
+  }
+}
+
+export async function exportPluginZip(plugin: AgentPlugin, lastModDate?: Date) {
+  const { BlobWriter, ZipWriter } = await import('@zip.js/zip.js');
+  const zip = new ZipWriter(new BlobWriter('application/zip'));
+  await writePluginEntries(zip, plugin, '', lastModDate);
   const blob = await zip.close();
   if (blob.size > pluginByteLimit) throw new Error('The plugin ZIP exceeds 32 MiB.');
   return blob;

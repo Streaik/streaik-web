@@ -135,14 +135,19 @@ export async function importSkillZip(blob: Blob): Promise<SkillBundle> {
   } finally { await zip.close(); }
 }
 
-export async function exportSkillZip(input: SkillBundle): Promise<Blob> {
+export async function writeSkillEntries(zip: import('@zip.js/zip.js').ZipWriter<Blob>, input: SkillBundle) {
   const bundle = validateSkillBundle(input);
-  const { BlobReader, BlobWriter, TextReader, ZipWriter } = await import('@zip.js/zip.js');
-  const zip = new ZipWriter(new BlobWriter('application/zip'));
+  const { BlobReader, TextReader } = await import('@zip.js/zip.js');
   const options = { useWebWorkers: false };
   const root = bundle.metadata.name;
   await zip.add(`${root}/SKILL.md`, new TextReader(buildSkillMarkdown(bundle)), options);
   for (const { path, data } of bundle.files) await zip.add(`${root}/${path}`, new BlobReader(data), options);
+}
+
+export async function exportSkillZip(input: SkillBundle): Promise<Blob> {
+  const { BlobWriter, ZipWriter } = await import('@zip.js/zip.js');
+  const zip = new ZipWriter(new BlobWriter('application/zip'));
+  await writeSkillEntries(zip, input);
   const blob = await zip.close();
   if (blob.size > maxSkillZipBytes) throw new Error('The skill ZIP exceeds 16 MiB.');
   return blob;

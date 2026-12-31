@@ -1,7 +1,7 @@
 import type { HostedPlugin } from '@streaik/gateway';
 import { isObject } from './agentDefinition.ts';
 import { exportPluginZip } from './agentPlugins.ts';
-import type { InstalledPlugin } from './agentPlugins.ts';
+import type { AgentPlugin, InstalledPlugin } from './agentPlugins.ts';
 
 const maxArchiveBytes = 32 * 1024 * 1024;
 const maxTotalBytes = 50 * 1024 * 1024;
@@ -27,8 +27,8 @@ export function agentPluginArchives(tools: unknown, gateway: boolean, preference
   return { client: client.length ? client : noPluginArchives, hosted: hosted.length ? hosted : noPluginArchives };
 }
 
-const packaged = new WeakMap<InstalledPlugin, Promise<HostedPlugin>>();
-function packagePlugin(plugin: InstalledPlugin) {
+const packaged = new WeakMap<AgentPlugin, Promise<HostedPlugin>>();
+export function packagePlugin(plugin: AgentPlugin) {
   const previous = packaged.get(plugin);
   if (previous) return previous;
   const result = exportPluginZip(plugin, new Date(2000, 0, 1)).then(async blob => {

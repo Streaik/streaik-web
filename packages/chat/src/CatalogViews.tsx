@@ -1,6 +1,6 @@
 import { Button, TabList, Tooltip } from '@streaik/themes';
 import type { IconName } from '@streaik/themes';
-import { isRealtimeOnlySpeechModel, isSpeechCatalogModel } from '@streaik/gateway';
+import { isRealtimeOnlySpeechModel, isSpeechCatalogModel, modelCatalogRows } from '@streaik/gateway';
 import type { CatalogModel, Gateway } from '@streaik/gateway';
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
@@ -8,6 +8,8 @@ import { Link } from 'react-router';
 import { directoryProviders, modelSearchDocument, providerCategories, providerName, providerSearchDocument } from './aiCatalog';
 import type { CatalogProvider } from './aiCatalog';
 import { CatalogMark } from './CatalogMark';
+import { CatalogDownload } from './CatalogDownload';
+import { catalogCsv } from './portableData';
 import { CatalogSourceTabs } from './CatalogSourceTabs';
 import { ChatIcon } from './ChatIcon';
 import { modelLaunchHref } from './chatLocation';
@@ -152,6 +154,7 @@ export function ModelsView({ models, status, refresh, supportsDirect, favorites,
   const [tab, setTab] = useState('all');
   const id = useId();
   const { results, message: searchMessage } = useCatalogSearch(models ?? noModels, search, modelSearchDocument);
+  const rows = modelCatalogRows(models ?? noModels);
   const options = sortedValues((models ?? []).map(model => model.provider), providerName);
   const selectedProvider = options.includes(provider) ? provider : '';
   const matching = results.filter(model => !selectedProvider || model.provider === selectedProvider);
@@ -176,6 +179,7 @@ export function ModelsView({ models, status, refresh, supportsDirect, favorites,
           <ChatIcon name="refresh" />
         </Button>
       </Tooltip>}
+      <CatalogDownload filename="models.csv" disabled={!rows.length} build={() => catalogCsv(rows)} />
     </div>
     {models && <>
       <TabList className="catalog-tabs catalog-model-tabs" label={t('Model capabilities')} moreLabel={t('More tabs')}
@@ -313,6 +317,7 @@ export function ProvidersView({ models, status }: { models: readonly CatalogMode
       <Search label={t('Search providers')} value={search} change={setSearch} />
       <Filter label={t('Country of origin')} all={t('All countries')} value={country} options={countryOptions} display={countryName} change={setCountry} />
       <Filter label={t('AI region')} all={t('All regions')} value={region} options={regionOptions} display={value => t(value)} change={setRegion} />
+      <CatalogDownload filename="providers.csv" build={() => catalogCsv(directoryProviders)} />
     </div>
     <CatalogSourceTabs label={t('Provider availability')} value={tab} onChange={setTab} tabs={tabs}>
       {message ? <p className="catalog-empty" role="status">{message}</p> :

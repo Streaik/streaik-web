@@ -6,6 +6,8 @@ import { exportPluginZip, importPluginFolder, importPluginZip, matchesPlugin } f
 import type { InstalledPlugin } from './agentPlugins';
 import { CatalogMark } from './CatalogMark';
 import { ChatIcon } from './ChatIcon';
+import { CatalogDownload, downloadBlob } from './CatalogDownload';
+import { pluginsZip } from './catalogArchives';
 import { publicWebUrl } from './favicons';
 import { useAppTranslation } from './i18n';
 import type { McpServerRecord } from './mcpConfiguration';
@@ -153,6 +155,7 @@ export function PluginsView({ store, skills, installedMcp, toolbar, menuContaine
     {(!toolbar || hasPlugins) && <div className="catalog-search-toolbar">{!toolbar && plus}
       {hasPlugins && <input ref={search} className="ui-input agent-input" type="search" aria-label={t('Search plugins')} placeholder={t('Search...')}
         value={query} onChange={event => setQuery(event.currentTarget.value)} />}
+      {hasPlugins && <CatalogDownload filename="plugins.zip" disabled={!store.ready || busy} build={() => pluginsZip(store.items)} />}
     </div>}
     <input ref={zip} hidden type="file" accept=".zip,application/zip" multiple aria-label={t('Plugin ZIP')} onChange={event => {
       const files = Array.from(event.currentTarget.files ?? []); event.currentTarget.value = ''; ingest(files);
@@ -168,8 +171,7 @@ export function PluginsView({ store, skills, installedMcp, toolbar, menuContaine
       onEdit={target => open({ kind: 'edit', plugin }, target)} onDelete={target => open({ kind: 'delete', plugin }, target)}
       onDownload={() => void run(async signal => {
         const blob = await exportPluginZip(plugin); signal.throwIfAborted();
-        const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = `${plugin.manifest.name}.zip`;
-        a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+        downloadBlob(blob, `${plugin.manifest.name}.zip`);
       })} />)}</div>}
     {(action?.kind === 'new' || action?.kind === 'edit') && <PluginEditor plugin={action.kind === 'edit' ? action.plugin : undefined}
       skills={skills} installedMcp={installedMcp} close={() => setAction(undefined)} save={async value => {

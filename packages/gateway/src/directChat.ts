@@ -40,6 +40,7 @@ export function createDirectChat(catalog: readonly CatalogProvider[], getKey: (p
       const results = await Promise.allSettled(candidates.map(async ({ id, base }) => {
         const modelsUrl = `${base}/v1/models`;
         const entries = [];
+        const originals: object[] = [];
         const auth = headers(id);
         const cursors = new Set<string>();
         let cursor: string | undefined;
@@ -50,6 +51,7 @@ export function createDirectChat(catalog: readonly CatalogProvider[], getKey: (p
           if (!Array.isArray(payload?.data)) throw new GatewayError('The provider returned an invalid model list.');
           for (const model of payload.data) {
             if (typeof model?.id !== 'string' || !model.id.trim() || model.id !== model.id.trim()) continue;
+            originals.push(model);
             let type = model.type;
             // Cerebras lists chat models as generic model records without a language type.
             if (id === 'cerebras' && (type == null || type === 'model')) type = 'language';
@@ -62,15 +64,15 @@ export function createDirectChat(catalog: readonly CatalogProvider[], getKey: (p
           if (cursor && cursors.has(cursor)) throw new GatewayError('The provider repeated a model-list page.');
           if (cursor) cursors.add(cursor);
         } while (cursor);
-        return entries;
+        return { entries, originals };
       }));
       signal?.throwIfAborted();
       const succeeded = results.flatMap(result => result.status === 'fulfilled' ? [result.value] : []);
       const failure = results.find(result => result.status === 'rejected');
-      if (failure && !succeeded.some(models => models.length)) {
+      if (failure && !succeeded.some(models => models.entries.length)) {
         throw failure.reason instanceof GatewayError ? failure.reason : new GatewayError('Could not load direct provider models.');
       }
-      return readModelCatalog({ data: succeeded.flat() });
+      return readModelCatalog({ data: succeeded.flatMap(page => page.entries) }, succeeded.flatMap(page => page.originals));
     },
     chatTransport(endpoint: NativeChatEndpoint) {
       return nativeChatTransport(endpoint, (qualifiedModel, _skills, _hostedMcp, _selection, metadata) => {

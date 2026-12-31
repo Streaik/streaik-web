@@ -7,6 +7,8 @@ import { createPortal } from 'react-dom';
 import { CatalogMark } from './CatalogMark';
 import { CatalogSourceTabs } from './CatalogSourceTabs';
 import { ChatIcon } from './ChatIcon';
+import { CatalogDownload } from './CatalogDownload';
+import { skillsZip } from './catalogArchives';
 import { FavoriteButton } from './FavoriteButton';
 import { skillFavoriteKey } from './favorites';
 import { useAppTranslation } from './i18n';
@@ -231,6 +233,7 @@ export function SkillsView({ store, gateway, remote, providerKeyIds, models, too
       {!toolbar && addMenu}
       {hasSkills && <input ref={search} className="ui-input agent-input" type="search" aria-label={t('Search skills')} placeholder={t('Search...')}
         value={query} onChange={event => setQuery(event.currentTarget.value)} />}
+      {hasSkills && <CatalogDownload filename="skills.zip" disabled={!hasLocalSkills || importing} build={() => skillsZip(store.skills)} />}
     </div>}
     <input ref={file} type="file" hidden accept=".zip,application/zip" aria-label={t('Skill ZIP')} onChange={event => {
       const zip = event.currentTarget.files?.[0]; event.currentTarget.value = ''; if (zip) void importZip(zip);
