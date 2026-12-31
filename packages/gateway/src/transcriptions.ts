@@ -241,7 +241,7 @@ function fileOptions(route: GatewayTranscriptionEndpoint, model: string, setting
     delete options.language;
   }
   if (native && provider !== 'openai' && provider !== 'breadtts' && provider !== 'cohere')
-    options.response_format ??= provider === 'aiand' || provider === 'khayaai' || provider === 'navana' ? 'json' : 'verbose_json';
+    options.response_format ??= provider === 'aiand' || provider === 'khayaai' || provider === 'navana' || provider === 'soynade' ? 'json' : 'verbose_json';
   return options;
 }
 

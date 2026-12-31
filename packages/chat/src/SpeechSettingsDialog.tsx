@@ -10,13 +10,26 @@ import type { GoogleSpeaker } from './googleSpeech';
 import { GoogleSpeechFields } from './GoogleSpeechFields';
 import { useAppTranslation } from './i18n';
 import { defaultSpeechPreferences, normalizeSpeechPreferences, speechFieldContainer, speechProviderFields } from './speechPreferences';
-import { commonProviderForm } from './providerForms';
+import { commonProviderForm, soynadeSpeakers } from './providerForms';
+import type { FormSchema } from './providerForms';
+import type { OptionsEditor } from './providerChat/fields';
 import { ProviderSchemaEditor } from './ProviderSchemaEditor';
 import { JassieBeatSpeechForm } from './JassieBeatSpeechForm';
 import { nativeObject } from './providerChat/settings';
 import type { NativeSpeechOptions, SpeechPreferences, SpeechRoute } from './speechPreferences';
 
 const voices = ['alloy', 'ash', 'ballad', 'coral', 'echo', 'fable', 'onyx', 'nova', 'sage', 'shimmer', 'verse', 'marin', 'cedar'];
+
+function SoynadeFields({ schema, value, onChange, language }: OptionsEditor & { schema: FormSchema; language?: string }) {
+  const voices = (selected: unknown) => soynadeSpeakers(schema, selected ?? language);
+  const properties = { ...schema.properties, reference_voice: { ...schema.properties?.reference_voice, enum: voices(value.language) } };
+  return <ProviderSchemaEditor schema={{ ...schema, properties }} value={value} onChange={next => {
+    if (next.language !== value.language && next.reference_voice && !voices(next.language)?.includes(next.reference_voice)) {
+      const { reference_voice, ...rest } = next;
+      onChange(rest);
+    } else onChange(next);
+  }} />;
+}
 
 function GoogleSpeakerFields({ speakers, names, onChange }: {
   speakers: GoogleSpeaker[]; names: readonly string[]; onChange: (speakers: GoogleSpeaker[]) => void;
@@ -130,7 +143,10 @@ export function SpeechSettingsDialog({ route, models, initial, transcriptNames, 
            : forms.get(key)?.id === 'forms/jassieai/speech/model/jassie-beat.json'
              ? <JassieBeatSpeechForm key={reset} value={value.providers[key] ?? {}}
                onChange={options => setValue(current => ({ ...current, providers: { ...current.providers, [key]: options } }))} />
-           : Object.hasOwn(speechProviderFields, key) ? <div className="image-settings-fields">{speechProviderFields[key].map(field => {
+            : key === 'soynade' ? <SoynadeFields key={reset} schema={forms.get(key)!.schema} value={value.providers[key] ?? {}}
+              language={native ? undefined : value.general.language}
+              onChange={options => setValue(current => ({ ...current, providers: { ...current.providers, [key]: options } }))} />
+            : Object.hasOwn(speechProviderFields, key) ? <div className="image-settings-fields">{speechProviderFields[key].map(field => {
             const branch = speechFieldContainer(key) ?? (key === 'speko' && field.key !== 'workload' ? 'intent' : undefined);
             const properties = forms.get(key)?.schema.properties;
             if (!(branch ? properties?.[branch]?.properties?.[field.key] : properties?.[field.key])) return null;

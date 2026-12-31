@@ -323,7 +323,7 @@ export async function readSpeech(endpoint: GatewaySpeechEndpoint, response: Resp
   }
   signal?.throwIfAborted();
   if (!size) throw new GatewayError('The gateway did not return speech audio.');
-  if (provider === 'sawtakarabi' && type === 'audio/wav' && !saved) {
+  if ((provider === 'sawtakarabi' || provider === 'soynade') && type === 'audio/wav' && !saved) {
     // The verified stream has finished. The 44-byte header may span multiple network chunks.
     if (size <= 44 || size % 2) throw new GatewayError('Incomplete WAV audio.');
     const blob = new Blob(chunks);

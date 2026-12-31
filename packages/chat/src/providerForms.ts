@@ -15,6 +15,11 @@ type RegisteredForm = {
 };
 const forms: readonly RegisteredForm[] = directory.forms as unknown as RegisteredForm[];
 
+// Use the catalog's language groups rather than keeping a second list of speakers in the client.
+export function soynadeSpeakers(schema: FormSchema, language: unknown) {
+  return schema.definitions?.[language === 'fr' || language === 'en' ? language : 'west']?.enum;
+}
+
 export function resolveProviderForm({ provider, type, route, model, tags = [] }: FormContext) {
   if (!route || (model && !model.startsWith(`${provider}/`))) return;
   let winner: RegisteredForm | undefined;
