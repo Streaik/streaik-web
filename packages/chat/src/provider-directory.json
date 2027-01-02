@@ -1,5 +1,5 @@
 {
-  "sourceManifestSha256": "ae985f22d9d58b22c4b909f49f16dbb61b83a5010309c1d110d39c1908617119",
+  "sourceManifestSha256": "d83b7c82d38a27714713a42739b214707a0576cd6451ccb160a1a7a050967cf0",
   "providers": [
     {
       "id": "openai",
@@ -4969,7 +4969,7 @@
       "urls": {
         "homepage": "https://agentcommons.io",
         "pricing": "https://www.agentcommons.io/plans",
-        "docs": "https://agentcommons.io/docs",
+        "docs": "https://docs.agentcommons.io/docs",
         "termsOfService": "https://www.agentcommons.io/terms",
         "privacyPolicy": "https://www.agentcommons.io/privacy"
       }
@@ -6698,8 +6698,8 @@
       }
     },
     {
-      "id": "siema_ai",
-      "name": "siema_ai",
+      "id": "siemaai",
+      "name": "siemaai",
       "description": "OpenAI-compatible API for open-weight language models optimized for Polish, including Bielik and Qwen, with prepaid PLN billing, no prompt storage and processing within the European Union.",
       "category": "model_provider",
       "country": "PL",
@@ -9459,8 +9459,8 @@
         "homepage": "https://cortecs.ai",
         "docs": "https://docs.cortecs.ai",
         "pricing": "https://cortecs.ai/pricing",
-        "privacyPolicy": "https://cortecs.ai/privacyPolicy",
-        "termsOfService": "https://cortecs.ai/termsOfUse"
+        "privacyPolicy": "https://cortecs.ai/privacy-policy",
+        "termsOfService": "https://cortecs.ai/terms-and-conditions"
       },
       "apiBaseUrl": "https://api.cortecs.ai",
       "endpoints": {
@@ -10012,7 +10012,7 @@
       ],
       "urls": {
         "homepage": "https://www.horay.ai",
-        "docs": "https://www.horay.ai/docs",
+        "docs": "https://docs.horay.ai",
         "pricing": "https://www.horay.ai/pricing",
         "privacyPolicy": "https://www.horay.ai/privacy-policy",
         "termsOfService": "https://www.horay.ai/terms-of-service"
@@ -10211,7 +10211,7 @@
       ],
       "urls": {
         "homepage": "https://platform.stepfun.ai",
-        "pricing": "https://platform.stepfun.ai/docs/pricing/details",
+        "pricing": "https://platform.stepfun.ai/docs/en/guides/pricing/details",
         "docs": "https://platform.stepfun.ai/docs/en/overview/concept",
         "privacyPolicy": "https://platform.stepfun.com/legal/privacy-policy.html",
         "termsOfService": "https://platform.stepfun.com/legal/user-agreement.html"
@@ -12729,7 +12729,7 @@
       "urls": {
         "homepage": "https://verda.com",
         "docs": "https://docs.verda.com",
-        "pricing": "https://docs.verda.com/inference/pricing-and-billing",
+        "pricing": "https://docs.verda.com/account/billing/pricing-and-billing/",
         "privacyPolicy": "https://verda.com/privacy-policy",
         "termsOfService": "https://verda.com/terms-and-conditions",
         "console": "https://console.verda.com"
@@ -13379,17 +13379,6 @@
         "docs": "https://developers.lighton.ai",
         "privacyPolicy": "https://developers.lighton.ai/legal/privacy-policy",
         "termsOfService": "https://developers.lighton.ai/legal/terms-of-service"
-      }
-    },
-    {
-      "id": "clarifai",
-      "name": "Clarifai",
-      "description": "A platform for deploying and using AI models through APIs.",
-      "category": "model_provider",
-      "country": "US",
-      "urls": {
-        "homepage": "https://www.clarifai.com",
-        "docs": "https://docs.clarifai.com/resources/api-overview/"
       }
     },
     {
@@ -14102,7 +14091,7 @@
         "homepage": "https://grunden.ai/",
         "docs": "https://grunden.ai/docs",
         "pricing": "https://grunden.ai/pricing/",
-        "privacyPolicy": "https://grunden.ai/privacy/",
+        "privacyPolicy": "https://grunden.ai/privacy-policy/",
         "termsOfService": "https://grunden.ai/terms/",
         "console": "https://core.grunden.ai/"
       }
@@ -14284,8 +14273,8 @@
         "homepage": "https://www.hasab.ai",
         "docs": "https://developer.hasab.ai",
         "console": "https://hasab.ai/dashboard",
-        "privacyPolicy": "https://www.hasab.ai/privacy",
-        "termsOfService": "https://www.hasab.ai/terms"
+        "privacyPolicy": "https://www.hasab.ai/privacy-policy",
+        "termsOfService": "https://www.hasab.ai/terms-conditions"
       }
     },
     {
@@ -18199,6 +18188,20 @@
         "privacyPolicy": "https://deepslate.eu/privacy-policy",
         "termsOfService": "https://deepslate.eu/terms-of-service"
       }
+    },
+    {
+      "id": "genplenty",
+      "name": "GenPlenty",
+      "description": "Generate images from text, animate stills with motion prompts and check credit estimates before rendering.",
+      "category": "media_voice",
+      "country": "HK",
+      "urls": {
+        "homepage": "https://genplenty.com",
+        "docs": "https://github.com/CreativeValue/genplenty-mcp",
+        "pricing": "https://genplenty.com/pricing",
+        "privacyPolicy": "https://genplenty.com/privacy",
+        "termsOfService": "https://genplenty.com/terms"
+      }
     }
   ],
   "forms": [
@@ -19405,8 +19408,8 @@
       }
     },
     {
-      "id": "forms/siema_ai/language.json",
-      "provider": "siema_ai",
+      "id": "forms/siemaai/language.json",
+      "provider": "siemaai",
       "type": "language",
       "routes": [
         "/api/chat",
@@ -19415,7 +19418,7 @@
       "priority": 0,
       "schema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
-        "title": "siema_ai",
+        "title": "siemaai",
         "type": "object",
         "properties": {
           "reasoning_effort": {
@@ -20750,6 +20753,96 @@
               {
                 "title": "Web search and fetch",
                 "const": "auto"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "forms/morse/language.json",
+      "provider": "morse",
+      "type": "language",
+      "routes": [
+        "/api/chat",
+        "/v1/chat/completions",
+        "/v1/messages",
+        "/v1/responses"
+      ],
+      "priority": 0,
+      "schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "provider": {
+            "type": "object",
+            "title": "Routing",
+            "properties": {
+              "min_privacy": {
+                "type": "string",
+                "title": "Minimum privacy",
+                "enum": [
+                  "anon",
+                  "private",
+                  "tee"
+                ]
+              },
+              "allow_fallbacks": {
+                "type": "boolean",
+                "title": "Allow fallbacks"
+              },
+              "max_price": {
+                "type": "object",
+                "title": "Max USD per million tokens",
+                "properties": {
+                  "prompt": {
+                    "type": "number",
+                    "title": "Prompt"
+                  },
+                  "completion": {
+                    "type": "number",
+                    "title": "Completion"
+                  }
+                }
+              }
+            }
+          },
+          "privacy_veil": {
+            "title": "Privacy Veil",
+            "oneOf": [
+              {
+                "title": "Off",
+                "const": false
+              },
+              {
+                "title": "On",
+                "const": true
+              },
+              {
+                "title": "Restore prose",
+                "const": {
+                  "restore": "prose"
+                }
+              },
+              {
+                "title": "Restore prose and report",
+                "const": {
+                  "report": true,
+                  "restore": "prose"
+                }
+              },
+              {
+                "title": "Keep placeholders",
+                "const": {
+                  "restore": "none"
+                }
+              },
+              {
+                "title": "Keep placeholders and report",
+                "const": {
+                  "report": true,
+                  "restore": "none"
+                }
               }
             ]
           }
@@ -23807,6 +23900,163 @@
       }
     },
     {
+      "id": "forms/perplexity/language/tag/agent.json",
+      "provider": "perplexity",
+      "type": "language",
+      "routes": [
+        "/api/chat"
+      ],
+      "tag": "agent",
+      "priority": 2,
+      "schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "title": "Perplexity Agent",
+        "type": "object",
+        "properties": {
+          "max_steps": {
+            "title": "Max research steps",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500
+          },
+          "language_preference": {
+            "title": "Response language",
+            "type": "string",
+            "pattern": "^[a-zA-Z]{2}$"
+          },
+          "tools": {
+            "title": "Tools",
+            "type": "array",
+            "items": {
+              "$ref": "#/definitions/tool"
+            }
+          }
+        },
+        "definitions": {
+          "tool": {
+            "type": "object",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "title": "Tool",
+                "type": "string",
+                "examples": [
+                  "web_search",
+                  "fetch_url",
+                  "image_search",
+                  "finance_search",
+                  "people_search",
+                  "sandbox",
+                  "browser"
+                ]
+              }
+            },
+            "allOf": [
+              {
+                "if": {
+                  "properties": {
+                    "type": {
+                      "const": "web_search"
+                    }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "search_type": {
+                      "title": "Search type",
+                      "enum": [
+                        "web",
+                        "fast"
+                      ]
+                    },
+                    "max_results": {
+                      "title": "Max results",
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 50
+                    },
+                    "filters": {
+                      "type": "object",
+                      "properties": {
+                        "search_recency_filter": {
+                          "title": "Recency",
+                          "enum": [
+                            "hour",
+                            "day",
+                            "week",
+                            "month",
+                            "year"
+                          ]
+                        },
+                        "search_domain_filter": {
+                          "title": "Domains",
+                          "type": "array",
+                          "maxItems": 200,
+                          "items": {
+                            "type": "string",
+                            "maxLength": 253
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "type": {
+                      "const": "fetch_url"
+                    }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "max_urls": {
+                      "title": "Max URLs",
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 10
+                    }
+                  }
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "type": {
+                      "const": "image_search"
+                    }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "max_results": {
+                      "title": "Max results",
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 30
+                    },
+                    "filters": {
+                      "type": "object",
+                      "properties": {
+                        "safe_search": {
+                          "title": "Safe search",
+                          "type": "boolean"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
       "id": "forms/google/speech.json",
       "provider": "google",
       "type": "speech",
@@ -26369,6 +26619,825 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 100
+          }
+        }
+      }
+    },
+    {
+      "id": "forms/openrouter/language.json",
+      "provider": "openrouter",
+      "type": "language",
+      "routes": [
+        "/api/chat",
+        "/v1/responses"
+      ],
+      "priority": 0,
+      "schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "title": "OpenRouter Responses settings",
+        "type": "object",
+        "properties": {
+          "provider": {
+            "title": "Routing",
+            "type": "object",
+            "properties": {
+              "sort": {
+                "title": "Sort",
+                "enum": [
+                  "price",
+                  "throughput",
+                  "latency",
+                  "exacto"
+                ]
+              },
+              "order": {
+                "title": "Order",
+                "type": "array",
+                "items": {
+                  "$ref": "#/definitions/providerSlug"
+                }
+              },
+              "only": {
+                "title": "Only",
+                "type": "array",
+                "items": {
+                  "$ref": "#/definitions/providerSlug"
+                }
+              },
+              "ignore": {
+                "title": "Ignore",
+                "type": "array",
+                "items": {
+                  "$ref": "#/definitions/providerSlug"
+                }
+              },
+              "allow_fallbacks": {
+                "title": "Allow fallbacks",
+                "type": "boolean"
+              },
+              "require_parameters": {
+                "title": "Require parameters",
+                "type": "boolean"
+              },
+              "data_collection": {
+                "title": "Data collection",
+                "enum": [
+                  "allow",
+                  "deny"
+                ]
+              },
+              "zdr": {
+                "title": "Zero data retention",
+                "type": "boolean"
+              },
+              "tee": {
+                "title": "TEE",
+                "type": "boolean"
+              }
+            }
+          },
+          "service_tier": {
+            "title": "Service tier",
+            "enum": [
+              "auto",
+              "default",
+              "fast",
+              "flex",
+              "priority",
+              "scale",
+              "ultrafast"
+            ]
+          },
+          "tools": {
+            "title": "Tools",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "allOf": [
+                {
+                  "if": {
+                    "properties": {
+                      "type": {
+                        "const": "openrouter:web_search"
+                      }
+                    }
+                  },
+                  "then": {
+                    "properties": {
+                      "parameters": {
+                        "title": "Web search",
+                        "type": "object",
+                        "properties": {
+                          "engine": {
+                            "title": "Engine",
+                            "enum": [
+                              "auto",
+                              "native",
+                              "exa",
+                              "parallel",
+                              "firecrawl",
+                              "perplexity"
+                            ]
+                          },
+                          "max_results": {
+                            "title": "Max results",
+                            "type": "integer",
+                            "minimum": 1
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "if": {
+                    "properties": {
+                      "type": {
+                        "const": "openrouter:web_fetch"
+                      }
+                    }
+                  },
+                  "then": {
+                    "properties": {
+                      "parameters": {
+                        "title": "Web fetch",
+                        "type": "object",
+                        "properties": {
+                          "engine": {
+                            "title": "Engine",
+                            "enum": [
+                              "auto",
+                              "native",
+                              "openrouter",
+                              "exa",
+                              "parallel",
+                              "firecrawl"
+                            ]
+                          },
+                          "max_uses": {
+                            "title": "Max uses",
+                            "type": "integer",
+                            "minimum": 1
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "if": {
+                    "properties": {
+                      "type": {
+                        "const": "openrouter:image_generation"
+                      }
+                    }
+                  },
+                  "then": {
+                    "properties": {
+                      "parameters": {
+                        "title": "Image generation",
+                        "type": "object",
+                        "properties": {
+                          "model": {
+                            "title": "Model",
+                            "type": "string"
+                          },
+                          "size": {
+                            "title": "Size",
+                            "type": "string"
+                          },
+                          "quality": {
+                            "title": "Quality",
+                            "enum": [
+                              "auto",
+                              "low",
+                              "medium",
+                              "high"
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "if": {
+                    "properties": {
+                      "type": {
+                        "const": "openrouter:datetime"
+                      }
+                    }
+                  },
+                  "then": {
+                    "properties": {
+                      "parameters": {
+                        "title": "Date & Time",
+                        "type": "object",
+                        "properties": {
+                          "timezone": {
+                            "title": "Time zone",
+                            "type": "string"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "if": {
+                    "properties": {
+                      "type": {
+                        "const": "openrouter:advisor"
+                      }
+                    }
+                  },
+                  "then": {
+                    "properties": {
+                      "parameters": {
+                        "title": "Advisor",
+                        "type": "object",
+                        "properties": {
+                          "model": {
+                            "title": "Model",
+                            "type": "string"
+                          },
+                          "instructions": {
+                            "title": "Instructions",
+                            "type": "string"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        },
+        "definitions": {
+          "providerSlug": {
+            "$comment": "OpenRouter provider names and slugs. Keep saved endpoint-specific and future slugs valid.",
+            "anyOf": [
+              {
+                "const": "ai21",
+                "title": "AI21"
+              },
+              {
+                "const": "aion-labs",
+                "title": "AionLabs"
+              },
+              {
+                "const": "akashml",
+                "title": "AkashML"
+              },
+              {
+                "const": "alchemy",
+                "title": "Alchemy"
+              },
+              {
+                "const": "alibaba",
+                "title": "Alibaba"
+              },
+              {
+                "const": "amazon-bedrock",
+                "title": "Amazon Bedrock"
+              },
+              {
+                "const": "amazon-nova",
+                "title": "Amazon Nova"
+              },
+              {
+                "const": "ambient",
+                "title": "Ambient"
+              },
+              {
+                "const": "antdigital",
+                "title": "Ant Digital"
+              },
+              {
+                "const": "anthropic",
+                "title": "Anthropic"
+              },
+              {
+                "const": "anyscale",
+                "title": "Anyscale"
+              },
+              {
+                "const": "arcee-ai",
+                "title": "Arcee AI"
+              },
+              {
+                "const": "assemblyai",
+                "title": "AssemblyAI"
+              },
+              {
+                "const": "atlas-cloud",
+                "title": "AtlasCloud"
+              },
+              {
+                "const": "avian",
+                "title": "Avian"
+              },
+              {
+                "const": "azure",
+                "title": "Azure"
+              },
+              {
+                "const": "baidu",
+                "title": "Baidu"
+              },
+              {
+                "const": "baseten",
+                "title": "BaseTen"
+              },
+              {
+                "const": "black-forest-labs",
+                "title": "Black Forest Labs"
+              },
+              {
+                "const": "celeris",
+                "title": "Celeris"
+              },
+              {
+                "const": "cerebras",
+                "title": "Cerebras"
+              },
+              {
+                "const": "chutes",
+                "title": "Chutes"
+              },
+              {
+                "const": "cirrascale",
+                "title": "Cirrascale"
+              },
+              {
+                "const": "clarifai",
+                "title": "Clarifai"
+              },
+              {
+                "const": "claude-on-aws",
+                "title": "Claude Platform on AWS"
+              },
+              {
+                "const": "cloudflare",
+                "title": "Cloudflare"
+              },
+              {
+                "const": "cohere",
+                "title": "Cohere"
+              },
+              {
+                "const": "confidential-ai",
+                "title": "Confidential AI"
+              },
+              {
+                "const": "coreweave",
+                "title": "CoreWeave"
+              },
+              {
+                "const": "cosine",
+                "title": "Cosine"
+              },
+              {
+                "const": "crucible",
+                "title": "Crucible"
+              },
+              {
+                "const": "crusoe",
+                "title": "Crusoe"
+              },
+              {
+                "const": "darkbloom",
+                "title": "Darkbloom"
+              },
+              {
+                "const": "databricks",
+                "title": "Databricks"
+              },
+              {
+                "const": "decart",
+                "title": "Decart"
+              },
+              {
+                "const": "deepgram",
+                "title": "Deepgram"
+              },
+              {
+                "const": "deepinfra",
+                "title": "DeepInfra"
+              },
+              {
+                "const": "deepseek",
+                "title": "DeepSeek"
+              },
+              {
+                "const": "dekallm",
+                "title": "DekaLLM"
+              },
+              {
+                "const": "digitalocean",
+                "title": "DigitalOcean"
+              },
+              {
+                "const": "doubleword",
+                "title": "Doubleword"
+              },
+              {
+                "const": "elevenlabs",
+                "title": "ElevenLabs"
+              },
+              {
+                "const": "fake-provider",
+                "title": "FakeProvider"
+              },
+              {
+                "const": "featherless",
+                "title": "Featherless"
+              },
+              {
+                "const": "fireworks",
+                "title": "Fireworks"
+              },
+              {
+                "const": "fish-audio",
+                "title": "Fish Audio"
+              },
+              {
+                "const": "friendli",
+                "title": "Friendli"
+              },
+              {
+                "const": "gmicloud",
+                "title": "GMICloud"
+              },
+              {
+                "const": "google-vertex",
+                "title": "Google"
+              },
+              {
+                "const": "google-ai-studio",
+                "title": "Google AI Studio"
+              },
+              {
+                "const": "groq",
+                "title": "Groq"
+              },
+              {
+                "const": "heygen",
+                "title": "HeyGen"
+              },
+              {
+                "const": "hyperbolic",
+                "title": "Hyperbolic"
+              },
+              {
+                "const": "inception",
+                "title": "Inception"
+              },
+              {
+                "const": "inceptron",
+                "title": "Inceptron"
+              },
+              {
+                "const": "inferact-vllm",
+                "title": "Inferact vLLM"
+              },
+              {
+                "const": "inference-net",
+                "title": "InferenceNet"
+              },
+              {
+                "const": "infermatic",
+                "title": "Infermatic"
+              },
+              {
+                "const": "inflection",
+                "title": "Inflection"
+              },
+              {
+                "const": "inworld",
+                "title": "Inworld"
+              },
+              {
+                "const": "io-net",
+                "title": "Io Net"
+              },
+              {
+                "const": "ionstream",
+                "title": "Ionstream"
+              },
+              {
+                "const": "juice",
+                "title": "Juice"
+              },
+              {
+                "const": "krea",
+                "title": "Krea"
+              },
+              {
+                "const": "kt",
+                "title": "KT"
+              },
+              {
+                "const": "langchain",
+                "title": "LangChain"
+              },
+              {
+                "const": "liquid",
+                "title": "Liquid"
+              },
+              {
+                "const": "makora",
+                "title": "Makora"
+              },
+              {
+                "const": "mancer",
+                "title": "Mancer 2"
+              },
+              {
+                "const": "mara",
+                "title": "Mara"
+              },
+              {
+                "const": "meta",
+                "title": "Meta"
+              },
+              {
+                "const": "minimax",
+                "title": "Minimax"
+              },
+              {
+                "const": "mistral",
+                "title": "Mistral"
+              },
+              {
+                "const": "modal",
+                "title": "Modal"
+              },
+              {
+                "const": "modelrun",
+                "title": "ModelRun"
+              },
+              {
+                "const": "modular",
+                "title": "Modular"
+              },
+              {
+                "const": "moonshotai",
+                "title": "Moonshot AI"
+              },
+              {
+                "const": "morph",
+                "title": "Morph"
+              },
+              {
+                "const": "near-ai",
+                "title": "Near AI"
+              },
+              {
+                "const": "nebius",
+                "title": "Nebius"
+              },
+              {
+                "const": "nex-agi",
+                "title": "Nex AGI"
+              },
+              {
+                "const": "nextbit",
+                "title": "NextBit"
+              },
+              {
+                "const": "novita",
+                "title": "Novita"
+              },
+              {
+                "const": "nscale",
+                "title": "Nscale"
+              },
+              {
+                "const": "nvidia",
+                "title": "Nvidia"
+              },
+              {
+                "const": "ollama",
+                "title": "Ollama"
+              },
+              {
+                "const": "openai",
+                "title": "OpenAI"
+              },
+              {
+                "const": "open-inference",
+                "title": "OpenInference"
+              },
+              {
+                "const": "ornn",
+                "title": "Ornn"
+              },
+              {
+                "const": "parallel",
+                "title": "Parallel"
+              },
+              {
+                "const": "parasail",
+                "title": "Parasail"
+              },
+              {
+                "const": "pareto-inference",
+                "title": "Pareto Inference"
+              },
+              {
+                "const": "pareto-alpha",
+                "title": "ParetoAlpha"
+              },
+              {
+                "const": "particle-ai",
+                "title": "Particle AI"
+              },
+              {
+                "const": "pearl-research",
+                "title": "Pearl Research"
+              },
+              {
+                "const": "perceptron",
+                "title": "Perceptron"
+              },
+              {
+                "const": "perplexity",
+                "title": "Perplexity"
+              },
+              {
+                "const": "phala",
+                "title": "Phala"
+              },
+              {
+                "const": "poolside",
+                "title": "Poolside"
+              },
+              {
+                "const": "primalabs",
+                "title": "PrimaLabs"
+              },
+              {
+                "const": "primeintellect",
+                "title": "PrimeIntellect"
+              },
+              {
+                "const": "quiver",
+                "title": "Quiver"
+              },
+              {
+                "const": "recraft",
+                "title": "Recraft"
+              },
+              {
+                "const": "recursive",
+                "title": "Recursive"
+              },
+              {
+                "const": "reflection",
+                "title": "Reflection"
+              },
+              {
+                "const": "reka",
+                "title": "Reka"
+              },
+              {
+                "const": "relace",
+                "title": "Relace"
+              },
+              {
+                "const": "respan",
+                "title": "Respan"
+              },
+              {
+                "const": "river",
+                "title": "River"
+              },
+              {
+                "const": "runway",
+                "title": "Runway"
+              },
+              {
+                "const": "sail-research",
+                "title": "Sail Research"
+              },
+              {
+                "const": "sakana",
+                "title": "Sakana AI"
+              },
+              {
+                "const": "sambanova",
+                "title": "SambaNova"
+              },
+              {
+                "const": "scaledown",
+                "title": "ScaleDown"
+              },
+              {
+                "const": "seed",
+                "title": "Seed"
+              },
+              {
+                "const": "siliconflow",
+                "title": "SiliconFlow"
+              },
+              {
+                "const": "sourceful",
+                "title": "Sourceful"
+              },
+              {
+                "const": "speechify",
+                "title": "Speechify"
+              },
+              {
+                "const": "stealth",
+                "title": "Stealth"
+              },
+              {
+                "const": "stepfun",
+                "title": "StepFun"
+              },
+              {
+                "const": "streamlake",
+                "title": "StreamLake"
+              },
+              {
+                "const": "subquadratic",
+                "title": "Subquadratic"
+              },
+              {
+                "const": "switchpoint",
+                "title": "Switchpoint"
+              },
+              {
+                "const": "tencent",
+                "title": "Tencent"
+              },
+              {
+                "const": "tenstorrent",
+                "title": "Tenstorrent"
+              },
+              {
+                "const": "thinkingmachines",
+                "title": "Thinking Machines"
+              },
+              {
+                "const": "tinfoil",
+                "title": "Tinfoil"
+              },
+              {
+                "const": "together",
+                "title": "Together"
+              },
+              {
+                "const": "typesafe",
+                "title": "TypeSafe"
+              },
+              {
+                "const": "unbiased",
+                "title": "Unbiased"
+              },
+              {
+                "const": "upstage",
+                "title": "Upstage"
+              },
+              {
+                "const": "venice",
+                "title": "Venice"
+              },
+              {
+                "const": "voyageai",
+                "title": "VoyageAI by MongoDB"
+              },
+              {
+                "const": "wafer",
+                "title": "Wafer"
+              },
+              {
+                "const": "xai",
+                "title": "xAI"
+              },
+              {
+                "const": "xiaomi",
+                "title": "Xiaomi"
+              },
+              {
+                "const": "z-ai",
+                "title": "Z.AI"
+              },
+              {
+                "type": "string"
+              }
+            ]
           }
         }
       }
