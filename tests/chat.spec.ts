@@ -10797,6 +10797,59 @@ test('native provider settings match active chat models and send only the Decisi
   await expect(settings.getByRole('tab', { name: 'Together AI', exact: true })).toHaveCount(0);
 });
 
+test('Perplexity Agent sends optional native hosted tools only for tagged models', { tag: '@provider-forms' }, async ({ page }) => {
+  const model = 'perplexity/agent/openai/research-fixture';
+  const requests: { model: string; providerMetadata?: unknown }[] = [];
+  await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [
+    { id: model, type: 'language', tags: ['agent'] }, { id: 'perplexity/orchestrator/chat-fixture', type: 'language' },
+  ] } }));
+  await page.route('**/gateway/api/chat', route => {
+    requests.push(route.request().postDataJSON());
+    return route.fulfill({ headers: { 'content-type': 'text/event-stream', 'x-vercel-ai-ui-message-stream': 'v1' },
+      body: sse(`Reply ${requests.length}`, requests.length, requests.at(-1)!.model) });
+  });
+  await page.goto('/');
+  await showSettings(page); await addKey(page, 'Perplexity', 'fixture-key'); await closeSettings(page);
+  await chooseModel(page, 'agent/openai/research-fixture');
+  const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
+  const tab = dialog.getByRole('tab', { name: 'Perplexity', exact: true });
+  const settings = page.getByRole('button', { name: 'Chat settings', exact: true });
+  const toggle = (name: string) => dialog.getByRole('switch', { name, exact: true });
+  const send = async (count: number) => {
+    const composer = page.getByRole('textbox', { name: 'Message', exact: true });
+    await composer.fill(`Request ${count}`); await composer.press('Enter');
+    await expect(page.getByText(`Reply ${count}`, { exact: true })).toBeVisible();
+    return requests[count - 1].providerMetadata;
+  };
+  await settings.click(); await tab.click();
+  await expect(dialog.getByLabel('Search type')).toHaveCount(0);
+  await dialog.getByLabel('Max research steps').fill('500');
+  await dialog.getByLabel('Response language').fill('nl');
+  for (const title of ['Web search', 'Fetch URL', 'Image search', 'Finance search', 'People search', 'Sandbox', 'Browser']) {
+    await expect(toggle(title)).not.toBeChecked(); await toggle(title).check();
+  }
+  await dialog.getByLabel('Search type').selectOption('fast');
+  await dialog.getByLabel('Recency').selectOption('week');
+  await dialog.getByLabel('Domains').fill('-example.org');
+  await dialog.getByLabel('Max results').first().fill('50');
+  await dialog.getByLabel('Max URLs').fill('10');
+  await dialog.getByLabel('Max results').last().fill('30');
+  await dialog.getByLabel('Safe search').selectOption('false');
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+  expect(await send(1)).toEqual({ perplexity: { max_steps: 500, language_preference: 'nl', tools: [
+    { type: 'web_search', search_type: 'fast', max_results: 50, filters: { search_recency_filter: 'week', search_domain_filter: ['-example.org'] } },
+    { type: 'fetch_url', max_urls: 10 }, { type: 'image_search', max_results: 30, filters: { safe_search: false } },
+    { type: 'finance_search' }, { type: 'people_search' }, { type: 'sandbox' }, { type: 'browser' },
+  ] } });
+  await page.getByRole('button', { name: 'Model', exact: true }).click();
+  await page.getByRole('option', { name: 'agent/openai/research-fixture', exact: true }).click();
+  await page.getByRole('option', { name: 'orchestrator/chat-fixture', exact: true }).click();
+  await page.keyboard.press('Escape');
+  await settings.click(); await expect(tab).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+  expect(await send(2)).toBeUndefined();
+});
+
 test('Google settings and composer tool badges persist native values and clear independently', { tag: '@provider-forms' }, async ({ page }) => {
   const gemini = 'google/gemini-3.8-flash';
   const requests: { model: string; providerMetadata?: unknown }[] = [];
