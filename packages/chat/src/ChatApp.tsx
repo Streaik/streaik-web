@@ -288,7 +288,7 @@ const Message = memo(function Message({ message, showMessageTokens, showProvider
   const csv = useMemo(() => message.role === 'assistant' ? csvPreviewAttachments(message.id,
     groups.filter(group => group.type === 'text'), attachments) : undefined, [message.id, message.role, groups, attachments]);
   const menuFiles = csv?.files.length ? [...(attachments ?? []), ...csv.files] : attachments;
-  if (!groups.length && !attachments?.length) return null;
+  if (!groups.length && !attachments?.length && !(message.role === 'assistant' && message.parts.some(part => part.type === 'source-url' && httpLink(part.url)))) return null;
   return <><article className="chat-message" data-role={message.role} aria-label={t(user ? 'You' : 'Assistant')}>
     {user ? <MessageTime timestamp={message.metadata?.timestamp} /> : <AssistantHeader message={message} showProviderLogo={showProviderLogo} />}
     <div className="chat-message-body">

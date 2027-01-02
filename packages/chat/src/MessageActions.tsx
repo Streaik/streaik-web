@@ -4,6 +4,7 @@ import type { IconName } from '@streaik/themes';
 import { useState } from 'react';
 import { OutputAttachmentMenu } from './AssistantAttachments';
 import { ChatIcon } from './ChatIcon';
+import { MessageSources } from './MessageSources';
 import { agentCheckLabels, agentCheckResults } from './agentEvaluations';
 import { browserNumberFormat, useAppTranslation } from './i18n';
 import { messageCost, messageTokens, nonnegativeNumber } from './messageMetadata';
@@ -78,6 +79,7 @@ export function MessageActions({ message, userText, showMessageTokens, showMetri
         <ChatIcon name={passed === checks.length ? 'check' : 'agents'} />{passed}/{checks.length}
       </span>
     </Tooltip>}
+    <MessageSources message={message} container={menuContainer} />
     {copyStatus && <span role="status">{t(copyStatus)}</span>}
     {speechState?.phase === 'generating' && <span role="status">{t('Generating speech…')}</span>}
     {speechState?.phase === 'blocked' && <span role="status">{t('Select Read aloud again to play this message.')}</span>}

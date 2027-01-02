@@ -3,6 +3,7 @@ import type { ChatTransport, InferUIMessageChunk, JSONSchema7, ToolSet } from 'a
 import { hasThinkingEstimates, isResumable, maxAnthropicResumptions, nativeAnthropicStream, withAnthropicResumptionBeta } from './anthropicResumption.ts';
 import { anthropicEditor, anthropicMemory, anthropicMemoryName, applyPatchName, hasApplyPatch } from './nativeEditors.ts';
 import { asRecord, createDirectMetrics } from './directMetrics.ts';
+import { nativeSources } from './nativeSources.ts';
 import type { DirectMetricsOptions } from './directMetrics.ts';
 import { chatToolChoice, GatewayError } from './index.ts';
 import type { ChatMessage, ChatMessageMetadata, NativeChatEndpoint } from './index.ts';
@@ -402,12 +403,13 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
       // The gateway enforces required choice on the wire. The SDK cannot see a hosted call
       // completed in an internal round and would otherwise reject a valid final text reply.
       const requiredByGateway = toolChoice === 'required' && target.gateway && (skills.length > 0 || mcp.length > 0);
+      const sources = nativeSources(endpoint);
       const result = streamText({
         model: adapter, messages: managedProvider === 'scispace' ? [{ role: 'user', content: '' }] : await convertToModelMessages(preparedHistory, { tools, ignoreIncompleteToolCalls: true }),
         instructions, tools, toolChoice: !requiredByGateway && (Object.keys(tools).length || nativeTools.length || target.gateway && skills.length || mcp.length)
           ? chatToolChoice(toolChoice) : undefined,
         ...(typeof anthropicLimit === 'number' && { maxOutputTokens: anthropicLimit }),
-        abortSignal, maxRetries: 0, includeRawChunks: target.gateway || target.gatewayErrors || !!direct || !!mcpOutput || resume || estimateThinking,
+        abortSignal, maxRetries: 0, includeRawChunks: true,
         // The Agents Responses endpoint accepts plain (non-strict) function schemas only.
         ...(endpoint === '/v1/responses' ? { providerOptions: { openai: { store: false, passThroughUnsupportedFiles: true,
           ...(target.requestBody && { strictJsonSchema: false }) } } }
@@ -419,6 +421,7 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
       });
       let stream = result.toUIMessageStream<ChatMessage>({
         originalMessages: messages,
+        sendSources: true,
         sendStart: !hostedActivity && !managed,
         onError: (error) => {
           if (error instanceof GatewayError) return error.message;
@@ -433,6 +436,7 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
           return 'The selected chat route could not complete the request.';
         },
         messageMetadata: ({ part }) => {
+          if (part.type === 'raw') sources.observe(part.rawValue);
           if (part.type === 'raw') mcpOutput?.observe(part.rawValue);
           if (part.type === 'raw') formCapture?.observe(part.rawValue);
           if (direct) direct.observe(part);
@@ -466,7 +470,7 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
             ...(metrics || copilotReply || estimatedThinkingTokens !== undefined ? { providerMetadata: { ...thinkingProgress, ...(metrics && { gateway: metrics }),
               ...(copilotReply && { copilot: copilotReply }) } } : {}) };
         },
-      });
+      }).pipeThrough(sources.stream);
       if (anthropic && endpoint === '/v1/responses' && hostedActivity) {
         // The MCP replay item and the live activity describe the same invocation.
         // Prefer the activity card, which retains the structured tool output.
