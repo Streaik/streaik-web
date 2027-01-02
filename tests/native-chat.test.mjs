@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { readUIMessageStream } from 'ai';
+import { parseConversation } from '../packages/chat/src/conversationTransfer.ts';
 import { createDirectChat, createGateway, gatewayChatEndpoints, isOpenAICompaction, modelCatalogRows, nativeChatEndpoints, openAIProgramContinuation } from '../packages/gateway/src/index.ts';
 import { isClientToolSearch, searchClientTools, searchLocalToolCatalog } from '../packages/chat/src/clientToolSearch.ts';
 import { activeChatTools, runLocalTool } from '../packages/chat/src/localPlugins.ts';
@@ -263,6 +264,64 @@ function response(endpoint, model, bridged = false) {
 
 async function send(transport, model, extras = {}) {
   return Array.fromAsync(await transport.sendMessages({ chatId: 'conversation', messages, body: { model }, trigger: 'submit-message', ...extras }));
+}
+
+test('API Chat source parts retain their IDs and metadata without becoming native prompt text', async () => {
+  const source = { type: 'source-url', sourceId: 'provided-id', title: 'Evidence', url: 'https://example.test/a',
+    providerMetadata: { google: { raw: { type: 'place_citation', name: 'Museum', start_index: 4 } } } };
+  let posted;
+  const model = 'openai/gpt-5';
+  const client = createGateway(root, () => ({}), async (url, init) => {
+    posted = JSON.parse(init.body);
+    return String(url).endsWith('/api/chat') ? sse([
+      { type: 'start', messageId: 'assistant-id' }, { type: 'text-start', id: 'a' },
+      { type: 'text-delta', id: 'a', delta: 'original' }, { type: 'text-end', id: 'a' }, source,
+      { type: 'finish', finishReason: 'stop' }, '[DONE]',
+    ]) : response(chat, model);
+  });
+  const stream = await client.chatTransport('/api/chat').sendMessages({ chatId: 'conversation', messages, body: { model }, trigger: 'submit-message' });
+  const reply = (await Array.fromAsync(readUIMessageStream({ stream, onError(error) { throw error; } }))).at(-1);
+  const history = parseConversation(JSON.stringify({ id: 'conversation', messages: [...messages, reply] })).messages;
+  assert.deepEqual(history.at(-1).parts.find(part => part.type === 'source-url'), source);
+  await send(client.chatTransport(chat), model, { messages: [...history, messages[0]] });
+  assert.equal(posted.messages.at(-2).content, 'original');
+  assert.doesNotMatch(JSON.stringify(posted.messages), /provided-id|Museum|example\.test\/a/);
+});
+
+for (const direct of [false, true]) for (const endpoint of [responses, chat, messagesApi]) {
+  test(`citation parts survive ${direct ? 'Direct' : 'Gateway'} ${endpoint} streaming and reload`, async () => {
+    const model = endpoint === messagesApi ? 'anthropic/claude-sonnet-4-6' : 'openai/gpt-5';
+    const text = '🌍 [inline](https://example.test/a)';
+    const a = { url: 'https://example.test/a', title: 'First', start_index: 2, end_index: 8 };
+    const b = { ...a, url: 'https://example.test/b', title: 'Second' };
+    const document = { type: 'char_location', document_index: 0, document_title: 'Source document', start_char_index: 3, end_char_index: 9, cited_text: 'sample' };
+    const citation = value => ({ type: 'url_citation', ...value });
+    const location = ({ title, url }) => ({ type: 'web_search_result_location', url, title, cited_text: 'quote', encrypted_index: 'opaque' });
+    const fetcher = async () => {
+      const frames = (await response(endpoint, model).text()).split('\n').filter(line => line.startsWith('data: '))
+        .map(line => line.endsWith('[DONE]') ? '[DONE]' : JSON.parse(line.slice(6).replace('native reply', text)));
+      if (endpoint === chat) {
+        frames[0].choices[0].delta.annotations = [a, a, b].map(url_citation => ({ type: 'url_citation', url_citation }));
+      } else if (endpoint === messagesApi) {
+        frames[5].content_block.citations = [location(a), document];
+        frames.splice(7, 0, { type: 'content_block_delta', index: 1, delta: { type: 'citations_delta', citation: location(b) } });
+      } else {
+        frames.at(-1).response.output = [{ ...frames[3].item, content: [{ type: 'output_text', text, annotations: [citation(a), citation(b)] }] }];
+        frames.splice(3, 0, { type: 'response.output_text.annotation.added', item_id: 'm1', output_index: 0,
+          content_index: 0, annotation_index: 0, annotation: citation(a) });
+      }
+      return sse(frames);
+    };
+    const client = direct ? createDirectChat(providers, id => keys[id], fetcher) : createGateway(root, () => ({}), fetcher);
+    const stream = await client.chatTransport(endpoint).sendMessages({ chatId: 'conversation', messages, body: { model }, trigger: 'submit-message' });
+    const reply = (await Array.fromAsync(readUIMessageStream({ stream, onError(error) { throw error; } }))).at(-1);
+    const { parts } = parseConversation(JSON.stringify({ id: 'conversation', messages: [...messages, { ...reply, id: 'reply' }] })).messages.at(-1);
+    assert.equal(parts.filter(p => p.type === 'text').map(p => p.text).join(''), text);
+    const links = parts.filter(p => p.type === 'source-url');
+    assert.deepEqual(links.map(p => [p.url, p.title]), [[a.url, a.title], [b.url, b.title]]);
+    assert.ok(links.every(p => p.sourceId && p.providerMetadata));
+    if (endpoint === messagesApi) assert.deepEqual(reply.metadata.providerMetadata.native.citations, [document]);
+  });
 }
 
 test('OpenAI include is native and independent of the generic reasoning effort', async () => {
