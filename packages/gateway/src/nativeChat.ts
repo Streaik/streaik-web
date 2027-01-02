@@ -308,6 +308,8 @@ export function nativeChatTransport(endpoint: NativeChatEndpoint, resolve: (mode
         direct?.start();
         let body = target.requestBody ? target.requestBody(init.body) : extendNativeTools(init.body, definitions, endpoint, model);
         if (openAIResponses) body = mergeOpenAIResponsesOptions(body, videoMode ? { ...nativeOptions, include } : nativeOptions, registerSearch);
+        else if (!managed && !target.requestBody && endpoint === '/v1/responses' && model.startsWith('openrouter/'))
+          body = mergeOpenAIResponsesOptions(body, asRecord(asRecord(providerMetadata)?.openrouter), false);
         if (anthropic && endpoint === '/v1/messages') body = mergeAnthropicMessagesOptions(body, anthropicOptions, toolChoice);
         if (anthropic && target.gateway && endpoint === '/v1/responses') body = mergeAnthropicResponsesOptions(body, anthropicOptions);
         if (endpoint === '/v1/chat/completions' && !target.requestBody && !managed)

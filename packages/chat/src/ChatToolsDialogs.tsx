@@ -123,11 +123,11 @@ function ChatToolExecutionCard({ title, value = defaultChatSearch, models, onCha
   </ChatToolCard>;
 }
 
-export function ChatSettingsDialog({ dialog, value, onChange, toolDefaults, providerDefaults, saveConfiguration, hostedSkillsSupported, hostedPluginsSupported, browserToolsSupported, localToolsSupported, localPluginCapabilities, hasHistory, locked, localSkills, remoteSkills, providerModels, providerRoute, decisionModels, extractionModels, extractionChoices, searchAvailable, toolRows, hostedConfigTools, hostedPluginMcpKeys, namespaceSupported, toolOptionsSupported, toolUsageSupported, voice: voiceContext, modelContext, workflow, activeCounts, structures, schedule, onSchedule }: {
+export function ChatSettingsDialog({ dialog, value, onChange, toolDefaults, providerDefaults, saveConfiguration, hostedSkillsSupported, hostedPluginsSupported, browserToolsSupported, localToolsSupported, localPluginCapabilities, hasHistory, locked, localSkills, remoteSkills, providerModels, providerRoute, decisionModels, catalog, extractionChoices, searchAvailable, toolRows, hostedConfigTools, hostedPluginMcpKeys, namespaceSupported, toolOptionsSupported, toolUsageSupported, voice: voiceContext, modelContext, workflow, activeCounts, structures, schedule, onSchedule }: {
   schedule?: Schedule; onSchedule?: (value?: Schedule) => void;
   dialog: DialogRef; value: ChatPreferences; onChange: (preferences: ChatPreferences) => void;
   toolDefaults?: Pick<ChatPreferences, 'dateTime' | 'resourceRead' | 'search' | 'extraction'>;
-  extractionModels: readonly CatalogModel[];
+  catalog: readonly CatalogModel[];
   extractionChoices: ReturnType<typeof extractionStructures>;
   providerDefaults?: ProviderChatSettings;
   structures?: readonly Structure[];
@@ -308,7 +308,7 @@ export function ChatSettingsDialog({ dialog, value, onChange, toolDefaults, prov
             onChange={settings => onChange({ ...value, search: { ...value.search, [kind]: settings } })} />
            </Fragment>)}
           {structures && <FileReadCard value={fileRead} locked={locked} onChange={fileRead => onChange({ ...value, fileRead })} />}
-          {structures && <ExtractionCard value={extraction} locked={locked} models={extractionModels} structures={extractionChoices}
+          {structures && <ExtractionCard value={extraction} locked={locked} models={catalog} structures={extractionChoices}
             onChange={extraction => onChange({ ...value, extraction })} />}
           {structures && attachmentIssue && <div role="alert">{t(attachmentIssue)}</div>}
         </div>
@@ -385,7 +385,7 @@ export function ChatSettingsDialog({ dialog, value, onChange, toolDefaults, prov
     {[...providers].map(([provider, models]) => <div key={provider} id={`${id}-${provider}-panel`}
       role="tabpanel" aria-labelledby={`${id}-${provider}-tab`} hidden={tab !== provider}>
       {tab === provider && <fieldset className="chat-provider-fields" disabled={locked} aria-label={chatProviderLabel(provider) ?? providerName(provider)}>
-        <ProviderChatForm key={resetKey} provider={provider} route={providerRoute} value={providerSettings[provider] ?? providerDefaults?.[provider] ?? {}} models={models}
+        <ProviderChatForm key={resetKey} provider={provider} route={providerRoute} catalog={catalog} value={providerSettings[provider] ?? providerDefaults?.[provider] ?? {}} models={models}
           shellSkills={{ local: localSkills, remote: remoteSkills, remoteSkillOff, onBusyChange: setShellSkillBusy }}
           onChange={next => {
             if (dialog.current?.open) setDraft(current => ({ ...(current ?? value.providerSettings), [provider]: next }));

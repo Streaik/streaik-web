@@ -26,6 +26,7 @@ export const chatProviders = {
   aderra: { label: 'Aderra', options: (value, id) => /^aderra\/(aderra-music(?:-|$)|lyria-3[.-]|ace-step-)/.test(id) ? value
     : Object.fromEntries(Object.entries(value).filter(([key]) => !['lyrics', 'style', 'instrumental', 'duration', 'extras'].includes(key))) },
   ditfa: { label: 'Ditfa', options: value => value },
+  openrouter: { label: 'OpenRouter', options: value => value },
   speko: { label: 'Speko', options: value => value },
   openai: { label: 'OpenAI', options: ({ modalities, audio, ...value }, id, allowClientSearch, onTool) => id === 'openai/gpt-audio-1.5'
     ? { modalities, ...(Array.isArray(modalities) && modalities.includes('audio') && { audio }) }

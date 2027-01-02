@@ -2690,7 +2690,7 @@ function ConversationController({ appName, gateway, connection, conversation, hi
     appAgentProviderDefaults(defaultModels, models.map(({ id }) => id)))) as ProviderChatSettings;
   const effectiveProviderSettings = { ...providerFallbacks, ...preferences.providerSettings };
   // Badges describe tools the request transport actually forwards, not form availability.
-  const providerToolModels = providerModels.filter(model => isApiChat(route) || route.endpoint === '/v1/responses' && model.provider === 'openai' ||
+  const providerToolModels = providerModels.filter(model => isApiChat(route) || route.endpoint === '/v1/responses' && (model.provider === 'openai' || model.provider === 'openrouter') ||
     route.endpoint === '/v1/messages' && model.provider === 'anthropic' || supportsScopedChatOptions(model.provider, route.mode === 'direct' ? route.endpoint : undefined));
   const providerTools = voiceProtocol ? [] : chatProviderTools(effectiveProviderSettings, providerToolModels,
     !!toolSearchAgent || hostedMcp.some(tool => tool.type === 'tool_search'));
@@ -3550,7 +3550,7 @@ function ConversationController({ appName, gateway, connection, conversation, hi
       <ChatSettingsDialog dialog={chatSettings} value={preferences} onChange={onPreferences} hostedSkillsSupported={hostedSkillsSupported}
         schedule={draftSchedule} onSchedule={canSchedule ? setSchedule : undefined}
         toolDefaults={agentMode ? undefined : { ...toolDefaults, extraction: agentExtractionSettings }} providerDefaults={providerFallbacks}
-        extractionModels={catalog} extractionChoices={extractionChoices}
+        catalog={catalog} extractionChoices={extractionChoices}
         structures={!hostedRoute && !realtimeProtocol ? structures.items : undefined}
         activeCounts={activeSettingsCounts}
         saveConfiguration={saveConnectionCount > 0 || activeSettingsCounts.plugins > 0 || extraction?.enabled || fileRead?.enabled ? {

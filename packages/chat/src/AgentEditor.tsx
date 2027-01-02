@@ -149,7 +149,7 @@ export function AgentEditor({ entry, seed, catalog, catalogStatus, tags, mcpServ
         </section>)}
         {providerTabs.map(({ key, provider, entries }) => <section key={key} className="agent-panel" id={`${id}-${key}-panel`}
           role="tabpanel" aria-labelledby={`${id}-${key}-tab`} hidden={key !== tab}>
-          <AgentProviderFields provider={provider} entries={entries} route={formRoute} onChange={patchModel} onChangeAll={patchProvider}
+          <AgentProviderFields provider={provider} entries={entries} catalog={catalog} route={formRoute} onChange={patchModel} onChangeAll={patchProvider}
             shellSkills={tab === key ? { local: localSkills, remote: remoteSkills, onBusyChange: setShellSkillBusy } : undefined} />
         </section>)}
       </div>

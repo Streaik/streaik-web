@@ -34,7 +34,8 @@ export function agentProviderGroups(models: readonly AgentModel[], catalog: read
   return groups;
 }
 
-export function AgentProviderFields({ provider, entries, route, onChange, onChangeAll, shellSkills }: {
+export function AgentProviderFields({ provider, entries, catalog, route, onChange, onChangeAll, shellSkills }: {
+  catalog: readonly CatalogModel[];
   provider: ChatProviderId; entries: readonly ProviderModel[]; route: string; onChange: (index: number, options: NativeOptions) => void;
   onChangeAll: (provider: ChatProviderId, indexes: readonly number[], previous: NativeOptions, next: NativeOptions) => void;
   shellSkills?: ShellSkillCatalog;
@@ -88,7 +89,7 @@ export function AgentProviderFields({ provider, entries, route, onChange, onChan
       </div>} />}
     {bulk && <div className="agent-provider-model-panel" role="tabpanel" id={`${id}-0-panel`} aria-labelledby={`${id}-0-tab`} hidden={currentTab !== 'all'}>
       <fieldset className="chat-provider-fields" aria-label={label}>
-        <ProviderChatForm provider={provider} route={route} models={entries.map(({ info }) => info)} value={shared} shellSkills={currentTab === 'all' ? shellSkills : undefined}
+        <ProviderChatForm provider={provider} route={route} catalog={catalog} models={entries.map(({ info }) => info)} value={shared} shellSkills={currentTab === 'all' ? shellSkills : undefined}
           onChange={options => onChangeAll(provider, entries.map(({ index }) => index), shared, options)} />
       </fieldset>
     </div>}
@@ -97,7 +98,7 @@ export function AgentProviderFields({ provider, entries, route, onChange, onChan
       role={multiple ? 'tabpanel' : undefined} id={multiple ? `${id}-${position + Number(bulk)}-panel` : undefined}
       aria-labelledby={multiple ? `${id}-${position + Number(bulk)}-tab` : undefined} hidden={multiple && key !== currentTab}>
       <fieldset className="chat-provider-fields" aria-label={label}>
-        <ProviderChatForm provider={provider} route={route} models={[info]} value={agentProviderOptions(model) ?? {}} shellSkills={!multiple || key === currentTab ? shellSkills : undefined}
+        <ProviderChatForm provider={provider} route={route} catalog={catalog} models={[info]} value={agentProviderOptions(model) ?? {}} shellSkills={!multiple || key === currentTab ? shellSkills : undefined}
           onChange={options => onChange(index, options)} />
       </fieldset>
     </div>)}

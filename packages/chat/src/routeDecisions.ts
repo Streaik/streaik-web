@@ -32,7 +32,7 @@ export async function decideGatewayChatRoute(gateway: Gateway, { endpoint, ...ro
   const provider = chatProviderForModel(model);
   const hasProviderOptions = provider && providerSettings?.[provider] ? chatProviderRequest(providerSettings, model, clientToolSearch) : undefined;
   if (managedAgentProvider(model, hasProviderOptions?.providerMetadata) || model === 'copilot/copilot') return { selectedRoute: currentRoute };
-  const optionsRoute = provider === 'openai' ? '/v1/responses' : provider === 'anthropic' ? '/v1/messages' : undefined;
+  const optionsRoute = provider === 'openai' || provider === 'openrouter' ? '/v1/responses' : provider === 'anthropic' ? '/v1/messages' : undefined;
   const providerMcp = hostedMcp?.some(tool => tool.type === 'mcp' && tool.execution === 'server');
   const hostedWait = hostedMcp?.some(tool => tool.type === 'wait');
   const existing = chatToolCapabilities({ mode: 'gateway', endpoint: currentRoute }, model);
