@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { readUIMessageStream } from 'ai';
-import { createDirectChat, createGateway, gatewayChatEndpoints, isOpenAICompaction, nativeChatEndpoints, openAIProgramContinuation } from '../packages/gateway/src/index.ts';
+import { createDirectChat, createGateway, gatewayChatEndpoints, isOpenAICompaction, modelCatalogRows, nativeChatEndpoints, openAIProgramContinuation } from '../packages/gateway/src/index.ts';
 import { isClientToolSearch, searchClientTools, searchLocalToolCatalog } from '../packages/chat/src/clientToolSearch.ts';
 import { activeChatTools, runLocalTool } from '../packages/chat/src/localPlugins.ts';
 import { chatRequestTools, configureChatTools } from '../packages/chat/src/chatToolRequest.ts';
@@ -1980,6 +1980,40 @@ test('Gateway Messages consumes bridged streams that report input usage only at 
   assert.equal(parts.find(part => part.type === 'text-delta')?.delta, 'native reply');
   assert.deepEqual(parts.find(part => part.type === 'finish').messageMetadata.usage,
     { promptTokens: 5, completionTokens: 2, totalTokens: 7 });
+});
+
+test('Direct discovery excludes OpenRouter batch rows and recognizes Auto routers and Kimi variants', async () => {
+  const direct = createDirectChat(providers, id => ['openrouter', 'moonshot'].includes(id) ? 'fixture' : undefined,
+    async url => Response.json({ data: new URL(url).hostname === 'openrouter.ai' ? [
+      { id: 'vendor/multi:batch', architecture: { output_modalities: ['text', 'image'] } },
+      { id: 'vendor/embed:BATCH', type: 'embedding' },
+      { id: 'vendor/batch:free', type: 'language' },
+      ...['auto', 'auto-code', 'auto-beta'].map(id => ({ id: `openrouter/${id}`, type: 'image' }))
+    ] : [
+      { id: 'kimi-k3.2-flash' },
+      { id: 'kimi-k3.1-pro-highspeed', type: 'model', context_length: 456789, max_tokens: 1234 },
+      { id: 'kimi-k30-preview', type: 'unknown', pricing: { input: '0.000001', output: '0.000002' } },
+      { id: 'kimi-k3-embed', type: 'embedding' }, { id: 'kimiko' }
+    ] }));
+  const catalog = await direct.listModelCatalog();
+  const rows = modelCatalogRows(catalog);
+  assert.ok(!rows.some(row => /:batch$/i.test(row.id)));
+  assert.ok(rows.some(row => row.id === 'openrouter/auto' && row.type === 'image'));
+  assert.ok(catalog.every(model => model.type === 'language'));
+  assert.deepEqual(catalog.map(model => model.id).sort(), [
+    'moonshot/kimi-k3.1-pro-highspeed', 'moonshot/kimi-k3.2-flash', 'moonshot/kimi-k30-preview',
+    'openrouter/openrouter/auto', 'openrouter/openrouter/auto-beta', 'openrouter/openrouter/auto-code', 'openrouter/vendor/batch:free'
+  ]);
+  const flash = catalog.find(model => model.id.endsWith('-flash'));
+  assert.equal(flash.contextWindow, 1048576);
+  assert.equal(flash.maxTokens, undefined);
+  assert.equal(flash.pricing, undefined);
+  const fast = catalog.find(model => model.id.endsWith('-highspeed'));
+  assert.equal(fast.contextWindow, 456789);
+  assert.equal(fast.maxTokens, 1234);
+  const future = catalog.find(model => model.id.endsWith('-preview'));
+  assert.equal(future.contextWindow, undefined);
+  assert.equal(future.pricing.input, 0.000001);
 });
 
 test('Direct model IDs retain nested prefixes on the wire and credentials do not cross providers', async () => {

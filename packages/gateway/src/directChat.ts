@@ -51,14 +51,20 @@ export function createDirectChat(catalog: readonly CatalogProvider[], getKey: (p
           if (!Array.isArray(payload?.data)) throw new GatewayError('The provider returned an invalid model list.');
           for (const model of payload.data) {
             if (typeof model?.id !== 'string' || !model.id.trim() || model.id !== model.id.trim()) continue;
+            if (id === 'openrouter' && /:batch$/i.test(model.id)) continue;
             originals.push(model);
             let type = model.type;
             // Cerebras lists chat models as generic model records without a language type.
             if (id === 'cerebras' && (type == null || type === 'model')) type = 'language';
             // OpenRouter exposes modality instead of a Streaik model type.
-            if (id === 'openrouter' && model.architecture?.output_modalities?.includes?.('text')) type = 'language';
+            if (id === 'openrouter' && (/^openrouter\/auto(?:-code|-beta)?$/i.test(model.id) ||
+                model.architecture?.output_modalities?.includes?.('text'))) type = 'language';
+            const kimi = id === 'moonshot' && /^kimi(?:[.-]|$)/i.test(model.id);
+            if (kimi && (type == null || typeof type === 'string' && /^(model|unknown|other|language)?$/i.test(type.trim()))) type = 'language';
             if (!isTextModel(id, model.id, type)) continue;
-            entries.push({ ...model, id: `${id}/${model.id}`, name: model.display_name ?? model.name, type: 'language' });
+            const entry = { ...model, id: `${id}/${model.id}`, name: model.display_name ?? model.name, type: 'language' };
+            if (kimi) entry.context_window ??= model.context_length ?? (/^kimi-k3(?:[.-]|$)/i.test(model.id) ? 1_048_576 : undefined);
+            entries.push(entry);
           }
           cursor = id === 'anthropic' && payload.has_more === true && typeof payload.last_id === 'string' ? payload.last_id : undefined;
           if (cursor && cursors.has(cursor)) throw new GatewayError('The provider repeated a model-list page.');
