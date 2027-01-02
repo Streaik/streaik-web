@@ -1617,6 +1617,26 @@ for (const direct of [false, true]) {
   });
 }
 
+test('OpenRouter Responses keeps native settings and appends hosted tools to client functions', async () => {
+  const model = 'openrouter/vendor/model';
+  const openrouter = { provider: { sort: 'exacto', allow_fallbacks: false, data_collection: 'deny', zdr: true }, service_tier: 'fast',
+    tools: [{ type: 'openrouter:web_search', parameters: { max_results: 5 } }, { type: 'openrouter:datetime' }] };
+  const requests = [];
+  const client = createGateway(root, () => ({}), async (_url, init) => {
+    requests.push(JSON.parse(init.body));
+    return response(responses, model);
+  });
+  await send(client.chatTransport(responses), model, { messages: [messages[0]], body: { model, providerMetadata: { openrouter },
+    tools: [{ name: 'lookup', inputSchema: { type: 'object', properties: {} } }] } });
+  const [request] = requests;
+  assert.deepEqual(request.provider, openrouter.provider);
+  assert.equal(request.service_tier, openrouter.service_tier);
+  assert.equal(request.tools[0].name, 'lookup');
+  assert.deepEqual(request.tools.slice(1), openrouter.tools);
+  assert.equal(request.openrouter, undefined);
+  assert.equal(request.providerMetadata, undefined);
+});
+
 for (const direct of [false, true]) {
   test(`${direct ? 'Direct' : 'Gateway'} Responses merges hosted search and replays both native items`, async () => {
     const requests = [];

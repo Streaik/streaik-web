@@ -10449,6 +10449,90 @@ test('Speko chat settings do not infer a language and reach the selected native 
   expect(requests).toEqual([expect.objectContaining({ model: speko, speko: { intent: { region: 'europe-west3', language: 'nl-NL' } } })]);
 });
 
+test('OpenRouter settings preserve provider priority and native hosted tool parameters', { tag: '@provider-forms' }, async ({ page }) => {
+  const model = 'openrouter/vendor/model';
+  await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [
+    { id: model, name: 'Router Chat', type: 'language' },
+    { id: 'openrouter/vendor/image', name: 'Router Image', type: 'image' },
+    { id: 'openrouter/openrouter/auto', name: 'Router Auto', type: 'language' },
+    { id: 'openai/other', name: 'Other Chat', type: 'language' },
+    { id: 'openai/other-image', name: 'Other Image', type: 'image' },
+  ] } }));
+  const requests: unknown[] = [];
+  await page.route('**/gateway/api/chat', async route => {
+    requests.push(route.request().postDataJSON().providerMetadata?.openrouter);
+    await route.fulfill({ contentType: 'text/event-stream', headers: { 'x-vercel-ai-ui-message-stream': 'v1' },
+      body: sse(`Router reply ${requests.length}`, requests.length, model) });
+  });
+  await page.goto('/');
+  await showSettings(page); await addKey(page, 'OpenRouter', 'test-open-router-key'); await closeSettings(page);
+  await modelPicker(page).click();
+  const option = page.getByRole('option', { name: 'Router Chat', exact: true });
+  if (await option.getAttribute('aria-selected') !== 'true') await option.click();
+  await page.keyboard.press('Escape');
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+  const tab = settings.getByRole('tabpanel', { name: 'OpenRouter', exact: true });
+  const open = async () => {
+    await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
+    await settings.getByRole('tab', { name: 'OpenRouter', exact: true }).click();
+  };
+  const send = async (n: number) => {
+    const composer = page.getByRole('textbox', { name: 'Message', exact: true });
+    await composer.fill(`Message ${n}`); await composer.press('Enter');
+    await expect(page.getByText(`Router reply ${n}`, { exact: true })).toBeVisible();
+  };
+  await send(1);
+  expect(requests[0]).toBeUndefined();
+  await open();
+  const tools = ['Web search', 'Web fetch', 'Image generation', 'Date & Time', 'Advisor'];
+  const toggle = (name: string) => tab.getByRole('switch', { name, exact: true });
+  const card = (name: string) => tab.getByRole('region', { name, exact: true });
+  const save = settings.getByRole('button', { name: 'Save', exact: true });
+  for (const name of tools) await expect(toggle(name)).not.toBeChecked();
+  await expect(tab.getByRole('button', { name: 'Model', exact: true })).toHaveCount(0);
+  for (const [label, names] of Object.entries({ Order: ['OpenAI', 'Azure'], Only: ['Google', 'Google AI Studio'], Ignore: ['Moonshot AI'] })) {
+    await tab.getByRole('button', { name: label, exact: true }).click();
+    const list = page.getByRole('listbox', { name: label, exact: true });
+    for (const name of names) await list.getByRole('option', { name, exact: true }).click();
+    await page.keyboard.press('Escape');
+  }
+  await tab.getByLabel('Allow fallbacks', { exact: true }).selectOption('false');
+  await tab.getByLabel('Service tier', { exact: true }).selectOption('ultrafast');
+  await tab.getByLabel('Data collection', { exact: true }).selectOption('deny');
+  for (const name of tools) await toggle(name).check();
+  await card('Web search').getByLabel('Engine').selectOption('perplexity');
+  await card('Web search').getByLabel('Max results').fill('5');
+  await card('Web fetch').getByLabel('Max uses').fill('2');
+  for (const [title, name, excluded] of [['Image generation', 'Router Image', 'Router Chat'], ['Advisor', 'Router Auto', 'Router Image']]) {
+    await card(title).getByRole('button', { name: 'Model', exact: true }).click();
+    const list = page.getByRole('listbox', { name: 'Model', exact: true });
+    await expect(list.getByRole('option', { name: excluded })).toHaveCount(0);
+    await expect(list.getByRole('option', { name: /Other/ })).toHaveCount(0);
+    await page.getByRole('combobox', { name: 'Search models', exact: true }).fill(name);
+    await list.getByRole('option', { name, exact: true }).click();
+  }
+  await card('Date & Time').getByLabel('Time zone').fill('Europe/Amsterdam');
+  await card('Advisor').getByLabel('Instructions').fill('Review');
+  await save.click(); await send(2);
+  expect(requests[1]).toEqual({ provider: { order: ['openai', 'azure'], only: ['google-vertex', 'google-ai-studio'], ignore: ['moonshotai'],
+    allow_fallbacks: false, data_collection: 'deny' }, service_tier: 'ultrafast', tools: [
+    { type: 'openrouter:web_search', parameters: { engine: 'perplexity', max_results: 5 } },
+    { type: 'openrouter:web_fetch', parameters: { max_uses: 2 } },
+    { type: 'openrouter:image_generation', parameters: { model: 'vendor/image' } },
+    { type: 'openrouter:datetime', parameters: { timezone: 'Europe/Amsterdam' } },
+    { type: 'openrouter:advisor', parameters: { model: 'openrouter/auto', instructions: 'Review' } },
+  ] });
+  assertFormOutput({ provider: 'openrouter', type: 'language', route: '/api/chat', model }, requests[1]);
+  await open();
+  await expect(tab.getByRole('button', { name: 'Order', exact: true })).toContainText('OpenAI, Azure');
+  for (const name of ['Order', 'Only', 'Ignore']) await tab.getByRole('button', { name: `Clear ${name}`, exact: true }).click();
+  for (const name of ['Allow fallbacks', 'Data collection', 'Service tier']) await tab.getByLabel(name, { exact: true }).selectOption('');
+  for (const name of tools.filter(name => name !== 'Image generation')) await toggle(name).uncheck();
+  await card('Image generation').getByRole('button', { name: 'Clear model selection' }).click();
+  await save.click(); await send(3);
+  expect(requests[2]).toEqual({ tools: [{ type: 'openrouter:image_generation' }] });
+});
+
 test('Anthropic chat settings send native fields and headers, persist edits, and restore explicit defaults', { tag: '@provider-forms' }, async ({ page }) => {
   const claude = 'anthropic/claude-example';
   await page.route('**/gateway/v1/models', route => route.fulfill({ json: { data: [{ id: claude, name: 'Claude Example', type: 'language' }] } }));
