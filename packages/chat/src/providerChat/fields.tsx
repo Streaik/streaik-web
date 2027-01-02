@@ -6,6 +6,7 @@ import { ChatToolCard } from '../ChatToolCard';
 import { useAppTranslation } from '../i18n';
 import { nativeObject } from './settings';
 import type { NativeOptions, NativeValue } from './settings';
+import { nativeTool, updateNativeTool } from './nativeTools';
 
 export type ProviderFormProps = { value: NativeOptions; onChange: (value: NativeOptions) => void; models: readonly ChatModel[] };
 export type OptionsEditor = Pick<ProviderFormProps, 'value' | 'onChange'>;
@@ -76,6 +77,16 @@ export function OptionalCard({ title, enabled, onToggle, children, disabled }: {
 
 type NumberField = Field & { min?: number; max?: number; onChange: (value?: number) => void };
 
+export function ToolCard({ value, onChange, type, title, children }: OptionsEditor & {
+  type: string; title: string; children?: (tool: NativeOptions, write: (next?: NativeOptions) => void) => ReactNode;
+}) {
+  const tool = nativeTool(value, type);
+  const write = (next?: NativeOptions) => onChange(updateNativeTool(value, type, next));
+  return <OptionalCard title={title} enabled={!!tool} onToggle={enabled => write(enabled ? {} : undefined)}>
+    {tool && children?.(tool, write)}
+  </OptionalCard>;
+}
+
 export function Integer(props: NumberField) {
   return <NumberInput {...props} integer />;
 }
@@ -127,7 +138,9 @@ export function JsonField({ label, value, onChange, shape }: {
     }} />{invalid && <span id={id} role="alert">{t(shape === 'array' ? 'Enter a valid JSON array.' : 'Enter a valid JSON object.')}</span>}</label>;
 }
 
-export function ListField({ label, value, onChange }: Field & { onChange: (value?: string[]) => void }) {
+export function ListField({ label, value, onChange, maxItems, maxLength }: Field & {
+  onChange: (value?: string[]) => void; maxItems?: number; maxLength?: number;
+}) {
   const { t } = useAppTranslation();
   const [draft, setDraft] = useState<string>();
   const list = Array.isArray(value) ? value.filter(item => typeof item === 'string') : [];
@@ -135,6 +148,7 @@ export function ListField({ label, value, onChange }: Field & { onChange: (value
     const input = event.currentTarget.value;
     setDraft(input);
     const lines = [...new Set(input.split(/[\n,]/).map(line => line.trim()).filter(Boolean))];
+    if ((maxItems && lines.length > maxItems) || (maxLength && lines.some(line => line.length > maxLength))) return;
     onChange(lines.length ? lines : undefined);
   }} /></label>;
 }

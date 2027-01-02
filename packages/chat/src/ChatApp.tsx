@@ -74,7 +74,7 @@ import type { NativeAsyncReplay, NativeAsyncTurn } from '@streaik/gateway';
 import { ClientAsyncTools } from './clientAsyncTools';
 import { agentHostedMcp, browserMcpAllows, chatHostedMcp, chatHostedSearch, chatMcpExecution, chatMcpFormElicitation, chatMcpSettingsKey, hostedAsyncRequestTools, hostedMcpRoute, supportsHostedWait, withMcpHeaders } from './chatModelContext';
 import { hostedToolConfigurationKey, toolOptions, wireToolOptions } from './toolConfiguration';
-import { activeChatProviders, chatProviderForModel, chatProviderRequest, chatProviderLabel } from './providerChat/settings';
+import { activeChatProviders, chatProviderForModel, chatProviderRequest, chatProviderLabel, scopedChatPreferences } from './providerChat/settings';
 import type { ProviderChatSettings } from './providerChat/settings';
 import { chatProviderTools, removeNativeTool } from './providerChat/tools';
 import { filterToolOutputContent, withoutToolResultMetadata } from './toolOutputContent';
@@ -2546,7 +2546,9 @@ function ConversationController({ appName, gateway, connection, conversation, hi
   const agentModelOptions = gatewayAgent ? gatewayAgent.answers[0]?.configuration
     : browserModel && configuredAgentModels(chatAgent).find(({ id }) => id === browserModel.id);
   const defaultModels = configuredAgentModels(defaultChatAgent);
-  const modelProviderSettings = (ids: readonly string[]) => ({ ...appAgentProviderDefaults(defaultModels, ids), ...preferences.providerSettings });
+  const savedProviderSettings = scopedChatPreferences(preferences.providerSettings, selected, runRoute.endpoint);
+  const modelProviderSettings = (ids: readonly string[]) => ({ ...appAgentProviderDefaults(defaultModels, ids),
+    ...scopedChatPreferences(preferences.providerSettings, selected.filter(model => ids.includes(model.id)), runRoute.endpoint) });
   const baseAgent = agentMode ? chatAgent : undefined;
   const savedArchives = hostedRoute ? agentPluginArchives(baseAgent?.tools, true, 'hosted') : embeddedPlugins;
   const chatConfiguration: ChatConfiguration = {
@@ -2557,7 +2559,7 @@ function ConversationController({ appName, gateway, connection, conversation, hi
       const model = { id, ...(type !== undefined && { type }) };
       return metadata ? withAgentProviderOptions(model, metadata) : model;
     }),
-    providerSettings: agentMode ? undefined : preferences.providerSettings,
+    providerSettings: agentMode ? undefined : savedProviderSettings,
     instructions: chatAgent?.instructions?.trim() ? chatAgent.instructions : 'You are a helpful assistant.',
     description: 'Saved chat configuration.',
     transport: hostedRoute ? undefined : agentTransportEndpoint(runRoute.endpoint)?.slice(1),
@@ -2688,7 +2690,7 @@ function ConversationController({ appName, gateway, connection, conversation, hi
   const providerModels = agentMode ? [] : selected.filter(model => !realtimeProtocolForModel(model));
   const providerFallbacks = Object.assign({}, ...Array.from(activeChatProviders(providerModels).values(), models =>
     appAgentProviderDefaults(defaultModels, models.map(({ id }) => id)))) as ProviderChatSettings;
-  const effectiveProviderSettings = { ...providerFallbacks, ...preferences.providerSettings };
+  const effectiveProviderSettings = { ...providerFallbacks, ...savedProviderSettings };
   // Badges describe tools the request transport actually forwards, not form availability.
   const providerToolModels = providerModels.filter(model => isApiChat(route) || route.endpoint === '/v1/responses' && (model.provider === 'openai' || model.provider === 'openrouter') ||
     route.endpoint === '/v1/messages' && model.provider === 'anthropic' || supportsScopedChatOptions(model.provider, route.mode === 'direct' ? route.endpoint : undefined));

@@ -19,24 +19,7 @@ export function updateGoogleGeneration(value: NativeOptions, fields: NativeOptio
   return Object.keys(config).length ? { ...rest, generation_config: config } : rest;
 }
 
-const asArray = (value: NativeValue | undefined): readonly NativeValue[] => Array.isArray(value) ? value : [];
-const typeOf = (value: NativeValue | undefined) => nativeObject(value)?.type;
-
-export function googleTool(value: NativeOptions, type: string) {
-  return nativeObject(asArray(value.tools).find(tool => typeOf(tool) === type));
-}
-
-function updateTyped(items: readonly NativeValue[], type: string, next?: NativeOptions): readonly NativeValue[] {
-  if (!next) return items.filter(item => typeOf(item) !== type);
-  const index = items.findIndex(item => typeOf(item) === type);
-  return index < 0 ? [...items, next] : items.map((item, i) => i === index ? next : item);
-}
-
-export function updateGoogleTool(value: NativeOptions, type: string, next?: NativeOptions): NativeOptions {
-  const { tools, ...rest } = value;
-  const updated = updateTyped(asArray(tools), type, next && { ...next, type });
-  return updated.length ? { ...rest, tools: updated } : rest;
-}
+export { nativeTool as googleTool, updateNativeTool as updateGoogleTool } from '../nativeTools.ts';
 
 export function googleResponseFormats(format?: NativeValue): readonly NativeValue[] {
   return Array.isArray(format) ? format : format == null ? [] : [format];

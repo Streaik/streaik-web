@@ -41,6 +41,15 @@ export const chatProviders = {
 export type ChatProviderId = string;
 export type ProviderChatSettings = Readonly<Partial<Record<ChatProviderId, NativeOptions>>>;
 
+// Only scope the saved form. Explicit model metadata and raw request options stay native.
+export function scopedChatPreferences(settings: ProviderChatSettings, models: readonly ChatModel[], route: string): ProviderChatSettings {
+  if (!settings.perplexity) return settings;
+  const targets = models.filter(model => model.provider === 'perplexity');
+  if (route === '/api/chat' && targets.length && targets.every(model => model.tags?.includes('agent'))) return settings;
+  const { perplexity: _, ...rest } = settings;
+  return rest;
+}
+
 const adapterFor = (id: string): ProviderAdapter | undefined => Object.hasOwn(chatProviders, id) ? chatProviders[id as keyof typeof chatProviders] : undefined;
 export const chatProviderLabel = (id: string) => adapterFor(id)?.label;
 export function chatProviderForModel(modelId: string): ChatProviderId | undefined {

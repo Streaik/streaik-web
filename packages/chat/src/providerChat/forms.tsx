@@ -9,6 +9,7 @@ import { OpenRouterChatConfigForm } from './OpenRouterChatConfigForm';
 import { OpenAIAudioChatForm } from './openai/OpenAIAudioChatForm';
 import { AnthropicChatConfigForm } from './anthropic/AnthropicChatConfigForm';
 import { GoogleChatConfigForm } from './google/GoogleChatConfigForm';
+import { PerplexityAgentForm } from './PerplexityAgentForm';
 import type { ShellSkillCatalog } from './openai/ShellSkillPicker';
 import { AderraChatForm, DitfaChatForm, SpekoChatForm, ThauraChatForm } from './RouterChatForms';
 import { commonProviderForm } from '../providerForms';
@@ -32,6 +33,7 @@ const overrides: Partial<Record<string, ComponentType<ChatFormProps & { schema: 
   'forms/together/language.json': TogetherChatConfigForm,
   'forms/anthropic/language.json': AnthropicChatConfigForm,
   'forms/google/language.json': GoogleChatConfigForm,
+  'forms/perplexity/language/tag/agent.json': PerplexityAgentForm,
 };
 
 export function ProviderChatForm({ provider, route, ...props }: ChatFormProps & { provider: ChatProviderId; route: string }) {

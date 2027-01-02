@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { ReactNode } from 'react';
-import { Card, Choice, Decimal, FieldGrid, Integer, JsonField, ListField, OptionalCard, setOption, Text, Toggle } from '../fields';
+import { Card, Choice, Decimal, FieldGrid, Integer, JsonField, ListField, OptionalCard, setOption, Text, Toggle, ToolCard } from '../fields';
 import type { OptionsEditor, ProviderFormProps } from '../fields';
 import { isGoogleAgentModel, nativeObject } from '../settings';
 import type { NativeOptions, NativeValue } from '../settings';
@@ -30,16 +30,6 @@ function Thinking({ value, onChange }: OptionsEditor) {
         onChange={thinking_summaries => onChange(updateGoogleGeneration(value, { thinking_summaries }))} />
     </FieldGrid>
   </DraftCard>;
-}
-
-function ToolCard({ value, onChange, type, title, children }: OptionsEditor & {
-  type: string; title: string; children?: (tool: NativeOptions, write: (next?: NativeOptions) => void) => ReactNode;
-}) {
-  const tool = googleTool(value, type);
-  const write = (next?: NativeOptions) => onChange(updateGoogleTool(value, type, next));
-  return <OptionalCard title={title} enabled={!!tool} onToggle={enabled => write(enabled ? {} : undefined)}>
-    {tool && children?.(tool, write)}
-  </OptionalCard>;
 }
 
 function Search(editor: OptionsEditor) {
