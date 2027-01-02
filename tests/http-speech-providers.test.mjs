@@ -24,10 +24,10 @@ test('Sawtak preserves the effective PCM rate and finalizes streamed WAV only af
 
 test('Raya emits playable PCM before completion and preserves a 22.05 kHz download', async () => {
   const model = 'raya/bakbak-tts/m1/mr/voice_001';
-  const route = resolveSpeechRoute('websocket', { id: model, provider: 'raya' });
+  const route = resolveSpeechRoute('/api/speech/stream', { id: model, provider: 'raya' });
   assert.equal(route, '/api/speech/stream');
   const request = { ...speechOptionsForModel(route, model, defaultSpeechPreferences), model, text: 'नमस्कार' };
-  assert.equal(request.outputFormat, 'pcm');
+  assert.equal(request.outputFormat, undefined);
   const bytes = new TextEncoder();
   let controller;
   const stream = new ReadableStream({ start(value) { controller = value; } });
@@ -43,6 +43,21 @@ test('Raya emits playable PCM before completion and preserves a 22.05 kHz downlo
   assert.deepEqual(chunks, [[[1, 2, 3, 4], 'audio/pcm', 22050]]);
   assert.equal(result.audio.type, 'audio/wav');
   assert.equal(new DataView(await result.audio.arrayBuffer()).getUint32(24, true), 22050);
+});
+
+test('Generic binary and saved speech metadata agree for mono 22.05 kHz audio', async () => {
+  const model = 'fixture/voice';
+  const data = { audio: { base64: 'AQIDBA==', mediaType: 'audio/pcm', format: 'pcm' },
+    providerMetadata: { fixture: { audioFormat: 'pcm', sampleRate: 22050 } } };
+  const batch = await readSpeech('/api/speech', Response.json(data), { model, text: 'test' });
+  const binary = await readSpeech('/v1/audio/speech', new Response(new Uint8Array([1, 2, 3, 4]), {
+    headers: { 'Content-Type': 'audio/pcm;rate=22050' }
+  }), { model, text: 'test' });
+  const wav = await binary.audio.arrayBuffer();
+  assert.equal(binary.audio.type, 'audio/wav');
+  assert.equal(new DataView(wav).getUint32(24, true), 22050);
+  assert.deepEqual(await batch.audio.arrayBuffer(), wav);
+  assert.deepEqual(await restoreSpeechAudio(data, model).arrayBuffer(), wav);
 });
 
 test('Maya native PCM playback uses the response sample rate and keeps the samples intact', async () => {
